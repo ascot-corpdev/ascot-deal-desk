@@ -26,9 +26,9 @@ seed.push(["deals","dY",{codename:"Project Cove",stage:"Closed",outcomeDate:iso(
     if(/supabase\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:MOCK}); if(/config\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:'window.DEALDESK_CONFIG={supabaseUrl:"https://a.supabase.co",supabaseAnonKey:"k"};'}); if(u.startsWith(BASE)) return r.fulfill({contentType:"text/html",body:fs.readFileSync(WEB+"/index.html","utf8")}); return r.fulfill({status:404,body:""});});
   await p.addInitScript(s=>{ window.__seed=s; },seed);
   await p.goto(BASE+"#ceo"); await p.waitForTimeout(500);
-  // add a little history so "what changed" has content
+  // add a little history so the board pack's "what changed" has content (the CEO view no longer shows it)
   await p.evaluate(()=>{ const M=window.__mock; M.hist("deals","d3","update",{stage:"Diligence"},{stage:"LOI"},"u2"); M.hist("deals","d1","update",{links:[]},{links:[{label:"IC memo v2",url:"https://x/a.docx"}]},"u2"); M.hist("deals","d5","insert",null,{codename:"Project Dock"},"u1"); });
-  await p.selectOption("#chgDays","14"); await p.waitForTimeout(300);
+  await p.waitForTimeout(300);
   ok("library not loaded until asked", libRequests===0);
   const [dl]=await Promise.all([p.waitForEvent("download",{timeout:30000}), p.click('button[data-act="board-pack"]')]);
   const file=path.join(OUT,"pack.pptx"); await dl.saveAs(file);

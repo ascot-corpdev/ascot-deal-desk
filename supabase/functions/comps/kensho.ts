@@ -1,4 +1,4 @@
-// Minimal Kensho (kfinance) API client, following Kensho's own Python client (kensho-kfinance 11):
+// Minimal Kensho (kfinance) API client, shared by the valuation and league functions, following Kensho's own Python client (kensho-kfinance 11):
 //   refresh token: POST https://kfinance.kensho.com/oauth2/refresh {"refresh_token"} -> {"access_token"}
 //   key pair:      RS256 JWT assertion -> POST https://kensho.okta.com/oauth2/default/v1/token (client_credentials)
 //   data:          https://kfinance.kensho.com/api/v1/... with "Authorization: Bearer <access token>"
@@ -6,7 +6,7 @@
 export const API_HOST = "https://kfinance.kensho.com";
 export const OKTA_HOST = "https://kensho.okta.com";
 const API = `${API_HOST}/api/v1/`;
-const UA = "ascot-deal-desk/1 (+supabase function comps)";
+const UA = "ascot-deal-desk/1 (+supabase functions valuation, league)";
 
 export type Creds = { refreshToken?: string; clientId?: string; privateKey?: string; keyId?: string };
 type Fetch = typeof fetch;

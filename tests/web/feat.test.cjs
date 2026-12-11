@@ -81,7 +81,10 @@ const seed=[
 
   // ---- CEO: stalled line and outcomes
   ok("CEO view: no headline or subtitle", !(await p.$("main h2.action-title")) && !(await p.$("main p.sub")) && (await p.isVisible("button[data-act=\"board-pack\"]")));
-  ok("CEO outcomes: 1 closed, 1 dropped, reason", (await txt(p,".outc")).includes("1Closed") && (await txt(p,".outc")).includes("1Dropped (dead)") && (await txt(p,".reasons")).includes("Price / valuation"), await txt(p,".outc"));
+  ok("CEO view: no Outcomes section (removed from this view)", !(await p.$(".outc")) && !(await p.$(".reasons")) && !(await txt(p,"main")).includes("Outcomes in") && !(await p.$('button[data-act="ceo-fold"][data-k="outcomes"]')), await txt(p,"main"));
+  await p.evaluate(()=>goRecord("deal","dD","view")); await p.waitForTimeout(250);
+  ok("a dropped deal's outcome still shows in its drawer", (await txt(p,"#drawerRoot")).includes("OutcomeDead") && (await txt(p,"#drawerRoot")).includes("Price / valuation"), await txt(p,"#drawerRoot"));
+  await p.keyboard.press("Escape"); await p.waitForTimeout(150);
   await p.close();
 
   // ---- 4. outcome fields

@@ -1,5 +1,5 @@
 // "New opportunity" alert for a deal, sent through Resend (resend.com) when a Corp Dev login clicks Send.
-// Corp Dev logins only: the function reads the caller's role itself (deploy with --no-verify-jwt, like comps).
+// Corp Dev logins only: the function reads the caller's role itself (deploy with --no-verify-jwt, like league).
 // The email is built here from the deal as saved in the database, never from text the page sends, and goes only to
 // addresses on the saved recipient list (settings row "alerts").
 //
