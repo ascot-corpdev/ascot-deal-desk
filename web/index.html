@@ -514,6 +514,26 @@ label.f em{font-weight:normal;font-style:normal;color:var(--muted)}
 .lastsaved{margin-top:4px;font-size:12px;color:var(--muted)}
 .presence:empty{display:none}
 #drAlert:empty{display:none}
+/* Paste a deal (new deal form): the box, the report above the form, and the mark on fields filled from a paste */
+.pdwrap{display:flex;flex-direction:column;gap:10px;min-width:0}
+.pdbar{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}
+#pdBox:empty{display:none}
+#pdBox{display:flex;flex-direction:column;gap:8px;background:var(--alt);border-left:4px solid var(--blue);padding:10px 12px}
+#pdBox textarea{min-height:150px;font-size:13px}
+.pdacts,.pdbtns{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center}
+.pdask{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--grid);padding-top:8px}
+.pdask p{margin:0}
+#pdReport:empty{display:none}
+.pdrep{background:var(--tile);border-left:4px solid var(--teal);padding:12px 14px;display:flex;flex-direction:column;gap:12px;font-size:13px;overflow-wrap:anywhere;min-width:0}
+.pdtop{display:flex;gap:8px 12px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
+.pdtop p{margin:0;flex:1 1 260px;min-width:0}
+.pdsec h4{margin:0 0 2px;font-size:13px;color:var(--ink)}
+.pditem{display:flex;flex-direction:column;gap:6px;padding:8px 0;border-top:1px solid var(--grid);min-width:0}
+.pdq{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+.pdbtns .btn{white-space:normal;text-align:left}
+.pdbtns .btn.sug{border:2px dashed var(--teal);padding:3px 8px}
+#pd_text{font-weight:normal}
+.f.pdf input,.f.pdf select,.f.pdf textarea,.pdf .checks,.pdf .linkrow input{background:#E6F3F2;border-color:var(--teal)}
 .conflict{background:var(--tile);border-left:4px solid var(--magenta);padding:12px 14px;display:flex;flex-direction:column;gap:10px}
 .conflict h3{margin:0;font-size:15px;color:var(--magenta);font-weight:bold}
 .conflict p{margin:0}
@@ -3062,6 +3082,7 @@ function dealFormHTML(dr){
   dr.links = dr.links || (d.links||[]).map(l=>({...l}));
   return `<div class="drawer-h"><div style="flex:1;min-width:0"><div class="kicker">${isNew?"New deal":"Edit deal"}</div><h2 id="drTitle">${esc(d.codename||"Untitled deal")}</h2>${isNew?"":savedLine(d)}${isNew?"":lookupDealBox({...d,id:dr.id})}<div class="presence" id="drPresence" role="status"></div></div>${isNew?"":linkBtn("deal",dr.id)}<button class="btn ghost" data-act="close" aria-label="Close">Close</button></div>
   <form class="drawer-b" id="dealForm" novalidate>
+    ${isNew&&canEditNow()?pdWrapHTML():""}
     <div id="drAlert" role="alert"></div>
     <div><h3 class="sec">Basics</h3><div class="fgrid">
       <label class="f">Codename<input type="text" id="f_codename" required value="${esc(d.codename||"")}" placeholder="Project Harbor"></label>
@@ -3181,6 +3202,273 @@ function rerenderDrawer(){ if(S.drawer){ captureForm(); S.drawer.rendered=false;
 function captureForm(){ const dr=S.drawer; if(!dr) return; dr.vals={}; document.querySelectorAll("#drawerRoot [id^=f_],#drawerRoot [id^=b_],#drawerRoot [id^=n_]").forEach(e=>dr.vals[e.id]=e.value); dr.checked=[...document.querySelectorAll('#drawerRoot input[name=bk]:checked')].map(e=>e.value); dr.tmChecked=[...document.querySelectorAll('#drawerRoot input[name=tm]:checked')].map(e=>e.value); readLinks(); }
 function restoreForm(){ const dr=S.drawer; if(!dr||!dr.vals) return; for(const [k,v] of Object.entries(dr.vals)){ const e=document.getElementById(k); if(e) e.value=v; } if(dr.checked) document.querySelectorAll('#drawerRoot input[name=bk]').forEach(e=>e.checked=dr.checked.includes(e.value)); if(dr.tmChecked) document.querySelectorAll('#drawerRoot input[name=tm]').forEach(e=>e.checked=dr.tmChecked.includes(e.value)); }
 function readLinks(){ const dr=S.drawer; if(!dr||!dr.links) return; document.querySelectorAll("#linkRows [data-li]").forEach(e=>{ const i=+e.dataset.li; if(dr.links[i]) dr.links[i][e.dataset.lf]=e.value; }); }
+
+/* ---------- paste a deal: fill the new deal form from a pasted "Field / Entry" block ----------
+   Corp Dev, new deals only. The text is read here in the browser: it is never sent, stored or logged, the box is
+   built only while open and emptied once the form is filled, and closing the drawer drops it. Labels come from the
+   form itself (each field's label, FIELD_LABELS and the section headings), plus PD_ALT for common wording the form
+   doesn't use. Nothing is guessed: a choice that doesn't match waits for a click, and every entry that isn't placed
+   in a field is listed. Fields are filled as if typed (input and change events), so validation, saving, the change
+   history and the alert prompt behave as for a typed deal. Fields the reader has typed in are never overwritten. */
+const PD_ALT={codename:["Project","Project name","Code name"], target:["Company","Target company"], type:["Type","Transaction type"],
+  track:["Track"], sector:["Line","Line of business"], hq:["Headquarters","Location"], website:["Web site","Web","URL"],
+  keyStats:["Key figures","Key financials"], vision2030:["Vision 2030"], sellsideAdvisor:["Advisor","Sell-side bank"],
+  lead:["Lead","Owner"], teamIds:["Team"], ev:["EV","Enterprise value","Price"], gwp:["GWP","Gross written premium"],
+  equity:["Book value","BV","Shareholders' equity"], netIncome:["NI","Net earnings"], cor:["COR"],
+  outcomeDate:["Date closed","Date dropped"], deadReason:["Why dropped"], ceoSummary:["Summary","Executive summary"],
+  keyRisks:["Risks"], business:["Business description","Description"], opportunity:["Rationale","Strategic rationale"],
+  ndaDate:["NDA"], ioiDate:["IOI"], loiDate:["LOI"], bidDeadline:["Bid date","Bids due"],
+  links:["Other docs","Links"], profile:["Profile","Company profile"]};
+/* A suggestion is shown only when exactly one choice's wording matches, and applied only when the reader clicks it. */
+const PD_SUGGEST={
+  stage:[[/\bpre[- ]?nda\b|\bpreliminary\b|\bteaser\b|\binitial (look|review)\b/i,"Screening"],[/\bnda (signed|executed|in place)\b|\bunder nda\b/i,"NDA signed"],
+    [/\bletter of intent\b|\bioi\b|\bindicative (offer|bid)\b/i,"LOI"],[/\bdue diligence\b|\bdata room\b|\bconfirmatory\b/i,"Diligence"],
+    [/\bpaused\b|\bparked\b/i,"On hold"],[/\bpassed\b|\bdropped\b|\bdeclined\b/i,"Dead"]],
+  process:[[/\bbanker[- ]run\b|\bbank[- ]run\b|\bauction\b|\bcompetitive\b|\bsale process\b/i,"Bank-led auction"],[/\bbilateral\b|\bexclusive\b|\bone[- ]on[- ]one\b/i,"Bilateral"],
+    [/\boff[- ]market\b/i,"Proprietary"]],
+  origin:[[/\bbanker\b|\bteaser\b|\bsell[- ]side\b/i,"Banker-led"],[/\bapproached us\b|\breverse (enquiry|inquiry)\b/i,"Inbound"],
+    [/\bauction\b/i,"Auction"],[/\boff[- ]market\b|\bour own\b/i,"Proprietary"]],
+  type:[[/\bacquire\b|\bpurchase\b|\bbuy(out)?\b/i,"Acquisition"],[/\bminority\b/i,"Minority investment"],[/\bmga\b|\bprogram(me)?\b/i,"MGA / program"],
+    [/\breinsurance\b|\bcapacity\b|\bquota share\b|\bsidecar\b/i,"Reinsurance / capacity"],[/\bdivest/i,"Divestiture"],[/\bjoint venture\b|\bjv\b/i,"Partnership"]],
+  track:[[/\bbuy\b|\bacquisition\b|\bpurchase\b/i,"Acquire"],[/\bcapacity\b|\bprogram\b|\bpartnership\b/i,"Add"]],
+  priority:[[/\burgent\b|\btop priority\b/i,"High"]],
+  vision2030:[[/\bquick\b/i,"Quick hit"],[/\bcareful\b/i,"Careful consideration"]],
+  deadReason:[[/\bprice\b|\bvaluation\b|\btoo expensive\b/i,"Price / valuation"],[/\blost\b|\boutbid\b/i,"Lost to another buyer"],[/\bfit\b/i,"Strategic fit"],
+    [/\bdiligence\b/i,"Diligence findings"],[/\bwithdr[ae]w\b|\bpulled\b/i,"Seller withdrew"],[/\btiming\b|\bbandwidth\b/i,"Timing / capacity"]]};
+/* Entries that say there is no value: the field is left as it is and the entry is listed */
+const PD_NOVALUE=["leave blank","not in the materials","not signed","your call","n/d","n/a","tbc","tbd","none","-","–","—"];
+const PD_KEYSTATS=["ev","gwp","equity","netIncome","cor","stake","keyStats"];   // remarks that can go to Key stats
+const pdNorm = s => String(s||"").toLowerCase().replace(/\([^)]*\)|\[[^\]]*\]/g," ").replace(/&/g," and ").replace(/['’]/g,"")
+  .replace(/[^a-z0-9]+/g," ").replace(/\b(usd|usdm|m|mm|bn|pct|percent|ltm)\b/g," ").replace(/\s+/g," ").trim();
+function pdNoValue(e){ const x=String(e||"").trim().toLowerCase(); return PD_NOVALUE.some(w=>x===w || (w.length>1 && x.startsWith(w) && !/[a-z0-9]/.test(x.charAt(w.length)))); }
+const pdTrim = s => String(s||"").replace(/^[\s;,.:–—-]+|[\s;,.:–—-]+$/g,"").trim();
+/* The first number: (12.4) is negative; $, commas, M, bn, k, % and x are understood; amounts are in $M. */
+function pdNumber(e){
+  const s=String(e||""), m=s.match(/(\(\s*)?([-−])?\$?\s*(?<![A-Za-z0-9.,\/])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?![\d\/])\s*(bn|billion|b|mm|million|m|k|thousand|%|x)?(?![A-Za-z0-9])(\s*\))?/i);
+  if(!m) return null;
+  let n=+m[3].replace(/,/g,""); const unit=(m[4]||"").toLowerCase();
+  if(/^(bn|billion|b)$/.test(unit)) n*=1000; else if(/^(k|thousand)$/.test(unit)) n/=1000;
+  if((m[1]&&m[5])||m[2]) n=-n;
+  return {n:Math.round(n*1e6)/1e6, unit, dollar:m[0].includes("$"), rest:pdTrim(s.slice(0,m.index)+" "+s.slice(m.index+m[0].length))};
+}
+const PD_MON="(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
+/* A date at the start of the entry: 2027-01-15, 15 Jan 2027, Jan 15, 2027, 1/15/2027. Day and month are never guessed. */
+function pdDate(e){
+  const s=String(e||"").trim(), mon=x=>["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"].indexOf(x.slice(0,3).toLowerCase())+1;
+  let m, y, mo, d;
+  if((m=s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})(?!\d)/))){ y=+m[1]; mo=+m[2]; d=+m[3]; }
+  else if((m=s.match(new RegExp("^(\\d{1,2})(?:st|nd|rd|th)?[\\s-]+"+PD_MON+"\\.?,?[\\s-]+(\\d{4})(?!\\d)","i")))){ d=+m[1]; mo=mon(m[2]); y=+m[3]; }
+  else if((m=s.match(new RegExp("^"+PD_MON+"\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(\\d{4})(?!\\d)","i")))){ mo=mon(m[1]); d=+m[2]; y=+m[3]; }
+  else if((m=s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})(?!\d)/))){ const a=+m[1], b=+m[2]; y=+m[3];
+    if(a>12 && b>12) return {bad:true};
+    if(a>12){ d=a; mo=b; } else if(b>12){ mo=a; d=b; } else if(a===b){ d=mo=a; } else return {ambiguous:true}; }
+  else return null;
+  const dt=new Date(Date.UTC(y,mo-1,d));
+  if(!(mo>=1 && mo<=12) || dt.getUTCMonth()!==mo-1 || dt.getUTCDate()!==d) return {bad:true};
+  return {iso:`${y}-${String(mo).padStart(2,"0")}-${String(d).padStart(2,"0")}`, rest:pdTrim(s.slice(m[0].length))};
+}
+const pdRe = c => new RegExp("^\\s*"+c.split(/[^A-Za-z0-9]+/).filter(Boolean).map(t=>t.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("[^A-Za-z0-9]+")+"(?![A-Za-z0-9])","i");
+/* One line as a row: Field<TAB>Entry, | Field | Entry |, Field: Entry, or Field  Entry (two or more spaces). */
+function pdSplit(t, find){
+  if(t.includes("\t")){ const c=t.split("\t").map(x=>x.trim()); return {label:c[0], entry:c.slice(1).filter(Boolean).join(" "), field:find(c[0])}; }
+  if(t.startsWith("|")){ const c=t.replace(/^\|/,"").replace(/\|\s*$/,"").split("|").map(x=>x.trim()); return {label:c[0], entry:c.slice(1).filter(Boolean).join(" | "), field:find(c[0])}; }
+  const m1=t.match(/^([^:]{1,80}?)\s*:(?!\/\/)\s*(.*)$/), m2=t.match(/^(\S.*?)\s{2,}(\S.*)$/);
+  for(const m of [m1,m2]) if(m){ const f=find(m[1]); if(f) return {label:m[1].trim(), entry:m[2].trim(), field:f}; }
+  const m=m1||m2; return m ? {label:m[1].trim(), entry:m[2].trim(), field:null} : null;
+}
+/* The block as rows. Header rows, section headings and blank lines are skipped. A long-text field runs on over the
+   following lines until the next recognised label or heading; anything else is "not recognised", kept in full. */
+function pdParse(text, find, headings){
+  const rows=[], unknown=[]; let cur=null;
+  const isHeader=(a,b)=>/^(field|item|label)s?$/.test(pdNorm(a)) && /^(entry|entries|value|values|detail|details)$/.test(pdNorm(b));
+  for(const raw of String(text||"").replace(/^﻿/,"").replace(/\r\n?/g,"\n").split("\n")){
+    const t=raw.trim();
+    if(!t){ if(cur) cur.lines.push(""); continue; }
+    if(/^\|?[\s:|-]*-{2,}[\s:|-]*\|?$/.test(t)) continue;   // the line under a Markdown table's header
+    const sp=pdSplit(t, find);
+    if(sp && isHeader(sp.label, sp.entry)){ cur=null; continue; }
+    if(sp && sp.field){ const r={field:sp.field, label:sp.label, lines:[sp.entry], line:t}; rows.push(r); cur=sp.field.long ? r : null; continue; }
+    const bare=t.replace(/:$/,"");
+    if(!sp && (headings.has(pdNorm(bare)) || find(bare))){ cur=null; continue; }
+    if(cur){ cur.lines.push(t); continue; }
+    unknown.push(t);
+  }
+  for(const r of rows){ const ls=r.lines.join("\n").replace(/\n{3,}/g,"\n\n").trim(); r.entry = r.field.key==="nextStep" ? ls.replace(/\s*\n\s*/g," ") : ls; }
+  return {rows, unknown};
+}
+/* The form's own fields, in form order, with the names a pasted label can use */
+function pdFields(){
+  const form=document.getElementById("dealForm"), list=[], map=new Map();
+  const name=(f,ns)=>{ for(const n of ns){ const k=pdNorm(n); if(k && !map.has(k)) map.set(k,f); } };
+  if(!form) return {list, find:()=>null, headings:new Set()};
+  form.querySelectorAll(".f").forEach(w=>{
+    const el=w.querySelector("input[id^=f_],select[id^=f_],textarea[id^=f_]"); let key, kind;
+    if(el){ key=el.id.slice(2); kind = el.tagName==="SELECT"?"choice" : el.tagName==="TEXTAREA"?"long" : el.type==="number"?"number" : el.type==="date"?"date" : "text"; }
+    else if(w.querySelector("input[name=tm]")){ key="teamIds"; kind="team"; }
+    else return;
+    const c=w.cloneNode(true); c.querySelectorAll("em,input,select,textarea,datalist,.checks").forEach(x=>x.remove());
+    const em=[...w.querySelectorAll("em")].map(x=>x.textContent).join(" ");
+    list.push({key, kind, el, wrap:w, label:c.textContent.replace(/\s+/g," ").trim(), long:kind==="long"||key==="nextStep",
+      pct:/%/.test(em) && !/\$M/.test(em), max:el&&el.maxLength>0?el.maxLength:0, choices:kind==="choice"?[...el.options].map(o=>o.value).filter(Boolean):null});
+  });
+  const secOf=t=>[...form.querySelectorAll("h3.sec")].find(h=>h.textContent.startsWith(t));
+  const bk=secOf("Bankers on this deal"), ln=secOf("Profile and other docs");
+  if(bk) list.push({key:"bankerIds", kind:"bankers", wrap:bk.parentElement, label:"Bankers on this deal"});
+  if(ln){ list.push({key:"profile", kind:"links", ltype:"profile", wrap:ln.parentElement, label:"Profile"});
+    list.push({key:"links", kind:"links", ltype:"other", wrap:ln.parentElement, label:"Other docs"}); }
+  for(const f of list) name(f,[f.label]);
+  for(const f of list) name(f,[f.key==="links"?"Profile and other docs":labelOf("deal",f.key), ...(PD_ALT[f.key]||[])]);
+  return {list, find:l=>map.get(pdNorm(l))||null, headings:new Set([...form.querySelectorAll("h3.sec")].map(h=>pdNorm(h.textContent)))};
+}
+const pdTouchKey = f => f.kind==="links" ? "links" : f.key;
+/* One entry to a value for its field: {value} and/or remarks, or {need} for a choice that doesn't match */
+function pdConvert(f, entry){
+  const e=String(entry||"").trim(), out={remarks:[]}, remark=(text,why)=>out.remarks.push({text,why});
+  if(f.kind==="choice"){
+    const ch=[...f.choices].sort((a,b)=>b.length-a.length).find(c=>pdRe(c).test(e));
+    if(ch){ out.value=ch; const rest=pdTrim(e.replace(pdRe(ch),"")); if(/[A-Za-z0-9]/.test(rest)) out.rest=rest; return out; }
+    const sug=[...new Set((PD_SUGGEST[f.key]||[]).filter(([re])=>re.test(e)).map(([,c])=>c))].filter(c=>f.choices.includes(c));
+    out.need={wording:e, suggested:sug.length===1?sug[0]:""}; return out;
+  }
+  if(pdNoValue(e)){ remark(e,"none"); return out; }
+  if(f.kind==="number"){ const r=pdNumber(e);
+    if(!r){ remark(e,"nonum"); return out; }
+    if(f.pct ? (r.dollar || /^(bn|billion|b|mm|million|m|k|thousand|x)$/.test(r.unit)) : /^(%|x)$/.test(r.unit)){ remark(e,"unit"); return out; }
+    if((f.el.min!=="" && r.n<+f.el.min) || (f.el.max!=="" && r.n>+f.el.max)){ remark(e,"range"); return out; }
+    out.value=String(r.n); if(r.rest) remark(r.rest,"rest"); return out; }
+  if(f.kind==="date"){ const r=pdDate(e);
+    if(!r){ remark(e,"nodate"); return out; } if(r.ambiguous){ remark(e,"ambiguous"); return out; } if(r.bad){ remark(e,"baddate"); return out; }
+    out.value=r.iso; if(r.rest) remark(r.rest,"rest"); return out; }
+  if(f.key==="website"){ let w=cleanWebsite(e), rest="";
+    if(w.error){ const [first,...more]=e.split(/\s+/); const w2=cleanWebsite(first); if(!w2.error){ w=w2; rest=pdTrim(more.join(" ")); } }
+    if(w.error){ remark(e,"website"); return out; } out.value=w.url; if(rest) remark(rest,"rest"); return out; }
+  if(f.kind==="team" || f.kind==="bankers"){
+    const pool = f.kind==="team" ? teamMembers().map(m=>({id:m.id, names:[m.name,m.username]})) : S.bankers.map(b=>({id:b.id, names:[b.name]}));
+    const ids=[], miss=[];
+    for(const part of e.split(/\s*(?:[,;\/&]|\band\b)\s*/i).map(x=>x.trim()).filter(Boolean)){
+      const k=personKey(part), hit=pool.find(p=>p.names.some(n=>n && personKey(n)===k));
+      if(hit){ if(!ids.includes(hit.id)) ids.push(hit.id); } else miss.push(part); }
+    if(ids.length) out.value=ids; if(miss.length) remark(miss.join(", "), f.kind==="team"?"noteam":"nobanker"); return out; }
+  if(f.kind==="links"){ const urls=[], other=[];
+    for(const t of e.split(/[\s,;]+/).filter(Boolean)){ const u=/^https?:\/\//i.test(t) && safeUrl(t); if(u) urls.push(u); else other.push(t); }
+    if(urls.length) out.value=urls.map(u=>({label:f.ltype==="profile"?"Profile":"Other doc", url:u, type:f.ltype}));
+    if(other.length) remark(other.join(" "), urls.length?"rest":"nolink"); return out; }
+  let v=e;
+  if(f.key==="codename" || f.key==="lead"){ const m=v.match(/^(.*?\S)\s*(\([^()]*\))$/); if(m){ v=m[1].trim(); remark(m[2],"note"); } }
+  if(f.key==="lead"){ const m=teamMembers().find(x=>[x.name,x.username].some(n=>n && n.toLowerCase()===v.toLowerCase())); if(m) v=m.name; }
+  if(f.kind!=="long") v=v.replace(/\s+/g," ");
+  if(f.max && v.length>f.max){ remark(v.slice(f.max),"cut"); v=v.slice(0,f.max); }
+  out.value=v; return out;
+}
+function pdWhy(why, f, value){
+  const took = value==null ? "" : f.kind==="date" ? fmtDate(value) : Array.isArray(value) ? "" : String(value);
+  return ({none:"No value given, so the field was left as it was.", nonum:"No number in it, so the field was left empty.",
+    unit:`Not in this field's unit (${f.pct?"%":"$M"}), so the field was left empty.`, range:"Outside what the field allows, so it was left empty.",
+    rest:took?`The field took ${took}; this is the rest of the entry.`:"The rest of the entry.", nodate:"Not a date the form can read, so the field was left empty.",
+    ambiguous:"The day and month could be either way round, so the date was left empty. Enter it yourself.", baddate:"Not a real date, so the field was left empty.",
+    website:"Not a web address, so the field was left empty.", note:`Taken off the ${f.label.toLowerCase()}.`,
+    cut:`Over the field's ${f.max}-character limit; this part was left out.`, kept:"You'd already entered something here, so your entry was kept. The paste says:",
+    repeat:"Given again in the paste; the first one was used.", hidden:f.key==="deadReason"?"The form asks for this only when the stage is Dead, so it was left out.":"The form asks for this only when the stage is Closed or Dead, so it was left out.",
+    noteam:"No one on the team by that name.", nobanker:"No banker in the CRM by that name.", nolink:"Not a web address, so no link was added.",
+    stake:"The stake is given separately in the paste; this part wasn't used."})[why]||"";
+}
+function pdState(){ const dr=S.drawer; if(!dr) return null; if(!dr.pd) dr.pd={touched:new Set(), marked:new Map(), applied:false, report:null, links:[]}; return dr.pd; }
+const pdOk = () => !!S.drawer && S.drawer.kind==="deal" && !S.drawer.id && canEditNow();
+/* The reader typed in a field: it's theirs from now on (a later paste won't overwrite it) and loses its mark */
+function pdTouched(t){
+  const dr=S.drawer; if(!dr || dr.kind!=="deal" || dr.id || dr.pdApplying || !t || !t.closest || !t.closest("#dealForm")) return;
+  const k = t.id&&t.id.startsWith("f_") ? t.id.slice(2) : t.name==="tm" ? "teamIds" : t.name==="bk" ? "bankerIds" : (t.dataset&&t.dataset.li!=null) ? "links" : null;
+  if(!k) return; const P=pdState(); P.touched.add(k); const w=P.marked.get(k); if(w){ w.classList.remove("pdf"); P.marked.delete(k); }
+}
+function pdSet(f, v){
+  const dr=S.drawer, P=pdState();
+  if(f.kind==="team" || f.kind==="bankers"){ document.querySelectorAll(`#drawerRoot input[name=${f.kind==="team"?"tm":"bk"}]`).forEach(e=>{ e.checked=v.includes(e.value); }); return; }
+  if(f.kind==="links"){ readLinks();
+    for(const l of v){ const i=dr.links.findIndex(x=>!String(x.url||"").trim() && isProfile(x)===(l.type==="profile")); if(i>=0) dr.links[i]={...l}; else dr.links.push({...l}); P.links.push(l.url); }
+    const el=document.getElementById("linkRows"); if(el) el.innerHTML=linkRowsHTML(dr.links); return; }
+  f.el.value=v; f.el.dispatchEvent(new Event("input",{bubbles:true})); f.el.dispatchEvent(new Event("change",{bubbles:true}));
+}
+function pdWrapHTML(){
+  return `<div class="pdwrap" id="pdWrap">
+    <div class="pdbar"><button type="button" class="btn sm" data-act="pd-open" id="pdOpen" aria-controls="pdBox" aria-expanded="false">Paste a deal</button><span class="t2">Fill this form from a deal written up as Field / Entry rows.</span></div>
+    <div id="pdBox"></div>
+    <div id="pdReport">${pdReportHTML()}</div></div>`;
+}
+function pdOpen(){
+  if(!pdOk()) return; const box=document.getElementById("pdBox"); if(!box) return;
+  if(!document.getElementById("pd_text")) box.innerHTML=`<label class="f full">Paste the deal <em>(read here in your browser only: it isn't sent or saved, and the box empties once the form is filled)</em><textarea id="pd_text" rows="10" spellcheck="false" autocomplete="off" placeholder="Codename&#9;Project Example&#10;Target: Example Mutual&#10;Stage: Screening"></textarea></label>
+    <div class="pdacts"><button type="button" class="btn primary sm" data-act="pd-fill">Fill in the form</button><button type="button" class="btn sm" data-act="pd-cancel">Cancel</button></div><div id="pdAsk"></div>`;
+  document.getElementById("pdOpen")?.setAttribute("aria-expanded","true"); document.getElementById("pd_text").focus();
+}
+function pdClose(){ const box=document.getElementById("pdBox"); if(box) box.innerHTML=""; const b=document.getElementById("pdOpen"); if(b){ b.setAttribute("aria-expanded","false"); } }
+function pdFill(confirmed){
+  if(!pdOk()) return; const dr=S.drawer, P=pdState(), ta=document.getElementById("pd_text"), text=ta?ta.value:"";
+  if(!text.trim()){ toast("Paste the deal into the box first."); ta&&ta.focus(); return; }
+  if(P.applied && !confirmed){ const ask=document.getElementById("pdAsk"); if(!ask) return; const n=P.touched.size;
+    ask.innerHTML=`<div class="pdask" role="alert"><p><b>Replace what the last paste filled with this one?</b> ${n?`The ${n===1?"field":`${n} fields`} you've changed yourself stay${n===1?"s":""} as you left ${n===1?"it":"them"}, and so does anything this paste doesn't mention.`:"Anything this paste doesn't mention stays as it is."}</p>
+      <div class="pdacts"><button type="button" class="btn primary sm" data-act="pd-fill-yes">Replace</button><button type="button" class="btn sm" data-act="pd-fill-no">Cancel</button></div></div>`;
+    ask.querySelector("button").focus(); return; }
+  const F=pdFields(), {rows, unknown}=pdParse(text, F.find, F.headings);
+  pdClose();
+  const rep={filled:0, chosen:0, need:[], remarks:[], unknown};
+  const rem=(f,text,why,value,full)=>rep.remarks.push({key:f.key, label:f.label, text, why:pdWhy(why,f,value), full:full||text, ks:PD_KEYSTATS.includes(f.key)});
+  const byKey=new Map();
+  for(const r of rows){ if(byKey.has(r.field.key)){ if(r.entry) rem(r.field, r.entry, "repeat"); } else byKey.set(r.field.key, r); }
+  const vals=new Map(), stageNow=()=>vals.has("stage") ? vals.get("stage").value : val("f_stage");
+  const stakeF=F.list.find(x=>x.key==="stake");
+  for(const f of F.list){ const r=byKey.get(f.key); if(!r || !r.entry) continue;
+    if((["outcomeDate","outcomeNote"].includes(f.key) && !["Closed","Dead"].includes(stageNow())) || (f.key==="deadReason" && stageNow()!=="Dead")){ rem(f, r.entry, "hidden"); continue; }
+    const c=pdConvert(f, r.entry);
+    c.remarks.forEach(x=>rem(f, x.text, x.why, c.value, r.entry));
+    if(c.need){ rep.need.push({key:f.key, label:f.label, wording:c.need.wording, choices:f.choices, suggested:c.need.suggested}); continue; }
+    if(c.value===undefined) continue;
+    if(c.rest){   // a choice with more after it: "Acquisition, 100%" also gives the stake when the paste has no Stake row
+      const pm=f.key==="type" && stakeF && c.rest.match(/(\d+(?:\.\d+)?)\s*%/), left=pm ? pdTrim(c.rest.replace(pm[0],"")) : c.rest;
+      if(pm && +pm[1]<=100){
+        if(!byKey.has("stake")) vals.set("stake",{f:stakeF, value:String(+pm[1]), entry:r.entry});
+        else { const s=pdNumber(byKey.get("stake").entry); if(!s || s.n!==+pm[1]) rem(f, pm[0], "stake", null, r.entry); } }
+      else if(pm) rem(f, pm[0], "range", null, r.entry);
+      if(/[A-Za-z0-9]/.test(left)) rem(f, left, "rest", c.value, r.entry); }
+    vals.set(f.key, {f, value:c.value, entry:r.entry});
+  }
+  dr.pdApplying=true;
+  try{
+    if((vals.has("links")||vals.has("profile")) && !P.touched.has("links") && P.links.length){ readLinks(); dr.links=dr.links.filter(l=>!P.links.includes(l.url)); P.links=[]; }
+    for(const [, {f, value, entry}] of vals){ const tk=pdTouchKey(f);
+      if(P.touched.has(tk)){ rem(f, entry, "kept"); continue; }
+      pdSet(f, value); rep.filled++;
+      const w=f.wrap; if(w){ w.classList.add("pdf"); P.marked.set(tk, w); } }
+  } finally { dr.pdApplying=false; }
+  P.applied=true; P.report=rep; pdRenderReport();
+  const r=document.getElementById("pdReport"); if(r){ r.scrollIntoView({block:"nearest"}); r.querySelector("[tabindex]")?.focus({preventScroll:true}); }
+}
+function pdReportHTML(){
+  const r=S.drawer&&S.drawer.pd&&S.drawer.pd.report; if(!r) return "";
+  const sec=(id,title,items,body)=>items.length ? `<div class="pdsec" id="${id}"><h4>${title} (${items.length})</h4>${body}</div>` : "";
+  return `<div class="pdrep" role="status">
+    <div class="pdtop"><p tabindex="-1"><b>Filled ${r.filled} field${r.filled===1?"":"s"}.</b>${r.chosen?` You chose ${r.chosen} more.`:""} Fields filled from the paste are shaded until you edit them. Check the form, then click <b>Create deal</b>: nothing is saved until then.</p><button type="button" class="btn sm ghost" data-act="pd-dismiss">Dismiss</button></div>
+    ${sec("pdNeed","Needs your choice",r.need,r.need.map((n,i)=>`<div class="pditem"><div><b>${esc(n.label)}</b>: the paste says <span class="pdq">“${esc(n.wording)}”</span></div>
+      <div class="pdbtns">${n.choices.map(c=>`<button type="button" class="btn sm${c===n.suggested?" sug":""}" data-act="pd-pick" data-i="${i}" data-v="${esc(c)}">${esc(c)}${c===n.suggested?" (suggested)":""}</button>`).join("")}</div>
+      <div><a href="#" data-act="pd-goto" data-k="${esc(n.key)}">Go to ${esc(n.label)}</a> <span class="t2">(left at ${esc(val("f_"+n.key)||"Not set")} until you choose)</span></div></div>`).join(""))}
+    ${sec("pdRem","Remarks not placed",r.remarks,r.remarks.map((x,i)=>`<div class="pditem"><div><b>${esc(x.label)}</b> <span class="t2">${esc(x.why)}</span></div><div class="pdq">${esc(x.text)}</div>
+      ${x.ks?`<div class="pdbtns">${x.added?`<span class="t2">Added to Key stats</span>`:`<button type="button" class="btn sm" data-act="pd-ks" data-i="${i}">Add to Key stats</button>`}</div>`:""}</div>`).join(""))}
+    ${sec("pdUnk","Not recognised",r.unknown,`<p class="t2" style="margin:0">No field has these labels, so they were left out. Copy anything you need into the form.</p>`+r.unknown.map(u=>`<div class="pditem pdq">${esc(u)}</div>`).join(""))}
+  </div>`;
+}
+function pdRenderReport(){ const el=document.getElementById("pdReport"); if(el) el.innerHTML=pdReportHTML(); }
+function pdPick(i, v){
+  const P=pdState(), r=P&&P.report, n=r&&r.need[+i]; if(!pdOk() || !n || !n.choices.includes(v)) return;
+  const el=document.getElementById("f_"+n.key); if(!el) return;
+  el.value=v; el.dispatchEvent(new Event("input",{bubbles:true})); el.dispatchEvent(new Event("change",{bubbles:true}));   // the reader's own choice
+  r.need.splice(+i,1); r.chosen++; pdRenderReport();
+  (document.querySelector('#pdNeed button[data-act="pd-pick"]') || document.querySelector("#pdReport .pdtop p"))?.focus({preventScroll:true});
+}
+function pdAddKeyStats(i){
+  const P=pdState(), x=P&&P.report&&P.report.remarks[+i], el=document.getElementById("f_keyStats"); if(!pdOk() || !x || x.added || !el) return;
+  const add=`${x.label}: ${x.full}`.replace(/\s+/g," ").trim();
+  el.value=[el.value.trim(), add].filter(Boolean).join("; "); el.dispatchEvent(new Event("input",{bubbles:true})); el.dispatchEvent(new Event("change",{bubbles:true}));
+  x.added=true; pdRenderReport(); document.querySelector("#pdReport .pdtop p")?.focus({preventScroll:true});
+}
 
 /* ---------- writes ---------- */
 async function guard(fn, okMsg){
@@ -4385,8 +4673,17 @@ document.addEventListener("click", async e=>{
     case "im-preview": importPreview(); break;
     case "im-save": t.disabled=true; await importSave(); if(t.isConnected) t.disabled=false; break;
     case "add-link": readLinks(); S.drawer.links.push({label:"",url:"",type:"other"}); document.getElementById("linkRows").innerHTML=linkRowsHTML(S.drawer.links); break;
-    case "rm-link": readLinks(); S.drawer.links.splice(+t.dataset.i,1); document.getElementById("linkRows").innerHTML=linkRowsHTML(S.drawer.links); break;
+    case "rm-link": pdTouched(t.closest("#linkRows")?.querySelector("[data-li]")); readLinks(); S.drawer.links.splice(+t.dataset.i,1); document.getElementById("linkRows").innerHTML=linkRowsHTML(S.drawer.links); break;
     case "save-deal": t.disabled=true; await saveDeal(); t.disabled=false; break;
+    case "pd-open": pdOpen(); break;
+    case "pd-cancel": pdClose(); document.getElementById("pdOpen")?.focus(); break;
+    case "pd-fill": pdFill(false); break;
+    case "pd-fill-yes": pdFill(true); break;
+    case "pd-fill-no": { const ask=document.getElementById("pdAsk"); if(ask) ask.innerHTML=""; document.getElementById("pd_text")?.focus(); break; }
+    case "pd-pick": pdPick(t.dataset.i, t.dataset.v); break;
+    case "pd-ks": pdAddKeyStats(t.dataset.i); break;
+    case "pd-goto": { e.preventDefault(); const el=document.getElementById("f_"+t.dataset.k); if(el){ el.scrollIntoView({block:"center"}); el.focus({preventScroll:true}); } break; }
+    case "pd-dismiss": { const P=pdOk()&&pdState(); if(P){ P.report=null; pdRenderReport(); document.getElementById("pdOpen")?.focus(); } break; }
     case "del-deal": case "del-banker": S.drawer.confirmDelete=true; rerenderDrawer(); break;
     case "del-deal-no": S.drawer.confirmDelete=false; rerenderDrawer(); break;
     case "del-deal-yes": await deleteDeal(S.drawer.id); break;
@@ -4454,6 +4751,7 @@ document.addEventListener("submit", e=>{ e.preventDefault();
   if(e.target.id==="aiForm"){ const i=document.getElementById("aiInput"); const v=i.value; i.value=""; askAI(v); return; }
   if(e.target.id==="cpForm") cpSubmit(); });
 document.addEventListener("input", e=>{
+  pdTouched(e.target);
   if(e.target.dataset && e.target.dataset.vi){ S.valIn=S.valIn||{}; S.valIn[e.target.dataset.vi]=e.target.value.slice(0,60); const o=document.getElementById("valOut"); if(o) o.innerHTML=valOutHTML(); return; }
   if(["f_ev","f_equity","f_netIncome"].includes(e.target.id)){ const el=document.getElementById("f_multiples"); if(el) el.textContent=multiplesLine({ev:val("f_ev"),equity:val("f_equity"),netIncome:val("f_netIncome")}); pcRefresh(); }
   if(e.target.id==="b_email"){ const el=document.getElementById("mailTo"); const v=e.target.value.trim(); if(el) el.innerHTML = isEmail(v) ? `To: <a href="mailto:${esc(v)}">${esc(v)}</a>` : `<span class="t2">No email address yet. Add it under Contact above, then write here.</span>`; }
@@ -4461,6 +4759,7 @@ document.addEventListener("input", e=>{
   if(e.target.id==="bq"){ S.bq=e.target.value; const pos=e.target.selectionStart; render(); const n=document.getElementById("bq"); n.value=S.bq; n.focus(); n.setSelectionRange(pos,pos); }
 });
 document.addEventListener("change", e=>{
+  pdTouched(e.target);
   if(e.target.id==="im_file"){ importFile(e.target); return; }
   if(e.target.id==="vi_file"){ valInOpen(e.target); return; }
   if(e.target.id==="pc_mark"){ pcState().mark=e.target.value; pcRefresh(); return; }

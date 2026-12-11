@@ -1,0 +1,48 @@
+Field	Entry
+Codename	Lumen (banker name: Project Harbour)
+Target	Northwind Mutual Insurance Company (Northwind Holdings, Inc.)
+Deal type	Acquisition, 100%
+Add or acquire	Acquire
+Sector / line	Specialty casualty carrier with a programs platform
+Ownership	Example Capital Partners (since March 2025)
+HQ	Columbus, OH
+Website	northwind.example.test
+Key stats	2025 DPW $410.2M; NPW $301.5M; combined ratio 97.4%; A- (AM Best); about 300 employees
+Vision 2030 type	Your call; the thesis is scale in specialty casualty
+Sell-side advisor	Example Advisory LLC
+Stage	Preliminary analysis, pre-NDA
+Priority	Your call
+Origin	Banker teaser, sell-side process (December 2026)
+Deal lead	Corp Dev 1 (confirm)
+Economics
+Field	Entry
+Valuation ($M, 100%)	Leave blank; no price guidance yet. For reference, 1.0x equity is about 280
+Target GWP ($M)	410.2 (2025 statutory DPW; teaser shows 425 consolidated)
+Equity ($M, book value)	280 (GAAP, 9/30/26, per teaser)
+Net income ($M, LTM)	(12.4) (statutory, LTM)
+Combined ratio (%)	97.4 (statutory, LTM)
+Stake (%)	100
+Next step
+Next step: decide on signing the NDA to receive the information memorandum.
+Due date: not in the materials; the teaser gives no timetable.
+Summary for the CEO
+
+CEO summary: Lumen is a made-up specialty casualty carrier being sold as non-core. Two or three sentences.
+
+Key risks and open diligence items:
+
+Reserve adequacy for recent accident years
+Combined ratio trend; rate filings still negative
+Retention of key leaders
+
+Business: One or two sentences on the company, its products and key markets.
+
+Opportunity: One or two sentences on rationale or timing.
+
+Process and key dates
+Field	Entry
+Process	Banker-run sale of 100%; competitive
+NDA date	Not signed as far as the materials show
+IOI date	n/d
+LOI date	n/d
+Bid deadline	15 Jan 2027
