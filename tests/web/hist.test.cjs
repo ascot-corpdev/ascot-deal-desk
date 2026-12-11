@@ -1,4 +1,5 @@
-// Batch B: change history in drawers and "What changed" on the CEO view.
+// Batch B: change history in drawers, and the recent changes behind the board pack's "What changed" slide (the CEO
+// view no longer shows a "What changed" section; this checks it stays gone for both logins).
 const OUTDIR=require("path").join(__dirname,"../out"); require("fs").mkdirSync(OUTDIR,{recursive:true});
 const { chromium } = require("playwright"); const fs=require("fs");
 const WEB=require("path").join(__dirname,"../../web"); const MOCK=fs.readFileSync(__dirname+"/mock-supabase.js","utf8"); const BASE="http://localhost:8123/";
@@ -47,20 +48,27 @@ const seed=[
   ok("banker history", (await txt(p,"#histList")).includes("Title: MD → Managing Director"), await txt(p,"#histList"));
   await p.keyboard.press("Escape");
 
-  // CEO: what changed
+  // CEO view: no "What changed" section, for Corp Dev and the CEO login
   await p.goto(BASE+"#ceo"); await p.waitForTimeout(400);
-  const w=await txt(p,".mlist.chg");
+  const gone=async()=>!(await p.$(".mlist.chg")) && !(await p.$("#chgDays")) && !(await p.$(".chgbar")) && !(await p.$('button[data-act="ceo-fold"][data-k="changes"]')) && !((await txt(p,"main"))||"").includes("What changed") && !((await txt(p,"main"))||"").includes("0003_history.sql");
+  ok("CEO view (Corp Dev): no What changed section or period picker", await gone(), await txt(p,"main"));
+  await p.evaluate(()=>{ S.session.role="ceo"; render(); }); await p.waitForTimeout(100);
+  ok("CEO view (CEO login): no What changed section or period picker", await gone(), await txt(p,"main"));
+  await p.evaluate(()=>{ S.session.role="corpdev"; render(); });
+  ok("the CEO view didn't load the change list (only the board pack does)", await p.evaluate(()=>S.changes===null));
+  // the board pack's "What changed" list, from the same history
+  const items=async days=>p.evaluate(async d=>{ S.chgDays=d; S.changes=null; await loadChanges(); return changeItems().map(i=>plainText(i.html)).join(" | "); },days);
+  const w=await items(7);
   ok("what changed: stage move", w.includes("Alpha moved LOI → Diligence"), w);
   ok("what changed: new doc", w.includes("New doc on Alpha: IC memo"), w);
   ok("what changed: summary", w.includes("CEO summary updated for Alpha"), w);
   ok("what changed: new deal", w.includes("New deal: Zulu"), w);
   ok("what changed: deleted deal named", w.includes("Bravo deleted"), w);
   ok("what changed: old EV change outside 7 days hidden", !w.includes("EV $80M"), w);
-  await p.selectOption("#chgDays","30"); await p.waitForTimeout(300);
-  ok("30 days includes the older EV change", (await txt(p,".mlist.chg")).includes("Alpha EV $80M → $100M"), await txt(p,".mlist.chg"));
-  await p.click('.mlist.chg li.click >> nth=0'); await p.waitForTimeout(250);
-  ok("clicking an item opens the deal", await p.isVisible("#drawerRoot aside") && (await p.evaluate(()=>location.hash)).startsWith("#deal/"));
-  ok("read view has history too", (await txt(p,"#histList")).length>10);
+  const w30=await items(30); await p.evaluate(()=>{ S.chgDays=7; S.changes=null; });
+  ok("30 days includes the older EV change", w30.includes("Alpha EV $80M → $100M"), w30);
+  await p.evaluate(()=>goRecord("deal","dA","view")); await p.waitForTimeout(250);
+  ok("the CEO view's deal read view has history", await p.isVisible("#drawerRoot aside") && (await p.evaluate(()=>location.hash)).startsWith("#deal/") && (await txt(p,"#histList")).length>10);
   await p.screenshot({path:OUTDIR+"/hist-ceo-drawer.png"});
   await p.keyboard.press("Escape"); await p.waitForTimeout(150);
   await p.screenshot({path:OUTDIR+"/hist-ceo.png",fullPage:true});
@@ -72,8 +80,9 @@ const seed=[
   ok("drawer explains how to switch history on", (await txt(p,"#histList")).includes("History isn't switched on yet"));
   await p.keyboard.press("Escape");
   await p.goto(BASE+"#ceo"); await p.waitForTimeout(300);
-  const f=await txt(p,"section.cols:has(.chgbar)");
-  ok("CEO fallback lists recent records and explains", f.includes("New deal: Bravo") && f.includes("Alpha updated") && f.includes("Showing latest updates only"), f);
+  ok("no history table: the CEO view has no note about it", !(await txt(p,"main")).includes("0003_history.sql") && !(await txt(p,"main")).includes("What changed"));
+  const f=await p.evaluate(async()=>{ S.changes=null; await loadChanges(); return {err:S.changes.err, items:changeItems().map(i=>plainText(i.html)).join(" | ")}; });
+  ok("board pack fallback: recent records, marked as latest updates only", f.items.includes("New deal: Bravo") && f.items.includes("Alpha updated") && f.err==="missing", f);
   await p.close();
 
   ok("no page errors", errs.length===0, errs);

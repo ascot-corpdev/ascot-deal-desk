@@ -111,7 +111,7 @@ const SECRETS=["2,900","3,100","456","77.123","3,115","44.10","4060","4,060"];
   await p.fill("#vi_val","");
   ok("typing keeps focus in the box", (await p.evaluate(()=>document.activeElement.id))==="vi_val");
   // they stay in the tab
-  await p.goto(BASE+"#comps"); await p.waitForTimeout(200); await p.goto(BASE+"#valuation"); await p.waitForTimeout(200);
+  await p.goto(BASE+"#team"); await p.waitForTimeout(200); await p.goto(BASE+"#valuation"); await p.waitForTimeout(200);
   ok("figures survive switching tabs", (await p.inputValue("#vi_tbv"))==="2,900" && !!(await p.$("tr.ascot")));
   const leaks=await p.evaluate(secrets=>{ const all=JSON.stringify(window.__mock.store)+JSON.stringify(window.__mock.log)+JSON.stringify({...localStorage})+JSON.stringify({...sessionStorage}); return secrets.filter(s=>all.includes(s)); }, SECRETS);
   ok("Ascot figures not in the database, browser storage or the log", leaks.length===0, leaks);
@@ -161,7 +161,7 @@ const SECRETS=["2,900","3,100","456","77.123","3,115","44.10","4060","4,060"];
   await p.evaluate(()=>{ S.session.role="corpdev"; render(); });
   // phone
   await p.setViewportSize({width:390,height:844}); await p.waitForTimeout(150);
-  ok("phone: no sideways scroll; six tabs fit", (await p.evaluate(()=>document.documentElement.scrollWidth))<=390 && (await p.evaluate(()=>{ const n=document.querySelector("nav.tabs"); return n.scrollWidth<=n.clientWidth+1; })), await p.evaluate(()=>{ const n=document.querySelector("nav.tabs"); return [document.documentElement.scrollWidth,n.scrollWidth,n.clientWidth]; }));
+  ok("phone: no sideways scroll; tabs fit", (await p.evaluate(()=>document.documentElement.scrollWidth))<=390 && (await p.evaluate(()=>{ const n=document.querySelector("nav.tabs"); return n.scrollWidth<=n.clientWidth+1; })), await p.evaluate(()=>{ const n=document.querySelector("nav.tabs"); return [document.documentElement.scrollWidth,n.scrollWidth,n.clientWidth]; }));
   await p.screenshot({path:OUTDIR+"/valuation-phone.png",fullPage:true});
   await p.setViewportSize({width:1440,height:900});
   // sign out clears the figures
