@@ -7,6 +7,7 @@ M&A deal tracker and banker CRM for Corporate Development, styled on the Ascot P
 - **Add and Acquire:** each deal is either Acquire (buying all or part of a company; blue) or Add (business or capacity without buying a company: MGA / program, reinsurance / capacity, partnership; teal). It follows the deal type unless changed on the deal; the CEO view (with an All / Acquire / Add filter), Deals filters and board pack show the split.
 - **Deals and Banker CRM (Corp Dev):** add, edit and delete deals, bankers and notes; SharePoint links per deal; CSV export. The Banker CRM lists bankers linked to an active deal (Screening to Diligence) first, under **On active deals**, with everyone else under **Other bankers**; an **On active deals** filter shows only the first group.
 - **Team chat (production only, optional):** with step 9 set up, the Deals tab has a card for the team's Teams group chat. With only the chat ID set, it opens the chat in Teams. With a Microsoft sign-in app as well, it shows the latest messages, read only. Each person signs in with their own Microsoft account and sees the messages only if they're a member of the chat.
+- **SNL lookup links (optional):** with step 11 done, every login gets an **SNL lookup** link in the header, and each deal's drawer gets **Open in SNL lookup** (Statutory, Profile, and Combination for Corp Dev) to look the target company up on the team's SNL lookup site. Only the company's name goes, after the `#` in the address, so it stays in your browser; nothing about the deal is sent or saved there.
 - **Ask Copilot (every login):** with step 8 set up, opens a chat panel beside the tracker that asks Microsoft 365 Copilot through Microsoft's Copilot Chat API. You sign in with your Microsoft account, and each question carries a plain-text brief of the tracker (deals, bankers, latest notes; under 15,000 characters) as context. Without step 8, it copies that brief and opens Microsoft 365 Copilot in a new tab to paste it into. In a banker's email box, **Draft with Copilot** copies a drafting prompt the same way. Use your company's Microsoft 365 sign-in so Copilot's enterprise data protection applies.
 
 For Copilot (and other coding assistants): how the code works and the rules for changing it are in [`.github/copilot-instructions.md`](.github/copilot-instructions.md).
@@ -19,7 +20,7 @@ For Copilot (and other coding assistants): how the code works and the rules for 
 | `supabase/migrations/0001_deal_desk.sql` | Supabase Postgres | Tables, roles and row-level security: every login reads, only `corpdev` logins write, anonymous visitors get nothing. |
 | `supabase/migrations/0002_merge_stages.sql` | Supabase Postgres | Optional: rewrites stored IOI stages to LOI and Signed to Closed. The page already reads them that way. |
 | `supabase/migrations/0003_history.sql` | Supabase Postgres | Change history: a trigger records who changed which deal or banker field, from what, to what. Shown in each drawer and in "What changed" on the CEO view. Run once after 0001. |
-| `supabase/migrations/0004_settings.sql` | Supabase Postgres | Shared settings: the Comps peer list and the AGL financials link (link only). |
+| `supabase/migrations/0004_settings.sql` | Supabase Postgres | Shared settings: the Comps peer list, the AGL financials link (link only) and the SNL lookup address (section 11). |
 | `supabase/migrations/0005_ceo_questions.sql` | Supabase Postgres | CEO questions on deals: lets any login add a question to a deal in their own name. Corp Dev answers with notes. Run once after 0001. |
 | `supabase/functions/digest` | Supabase Edge Function | Optional weekly email digest (overdue, stalled, due this week, cold bankers, what changed), sent through Resend on a Supabase Cron schedule (`supabase/digest_schedule.sql`). |
 | `supabase/functions/comps` | Supabase Edge Function | Optional public comps from S&P Global via Kensho (kfinance) for the Comps tab, CEO view and board pack. Credentials stay in its secrets; each result is saved to `kensho_store` (section 7c). |
@@ -282,6 +283,10 @@ SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co SUPABASE_SECRET_KEY=sb_secret_
 ```
 
 It asks for the passphrase, shows how many rows of each table the file holds, and writes only after you type `restore`. Rows are upserted by id: records in the backup replace those with the same id, and anything added since is left alone (nothing is deleted). The change history stays in the file for reference but isn't written back, because it's the audit log. Restoring into a new project: create the logins first with `npm run logins`, then restore.
+
+### 11. SNL lookup links (optional)
+
+Needs the settings table (`supabase/migrations/0004_settings.sql`, step 1 of section 7). On the site, a Corp Dev login opens **Deals**, clicks **SNL lookup link**, pastes the lookup site's address (`https://` only) and saves. The address is kept in the settings table, not in `web/config.js` or GitHub, so only signed-in logins see it. The links use the deal's **Target** as the company name; a deal without one gets no links. To remove every link, clear the box and save. On a phone the header link is in the account menu (your initials).
 
 ## Running locally
 

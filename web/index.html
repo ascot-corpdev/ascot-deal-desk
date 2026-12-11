@@ -243,6 +243,15 @@ tr.firmrow td{vertical-align:top}
 tr.firmrow .firmdeals{font-size:13px}
 tr.inrow td:first-child{padding-left:24px}
 #teamsBtn{text-decoration:none}#teamsBtn .tb-s{display:none}
+/* SNL lookup links (settings row "links"): header button, account menu item on phones, a row in the deal drawer */
+#lookupBtn{text-decoration:none}
+.whomenu a.wm-lk{all:unset;cursor:pointer;padding:9px 14px;font-weight:bold;font-size:13px;display:none}
+.whomenu a.wm-lk:hover,.whomenu a.wm-lk:focus-visible{background:var(--tile)}
+.lkdeal{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-top:6px;font-size:12px}
+.lkdeal:empty{display:none}
+.lkdeal .lkh{font-weight:bold;color:var(--muted)}
+.lkdeal a{text-decoration:none}
+.lknote{margin:0;font-size:12px;color:var(--muted)}
 .btn[aria-pressed="true"]{background:var(--ink);color:#fff;border-color:var(--ink)}
 .seg{display:inline-flex}.seg .btn+.btn{margin-left:-1px}
 .bmode{margin-bottom:4px}
@@ -456,6 +465,7 @@ label.f em{font-weight:normal;font-style:normal;color:var(--muted)}
   .dot{width:34px;height:34px;font-size:13px}
   #copilotBtn,#teamsBtn{padding:7px 10px}
   #teamsBtn .tb-x{display:none}#teamsBtn .tb-s{display:inline}
+  #lookupBtn{display:none}.whomenu a.wm-lk{display:block}
   nav.tabs a{padding:10px 7px}
   nav.tabs .tag{display:none}
   main .wrap{padding-block:16px 22px;gap:18px}
@@ -500,13 +510,14 @@ label.f em{font-weight:normal;font-style:normal;color:var(--muted)}
       <h1>M&amp;A pipeline and banker coverage</h1>
     </div>
     <div class="who">
+      <a class="btn" id="lookupBtn" target="_blank" rel="noopener noreferrer" hidden title="Opens SNL lookup in a new tab">SNL lookup ↗</a>
       <a class="btn" id="teamsBtn" target="_blank" rel="noopener noreferrer" hidden title="Opens the Corp Dev group chat in Microsoft Teams" aria-label="Team chat (opens Microsoft Teams)"><span>Team<span class="tb-x"> chat</span><span class="tb-s">s</span></span> ↗</a>
       <button class="btn accent" id="copilotBtn" data-act="copilot" hidden title="Copies a summary of the tracker and opens Microsoft 365 Copilot">Ask Copilot</button>
       <span id="whoName"></span><button type="button" class="dot" id="whoDot" data-act="who-menu" aria-haspopup="menu" aria-expanded="false" aria-controls="whoMenu" hidden></button>
       <button class="btn sm ghost" id="pwBtn" data-act="change-pw" hidden>Change password</button>
       <button class="btn sm" id="signoutBtn" data-act="signout" hidden>Sign out</button>
       <div class="whomenu" id="whoMenu" role="menu" hidden><div class="wm-n" id="whoMenuName"></div>
-        <button role="menuitem" data-act="change-pw">Change password</button><button role="menuitem" data-act="signout">Sign out</button></div>
+        <button role="menuitem" data-act="change-pw">Change password</button><a role="menuitem" class="wm-lk" id="lookupMenu" data-act="menu-link" target="_blank" rel="noopener noreferrer" hidden>SNL lookup ↗</a><button role="menuitem" data-act="signout">Sign out</button></div>
     </div>
     <nav class="tabs" aria-label="Views" id="tabs" hidden>
       <a href="#ceo" data-view="ceo">CEO view<span class="tag">read only</span></a>
@@ -755,6 +766,7 @@ function render(){
   document.getElementById("whoMenuName").innerHTML = S.session ? `<b>${esc(S.session.name)}</b><span>${esc(S.session.username||"")} · ${esc(ROLES[S.session.role]||"")}</span>` : "";
   const dot=document.getElementById("whoDot"); if(S.session) dot.setAttribute("aria-label", `Account: ${S.session.name}`);
   if(!S.session) setMenu(false);
+  renderLookupBtn();
   if(!S.session){ const keep=keepInputs(["li_user","li_pw"]); v0.innerHTML = loginHTML(); keep(); renderDrawer(); renderAI(); renderCP(); return; }
   document.querySelectorAll("nav.tabs a").forEach(a => a.setAttribute("aria-current", a.dataset.view===S.view ? "page" : "false"));
   document.getElementById("tagDeals").textContent = canEditNow() ? "production" : "view only";
@@ -1019,6 +1031,7 @@ function renderDeals(){
   <section class="toolbar">
     <div class="grow"><input type="search" id="q" placeholder="Search deals and their notes" aria-label="Search deals and their notes"></div>
     ${S.downloads?`<button class="btn" data-act="export">Export CSV</button>`:""}
+    ${edit?`<button class="btn" data-act="lookup-settings" title="Set the SNL lookup site's address">SNL lookup link</button>`:""}
     ${edit?`<button class="btn primary" data-act="new-deal">New deal</button>`:""}
   </section>
   ${dealChipsHTML()}
@@ -1074,6 +1087,7 @@ async function loadSettings(){
   try{ const {data,error}=await S.sb.from("settings").select("id,doc");
     if(error){ S.settingsMissing=true; } else { S.settingsMissing=false; S.settings=Object.fromEntries((data||[]).map(r=>[r.id, r.doc||{}])); } }
   catch{ S.settingsMissing=true; }
+  renderLookupBtn(); refreshLookupDeal();
   if(["comps","ceo"].includes(S.view) && S.session) render();
 }
 function benchCfg(){
@@ -1293,6 +1307,71 @@ async function saveCompsSettings(){
   const {error}=await S.sb.from("settings").upsert({id:"benchmark", doc});
   if(error){ toast(/settings|PGRST205|42P01/i.test(String(error.code||"")+String(error.message||"")) ? "Run supabase/migrations/0004_settings.sql in Supabase first, then save again." : "Couldn't save: "+(error.message||"try again")); return; }
   toast("Saved"); S.comps=null; S.compsCache={}; S.compsForce=true; closeDrawer(); await loadSettings();
+}
+
+/* ---------- SNL lookup links ----------
+   The team's SNL lookup site (a separate site with its own database and logins). Only its address is kept, in the
+   settings table (row "links", doc {lookupUrl}; any login reads, Corp Dev writes), never in config.js. Links open
+   ADDRESS#statutory|profile|combination?find=<company name>: the name sits after the "#", which the browser never
+   sends to a server, and nothing else about the deal goes. Links are plain <a> tags with no data-act: clicking one
+   writes nothing and the page never calls the lookup site itself. Combination is Corp Dev only, as on that site. */
+const LOOKUP_VIEWS=[["statutory","Statutory"],["profile","Profile"],["combination","Combination"]];
+const LOOKUP_NOTE="Opens the company in SNL lookup. Only the company's name goes, in your browser; nothing about the deal is sent or saved there.";
+/* A plain https:// address, no credentials or spaces, at most 300 characters; any ?... or #... is dropped. */
+function cleanLookupUrl(raw){
+  const s=String(raw??"").trim();
+  if(!s) return {url:""};
+  if(s.length>300) return {error:"The SNL lookup address is too long. Use the site's own address (up to 300 characters)."};
+  if(/\s/.test(s)) return {error:"The SNL lookup address can't contain spaces."};
+  const u=safeUrl(s); if(!u || !u.startsWith("https://")) return {error:"The SNL lookup address must start with https://"};
+  const x=new URL(u);
+  if(x.username || x.password || /^https:\/\/[^/?#]*@/i.test(s)) return {error:"Leave any username or password out of the SNL lookup address."};
+  x.hash=""; x.search="";
+  const out=x.href.replace(/[?#]+$/,"");
+  return out.length>300 ? {error:"The SNL lookup address is too long. Use the site's own address (up to 300 characters)."} : {url:out};
+}
+function lookupBase(){
+  if(S.settingsMissing) return "";
+  const r=cleanLookupUrl(((S.settings||{}).links||{}).lookupUrl||""); return r.url||"";
+}
+const lookupName = d => String((d&&d.target)||"").trim();
+const lookupHref = (base, view, name) => base+"#"+view+"?find="+encodeURIComponent(name);
+function renderLookupBtn(){
+  const base=S.session ? lookupBase() : "";
+  for(const id of ["lookupBtn","lookupMenu"]){ const el=document.getElementById(id); if(!el) continue;
+    el.hidden=!base; if(base) el.href=base; else el.removeAttribute("href"); }
+}
+/* "Open in SNL lookup" on a deal: the target company's name only (never the codename). No name, no links. */
+function lookupDealHTML(d){
+  const base=lookupBase(), name=lookupName(d); if(!base || !name || !S.session) return "";
+  const views=LOOKUP_VIEWS.filter(([v])=>v!=="combination" || S.session.role==="corpdev");
+  return `<span class="lkh">Open in SNL lookup</span>${views.map(([v,l])=>`<a class="btn sm" href="${esc(lookupHref(base,v,name))}" target="_blank" rel="noopener noreferrer" data-lk="${v}" title="${esc(LOOKUP_NOTE)}">${l} ↗</a>`).join("")}`;
+}
+function lookupDealBox(d){ return `<div class="lkdeal" id="lkDeal" data-id="${esc(d.id)}">${lookupDealHTML(d)}</div>`; }
+/* Settings arrive after the drawer may already be open: fill its row in place (keeps anything typed in the editor). */
+function refreshLookupDeal(){
+  const el=document.getElementById("lkDeal"); if(!el) return;
+  const d=D().deals.find(x=>x.id===el.dataset.id); el.innerHTML=d?lookupDealHTML(d):"";
+}
+function lookupSettingsHTML(){
+  const cur=((S.settings||{}).links||{}).lookupUrl||"";
+  return `<div class="drawer-h"><div style="flex:1;min-width:0"><div class="kicker">Deals</div><h2 id="drTitle">SNL lookup link</h2></div><button class="btn ghost" data-act="close" aria-label="Close">Close</button></div>
+  <form class="drawer-b" id="lookupForm" novalidate>
+    <label class="f full">SNL lookup address <em>(the site's https:// address; leave empty to remove the links)</em><input type="url" id="lk_url" value="${esc(cur)}" placeholder="https://lookup.example.com/" maxlength="400" autocomplete="off" spellcheck="false"></label>
+    <p class="lknote">${esc(LOOKUP_NOTE)}</p>
+    <p class="t2" style="margin:0">With an address saved, every login gets an <b>SNL lookup</b> link in the header, and each deal with a target company gets <b>Open in SNL lookup</b> links (Statutory, Profile and, for Corp Dev, Combination).</p>
+    ${S.settingsMissing?`<p class="over" style="margin:0">Saving needs the settings table: run supabase/migrations/0004_settings.sql in Supabase first.</p>`:""}
+  </form>
+  <div class="drawer-f"><span class="sp"></span><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="lookup-save">Save</button></div>`;
+}
+async function saveLookupSettings(){
+  if(!canEditNow()) return;
+  const r=cleanLookupUrl(val("lk_url"));
+  if(r.error){ toast(r.error); return; }
+  const doc={...(((S.settings||{}).links)||{}), lookupUrl:r.url, updatedAt:Date.now(), updatedBy:S.meId||"", updatedByName:S.session?.name||""};
+  const {error}=await S.sb.from("settings").upsert({id:"links", doc});
+  if(error){ toast(/settings|PGRST205|42P01/i.test(String(error.code||"")+String(error.message||"")) ? "Run supabase/migrations/0004_settings.sql in Supabase first, then save again." : "Couldn't save: "+(error.message||"try again")); return; }
+  toast(r.url?"Saved":"SNL lookup links removed"); closeDrawer(); await loadSettings();
 }
 
 /* ---------- League table (Banker CRM) ----------
@@ -1601,6 +1680,7 @@ function renderDrawer(){
   else if(dr.kind==="deal") body=dealFormHTML(dr);
   else if(dr.kind==="import") body=importHTML();
   else if(dr.kind==="comps-settings") body=compsSettingsHTML();
+  else if(dr.kind==="lookup-settings") body=lookupSettingsHTML();
   else if(dr.kind==="copilot") body=copilotHTML(dr);
   else body=bankerFormHTML(dr);
   // The read-only deal drawer is rebuilt when data changes: keep the scroll position, anything half-typed
@@ -1718,7 +1798,7 @@ function viewDealHTML(id){
   const {deals,bankers,notes}=D(); const d=deals.find(x=>x.id===id); if(!d) return `<div class="drawer-h"><h2 id="drTitle">Deal not found</h2><button class="btn ghost" data-act="close">Close</button></div>`;
   const bk=(d.bankerIds||[]).map(i=>bankers.find(b=>b.id===i)).filter(Boolean);
   const ns=notes.filter(n=>n.dealId===id && !isQA(n)).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).slice(0,8);
-  return `<div class="drawer-h"><div style="flex:1;min-width:0"><div class="kicker">${esc([d.type||"Deal",d.sector].filter(Boolean).join(" · "))}</div><h2 id="drTitle">${esc(d.codename)}${d.target?`: ${esc(d.target)}`:""}</h2></div>${linkBtn("deal",d.id)}<button class="btn ghost" data-act="close" aria-label="Close">Close</button></div>
+  return `<div class="drawer-h"><div style="flex:1;min-width:0"><div class="kicker">${esc([d.type||"Deal",d.sector].filter(Boolean).join(" · "))}</div><h2 id="drTitle">${esc(d.codename)}${d.target?`: ${esc(d.target)}`:""}</h2>${lookupDealBox(d)}</div>${linkBtn("deal",d.id)}<button class="btn ghost" data-act="close" aria-label="Close">Close</button></div>
   <div class="drawer-b">
     <div class="stagerow">${trackPill(d)}${stagePill(d.stage)}${ageHTML(d).replace('class="t2 age"','class="t2"')}</div>
     <div class="tiles dealtiles">${[[money(d.ev),"Valuation"+(stakeNote(d)?` <em>(100%; ${esc(stakeNote(d))})</em>`:"")],[money(d.gwp),"GWP"],[money(d.equity),"Equity"],[money(d.netIncome),"Net income <em>(LTM)</em>"],
@@ -1761,7 +1841,7 @@ function sel(id,opts,val){ return `<select id="${id}">${opts.map(o=>`<option${o=
 function dealFormHTML(dr){
   const isNew=!dr.id; const d = isNew ? (dr.seed||{}) : (dr.orig||S.deals.find(x=>x.id===dr.id)||{});
   dr.links = dr.links || (d.links||[]).map(l=>({...l}));
-  return `<div class="drawer-h"><div style="flex:1;min-width:0"><div class="kicker">${isNew?"New deal":"Edit deal"}</div><h2 id="drTitle">${esc(d.codename||"Untitled deal")}</h2>${isNew?"":savedLine(d)}<div class="presence" id="drPresence" role="status"></div></div>${isNew?"":linkBtn("deal",dr.id)}<button class="btn ghost" data-act="close" aria-label="Close">Close</button></div>
+  return `<div class="drawer-h"><div style="flex:1;min-width:0"><div class="kicker">${isNew?"New deal":"Edit deal"}</div><h2 id="drTitle">${esc(d.codename||"Untitled deal")}</h2>${isNew?"":savedLine(d)}${isNew?"":lookupDealBox({...d,id:dr.id})}<div class="presence" id="drPresence" role="status"></div></div>${isNew?"":linkBtn("deal",dr.id)}<button class="btn ghost" data-act="close" aria-label="Close">Close</button></div>
   <form class="drawer-b" id="dealForm" novalidate>
     <div id="drAlert" role="alert"></div>
     <div><h3 class="sec">Basics</h3><div class="fgrid">
@@ -3040,6 +3120,8 @@ document.addEventListener("click", async e=>{
     case "cs-defaults": { const ta=document.getElementById("cs_peers"); if(ta) ta.value=DEFAULT_PEERS.join("\n"); break; }
     case "comps-settings": if(!canEditNow()) return; S.lastFocusEl=t; S.drawer={kind:"comps-settings"}; renderDrawer(); break;
     case "comps-save": t.disabled=true; await saveCompsSettings(); if(t.isConnected) t.disabled=false; break;
+    case "lookup-settings": if(!canEditNow()) return; S.lastFocusEl=t; S.drawer={kind:"lookup-settings"}; renderDrawer(); break;
+    case "lookup-save": t.disabled=true; await saveLookupSettings(); if(t.isConnected) t.disabled=false; break;
     case "csort": setSort("c",t.dataset.k); break;
     case "team-closed": S.teamClosed=!S.teamClosed; render(); document.querySelector('[data-act="team-closed"]')?.focus(); break;
     case "bmode": setBankerMode(t.dataset.v); render(); document.querySelector(`[data-act="bmode"][data-v="${bankerMode()}"]`)?.focus(); break;
@@ -3106,6 +3188,7 @@ document.addEventListener("keydown", e=>{
 document.addEventListener("submit", e=>{ e.preventDefault();
   if(e.target.id==="loginForm"){ doLogin(); return; }
   if(e.target.id==="pwForm"){ savePassword(); return; }
+  if(e.target.id==="lookupForm"){ saveLookupSettings(); return; }
   if(e.target.id==="aiForm"){ const i=document.getElementById("aiInput"); const v=i.value; i.value=""; askAI(v); return; }
   if(e.target.id==="cpForm") cpSubmit(); });
 document.addEventListener("input", e=>{
