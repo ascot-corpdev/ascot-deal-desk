@@ -40,10 +40,12 @@ For Copilot (and other coding assistants): how the code works and the rules for 
 | `supabase/migrations/0007_kensho_store.sql` | Supabase Postgres | The last Kensho results for the league table (and, with 0008, the Valuation tab), so pages open at once and Kensho is asked only on Refresh. Written by the functions, read by any login. See section 7c. |
 | `supabase/migrations/0006_keepalive.sql`, `.github/workflows/keepalive.yml` | Supabase, GitHub Actions | A daily call that keeps the free-tier project from pausing. Reads no data. See section 10. |
 | `web/auth.html` | GitHub Pages (static) | Return page for "Sign in with Microsoft" in the Ask Copilot panel. Hands the sign-in back to the tracker tab and closes. |
+| `worker/index.js`, `wrangler.toml` | Cloudflare Workers | Optional (section 4a): serves `web/` behind Cloudflare Access, the same sign-in as the SNL lookup site. Serves nothing without a valid Access sign-in for this site; writes `config.js` from its settings; passes the sign-in to `signin`. |
+| `supabase/functions/signin` | Supabase Edge Function | Optional (section 4a): checks the Cloudflare sign-in again, decides the role from two lists, links people to their existing logins, and returns a short Supabase session (no refresh token). Called only by the Worker. |
 | `.github/workflows/pages.yml` | GitHub Actions | Writes `web/config.js` from repository variables and publishes `web/` to Pages. |
-| `tests/`, `.github/workflows/tests.yml` | GitHub Actions | About 1,550 automated checks of the site and the functions, run on every pull request (`npm test` locally). See `tests/README.md`. |
+| `tests/`, `.github/workflows/tests.yml` | GitHub Actions | About 1,880 automated checks of the site and the functions, run on every pull request (`npm test` locally). See `tests/README.md`. |
 
-Passwords are checked by Supabase Auth on the server, and the database refuses reads and writes that a login's role does not allow, so the public URL shows nothing without a valid login.
+Passwords are checked by Supabase Auth on the server, and the database refuses reads and writes that a login's role does not allow, so the public URL shows nothing without a valid login. With Cloudflare sign-on (section 4a), Cloudflare Access signs people in instead, and the same row-level security applies.
 
 ## Setup (about 20 minutes)
 
@@ -119,6 +121,170 @@ Usernames become `username@deal-desk.local` behind the scenes; no email is ever 
 1. **Settings > Pages > Build and deployment > Source:** GitHub Actions. (Pages on a private repository needs a paid GitHub plan; on a free plan, make the repository public. The code holds no secrets.)
 2. **Settings > Secrets and variables > Actions > Variables:** add `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` (and `USERNAME_DOMAIN` if you changed it). Use the publishable key, never the secret key.
 3. Push to `main`, or run the "Deploy site to GitHub Pages" workflow. The site appears at `https://YOUR_GITHUB_USER.github.io/REPO_NAME/`.
+
+### 4a. Cloudflare sign-on (optional, recommended: one sign-in for the deal desk and the lookup site)
+
+The site is served by a Cloudflare Worker at `https://deal-desk.YOUR_SUBDOMAIN.workers.dev`, behind Cloudflare Access, in the **same Cloudflare team as the SNL lookup site**. Someone already signed in to one opens the other without signing in again. People sign in with a one-time code Cloudflare emails them, or with their Cloudflare account. Nobody needs a deal desk username or password on this route.
+
+How it works:
+
+- **Cloudflare decides who comes in.** This site has its own Access application and policy, listing only the CEO and Corp Dev. The Worker checks Cloudflare's signed sign-in on every request (signature, issuer, this application's audience, expiry) and serves nothing without it: not the page, not `config.js`, including when Access is switched off or a setting is missing. A sign-in for the lookup site doesn't open this one.
+- **The database is tied to the same sign-in.** A sign-in page in front of a static site protects nothing behind it, because the page talks straight to Supabase. So the page asks the Worker for a session, the Worker passes the Cloudflare sign-in to the `signin` function, and `signin` checks it again against Cloudflare's own keys before it gives out a Supabase token. Row-level security is unchanged: it still decides what each login can read and write, and the CEO login is still read only there.
+- **What else can still get a session, and when that stops.** Logins `signin` makes can only be reached through Cloudflare: Supabase holds them under an address no mailbox receives (`cf-` and a hash of the person's address, at the logins' domain), with a password nobody knows, so nobody can get a session for them from Supabase directly with a one-time code, a magic link or a password reset. The person's real address is kept only in data the service key alone can write. Until you retire passwords (step 9), the existing username-and-password logins still sign in on the GitHub Pages copy, as before, and so does anyone who knows one of those passwords. If `USERNAME_DOMAIN` is a real company domain whose mail server accepts any address (a catch-all), a `cf-` address there could receive mail: keep the default `deal-desk.local`, or a domain that doesn't.
+- **Two roles and nobody else.** `DEALDESK_CORPDEV_EMAILS` and `DEALDESK_CEO_EMAILS` decide the role at every sign-in, up and down. An address on both lists is refused with a message saying so, until one list is fixed. Someone Cloudflare lets in who is on neither list sees "You're signed in to Cloudflare, but you don't have a deal desk login. Ask Corp Dev." and nothing else, and a login that has signed in through Cloudflare with their address (their own, or a linked one, whatever `DEALDESK_LINKS` says now) loses its access at that moment (its profile is removed, so row-level security refuses it everything, and it is banned in Supabase). Put back on a list, the same login returns, with the same name. Addresses with characters outside plain ASCII are refused.
+- **People keep who they are.** Deals, notes, history and "last updated by" point at the existing logins (`corpdev1`, "Corp Dev 1"). `DEALDESK_LINKS` links a Cloudflare address to an existing username, so that person signs in AS that login: same id, same name, same past work. A link to a username that doesn't exist, or to a login whose role the lists contradict, is refused with a message that says which. One login is one person: a username linked from two addresses stops every linked sign-in until it's fixed, and the first address to sign in as a linked login is recorded, so a different address is refused later (`npm run logins -- unlink USERNAME` clears it, for example when someone's address changes). An address without a link gets a new login named from the address (`jane@yourco.example` becomes `jane`, "Jane"); it never takes over an existing login, even one whose sign-in address happens to match.
+- **The token lasts as long as the Supabase project's JWT expiry setting (Authentication settings; an hour by default) and cannot renew itself.** No refresh token ever leaves Supabase. The page comes back through Cloudflare for a new one before the old one ends, and when the tab wakes from sleep, without losing what's typed in an open form or the live updates. If Cloudflare's own sign-in has ended, the page says so and offers **Sign in again**, which opens Cloudflare's sign-in in a new tab and leaves the page as it is.
+
+**What protects what.** Cloudflare Access decides who can open the site at all, and the Worker and `signin` each check Cloudflare's sign-in themselves and fail closed. Supabase row-level security (`supabase/migrations/0001_deal_desk.sql` and later) decides what a signed-in login can read and write, whichever route they came in by. Neither replaces the other.
+
+The GitHub Pages copy keeps working with usernames and passwords, from the same files, until you retire them (the last step), so nothing breaks while you switch over. The page knows which route it's on from `config.js` (the Worker writes `signOn: "cloudflare"`), never from its address.
+
+**1. Deploy the Worker.** From the repository root. Until its settings exist it answers 403 to everyone ("Not set up yet").
+
+```bash
+npx wrangler login
+```
+
+```bash
+npx wrangler deploy
+```
+
+**2. Switch on Access for its address.** Cloudflare dashboard > Workers & Pages > deal-desk > Access > protect this Worker behind Access, for all traffic. This makes the site's own Access application. The dashboard's wording may differ slightly.
+
+**3. Set who may come in.** In Zero Trust, in the **same team** as the SNL lookup site:
+
+1. Integrations > Identity providers: check **Cloudflare** is listed with "Restrict to account members" on, and **One-time PIN** is added (the lookup site's set-up already did both).
+2. Access controls > Applications > the deal-desk application (step 2 made it; keep it separate from the lookup site's) > Edit: add an Allow policy that includes only the CEO's and Corp Dev's email addresses, and tick both login methods.
+3. Copy the **Application Audience (AUD) tag** from this application's additional settings. The team domain is the same as the lookup site's, `YOUR_TEAM.cloudflareaccess.com`.
+
+**4. Set the Worker's settings.** Each command asks for the value. None is a secret, but none is committed, because the repository is public. A deploy never removes them.
+
+```bash
+npx wrangler secret put TEAM_DOMAIN
+```
+
+```bash
+npx wrangler secret put POLICY_AUD
+```
+
+```bash
+npx wrangler secret put SUPABASE_URL
+```
+
+```bash
+npx wrangler secret put SUPABASE_PUBLISHABLE_KEY
+```
+
+`TEAM_DOMAIN` is `YOUR_TEAM.cloudflareaccess.com`; `POLICY_AUD` is this application's AUD tag from step 3 (not the lookup site's). Use the publishable key, never the secret key: a secret key set here by mistake is refused and never sent to a browser. If the site answers "Not set up yet", the page says which of `TEAM_DOMAIN` and `POLICY_AUD` is missing or in the wrong form; `npx wrangler secret list` shows which settings exist.
+
+The page's optional settings are the same as the GitHub repository variables, with the same names and values. Set those you use: `COPILOT_CLIENT_ID`, `COPILOT_TENANT_ID` (step 8), `TEAMS_CHAT_ID`, `TEAMS_CHAT_NAME`, `MS_CLIENT_ID`, `MS_TENANT_ID` (step 9), each with the same command, for example:
+
+```bash
+npx wrangler secret put COPILOT_CLIENT_ID
+```
+
+**5. Set the Supabase secrets.** Each list is comma-separated email addresses, the ones people sign in to Cloudflare with. `DEALDESK_LINKS` is optional: `address=username` pairs, one for each person who already has a login, so their past work stays theirs. List each address once.
+
+```bash
+supabase secrets set CF_ACCESS_TEAM_DOMAIN=YOUR_TEAM.cloudflareaccess.com
+```
+
+```bash
+supabase secrets set CF_ACCESS_AUD=...
+```
+
+```bash
+supabase secrets set DEALDESK_CORPDEV_EMAILS=...
+```
+
+```bash
+supabase secrets set DEALDESK_CEO_EMAILS=...
+```
+
+```bash
+supabase secrets set DEALDESK_LINKS=...
+```
+
+For example, `DEALDESK_LINKS` might be `ceo@yourco.example=ceo,first.person@yourco.example=corpdev1,second.person@yourco.example=corpdev2`. A linked login must already have the role the lists give that address; `npm run logins -- list` shows each login's role. Each username may appear once. Put each address on one list only.
+
+If you changed `USERNAME_DOMAIN` for the logins script (section 3), give the function the same value, so the logins it makes use the same domain:
+
+```bash
+supabase secrets set USERNAME_DOMAIN=...
+```
+
+**6. Deploy `signin`.** Authentication > Sign In / Providers > Email must stay on (the session is made through a sign-in link that is never sent). "Allow new users to sign up" stays off: the function creates new logins with the service key Supabase gives it.
+
+```bash
+supabase functions deploy signin --no-verify-jwt
+```
+
+`--no-verify-jwt` is safe: the caller has no Supabase login yet, and the function checks the Cloudflare sign-in itself.
+
+**7. Try it.** Open `https://deal-desk.YOUR_SUBDOMAIN.workers.dev` and sign in through Cloudflare. There's no password form; the account menu (your initials) shows your email address and "Corp Dev". If you're linked, your usual name shows and your past changes are yours. Ask the CEO to check they get the read-only CEO view. This first sign-in is the live check of everything above.
+
+**8. Update what points at the old address.** The site's address changes from the GitHub Pages one to `https://deal-desk.YOUR_SUBDOMAIN.workers.dev/`:
+
+- **The lookup site's link here.** In the lookup site's repository, set its `DEAL_DESK_URL` on its Worker (and its GitHub variable while its Pages copy is in use) to the new address:
+
+  ```bash
+  npx wrangler secret put DEAL_DESK_URL
+  ```
+
+- **Links in emails.** The weekly digest and alerts sent from the site link to `SITE_URL`. Point it at the new address:
+
+  ```bash
+  supabase secrets set SITE_URL=https://deal-desk.YOUR_SUBDOMAIN.workers.dev/
+  ```
+
+- **Function calls from the new address.** Only if you set `ALLOWED_ORIGIN` (it's optional): list both addresses while you switch over.
+
+  ```bash
+  supabase secrets set ALLOWED_ORIGIN=https://YOUR_GITHUB_USER.github.io,https://deal-desk.YOUR_SUBDOMAIN.workers.dev
+  ```
+
+- **Microsoft sign-in (steps 8 and 9).** The Copilot and Teams panels return from Microsoft to `auth.html` at the site's own address. Until the Microsoft app lists the new one, those panels say which address to add and offer **Copy and open Copilot** instead. In Entra admin center > App registrations > the deal desk's app > Authentication, add `https://deal-desk.YOUR_SUBDOMAIN.workers.dev/auth.html` as a **Single-page application** redirect URI (keep the GitHub Pages one while it's in use), then tell the page it's there (the command asks for the value; type `yes`):
+
+  ```bash
+  npx wrangler secret put MS_REDIRECT_ADDED
+  ```
+
+- **Bookmarks.** Tell the team the new address. Links into the tracker (`#deal/...`, `#deals` and so on) work the same on it.
+
+**9. Retire the passwords**, once everyone has signed in through Cloudflare. The first command only lists: the logins that have signed in through Cloudflare under their recorded address (their password sign-in will be removed) and those that haven't yet (left as they are). The second gives each of the first a new password nobody knows; their id, name, role and past work are unchanged.
+
+```bash
+npm run logins -- retire-passwords
+```
+
+```bash
+npm run logins -- retire-passwords --apply
+```
+
+Then run `delete from auth.sessions;` once in the SQL editor: it ends any password session still open, and pages on Cloudflare sign-on get a new session by themselves. Optionally switch GitHub Pages off (Settings > Pages) and remove the old address from `ALLOWED_ORIGIN` and the Microsoft app. Nothing here runs by itself.
+
+**Adding a person:** add their address to the Access policy and to `DEALDESK_CORPDEV_EMAILS` or `DEALDESK_CEO_EMAILS`. Their login is made at their first sign-in (or add a link first, if they should sign in as an existing login).
+
+**Removing a person** (required, in this order):
+
+1. Take their address off `DEALDESK_CORPDEV_EMAILS` / `DEALDESK_CEO_EMAILS` (and `DEALDESK_LINKS`) with `supabase secrets set`, and off the Access policy; then Zero Trust > Team & Resources > Users > select them > Revoke.
+2. Run `npm run logins -- remove THEIR_USERNAME` (`npm run logins -- list` shows it).
+
+The second step matters: `signin` takes a login's access away only when that person comes back through Cloudflare, and only from a login that has signed in through Cloudflare with their address (a link that was never used, or a login linked from several addresses, is left alone). Someone who never comes back, or whose login was never used that way, is not touched by it, and the token already in their browser (until the JWT expiry), a password still set on a linked login, or a Supabase session they already hold would keep the login's rights. Removing the login deletes it, which ends all of that at once; their past changes keep its id and show without a name.
+
+**Changing a linked person's address:** update `DEALDESK_LINKS`, then clear the address the login recorded at its first Cloudflare sign-in. The first command shows it; the second clears it:
+
+```bash
+npm run logins -- unlink THEIR_USERNAME
+```
+
+```bash
+npm run logins -- unlink THEIR_USERNAME --apply
+```
+
+**Deploying the site** on this route is `npx wrangler deploy` again after a `git pull`. A merge to `main` deploys only the GitHub Pages copy.
+
+**Cost.** Free at this size: Cloudflare's free Workers plan allows 100,000 requests a day, and Zero Trust is free for up to 50 users (shared with the lookup site).
 
 ### 5. Change history (recommended)
 
@@ -263,11 +429,11 @@ Before you start:
 
 Steps (Entra admin):
 
-1. **Entra admin center > App registrations > New registration.** Name it "Ascot deal desk", choose **Accounts in this organizational directory only**, and set the redirect URI platform to **Single-page application (SPA)** with `https://YOUR_GITHUB_USER.github.io/REPO_NAME/auth.html`. Add `http://localhost:8080/auth.html` too if you test locally.
+1. **Entra admin center > App registrations > New registration.** Name it "Ascot deal desk", choose **Accounts in this organizational directory only**, and set the redirect URI platform to **Single-page application (SPA)** with `https://YOUR_GITHUB_USER.github.io/REPO_NAME/auth.html`. Add `http://localhost:8080/auth.html` too if you test locally, and `https://deal-desk.YOUR_SUBDOMAIN.workers.dev/auth.html` with Cloudflare sign-on (section 4a, step 8).
 2. **API permissions > Add a permission > Microsoft Graph > Delegated:** `Sites.Read.All`, `Mail.Read`, `People.Read.All`, `OnlineMeetingTranscript.Read.All`, `Chat.Read`, `ChannelMessage.Read.All`, `ExternalItem.Read.All`. Then **Grant admin consent for Ascot**.
 3. Optional: **Enterprise applications > Ascot deal desk > Properties:** set **Assignment required** to Yes, then add the CEO and Corp Dev people under **Users and groups**.
 4. Copy the **Application (client) ID** and **Directory (tenant) ID** from the app's Overview. Neither is a secret, and the app needs no client secret.
-5. **GitHub > Settings > Secrets and variables > Actions > Variables:** add `COPILOT_CLIENT_ID` and `COPILOT_TENANT_ID`, then rerun the "Deploy site to GitHub Pages" workflow.
+5. **GitHub > Settings > Secrets and variables > Actions > Variables:** add `COPILOT_CLIENT_ID` and `COPILOT_TENANT_ID`, then rerun the "Deploy site to GitHub Pages" workflow. With Cloudflare sign-on, set the same two on the Worker too (`npx wrangler secret put COPILOT_CLIENT_ID`, section 4a, step 4).
 
 To test locally, put the same two IDs in `web/config.js` as `copilotClientId` and `copilotTenantId`. Remove both variables to switch back to copy-and-open.
 

@@ -1,6 +1,6 @@
 # Tests
 
-About 1,550 checks across the site and the Supabase functions. They run on every pull request (GitHub > Actions > **Tests**); a red check means something broke, and the run's **test-output** download has screenshots from the failing suite.
+About 1,880 checks across the site, the Supabase functions and the Cloudflare Worker. They run on every pull request (GitHub > Actions > **Tests**); a red check means something broke, and the run's **test-output** download has screenshots from the failing suite.
 
 ## Run them yourself
 
@@ -10,7 +10,7 @@ npx playwright install chromium
 npm test
 ```
 
-`npm test -- league qa` runs only the suites whose file names contain those words. The function suites (`functions/*.ts`) need [Deno](https://deno.com) and are skipped without it.
+`npm test -- league qa` runs only the suites whose file names contain those words. The function suites (`functions/*.ts`) need [Deno](https://deno.com) and are skipped without it (set `DENO_BIN` to its path if it isn't on your `PATH`).
 
 ## What's here
 
@@ -29,6 +29,10 @@ npm test
 | `web/pastedeal.test.cjs` | Paste a deal on the new deal form, with made-up blocks only (`fixtures/paste-deal.txt` is the example): tab, colon, Markdown and two-space rows; labels; every number form, "no value" wording, choice (matched, unmatched, suggested, clicked) and date form, the ambiguous date; long text and list lines; remarks and Key stats; unrecognised rows; hostile text; a second paste; nothing requested, stored or logged; Corp Dev only; example data; the save and the alert prompt; desktop and phone (screenshots `pastedeal-*.png`). |
 | `functions/valuation_test.ts` | The valuation function: book and tangible book, consensus estimates, exchange rates, P/TBV history, and its handling of Kensho and Frankfurter answers. |
 | `web/valuation.test.cjs` | The Valuation tab's exhibits, settings and slides, and that Ascot's figures never leave the browser tab. |
+| `worker/signon.test.mjs` | The Cloudflare Worker (`worker/index.js`) under Node, with Access keys made in the test: every way a request is refused (no token, expired, not yet valid, another application such as the lookup site, another team, wrong algorithm, bad signature, unknown key and the refetch after rotation, keys unreachable, settings missing), `/config.js` exactly (every key the Pages workflow writes plus the flag; secret keys refused), `/auth/session` passing on only the token and only for the site's own origin (a cross-site POST is refused), `config.js` under encoded spellings never served from the uploaded files, `/auth/signout`, `/auth/back`, and the security headers. |
+| `functions/signin_test.ts` | The `signin` function: the token checks again, the two role lists (Corp Dev, CEO, both refused, neither refused and its access removed, then restored), non-ASCII addresses, logins held under `cf-` addresses no mailbox receives (none at the token's address), never taking over an existing login, two first sign-ins at once, the role moving up and down, links to existing logins (same id and name; missing; wrong role; twice; one login from two addresses; a second address later), the profile row as the logins script writes it, the answer's shape, the log (no address or token), the rate limit, and the real Supabase calls against a stand-in. |
+| `web/signon.test.cjs` | Cloudflare sign-on on the page: no password form, the session and profile from `/auth/session`, the CEO read only, renewal before expiry and after sleep with an open edited drawer, Realtime re-authorised and rejoined, Cloudflare's sign-in ending (and Sign in again, with the Worker's own `/auth/back` page), no token in `localStorage` or `sessionStorage`, the refused message, sign out, the Microsoft panels at an unlisted address, desktop and phone; then the real supabase-js 2.117.2 against a stand-in for Supabase's HTTP and Realtime socket, under the Worker's Content-Security-Policy. Also checks the Pages route is unchanged. |
+| `scripts/signon_logins.test.mjs` | `npm run logins -- retire-passwords` and `unlink`, with and without `--apply`, against a stand-in for Supabase. |
 | `fixtures/` | Test data. **Every person, email and deal codename in it is made up**; firm names are real (the import tests check firm matching and logos). |
 | `out/` | Screenshots, board packs and calendar files from the last run. Not committed. |
 

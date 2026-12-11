@@ -35,6 +35,8 @@ jobs:
         with:
           deno-version: v2.5.x
 
+      # Every suite: the site (tests/web), the Supabase functions (tests/functions, under Deno), the Cloudflare
+      # Worker (tests/worker) and the scripts (tests/scripts). tests/run.mjs finds them by folder.
       - name: Run the tests
         run: npm test
 
