@@ -1,6 +1,8 @@
 // "New opportunity" alert email for a deal. Pure functions, no I/O, so they can be tested on their own.
 // The email is built only from the deal as saved (the function reads it from the database) and SITE_URL: never from
 // text the page sends. Every value is cleaned to one line and HTML-escaped; the only link is SITE_URL#deal/<id>.
+// web/index.html has a copy of buildAlert (ALERT_MAIL) so the alert works with no function deployed. Keep the two
+// identical: tests/functions/dealalert_test.ts runs both on the same deals and fails if they differ by one byte.
 
 export type Deal = Record<string, unknown>;
 export type Recipient = { name: string; email: string };
