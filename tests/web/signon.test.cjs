@@ -21,7 +21,8 @@ let pass=0, fail=0; const ok=(n,c,x)=>{ if(c) pass++; else { fail++; console.log
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 
 (async()=>{
-  const { contentSecurityPolicy } = await import("../../worker/index.js");
+  const { contentSecurityPolicy, backPage } = await import("../../worker/index.js");
+  const BACK=backPage(), BACK_HTML=await BACK.text(), BACK_CSP=BACK.headers.get("content-security-policy");   // the Worker's own /auth/back page
   const b=await chromium.launch(); const errs=[];
   /* One context per scenario. t.session(n) decides the nth answer of /auth/session (from 1): {status, body} |
      "abort" | "redirect"; by default a fresh token "tok-n" for an hour with t.profile. */
@@ -40,7 +41,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
         if(a==="redirect") return r.fulfill({status:302,headers:{location:"https://team.example.test/cdn-cgi/access/login/deal-desk.example.test"}});
         return J(a.status,a.body); }
       if(u===BASE+"auth/signout"){ t.signouts++; return r.fulfill({contentType:"text/html",body:"<!doctype html><title>Signed out</title><p>Signed out of Cloudflare</p>"}); }
-      if(u===BASE+"auth/back"){ t.backs++; return r.fulfill({contentType:"text/html",body:'<!doctype html><title>Signed in again</title><p>You\'re signed in again</p><script>try{var c=new BroadcastChannel("dealdesk-signon");c.postMessage("signed-in");c.close();}catch(e){}</script>'}); }
+      if(u===BASE+"auth/back"){ t.backs++; return r.fulfill({contentType:"text/html",headers:{"content-security-policy":BACK_CSP},body:BACK_HTML}); }
       if(u.startsWith(FNS)){ const fn=u.slice(FNS.length), body=JSON.parse(req.postData()||"{}"), auth=req.headers()["authorization"]; t.calls.push({fn, body, auth, apikey:req.headers()["apikey"]});
         if(t.fnAuth401.has(auth)) return J(401,{error:"sign_in",message:"Sign in again."});
         if(fn==="deal-alert") return J(200,{setup:{ready:false, missing:[]}});
@@ -98,6 +99,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
   await p.evaluate(async()=>{ await callKensho("league",{tickers:[]}); await alertCall({action:"preview", dealId:"d1"}); });
   ok("function calls (league, deal-alert) carry the minted token and the publishable key", ["league","deal-alert"].every(f=>t.calls.some(c=>c.fn===f && c.auth==="Bearer tok-1" && c.apikey==="sb_publishable_made_up")), t.calls);
   ok("the page never touches supabase-js's own sign-in (which throws with a supplied token)", !errs.some(e=>/accessToken option/.test(e)), errs);
+  ok("the token is never kept in localStorage or sessionStorage", await p.evaluate(()=>{ const all=[localStorage, sessionStorage].flatMap(st=>Array.from({length:st.length},(_, i)=>st.key(i)+"="+st.getItem(st.key(i)))).join("\n"); return !all.includes("tok-") && !/sb-.*-auth-token/.test(all); }));
   await p.screenshot({path:OUTDIR+"/signon-signedin-1440.png"});
   await p.setViewportSize({width:390,height:844}); await p.waitForTimeout(150);
   ok("phone: signed in, no sideways scroll", await t.noScroll());
@@ -171,9 +173,9 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
   const popup=t.ctx.waitForEvent("page");
   await p.click('#cfLapse [data-act="cf-signin"]');
   const pop=await popup; await pop.waitForLoadState().catch(()=>{}); await wait(700);
-  ok("Sign in again opens Cloudflare's sign-in in a new tab (/auth/back), leaving this one as it is", (await p.evaluate(()=>__opened.map(x=>x[0])))[0]==="/auth/back" && t.backs===1 && pop.url()===BASE+"auth/back");
+  ok("Sign in again opens Cloudflare's sign-in in a new tab (the Worker's own /auth/back page), leaving this one as it is", (await p.evaluate(()=>__opened.map(x=>x[0])))[0]==="/auth/back" && t.backs===1 && BACK_HTML.includes("You're signed in again"));
   ok("when that tab says it's done, this one renews by itself: the notice goes, the typed text stays", !(await p.isVisible("#cfLapse")) && t.sessions.length===3 && (await p.inputValue("#f_keyRisks"))==="Reserve adequacy on the 2021 year", {s:t.sessions.length});
-  await pop.close();
+  await pop.close().catch(()=>{});
   await p.click('.drawer-f button[data-act="save-deal"]'); await wait(300);
   ok("... and the edit saves with the new token", (await t.mock("doc","deals","d1")).keyRisks==="Reserve adequacy on the 2021 year" && (await p.evaluate(()=>__mock.tokens)).filter(x=>x.op==="update").every(x=>x.token==="tok-3"));
   // Try again works too (signed in elsewhere)
@@ -283,6 +285,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
   t=await open({real:true, csp:true}); p=t.p; await wait(800);
   ok("real supabase-js: signed in", await signedIn(t), await t.txt("main"));
   ok("real supabase-js: table reads send the minted token and the publishable key", t.rest.length>0 && t.rest.every(r=>r.auth==="Bearer tok-1" && r.apikey==="sb_publishable_made_up") && ["deals","bankers","notes","profiles"].every(x=>t.rest.some(r=>r.table===x)), t.rest.map(r=>[r.table,r.auth]));
+  ok("real supabase-js: the token is never kept in localStorage or sessionStorage", await p.evaluate(()=>{ const all=[localStorage, sessionStorage].flatMap(st=>Array.from({length:st.length},(_, i)=>st.key(i)+"="+st.getItem(st.key(i)))).join("\n"); return !all.includes("tok-"); }));
   ok("real supabase-js: its own sign-in is off (a supplied token)", await p.evaluate(()=>{ try{ S.sb.auth.getSession(); return false; }catch(e){ return /accessToken option/.test(e.message); } }));
   const joins=()=>t.wsIn.filter(m=>m.event==="phx_join");
   ok("real supabase-js: Realtime joins both channels with the minted token", ["realtime:deal-desk","realtime:deal-desk-presence"].every(tp=>joins().some(m=>m.topic===tp && m.payload.access_token==="tok-1")), joins().map(m=>[m.topic, m.payload.access_token]));
@@ -309,6 +312,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
   const read=await p.evaluate(async()=>{ const {data, error}=await S.sb.from("deals").select("id").limit(1); return {n:(data||[]).length, error:error&&error.message}; });
   const tried=t.rest.slice(n3);
   ok("real supabase-js: a 401 on a table read renews the token once and reads again", read.error===null && tried.length===2 && tried[0].auth==="Bearer tok-2" && tried[1].auth==="Bearer tok-3" && t.sessions.length===s0+1, {read, tried});
+  ok("real supabase-js: after three renewals, still no token in localStorage or sessionStorage", await p.evaluate(()=>{ const all=[localStorage, sessionStorage].flatMap(st=>Array.from({length:st.length},(_, i)=>st.key(i)+"="+st.getItem(st.key(i)))).join("\n"); return !all.includes("tok-"); }));
   await p.click('button[data-act="edit-deal"][data-id="d1"]'); await p.waitForSelector("#dealForm"); await p.click('[data-act="close"]').catch(()=>{});
   await p.click("#copilotBtn").catch(()=>{}); await wait(200);
   ok("under the Worker's Content-Security-Policy: no violation (scripts, Supabase, its socket, functions, /auth/session)", JSON.stringify(await p.evaluate(()=>window.__csp||[]))==="[]", await p.evaluate(()=>window.__csp));

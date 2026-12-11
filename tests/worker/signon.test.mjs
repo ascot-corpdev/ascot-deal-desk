@@ -55,8 +55,10 @@ const ASSETS = { async fetch(req) { assetCalls.push(new URL(req.url).pathname); 
 const PAGE_VARS = { USERNAME_DOMAIN: "logins.example.test", COPILOT_CLIENT_ID: "00000000-0000-4000-8000-00000000000a", COPILOT_TENANT_ID: "00000000-0000-4000-8000-00000000000b", TEAMS_CHAT_ID: "19:made-up@thread.v2", TEAMS_CHAT_NAME: "Made-up chat", MS_CLIENT_ID: "00000000-0000-4000-8000-00000000000c", MS_TENANT_ID: "00000000-0000-4000-8000-00000000000d" };
 const ENV = { TEAM_DOMAIN: TEAM, POLICY_AUD: AUD, SUPABASE_URL: SB, SUPABASE_PUBLISHABLE_KEY: "sb_publishable_made_up", ...PAGE_VARS, ASSETS };
 let worker = createWorker({ fetch: fakeFetch, now: () => clock.now });
-const go = async (path, { method = "GET", tok, headers = {}, env = ENV, body } = {}) => {
+// The page's own POST to /auth/session carries its origin, as browsers send it; noOrigin leaves it off.
+const go = async (path, { method = "GET", tok, headers = {}, env = ENV, body, noOrigin = false } = {}) => {
   const h = { ...headers }; if (tok !== undefined) h["Cf-Access-Jwt-Assertion"] = tok;
+  if (path === "/auth/session" && !noOrigin && !("Origin" in h)) h.Origin = "https://deal-desk.example.test";
   const res = await worker.fetch(new Request("https://deal-desk.example.test" + path, { method, headers: h, body }), env);
   const text = await res.text();
   let json = null; try { json = JSON.parse(text); } catch { /* not JSON */ }
@@ -222,6 +224,36 @@ const noSb = await go("/auth/session", { method: "POST", tok: good, env: { ...EN
 ok("/auth/session: without the Supabase settings, 'not set up yet' and no call", noSb.status === 503 && noSb.json?.error === "not_configured" && /Cloudflare let you in, but the site isn't set up yet/.test(noSb.json.message) && !calls.some((c) => c.url.includes("/functions/")));
 const secretKey = await go("/auth/session", { method: "POST", tok: good, env: { ...ENV, SUPABASE_PUBLISHABLE_KEY: "sb_secret_made_up" } });
 ok("/auth/session: a secret key set by mistake is never sent anywhere", secretKey.status === 503 && !calls.some((c) => JSON.stringify(c.headers).includes("sb_secret")));
+
+// ---- /auth/session only for the site's own page
+{
+  calls.length = 0;
+  for (const [label, headers] of [["a cross-site POST (another site's page)", { Origin: "https://evil.example.test" }], ["a POST from the lookup site's address", { Origin: "https://snl-lookup.example.test" }], ["a POST with Origin null", { Origin: "null" }], ["a POST from http:// on the same host", { Origin: "http://deal-desk.example.test" }]]) {
+    const r = await go("/auth/session", { method: "POST", tok: good, headers });
+    ok(`/auth/session: ${label} is refused, 403, and signin is never called`, r.status === 403 && r.json?.error === "origin" && !calls.some((c) => c.url.includes("/functions/")), r.json);
+  }
+  const none = await go("/auth/session", { method: "POST", tok: good, noOrigin: true, headers: { "Sec-Fetch-Site": "same-origin" } });
+  ok("/auth/session: a POST with no Origin is refused too (browsers always send it on POST), whatever Sec-Fetch-Site says", none.status === 403 && none.json?.error === "origin" && !calls.some((c) => c.url.includes("/functions/")));
+  const same = await go("/auth/session", { method: "POST", tok: good });
+  ok("/auth/session: the page's own POST (same origin) gets its session", same.status === 200 && calls.filter((c) => c.url.includes("/functions/")).length === 1);
+}
+
+// ---- config.js can't be reached as an uploaded file under another spelling
+{
+  assetCalls.length = 0;
+  const ignore = readFileSync(join(here, "../../web/.assetsignore"), "utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+  ok("web/.assetsignore keeps config.js out of the Worker's uploaded files", ignore.includes("config.js"));
+  for (const p of ["/%63onfig.js", "/config%2Ejs", "/CONFIG.JS", "/%43onfig.JS"]) {
+    const r = await go(p, { tok: good });
+    ok(`${p}: the Worker's own config.js, never an uploaded file`, r.status === 200 && JSON.stringify(run(r.text)) === JSON.stringify(want) && assetCalls.length === 0, { status: r.status, text: r.text.slice(0, 80) });
+  }
+  for (const p of ["/x/config.js", "/%2fconfig.js", "/web/config.js", "/config.js%00"]) {
+    const r = await go(p, { tok: good });
+    ok(`${p}: refused, never an uploaded file`, r.status >= 400 && assetCalls.length === 0 && !r.text.includes("DEALDESK_CONFIG"), { status: r.status, text: r.text.slice(0, 80) });
+  }
+  const bad = await go("/%E0%A4%A.html", { tok: good });
+  ok("a path that doesn't decode is refused", bad.status === 400 && assetCalls.length === 0);
+}
 
 // ---- sign out
 const out = await go("/auth/signout", { tok: good });

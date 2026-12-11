@@ -141,7 +141,7 @@ function page(status, title, body) {
 /* "Sign in again" lands here after Access's sign-in: tell the deal desk tabs (same origin, BroadcastChannel) and close.
    Static text and a fixed script, nothing from the request. */
 const BACK_SCRIPT = `try{var c=new BroadcastChannel("dealdesk-signon");c.postMessage("signed-in");c.close();}catch(e){}setTimeout(function(){window.close();},400);`;
-function backPage() {
+export function backPage() {
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Signed in again</title>`
     + `<style>body{font:16px/1.5 Arial,Helvetica,sans-serif;margin:0;padding:48px 16px;color:#1d2433;background:#fff}main{max-width:560px;margin:0 auto}h1{font-size:22px}</style></head>`
     + `<body><main><h1>You're signed in again</h1><p>Go back to the deal desk tab: it carries on by itself. You can close this tab.</p></main><script>${BACK_SCRIPT}</script></body></html>`;
@@ -226,19 +226,29 @@ export function createWorker({ fetch: fetchFn, now = () => Date.now() } = {}) {
     async fetch(req, env) {
       env = env || {};
       const team = teamHost(env.TEAM_DOMAIN), want = auds(env.POLICY_AUD);
-      const url = new URL(req.url), path = url.pathname, isApi = path.startsWith("/auth/");
+      const url = new URL(req.url);
+      // Routes are matched on the decoded path, so an encoded name (/%63onfig.js) can't reach a file the Worker answers
+      // itself; a path that doesn't decode is refused.
+      let path;
+      try { path = decodeURIComponent(url.pathname); } catch { return json(400, { error: "bad_path", message: "Not found." }); }
+      if (/[\u0000-\u001f\u007f\\]/.test(path)) return json(400, { error: "bad_path", message: "Not found." });
+      const isApi = path.startsWith("/auth/");
       if (!team || !want.length) { const why = `${TEXT.notSetUp} ${settingsProblem(env)}`.trim(); return isApi ? json(403, { error: "not_configured", message: why }) : page(403, "Not set up yet", why); }
       const token = req.headers.get("Cf-Access-Jwt-Assertion");
       const verdict = await check(token, team, want);
       if (verdict === "keys") return isApi ? json(503, { error: "unavailable", message: TEXT.keys }) : page(503, "Sign-in check unavailable", TEXT.keys);
       if (verdict !== "ok") return isApi ? json(403, { error: "signin", message: TEXT.signIn }) : page(403, "Sign in through Cloudflare", TEXT.signIn);
 
-      if (path === "/config.js") {
+      if (/config\.js$/i.test(path) && !/^\/config\.js$/i.test(path)) return json(404, { error: "not_found", message: "Not found." });
+      if (/^\/config\.js$/i.test(path)) {
         if (req.method !== "GET" && req.method !== "HEAD") return json(405, { error: "method", message: "Use GET." });
         return new Response(req.method === "HEAD" ? null : configScript(env), { headers: { "Content-Type": "application/javascript; charset=utf-8", "Cache-Control": NO_STORE, ...SECURITY } });
       }
       if (path === "/auth/session") {
         if (req.method !== "POST") return json(405, { error: "method", message: "Use POST." });
+        // Only the site's own page may ask: browsers send Origin with every POST, and a page on another site can't
+        // set it. Without it, or with any other origin, nothing goes to the function.
+        if (req.headers.get("Origin") !== url.origin) return json(403, { error: "origin", message: "Sessions are only given to the deal desk's own page." });
         return session(token, env);
       }
       if (path === "/auth/back") return req.method === "GET" ? backPage() : json(405, { error: "method", message: "Use GET." });

@@ -4,7 +4,7 @@
 // decided, and what it returns.
 //
 // Secrets (supabase secrets set ...): CF_ACCESS_TEAM_DOMAIN, CF_ACCESS_AUD, DEALDESK_CORPDEV_EMAILS,
-// DEALDESK_CEO_EMAILS, and optionally DEALDESK_LINKS. SUPABASE_URL and the service key are given by Supabase.
+// DEALDESK_CEO_EMAILS, and optionally DEALDESK_LINKS and USERNAME_DOMAIN (only if you changed it for the logins script). SUPABASE_URL and the service key are given by Supabase.
 // Needs Authentication > Sign In / Providers > Email switched on (the session is minted through an email sign-in link
 // that is never sent). "Allow new users to sign up" stays off: users are created with the service key.
 // Deploy: supabase functions deploy signin --no-verify-jwt
@@ -12,17 +12,18 @@
 //
 // POST /functions/v1/signin  header Cf-Access-Jwt-Assertion: <token>   body {"action":"session"} or {}
 //   -> 200 {accessToken, expiresAt, expiresIn, profile: {id, email, username, displayName, role}}
-//   -> 503 not_configured | 401 signin | 403 no_email | 403 no_login | 403 link_missing | 403 link_role |
-//      403 link_twice | 429 busy | 503 unavailable | 500 server, each {error, message}
+//   -> 503 not_configured | 401 signin | 403 no_email | 403 bad_address | 403 no_login | 403 on_both |
+//      403 link_missing | 403 link_role | 403 link_twice | 403 link_shared | 403 link_other | 403 not_ours |
+//      429 busy | 503 unavailable | 500 server, each {error, message}
 // No CORS headers: browsers never call this function, only the Worker does.
 //
-// The profile row is written as scripts/logins.mjs writes it (public.profiles: id, username, display_name, role), so
+// The profile row has the fields scripts/logins.mjs writes (public.profiles: id, username, display_name, role; an upsert on id), so
 // row-level security and app_role() are unchanged. One line is logged per call: the outcome and the role, never the
 // address or the token.
 
 import { createClient } from "npm:@supabase/supabase-js@2.117.2";
 import { serviceKey } from "../comps/store.ts";
-import { type Env, KeyStore, type Minted, type Profile, RateLimit, type SigninStore, signIn } from "./core.ts";
+import { type AuthUser, type Env, KeyStore, type Meta, type Minted, type Profile, RateLimit, type SigninStore, signIn } from "./core.ts";
 
 export type Deps = { env: Env; fetch: typeof fetch; now?: () => number; store?: SigninStore | null; keys?: KeyStore; limit?: RateLimit; log?: (line: string) => void };
 
@@ -61,8 +62,10 @@ function randomPassword(): string {
 }
 const exists = (err: { code?: string; status?: number; message?: string } | null) =>
   !!err && (err.code === "email_exists" || err.code === "user_already_exists" || /already (been )?registered|already exists/i.test(err.message ?? ""));
+const notFound = (err: { code?: string; message?: string } | null) => !!err && /not.?found/i.test(`${err.code ?? ""} ${err.message ?? ""}`);
 // deno-lint-ignore no-explicit-any
-const isMarked = (user: any) => user?.app_metadata?.dealdesk_signon === "cloudflare";
+const asUser = (u: any): AuthUser => ({ id: String(u.id), email: String(u.email ?? "").toLowerCase(), meta: (u.app_metadata ?? {}) as Meta });
+const BAN_FOREVER = "876000h";   // a hundred years: Supabase Auth's ban_duration takes a Go duration
 
 /** The store on a real project, with the service key Supabase gives every function. null outside Supabase. */
 export function supabaseSigninStore(env: Env, fetchFn?: typeof fetch, now: () => number = Date.now): SigninStore | null {
@@ -72,22 +75,42 @@ export function supabaseSigninStore(env: Env, fetchFn?: typeof fetch, now: () =>
   const admin = createClient(url, key, opts);
   const fail = (what: string, err: { message?: string } | null): never => { const e = new Error(`${what}: ${err?.message ?? "no answer"}`); e.name = what; throw e; };
   const cols = "id,username,display_name,role";
+  /** Every user, a page of 200 at a time: the team is small, and this is how a user is found by address. */
+  async function allUsers(): Promise<AuthUser[]> {
+    const out: AuthUser[] = [];
+    for (let page = 1; page < 100; page++) {
+      const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 200 });
+      if (error) fail("list_users", error);
+      const users = data?.users ?? [];
+      out.push(...users.map(asUser));
+      if (users.length < 200) break;
+    }
+    return out;
+  }
+  const update = async (id: string, attrs: Record<string, unknown>, what: string) => {
+    const { error } = await admin.auth.admin.updateUserById(id, attrs);
+    if (error) fail(what, error);
+  };
   return {
-    async ensureUser(email) {
-      const { error } = await admin.auth.admin.createUser({ email, password: randomPassword(), email_confirm: true });
-      if (error && !exists(error)) fail("create_user", error);
-    },
-    async authEmail(id) {
+    async findUser(authEmail) { return (await allUsers()).find((u) => u.email === authEmail.toLowerCase()) ?? null; },
+    async findRemoved(username) { return (await allUsers()).find((u) => u.meta.dealdesk_removed && u.meta.dealdesk_profile?.username === username) ?? null; },
+    async userById(id) {
       const { data, error } = await admin.auth.admin.getUserById(id);
-      if (error && /not.?found/i.test(`${(error as { code?: string }).code ?? ""} ${error.message ?? ""}`)) return null;
+      if (notFound(error)) return null;
       if (error) fail("get_user", error);
-      return data?.user?.email ? String(data.user.email).toLowerCase() : null;
+      return data?.user ? asUser(data.user) : null;
     },
-    async mint(email): Promise<Minted> {
+    async createUser(authEmail, meta) {
+      const { data, error } = await admin.auth.admin.createUser({ email: authEmail, password: randomPassword(), email_confirm: true, app_metadata: meta });
+      if (error && exists(error)) return null;
+      if (error || !data?.user) fail("create_user", error);
+      return asUser(data!.user);
+    },
+    async mint(authEmail): Promise<Minted> {
       // An admin "magic link" for the user, made without sending it; its hashed token is exchanged here for a
       // session. The exchange runs on a client of its own: verifyOtp keeps the session it gets, and on the admin
       // client that would make every later database call run as the user instead of with the service key.
-      const { data, error } = await admin.auth.admin.generateLink({ type: "magiclink", email });
+      const { data, error } = await admin.auth.admin.generateLink({ type: "magiclink", email: authEmail });
       const hash = data?.properties?.hashed_token;
       if (error || !hash) fail("generate_link", error);
       const once = createClient(url, key, opts);
@@ -95,7 +118,7 @@ export function supabaseSigninStore(env: Env, fetchFn?: typeof fetch, now: () =>
       const s = v?.session;
       if (ve || !s?.access_token || !s.user?.id) fail("verify", ve);
       const expiresAt = typeof s!.expires_at === "number" ? s!.expires_at : Math.floor(now() / 1000) + (Number(s!.expires_in) || 3600);
-      return { userId: s!.user.id, accessToken: s!.access_token, expiresAt, marked: isMarked(s!.user) };   // the refresh token stays here
+      return { userId: s!.user.id, accessToken: s!.access_token, expiresAt };   // the refresh token stays here
     },
     async profile(id) {
       const { data, error } = await admin.from("profiles").select(cols).eq("id", id).maybeSingle();
@@ -112,19 +135,22 @@ export function supabaseSigninStore(env: Env, fetchFn?: typeof fetch, now: () =>
       if (error) fail("profile", error);
       return (data as { id: string } | null)?.id ?? null;
     },
-    async insertProfile(p) {
-      const { error } = await admin.from("profiles").insert({ id: p.id, username: p.username, display_name: p.display_name, role: p.role });
+    async saveProfile(p) {
+      const { error } = await admin.from("profiles").upsert({ id: p.id, username: p.username, display_name: p.display_name, role: p.role }, { onConflict: "id" });
       if (error) fail("save_profile", error);
     },
     async setRole(id, role) {
       const { error } = await admin.from("profiles").update({ role }).eq("id", id);
       if (error) fail("save_profile", error);
     },
-    async markSignon(id, atIso) {
-      // app_metadata can only be written with the service key, never by the person; logins.mjs retire-passwords reads it.
-      const { error } = await admin.auth.admin.updateUserById(id, { app_metadata: { dealdesk_signon: "cloudflare", dealdesk_signon_first: atIso } });
-      if (error) fail("mark", error);
+    async deleteProfile(id) {
+      const { error } = await admin.from("profiles").delete().eq("id", id);
+      if (error) fail("delete_profile", error);
     },
+    // app_metadata can only be written with the service key, never by the person.
+    async setMeta(id, patch) { await update(id, { app_metadata: patch }, "set_meta"); },
+    async ban(id) { await update(id, { ban_duration: BAN_FOREVER }, "ban"); },
+    async unban(id) { await update(id, { ban_duration: "none" }, "unban"); },
   };
 }
 
