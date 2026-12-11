@@ -9,17 +9,20 @@ An M&A deal tracker and banker CRM for Ascot's Corporate Development team, style
 - **Site:** one static page, `web/index.html` (about 2,300 lines of HTML, CSS and plain JavaScript). There's no framework, bundler or build step. GitHub Pages serves `web/` as is.
 - **Data:** Supabase (Postgres, Auth, Realtime), called from the browser with the publishable key. Row-level security decides what each login can do.
 - **Server code:** Supabase Edge Functions (Deno, TypeScript) in `supabase/functions/`: `league`, `valuation`, `digest`, `deal-alert` and the unused `claude`, plus shared Kensho code in `supabase/functions/comps/`.
-- **Users:** a CEO login (read only) and Corp Dev logins (can edit). Logins are created by `scripts/logins.mjs`; there is no sign-up.
+- **Users:** a CEO login (read only) and Corp Dev logins (can edit). Logins are created by `scripts/logins.mjs`; there is no sign-up. With Cloudflare sign-on (below), the `signin` function also makes them, from two lists of addresses.
+- **Two routes, one set of files:** the GitHub Pages copy (usernames and passwords) and, optionally, a Cloudflare Worker serving the same `web/` behind Cloudflare Access (one sign-in shared with the team's lookup site). The page tells them apart only by `signOn: "cloudflare"` in `config.js`.
 
 ## Repository map
 
 | Path | What it is |
 | --- | --- |
 | `web/index.html` | The whole site. |
-| `web/config.js` | Supabase URL and publishable key, plus the optional Entra app IDs for the Copilot panel (`copilotClientId`, `copilotTenantId`). Blank in the repo; the Pages workflow writes it from repository variables. Never commit real values or any `sb_secret_` key. |
+| `web/config.js` | Supabase URL and publishable key, plus the optional Entra app IDs for the Copilot panel (`copilotClientId`, `copilotTenantId`). Blank in the repo; the Pages workflow writes it from repository variables. On the Cloudflare route the Worker writes it instead (the uploaded file is never served). Never commit real values or any `sb_secret_` key. |
 | (Deals tab) Teams chat card | `tcSectionHTML()`, state `S.tc`, config `teamsChatId`. Production only (`tcEnabled()`: `canEditNow()`, not `demoMode()` or `S.dbMissing`); never on the CEO view. Shows only a Teams link (`tcLink()`) unless a sign-in app is set (`msClientId()`: `msClientId`, or the Copilot app). Then it's read only: Graph v1.0 `/chats/{id}/messages` (`Chat.Read`; `msScopes()` asks for Copilot's permissions only when `cpEnabled()`). Polls every 30 s while the Deals tab is visible. Message HTML becomes text through `DOMParser`, then `esc()`. Never use `innerHTML` with message content. |
 | `web/auth.html` | Redirect page for Microsoft sign-in in the Copilot panel. Posts the response to the tracker tab over `BroadcastChannel("dealdesk-auth")` and closes. Keep it self-contained: no external scripts. |
-| `.github/workflows/pages.yml` | On every push to `main`: writes `web/config.js` and publishes `web/` to GitHub Pages. **A merge to `main` is a deploy.** |
+| `.github/workflows/pages.yml` | On every push to `main`: writes `web/config.js` and publishes `web/` to GitHub Pages. **A merge to `main` is a deploy** (of the Pages copy only). |
+| `worker/index.js`, `wrangler.toml` | The Cloudflare Worker `deal-desk` (see "Cloudflare sign-on"). Deployed by the owner with `npx wrangler deploy`, never by a merge. Its settings are Worker secrets, never in the repository. |
+| `supabase/functions/signin/` | Cloudflare sign-on's function: `core.ts` (token checks, roles, links, rate limit; pure, tested) and `index.ts` (the handler and the Supabase store). Called only by the Worker. |
 | `supabase/migrations/0001..0009_*.sql` | Schema, roles, RLS, change history trigger, settings table. Run by hand in the Supabase SQL editor. |
 | `supabase/functions/comps/` | **Shared Kensho (kfinance) code, not a function** (the folder keeps the retired Comps function's name): `kensho.ts` sign-in and requests, `fetch.ts` ticker lookup (`resolveIds`), `store.ts` saving to `kensho_store`, `core.ts` statement helpers (`itemsOf`, `pick`, `equityOf`, `cleanTickers`). Imported by `league`, `valuation` and (`store.ts` only) `deal-alert`: never move these files, and delete only what nothing imports (`deno check` and the function suites prove it). Tested in `tests/functions/kensho_test.ts`. |
 | `supabase/functions/league/` | League table for the Banker CRM (see "League table" below). |
@@ -84,9 +87,18 @@ Saved Kensho results: the league and valuation functions write each result to `p
 
 The header button is **Ask Copilot**. When `copilotClientId` is set (`cpEnabled()`), it opens a side panel (`renderCP()`, state `S.cp`, root `#cpRoot`, body class `cp-docked`) that calls the Microsoft 365 Copilot Chat API (Graph beta `/copilot/conversations`) as the user's Microsoft account. Sign-in is hand-written OAuth code flow with PKCE in a popup (`cpSignIn()`), with no MSAL library, so nothing is added from a CDN. Tokens stay in memory only and are cleared on tracker sign-out. Each question sends `copilotBrief(false)` as `additionalContext`; web grounding is off unless the user ticks "Include web results". The panel's **Copy and open Copilot** and the not-configured path both copy the brief (`copilotBrief()`, under 15,000 characters) and open Microsoft 365 Copilot in a new tab. "Draft with Copilot" in a banker's email box does the same with a drafting prompt. The older in-page Claude panel is switched off with `AI_PANEL = false`; its code and `supabase/functions/claude` remain so it can be turned back on.
 
+## Cloudflare sign-on
+
+Optional route, README section 4a, ported from the team's lookup site (same checks; adapt, don't diverge without reason).
+
+- **Worker (`worker/index.js`).** Runs before every request (`run_worker_first`) and fails closed: it answers only a request carrying a valid `Cf-Access-Jwt-Assertion` for THIS Access application (RS256, the team's keys from `/cdn-cgi/access/certs`, kept an hour and fetched again for an unknown key at most every 10 seconds; issuer, audience `POLICY_AUD`, `exp`, `nbf`). Anything else is 403 and nothing is served, including with Access off or `TEAM_DOMAIN`/`POLICY_AUD` missing ("Not set up yet", naming the setting, never its value). `GET /config.js` is written from its settings: every key `.github/workflows/pages.yml` writes (keep them in step: `tests/worker/signon.test.mjs` reads the workflow and compares), plus `signOn: "cloudflare"` and `msRedirectAdded`; a secret key is refused and never served. `POST /auth/session` passes only the Access token (and the publishable key) to `signin` and returns only `{accessToken, expiresAt, expiresIn, profile}` or `{error, message}`. `GET /auth/signout` goes to Access's logout; `GET /auth/back` is the "Sign in again" tab. Files get `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: same-origin` and a Content-Security-Policy listing what the page loads (`contentSecurityPolicy()`): add a host there when the page starts loading from a new one, or it breaks on this route only (the page suite runs under it).
+- **Function (`supabase/functions/signin`).** Checks the token again itself (`CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`). The role comes from `DEALDESK_CORPDEV_EMAILS` / `DEALDESK_CEO_EMAILS` at every sign-in (both lists: Corp Dev; neither: refused, 403 `no_login`; there is no reader role). `DEALDESK_LINKS` (`address=username`) signs a person in AS an existing login (same id and name); a missing username or a role the lists contradict is refused by name, never fixed silently. Unlinked addresses get a new login (`profiles` insert exactly as `scripts/logins.mjs`: `id, username, display_name, role`; a role change updates `role` only), so RLS and `app_role()` are untouched and no migration is needed. It mints a session through an admin magic link verified on a separate client and returns the access token only, never the refresh token. It marks the login in `app_metadata.dealdesk_signon` for `npm run logins -- retire-passwords`. At most 20 sessions per address per 10 minutes per running instance. One log line per call, outcome and role only: never an address, token or username.
+- **Page.** `CF_SIGNON` (from `config.js`) switches the route: `cfBoot()` asks `/auth/session`, `cfTake()` applies the profile (`S.session`, `S.meId`; `isCEO()`/`canEditNow()` read it), and supabase-js is made with `{accessToken: cfToken, global: {fetch: cfFetch}}`. So `S.sb.auth` throws on this route: **never call `S.sb.auth` directly**; function calls use `fnSession()` and `fnFetch()`, which work on both routes. Renewal: `cfSchedule()` (5 minutes before the end), `cfWake()` (visible, online, focus), `cfToken()` (before use), `cfFetch()` (once on a 401). After a renewal `cfRealtime()` gives Realtime the token and `rtRejoin()` rejoins channels the server closed and reloads the tables. A Cloudflare sign-in that has ended shows `#cfLapse` over the page and keeps everything (never reset state there); someone refused is signed out of the tracker (`cfEnd`). The Microsoft panels show `msRedirectHTML()` until `msRedirectAdded`. The Pages route must behave exactly as before: `tests/web/signon.test.cjs` checks both.
+
 ## Rules
 
-- **Never** put secrets in the repo, the page or a commit: no `sb_secret_` key, Anthropic key, Kensho refresh token or private key, Resend key or passwords. The publishable key is the only key the site uses.
+- **Never** put secrets in the repo, the page or a commit: no `sb_secret_` key, Anthropic key, Kensho refresh token or private key, Resend key or passwords. The publishable key is the only key the site uses. No real email addresses, team domains, Access audience tags or Worker addresses either: tests make up their own keys and use addresses such as `jane@example.test`.
+- **Never weaken a sign-in check to make something work.** The Worker and `signin` each verify the Cloudflare token themselves and fail closed.
 - Work on a branch and open a pull request; merging to `main` publishes the site.
 - Database changes go in a new numbered migration (`0005_...sql`) that is safe to run once, keeps RLS on, and revokes access from `anon`. Don't edit migrations that have already been run.
 - Keep the phone layout working: no sideways scroll at 390px wide.
@@ -101,7 +113,10 @@ supabase functions deploy league --no-verify-jwt
 supabase functions deploy valuation --no-verify-jwt
 supabase functions deploy digest --no-verify-jwt
 supabase functions deploy deal-alert --no-verify-jwt
+supabase functions deploy signin --no-verify-jwt
 supabase secrets set NAME=value
+npx wrangler deploy                 # the Cloudflare Worker (README 4a)
+npx wrangler secret put NAME        # a Worker setting; asks for the value
 ```
 
 ```bash

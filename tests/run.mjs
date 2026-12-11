@@ -4,6 +4,7 @@
 // Web suites (tests/web/*.test.cjs) drive web/index.html in Chromium against an in-memory Supabase stand-in
 // (tests/web/mock-supabase.js); nothing touches the live database. Function suites (tests/functions/*.ts) run the
 // Supabase Edge Functions under Deno against fake Kensho and Resend APIs; they are skipped if Deno isn't installed.
+// Worker suites (tests/worker/*.test.mjs) run the Cloudflare Worker under Node with made-up Access keys.
 // Screenshots, board packs and calendar files land in tests/out/ (not committed).
 import { spawnSync } from "node:child_process";
 import { readdirSync, mkdirSync } from "node:fs";
@@ -21,6 +22,8 @@ const suites = [
   ...readdirSync(join(here, "functions")).filter((f) => f.endsWith(".ts")).filter(pick).map((f) => ({ name: "functions/" + f, cmd: deno, args: ["run", "-A", "--node-modules-dir=none", join(here, "functions", f)], deno: true })),
   ...readdirSync(join(here, "web")).filter((f) => f.endsWith(".test.cjs")).filter(pick).map((f) => ({ name: "web/" + f, cmd: process.execPath, args: [join(here, "web", f)] })),
   ...readdirSync(join(here, "scripts")).filter((f) => f.endsWith(".test.mjs")).filter(pick).map((f) => ({ name: "scripts/" + f, cmd: process.execPath, args: [join(here, "scripts", f)] })),
+  // The Cloudflare Worker (worker/index.js), run under Node with stand-ins for its static files and outside calls.
+  ...readdirSync(join(here, "worker")).filter((f) => f.endsWith(".test.mjs")).filter(pick).map((f) => ({ name: "worker/" + f, cmd: process.execPath, args: [join(here, "worker", f)] })),
 ];
 
 let failed = 0, passed = 0;

@@ -21,3 +21,8 @@ verify_jwt = false
 # The opportunity alert (Deals) checks the caller's login itself and answers Corp Dev logins only.
 [functions.deal-alert]
 verify_jwt = false
+
+# Cloudflare sign-on: called only by the site's Cloudflare Worker, before the person has a Supabase login. It checks
+# the Cloudflare Access token (Cf-Access-Jwt-Assertion) itself against the team's keys (README, Cloudflare sign-on).
+[functions.signin]
+verify_jwt = false
