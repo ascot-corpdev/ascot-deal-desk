@@ -131,6 +131,7 @@ function memoryStore() {
   addLogin("u-ceo", "ceo", "CEO", "ceo"); addLogin("u-cd1", "corpdev1", "Corp Dev 1", "corpdev"); addLogin("u-cd2", "corpdev2", "Corp Dev 2", "corpdev");
   const store = {
     async findUser(e: string) { await tick(); return view([...users.values()].find((u) => u.email === e)); },
+    async findRecorded(e: string) { return [...users.values()].filter((u) => u.meta.dealdesk_signon === "cloudflare" && u.meta.dealdesk_email === e).map((u) => view(u)!); },
     async findRemoved(un: string) { return view([...users.values()].find((u) => u.meta.dealdesk_removed && u.meta.dealdesk_profile?.username === un)); },
     async userById(id: string) { return view(users.get(id)); },
     async createUser(e: string, meta: Record<string, unknown>) { await tick(); if ([...users.values()].some((u) => u.email === e)) return null; const id = `u-new-${++n}`; users.set(id, { id, email: e, meta: { provider: "email", ...meta }, banned: false, password: "random" }); made.push(users.get(id)!); writes.push({ op: "create", row: { id, email: e } }); return view(users.get(id)); },
@@ -270,6 +271,28 @@ const OFF = { DEALDESK_CORPDEV_EMAILS: "boss.cd@example.test", DEALDESK_CEO_EMAI
   ok("back on the list: the linked login comes back with the same id, username and name", backLinked.res.status === 200 && backLinked.body.profile.id === "u-cd1" && backLinked.body.profile.displayName === "Corp Dev 1" && JSON.stringify(M.profiles.get("u-cd1")) === JSON.stringify({ id: "u-cd1", username: "corpdev1", display_name: "Corp Dev 1", role: "corpdev" }) && !cd1.banned, backLinked.body);
   cd1.banned = false; M.users.delete("u-cd1");
   ok("a link to a login whose Supabase user is gone: refused as missing", (await as("linked.cd@example.test")).body.error === "link_missing");
+}
+
+// ---------- removal acts only on logins proven to be the address's own ----------
+{
+  M = fresh();
+  const cd2 = M.users.get("u-cd2")!, before = JSON.stringify({ p: M.profiles.get("u-cd2"), meta: cd2.meta, banned: cd2.banned });
+  const mistake = await as("mistake@example.test", { envOver: { ...OFF, DEALDESK_LINKS: "mistake@example.test=corpdev2" } });
+  ok("a link that was never used: the off-list address gets the plain refusal and removes nothing", mistake.res.status === 403 && mistake.body.error === "no_login" && JSON.stringify({ p: M.profiles.get("u-cd2"), meta: cd2.meta, banned: cd2.banned }) === before && !M.writes.some((w) => w.op === "ban" || w.op === "delete"));
+  // corpdev1 signed in under linked.cd; then a second address is linked to it too (a shared target)
+  const cd1 = M.users.get("u-cd1")!;
+  await as("linked.cd@example.test");
+  const SHARED = "linked.cd@example.test=corpdev1, second.cd@example.test=corpdev1";
+  const w0 = M.writes.length;
+  const a = await as("second.cd@example.test", { envOver: { ...OFF, DEALDESK_LINKS: SHARED } });
+  const b = await as("linked.cd@example.test", { envOver: { ...OFF, DEALDESK_LINKS: SHARED } });
+  ok("a shared link target is never removed by either address (both get the plain refusal)", a.body.error === "no_login" && b.body.error === "no_login" && M.profiles.has("u-cd1") && !cd1.banned && cd1.meta.dealdesk_email === "linked.cd@example.test" && M.writes.length === w0);
+  // the link and the lists taken away together: the recorded login still loses its access
+  const gone = await as("linked.cd@example.test", { envOver: { ...OFF, DEALDESK_LINKS: "linked.ceo@example.test=ceo" } });
+  ok("off both lists and out of the links at once: the linked login that recorded this address loses its access", gone.body.error === "no_login" && !M.profiles.has("u-cd1") && cd1.banned && (cd1.meta.dealdesk_profile as any)?.username === "corpdev1");
+  ok("... and nothing else is touched", M.profiles.has("u-cd2") && M.profiles.has("u-ceo") && !M.users.get("u-ceo")!.banned);
+  const back = await as("linked.cd@example.test");
+  ok("put back on a list with the link restored: the same login returns, same id, username and name", back.res.status === 200 && back.body.profile.id === "u-cd1" && JSON.stringify(M.profiles.get("u-cd1")) === JSON.stringify({ id: "u-cd1", username: "corpdev1", display_name: "Corp Dev 1", role: "corpdev" }) && !cd1.banned, back.body);
 }
 
 // ---------- no login the function makes can be reached by email ----------

@@ -260,6 +260,10 @@ export type Minted = { userId: string; accessToken: string; expiresAt: number };
 export interface SigninStore {
   /** The Supabase user with this sign-in address, or null. */
   findUser(authEmail: string): Promise<AuthUser | null>;
+  /** The Supabase users this function marked as signing in through Cloudflare with this very address
+      (app_metadata dealdesk_signon "cloudflare" and dealdesk_email equal to it): its own cf- login, or a linked login
+      that recorded it at its first Cloudflare sign-in. Normally one. */
+  findRecorded(email: string): Promise<AuthUser[]>;
   /** The Supabase user whose saved profile (dealdesk_profile, kept while its access is removed) has this username. */
   findRemoved(username: string): Promise<AuthUser | null>;
   userById(id: string): Promise<AuthUser | null>;
@@ -326,28 +330,27 @@ async function restore(store: SigninStore, u: AuthUser, role: Role): Promise<voi
   await store.setMeta(u.id, { dealdesk_removed: null, dealdesk_profile: null });
 }
 
-/** Someone with a valid sign-in is on neither list: the login they had loses its access now. Its profile is kept in
+/** Someone with a valid sign-in is on neither list: the logins proven to be theirs lose their access now. Proven
+    means recorded: a login this function marked with this very address (its own cf- login, or a linked login whose
+    first Cloudflare sign-in was with it), whatever DEALDESK_LINKS says today. A link never used removes nothing, and
+    a login whose username is linked from several addresses is never removed by any of them. Each profile is kept in
     app_metadata, then the profiles row is deleted (app_role() gives nothing, so row-level security refuses every read
     and write at once, whatever token, password or session they still hold) and the Supabase user is banned. */
 async function removeAccess(store: SigninStore, email: string, env: Env): Promise<string> {
-  const link = parseLinks(env("DEALDESK_LINKS")).get(email);
-  let user: AuthUser | null = null;
-  if (link && !("twice" in link) && USERNAME.test(link.username)) {
-    const p = await store.profileByUsername(link.username);
-    const u = p ? await store.userById(p.id) : null;
-    if (u && (!u.meta.dealdesk_email || u.meta.dealdesk_email === email)) user = u;   // never another person's login
+  const shared = new Set(sharedLinkTargets(env("DEALDESK_LINKS")));
+  const users = (await store.findRecorded(email)).filter((u) => u.meta.dealdesk_signon === "cloudflare" && u.meta.dealdesk_email === email);
+  let removed = 0;
+  for (const user of users) {
+    const p = await store.profile(user.id);
+    const username = p?.username ?? user.meta.dealdesk_profile?.username;
+    if (username && shared.has(username)) continue;
+    if (p) await store.setMeta(user.id, { dealdesk_removed: true, dealdesk_profile: { username: p.username, display_name: p.display_name, role: p.role } });
+    else await store.setMeta(user.id, { dealdesk_removed: true });
+    if (p) await store.deleteProfile(user.id);
+    await store.ban(user.id);
+    removed++;
   }
-  if (!user) {
-    const u = await store.findUser(await cfAddress(email, env));
-    if (u && u.meta.dealdesk_signon === "cloudflare" && u.meta.dealdesk_email === email) user = u;
-  }
-  if (!user) return "no login";
-  const p = await store.profile(user.id);
-  if (p) await store.setMeta(user.id, { dealdesk_removed: true, dealdesk_profile: { username: p.username, display_name: p.display_name, role: p.role } });
-  else await store.setMeta(user.id, { dealdesk_removed: true });
-  if (p) await store.deleteProfile(user.id);
-  await store.ban(user.id);
-  return "access removed";
+  return removed ? "access removed" : "no login";
 }
 
 /** The whole sign-in: check the token, decide the role, find the login (linked or the address's own), keep the

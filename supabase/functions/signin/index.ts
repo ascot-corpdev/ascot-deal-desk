@@ -93,6 +93,7 @@ export function supabaseSigninStore(env: Env, fetchFn?: typeof fetch, now: () =>
   };
   return {
     async findUser(authEmail) { return (await allUsers()).find((u) => u.email === authEmail.toLowerCase()) ?? null; },
+    async findRecorded(email) { return (await allUsers()).filter((u) => u.meta.dealdesk_signon === "cloudflare" && u.meta.dealdesk_email === email); },
     async findRemoved(username) { return (await allUsers()).find((u) => u.meta.dealdesk_removed && u.meta.dealdesk_profile?.username === username) ?? null; },
     async userById(id) {
       const { data, error } = await admin.auth.admin.getUserById(id);
