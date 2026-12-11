@@ -9,7 +9,7 @@ M&A deal tracker and banker CRM for Corporate Development, styled on the Ascot P
 - **Valuation (every login, optional):** with section 7d set up, the five exhibits for the annual Ascot Group valuation: trading comparables (Lloyd's, Bermuda and U.S. specialty peers from S&P Global via Kensho, with group means and medians), historical P/TBV by peer group over ten years with 1, 3, 5 and 10-year averages, precedent transactions, the valuation approach worded from the figures, and the Ascot Group valuation summary (price per share and write-up). **Ascot's own figures are typed in on the tab and stay in that browser tab**: they're never saved to the tracker or sent to Kensho or any server, and they're cleared on sign-out. **Save to file** and **Open file** keep them on your own computer between sessions. **Download slides (.pptx)** builds the exhibits as four 16:9 slides.
 - **Peer context on a deal (every login, optional):** with section 7d set up, each deal's drawer has a **Peer context** section (folded shut; open it to see it) plotting the Valuation tab's listed peers by P/BV against forward return on book value, with the deal marked at its own P/BV and ROE and a line through the peers, so you can see whether a price looks rich or cheap beside peers with similar returns. The Valuation tab has the same chart with a **Mark a deal** picker. It's drawn in your browser from the saved Valuation figures: nothing about the deal is sent or saved.
 - **Team chat (production only, optional):** with step 9 set up, the Deals tab has a card for the team's Teams group chat. With only the chat ID set, it opens the chat in Teams. With a Microsoft sign-in app as well, it shows the latest messages, read only. Each person signs in with their own Microsoft account and sees the messages only if they're a member of the chat.
-- **Opportunity alerts (Corp Dev, optional):** with step 12 set up, saving a new deal offers to email a "New Acquisition Opportunity Alert" to the people on the team's alert list, and any deal's drawer has **Opportunity alert** to send one later or again. You see the email exactly as it will arrive, what's empty and left out, and who it goes to (everyone on the list ticked; untick anyone) before you click **Send**. Nothing is sent without that click. The CEO login doesn't see alerts or the list.
+- **Opportunity alerts (Corp Dev):** with step 12 done (one migration, then the list of people), saving a new deal offers a "New Acquisition Opportunity Alert" for the people on the team's alert list, and any deal's drawer has **Opportunity alert** to send one later or again. You see the email, what's empty and left out, and who it goes to (everyone on the list ticked; untick anyone), then send it from your own email app (Outlook, Outlook on the web, Gmail, Apple Mail): **Copy formatted email**, **Open in email app**, paste, send, and **Mark as sent** so the deal records it. No email service is needed. If the optional email service is set up, the site can also send it for you. Nothing is copied, sent or recorded without your click. The CEO login doesn't see alerts or the list.
 - **SNL lookup links (optional):** with step 11 done, every login gets an **SNL lookup** link in the header, and each deal's drawer gets **Open in SNL lookup** (Statutory, Profile, and Combination for Corp Dev) to look the target company up on the team's SNL lookup site. Only the company's name goes, after the `#` in the address, so it stays in your browser; nothing about the deal is sent or saved there.
 - **Ask Copilot (every login):** with step 8 set up, opens a chat panel beside the tracker that asks Microsoft 365 Copilot through Microsoft's Copilot Chat API. You sign in with your Microsoft account, and each question carries a plain-text brief of the tracker (deals, bankers, latest notes; under 15,000 characters) as context. Without step 8, it copies that brief and opens Microsoft 365 Copilot in a new tab to paste it into. In a banker's email box, **Draft with Copilot** copies a drafting prompt the same way. Use your company's Microsoft 365 sign-in so Copilot's enterprise data protection applies.
 
@@ -26,7 +26,7 @@ For Copilot (and other coding assistants): how the code works and the rules for 
 | `supabase/migrations/0004_settings.sql` | Supabase Postgres | Shared settings: the Comps peer list, the AGL financials link (link only) and the SNL lookup address (section 11). |
 | `supabase/migrations/0005_ceo_questions.sql` | Supabase Postgres | CEO questions on deals: lets any login add a question to a deal in their own name. Corp Dev answers with notes. Run once after 0001. |
 | `supabase/functions/digest` | Supabase Edge Function | Optional weekly email digest (overdue, stalled, due this week, cold bankers, what changed), sent through Resend on a Supabase Cron schedule (`supabase/digest_schedule.sql`). |
-| `supabase/functions/deal-alert` | Supabase Edge Function | Optional opportunity alert email for a deal, sent through Resend when Corp Dev clicks Send. Built from the deal as saved; goes only to people on the alert list. Corp Dev logins only. See section 12. |
+| `supabase/functions/deal-alert` | Supabase Edge Function | Optional: lets the site send a deal's opportunity alert itself, through Resend, when Corp Dev clicks Send. Not needed for alerts, which the page builds and you send from your own email app. Built from the deal as saved; goes only to people on the alert list. Corp Dev logins only. See section 12. |
 | `supabase/migrations/0009_alerts.sql` | Supabase Postgres | Keeps the alert recipient list and the record of sent alerts to Corp Dev logins (the CEO login can't read them). Run once after 0004 and 0005. See section 12. |
 | `supabase/functions/comps` | Supabase Edge Function | Optional public comps from S&P Global via Kensho (kfinance) for the Comps tab, CEO view and board pack. Credentials stay in its secrets; each result is saved to `kensho_store` (section 7c). |
 | `supabase/functions/comps-chat` | Supabase Edge Function | Optional Claude chat on the Comps tab. Answers from S&P Global data via Kensho only (the table on screen plus lookups it makes itself); never sees the deal tracker. Any login. |
@@ -40,7 +40,7 @@ For Copilot (and other coding assistants): how the code works and the rules for 
 | `supabase/migrations/0006_keepalive.sql`, `.github/workflows/keepalive.yml` | Supabase, GitHub Actions | A daily call that keeps the free-tier project from pausing. Reads no data. See section 10. |
 | `web/auth.html` | GitHub Pages (static) | Return page for "Sign in with Microsoft" in the Ask Copilot panel. Hands the sign-in back to the tracker tab and closes. |
 | `.github/workflows/pages.yml` | GitHub Actions | Writes `web/config.js` from repository variables and publishes `web/` to Pages. |
-| `tests/`, `.github/workflows/tests.yml` | GitHub Actions | About 1,200 automated checks of the site and the functions, run on every pull request (`npm test` locally). See `tests/README.md`. |
+| `tests/`, `.github/workflows/tests.yml` | GitHub Actions | About 1,300 automated checks of the site and the functions, run on every pull request (`npm test` locally). See `tests/README.md`. |
 
 Passwords are checked by Supabase Auth on the server, and the database refuses reads and writes that a login's role does not allow, so the public URL shows nothing without a valid login.
 
@@ -320,9 +320,9 @@ It asks for the passphrase, shows how many rows of each table the file holds, an
 
 Needs the settings table (`supabase/migrations/0004_settings.sql`, step 1 of section 7). On the site, a Corp Dev login opens **Deals**, clicks **SNL lookup link**, pastes the lookup site's address (`https://` only) and saves. The address is kept in the settings table, not in `web/config.js` or GitHub, so only signed-in logins see it. The links use the deal's **Target** as the company name; a deal without one gets no links. The lookup site fills its Find by name box with the name (up to 120 characters) and runs the search; you choose the match there. To remove every link, clear the box and save. On a phone the header link is in the account menu (your initials).
 
-### 12. Opportunity alerts by email (optional)
+### 12. Opportunity alerts by email
 
-When a deal is added, Corp Dev can email a short alert about it to a chosen group of people. It reads:
+When a deal is added, Corp Dev can email a short alert about it to a chosen group of people, from their own email app. No email service, secret or function is needed. It reads:
 
 ```
 New Acquisition Opportunity Alert: Project Name
@@ -339,26 +339,36 @@ Key Dates: NDA 5 Nov | IOI 20 Nov | LOI 9 Dec | Bid deadline 15 Jan 2027
 For the latest deal information, materials, status, and next steps, view the Active Deals Portal.
 ```
 
-The first line is the subject (the codename, or the target when there's no codename). The email has a formatted HTML version in Ascot colours (the figures as tiles, a button to the deal) and a plain-text version as above. The values come from the deal as saved: Website, Business, COR, Opportunity, Process and the four key dates are fields in the deal editor (**Process and key dates**, and two boxes under the CEO summary); GWP, book value (equity), net income, ownership, sell-side advisor and stage are the existing fields. ROE is net income / equity, marked "(derived)". A line whose field is empty is left out. "Active Deals Portal" links to the deal's own page on the site.
+The first line is the subject (the codename, or the target when there's no codename). The email has a formatted version in Ascot colours (the figures as tiles, a button to the deal) and a plain-text version as above. Your browser builds it from the deal as saved (save your edits first): Website, Business, COR, Opportunity, Process and the four key dates are fields in the deal editor (**Process and key dates**, and two boxes under the CEO summary); GWP, book value (equity), net income, ownership, sell-side advisor and stage are the existing fields. ROE is net income / equity, marked "(derived)". A line whose field is empty is left out. "Active Deals Portal" links to the deal's own page on the site you're using. The footer says who's sending it and when, in your own time zone.
 
-It goes through Resend, as one email to the people ticked, from the sender address below. Each send is recorded as a note on the deal ("New opportunity alert sent to 6 people", with the addresses, who sent it and when). A deal's alert can't be sent twice within two minutes, sending it again later asks first, and the site sends at most 30 alerts in 24 hours.
+**Set up (once):**
 
-1. **SQL editor:** run `supabase/migrations/0009_alerts.sql` once (needs 0004 and 0005). It keeps the recipient list and sent-alert notes to Corp Dev logins.
-2. Set the function's secrets. It uses the digest's Resend key and `SITE_URL` (section 6); set them if you haven't. `ALERT_FROM` is the sender on your verified Resend domain (without it, `DIGEST_FROM` is used); `ALERT_REPLY_TO` is optional.
+1. **SQL editor:** run `supabase/migrations/0009_alerts.sql` once (needs 0004 and 0005). It keeps the recipient list and the record of sent alerts to Corp Dev logins.
+2. On the site, a Corp Dev login opens **Deals**, clicks **Alert recipients** and enters the list, one person a line (`Name <email>` or just the email, up to 50). Alerts can only go to people on this list.
+
+**Each alert:** open it from the prompt after saving a new deal, or from **Opportunity alert** in the deal's drawer, and check the preview and who's ticked. Then:
+
+1. **Copy formatted email.** It goes on your clipboard formatted, with the plain text alongside. If your browser won't allow it, the panel offers **Copy plain text**, or selecting the email by hand.
+2. **Open in email app.** A new message opens addressed to the people ticked, with the subject filled in. Paste the email into the body (Ctrl+V, or Cmd+V on a Mac) and send it. If your email app puts all the addresses in one (some versions of Outlook don't split them), use **Copy recipients** and paste them into To. **Open with plain text instead** puts the plain text in the message for you, when the email is short enough for a link.
+3. **Mark as sent.** The site can't see your mailbox, so the alert is recorded on the deal only when you press this ("New opportunity alert sent to 6 people from their own email app", with the addresses, who and when). That's how the deal shows "Sent 5 Nov to 6 people" and asks before an alert is recorded again.
+
+Example data can be previewed and copied, but nothing is recorded.
+
+**Optional: let the site send it.** With this set up, the panel also offers **Send from the site**: one email through Resend to the people ticked, recorded on the deal automatically. A deal's alert can't be sent this way twice within two minutes, and the site sends at most 30 alerts in 24 hours (alerts marked as sent from an email app count towards both). The site's email uses `SITE_URL` for the deal link and shows the time in UTC.
+
+1. Create a Resend account and verify your sending domain (section 6, step 1), then set the secrets. It uses the digest's Resend key and `SITE_URL` (section 6) if you've set them. `ALERT_FROM` is the sender on your verified Resend domain (without it, `DIGEST_FROM` is used); `ALERT_REPLY_TO` is optional.
 
    ```bash
    supabase secrets set RESEND_API_KEY=re_... SITE_URL=https://YOUR_GITHUB_USER.github.io/REPO_NAME/ ALERT_FROM="Deal desk <...>" ALERT_REPLY_TO=...
    ```
 
-3. Deploy it. `--no-verify-jwt` is safe: the function checks the caller's login itself and only answers Corp Dev logins.
+2. Deploy it. `--no-verify-jwt` is safe: the function checks the caller's login itself and only answers Corp Dev logins.
 
    ```bash
    supabase functions deploy deal-alert --no-verify-jwt
    ```
 
-4. On the site, a Corp Dev login opens **Deals**, clicks **Alert recipients** and enters the list, one person a line (`Name <email>` or just the email, up to 50). Alerts can only go to people on this list.
-
-Until each step is done, the alert panel says what's missing and nothing can be sent. Example data never sends.
+Until both are done, the panel just doesn't offer **Send from the site**; the email-app route works the same either way.
 
 ## Running locally
 

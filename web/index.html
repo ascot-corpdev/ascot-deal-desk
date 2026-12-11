@@ -344,6 +344,14 @@ tr.inrow td:first-child{padding-left:24px}
 .alwarn ul{margin:6px 0 0;padding-left:18px}.alwarn .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .alsent{margin:0;font-size:13px}
 .allink{margin:6px 0 0}
+.alroute{border-top:1px solid var(--grid);padding-top:12px;min-width:0}
+.alsteps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:14px;font-size:13px}
+.alsteps li{overflow-wrap:anywhere;min-width:0}
+.alsteps .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.alsteps .f{margin-top:8px}
+.alsteps textarea,.alsteps input[type=text]{width:100%;font-size:12px}
+.almsg{margin:6px 0 0;font-size:13px}
+.alframe.alhand{height:420px;margin-top:8px;border:1px solid var(--grid);background:#FFFFFF}
 .note .alto{margin-top:2px;font-size:12px;color:var(--muted);overflow-wrap:anywhere;white-space:normal}
 .seg{display:inline-flex}.seg .btn+.btn{margin-left:-1px}
 .bmode{margin-bottom:4px}
@@ -2577,14 +2585,271 @@ function icsNextStep(d){
 }
 function calBtn(act, attrs){ return S.downloads ? `<button type="button" class="calbtn" data-act="${act}" ${attrs} title="Downloads a calendar file for Outlook">Add to calendar</button>` : ""; }
 
-/* ---------- opportunity alert (supabase/functions/deal-alert) ----------
+/* ---------- alert email: the page's copy of the deal-alert function's builder ----------
+   The same subject, plain text and HTML as buildAlert in supabase/functions/deal-alert/core.ts, built in the browser
+   from the deal as saved, so the alert works with no function deployed. The two copies must not drift:
+   tests/functions/dealalert_test.ts loads this block from this file and runs both on the same deals, and they must
+   match byte for byte. Change both together. Self-contained (no page helpers) so that test can run it on its own.
+   Only the page's copy has `stamp` (the footer's time, given as the reader's local time) and pasteFragment(). */
+// alert-email-begin
+const ALERT_MAIL = (() => {
+const SUBJECT_PREFIX = "New Acquisition Opportunity Alert: ";
+const SUBJECT_MAX = 150;
+const MAX_RECIPIENTS = 50;
+const PROCESSES = ["Bank-led auction", "Bilateral", "Proprietary", "Other"];
+const STAGE_ALIAS = { IOI: "LOI", Signed: "Closed" };
+const CLOSING = "For the latest deal information, materials, status, and next steps, view the Active Deals Portal.";
+const PORTAL = "Active Deals Portal";
+
+function oneLine(v, max = 300) {
+  const s = String(v ?? "").replace(/[\u0000-\u001F\u007F-\u009F\u2028\u2029]/g, " ").replace(/\s+/g, " ").trim();
+  const cps = Array.from(s);
+  return cps.length > max ? cps.slice(0, max).join("").trimEnd() : s;
+}
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const has = (v) => v !== "" && v != null && !(typeof v === "number" && isNaN(v)) && !isNaN(Number(v)) && String(v).trim() !== "";
+
+function money(v) {
+  const n = Number(v); if (n === 0) return "$0M";
+  const a = Math.abs(n);
+  return (n < 0 ? "-" : "") + "$" + (a < 10 ? a.toFixed(1) : Math.round(a).toLocaleString("en-US")) + "M";
+}
+const pct = (n) => (Object.is(Number(n.toFixed(1)), -0) ? 0 : n).toFixed(1) + "%";
+
+function fmtDate(s, now) {
+  const v = String(s ?? "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return "";
+  const d = new Date(v + "T00:00:00Z"); if (isNaN(d.getTime())) return "";
+  const yr = d.getUTCFullYear() !== new Date(now).getUTCFullYear();
+  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC", ...(yr ? { year: "numeric" } : {}) });
+}
+
+function webAddress(v) {
+  const s = String(v ?? "").trim(); if (!s || /\s/.test(s) || s.length > 300) return "";
+  try { const u = new URL(s); return (u.protocol === "https:" || u.protocol === "http:") && !u.username && !u.password ? u.href : ""; } catch { return ""; }
+}
+
+function siteBase(v) {
+  const s = webAddress(v); if (!s) return "";
+  const u = new URL(s); u.hash = ""; u.search = "";
+  return u.href.replace(/[?#]+$/, "").replace(/\/+$/, "");
+}
+const dealLink = (site, id) => (site ? `${site}/#deal/${encodeURIComponent(id)}` : "");
+
+const alertName = (d) => oneLine(d.codename, 200) || oneLine(d.target, 200);
+
+function subjectFor(d) {
+  const s = Array.from(SUBJECT_PREFIX + alertName(d));
+  return (s.length > SUBJECT_MAX ? s.slice(0, SUBJECT_MAX).join("") : s.join("")).trimEnd();
+}
+
+function keyFinancials(d) {
+  const parts = [], empty = [];
+  if (has(d.gwp)) parts.push(`GWP ${money(d.gwp)}`); else empty.push({ field: "gwp", label: "GWP" });
+  if (has(d.equity)) parts.push(`Book value ${money(d.equity)}`); else empty.push({ field: "equity", label: "Book value (equity)" });
+  if (has(d.cor)) parts.push(`COR ${pct(Number(d.cor))}`); else empty.push({ field: "cor", label: "COR (combined ratio)" });
+  const eq = Number(d.equity);
+  if (has(d.netIncome) && has(d.equity) && eq > 0) parts.push(`ROE ${pct(Number(d.netIncome) / eq * 100)} (derived)`);
+  else empty.push({ field: has(d.netIncome) ? "equity" : "netIncome", label: has(d.netIncome) ? "ROE (needs equity above zero)" : "ROE (needs net income and equity)" });
+  return { text: parts.join(" | "), empty };
+}
+
+const DATE_PARTS = [["ndaDate", "NDA"], ["ioiDate", "IOI"], ["loiDate", "LOI"], ["bidDeadline", "Bid deadline"]];
+function keyDates(d, now) {
+  const parts = [], empty = [];
+  for (const [k, l] of DATE_PARTS) { const f = fmtDate(d[k], now); if (f) parts.push(`${l} ${f}`); else empty.push({ field: k, label: l === "Bid deadline" ? "Bid deadline" : `${l} date` }); }
+  return { text: parts.join(" | "), empty };
+}
+
+function financialTiles(d) {
+  const t = [];
+  if (has(d.gwp)) t.push({ figure: money(d.gwp), label: "GWP" });
+  if (has(d.equity)) t.push({ figure: money(d.equity), label: "Book value" });
+  if (has(d.cor)) t.push({ figure: pct(Number(d.cor)), label: "COR" });
+  if (has(d.netIncome) && has(d.equity) && Number(d.equity) > 0) t.push({ figure: pct(Number(d.netIncome) / Number(d.equity) * 100), label: "ROE (derived)" });
+  return t;
+}
+
+function paragraphs(v, max) {
+  const s = Array.from(String(v ?? "").replace(/\r\n?/g, "\n").replace(/[\u2028\u2029]/g, "\n").replace(/[\u0000-\u0009\u000B-\u001F\u007F-\u009F]/g, " ")
+    .split("\n").map((l) => l.replace(/\s+/g, " ").trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim());
+  return esc((s.length > max ? s.slice(0, max).join("").trimEnd() : s.join(""))).replace(/\n/g, "<br>");
+}
+function when(now) {
+  const d = new Date(now);
+  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) + " at " + d.toISOString().slice(11, 16) + " UTC";
+}
+
+const C = { ink: "#262166", magenta: "#EB008C", blue: "#00539E", tile: "#EEEEF5", alt: "#F5F5FA", grid: "#D9DCE6", muted: "#5F5F6B", white: "#FFFFFF" };
+const STRIPE = ["#262166", "#944599", "#EB008C", "#0081C3", "#00539E", "#00857C"];
+const FONT = "Arial,Helvetica,sans-serif";
+
+function buildAlert(input) {
+  const { deal: d, id, now } = input;
+  const name = alertName(d);
+  if (!name) return { error: "This deal has no target or codename, so the alert has nothing to name it by. Add one in the editor and save first." };
+  const target = oneLine(d.target, 200);
+  const websiteRaw = oneLine(d.website, 300), website = webAddress(websiteRaw);
+  const process = PROCESSES.includes(String(d.process ?? "")) ? String(d.process) : "";
+  const stageRaw = oneLine(d.stage, 60), stage = STAGE_ALIAS[stageRaw] ?? stageRaw;
+  const kf = keyFinancials(d), kd = keyDates(d, now);
+  const one = (field, label, value) => (value ? [] : [{ field, label }]);
+
+  const lines = [
+    { label: "Target", value: target || name, missing: one("target", "Target (the codename is used instead)", target) },
+    { label: "Website", value: websiteRaw, html: website ? `<a href="${esc(website)}" target="_blank" style="color:${C.blue};text-decoration:underline;word-break:break-all">${esc(website)}</a>` : esc(websiteRaw), missing: one("website", "Website", websiteRaw) },
+    { label: "Business", value: oneLine(d.business, 600), html: paragraphs(d.business, 600), missing: one("business", "Business", oneLine(d.business, 600)) },
+    { label: "Key Financials", value: kf.text, missing: kf.empty },
+    { label: "Seller / Ownership", value: oneLine(d.ownership, 200), missing: [] },
+    { label: "Opportunity", value: oneLine(d.opportunity, 600), html: paragraphs(d.opportunity, 600), missing: one("opportunity", "Opportunity", oneLine(d.opportunity, 600)) },
+    { label: "Process", value: process, missing: [] },
+    { label: "Advisor / Bank", value: oneLine(d.sellsideAdvisor, 200), missing: [] },
+    { label: "Stage", value: stage, missing: [] },
+    { label: "Key Dates", value: kd.text, html: esc(kd.text).split(" | ").join("<br>"), missing: kd.empty },
+  ];
+  const FIELD = { "Seller / Ownership": ["ownership", "Seller / Ownership"],
+    Process: ["process", "Process"], "Advisor / Bank": ["sellsideAdvisor", "Advisor / Bank (sell-side advisor)"], Stage: ["stage", "Stage"] };
+  for (const l of lines) if (FIELD[l.label]) l.missing = one(FIELD[l.label][0], FIELD[l.label][1], l.value);
+  const empty = lines.flatMap((l) => l.missing);
+  const shown = lines.filter((l) => l.value);
+
+  const site = siteBase(input.siteUrl), link = dealLink(site, id);
+  const subject = subjectFor(d);
+  const text = [subject, ...shown.map((l) => `${l.label}: ${l.value}`), CLOSING + (link ? `\n${link}` : "")].join("\n") + "\n";
+
+  const td = (style) => `font-family:${FONT};${style}`;
+  const tiles = financialTiles(d);
+  const tw = tiles.length ? Math.floor((100 - (tiles.length - 1) * 2) / tiles.length) : 0;
+  const tileRow = tiles.length ? `
+<tr><td class="pad" style="padding:20px 32px 4px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%"><tr>
+${tiles.map((t, i) => `${i ? `<td class="tgap" width="2%" style="width:2%;font-size:0;line-height:0">&nbsp;</td>` : ""}<td class="tile" width="${tw}%" valign="top" bgcolor="${C.tile}" style="${td(`width:${tw}%;background-color:${C.tile};padding:14px 12px;color:${C.ink}`)}">
+<div style="${td(`font-size:22px;line-height:26px;font-weight:bold;color:${C.ink};white-space:nowrap`)}">${esc(t.figure)}</div>
+<div style="${td(`font-size:12px;line-height:16px;color:${C.muted};padding-top:4px`)}">${esc(t.label)}</div></td>`).join("\n")}
+</tr></table></td></tr>` : "";
+  const rows = shown.filter((l) => l.label !== "Key Financials").map((l, i) => `<tr>
+<td class="lab" width="150" valign="top" style="${td(`width:150px;padding:11px 14px 10px 0;${i ? `border-top:1px solid ${C.grid};` : ""}font-size:13px;line-height:20px;color:${C.muted};font-weight:bold`)}">${esc(l.label)}</td>
+<td class="val" valign="top" style="${td(`padding:10px 0;${i ? `border-top:1px solid ${C.grid};` : ""}font-size:15px;line-height:22px;color:${C.ink};word-wrap:break-word;overflow-wrap:anywhere`)}">${l.html ?? esc(l.value)}</td></tr>`).join("\n");
+  const pill = stage ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:10px"><tr><td style="${td(`border:1px solid ${C.ink};padding:3px 10px;font-size:12px;line-height:16px;font-weight:bold;color:${C.ink}`)}">Stage: ${esc(stage)}</td></tr></table>` : "";
+  const subName = oneLine(d.codename, 200) && target ? `<div style="${td(`font-size:16px;line-height:22px;color:${C.ink};padding-top:4px`)}">${esc(target)}</div>` : "";
+  const button = link ? `
+<tr><td class="pad" style="padding:24px 32px 4px">
+<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${C.ink}" style="background-color:${C.ink}">
+<a href="${esc(link)}" target="_blank" style="${td(`display:inline-block;padding:13px 24px;font-size:15px;line-height:20px;font-weight:bold;color:${C.white};text-decoration:none`)}">Open the Active Deals Portal</a>
+</td></tr></table></td></tr>` : "";
+  const closing = link
+    ? esc(CLOSING.slice(0, CLOSING.indexOf(PORTAL))) + `<a href="${esc(link)}" target="_blank" style="color:${C.blue};text-decoration:underline">${PORTAL}</a>.`
+    : esc(CLOSING);
+  const by = oneLine(input.sentBy, 80);
+  const pre = [target || name, stage].filter(Boolean).join(" · ");
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light only">
+<meta name="supported-color-schemes" content="light">
+<title>${esc(subject)}</title>
+<style>
+:root{color-scheme:light only;supported-color-schemes:light}
+@media only screen and (max-width:620px){
+.card{width:100%!important}
+}
+@media only screen and (max-width:480px){
+.tile{padding:10px 12px!important}
+.pad{padding-left:18px!important;padding-right:18px!important}
+.tile{display:block!important;width:auto!important;border-bottom:8px solid #FFFFFF}
+.tgap{display:none!important}
+.lab,.val{display:block!important;width:auto!important}
+.lab{padding-bottom:0!important}
+.val{border-top:0!important;padding-top:2px!important}
+.name{font-size:24px!important;line-height:30px!important}
+}
+</style>
+</head>
+<body style="margin:0;padding:0;background-color:${C.alt}" bgcolor="${C.alt}">
+<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:${C.alt};opacity:0">${esc(pre)}${"&#8204;&nbsp;".repeat(40)}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.alt}" style="width:100%;background-color:${C.alt}">
+<tr><td align="center" style="padding:24px 10px">
+<table role="presentation" class="card" width="600" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.white}" style="width:600px;max-width:600px;background-color:${C.white};border:1px solid ${C.grid}">
+<tr><td style="padding:0;font-size:0;line-height:0">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%"><tr>${STRIPE.map((c) => `<td height="6" bgcolor="${c}" style="height:6px;background-color:${c};font-size:0;line-height:0">&nbsp;</td>`).join("")}</tr></table>
+</td></tr>
+<tr><td class="pad" style="${td(`padding:26px 32px 6px;color:${C.ink}`)}">
+<div style="${td(`font-size:12px;line-height:16px;font-weight:bold;letter-spacing:0.06em;text-transform:uppercase;color:${C.ink}`)}">Corporate development</div>
+<div style="${td(`font-size:20px;line-height:26px;font-weight:bold;color:${C.magenta};padding-top:8px`)}">New acquisition opportunity</div>
+<div class="name" style="${td(`font-size:28px;line-height:34px;font-weight:bold;color:${C.ink};padding-top:4px;word-wrap:break-word;overflow-wrap:anywhere`)}">${esc(name)}</div>
+${subName}${pill}
+</td></tr>${tileRow}
+<tr><td class="pad" style="padding:18px 32px 0">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;table-layout:fixed">
+${rows}
+</table></td></tr>${button}
+<tr><td class="pad" style="${td(`padding:16px 32px 26px;font-size:14px;line-height:21px;color:${C.ink}`)}">${closing}</td></tr>
+<tr><td class="pad" bgcolor="${C.tile}" style="${td(`padding:14px 32px;background-color:${C.tile};font-size:12px;line-height:18px;color:${C.muted}`)}">Sent${by ? ` by ${esc(by)}` : ""} from the Corp Dev deal desk on ${esc(input.stamp ? oneLine(input.stamp, 80) : when(now))}.<br>Confidential: for the named recipients only.</td></tr>
+</table>
+</td></tr></table>
+</body>
+</html>
+`;
+  return { subject, text, html, empty, link, linkMissing: !link };
+}
+
+function isEmail(v) {
+  const s = String(v ?? "");
+  return s.length <= 254 && /^[A-Za-z0-9.!#$%&'*+\/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/.test(s);
+}
+
+function cleanRecipients(doc) {
+  const list = Array.isArray(doc?.recipients) ? doc.recipients : [];
+  const out = [], seen = new Set();
+  for (const r of list) {
+    const email = String(r?.email ?? "").trim().toLowerCase();
+    if (!isEmail(email) || seen.has(email)) continue;
+    seen.add(email);
+    out.push({ name: oneLine(r?.name, 80).replace(/[<>"]/g, ""), email });
+    if (out.length >= MAX_RECIPIENTS) break;
+  }
+  return out;
+}
+
+/* ---- page only ---- */
+/** The footer's time in the reader's own time zone, with the zone named: "11 Dec 2026 at 10:00 GMT". */
+function localStamp(now, timeZone) {
+  const d = new Date(now), tz = timeZone ? { timeZone } : {};
+  const day = d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", ...tz });
+  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", ...tz });
+  let zone = "";
+  try { zone = (new Intl.DateTimeFormat("en-US", { timeZoneName: "short", ...tz }).formatToParts(d).find((p) => p.type === "timeZoneName") || {}).value || ""; } catch { /* below */ }
+  if (!zone) { const off = -new Date(now).getTimezoneOffset(), a = Math.abs(off); zone = "UTC" + (off < 0 ? "-" : "+") + String(Math.floor(a / 60)).padStart(2, "0") + ":" + String(a % 60).padStart(2, "0"); }
+  return `${day} at ${time} ${zone}`;
+}
+/** The email for pasting into an email app: the card only, from the HTML above. Email apps are stricter with pasted
+    content than with received mail, so: no <html>, <head>, <style>, <title> or hidden preheader, no classes (their
+    rules live in the <style> block), every style inline, tables with widths as attributes, no images. */
+function pasteFragment(html) {
+  const h = String(html ?? ""), start = h.indexOf('<table role="presentation" class="card"'), end = "</table>\n</td></tr></table>\n</body>", j = h.lastIndexOf(end);
+  if (start < 0 || j < start) return "";
+  return h.slice(start, j + "</table>".length).replace(/ class="[^"]*"/g, "");
+}
+
+return { buildAlert, cleanRecipients, isEmail, siteBase, localStamp, pasteFragment, MAX_RECIPIENTS };
+})();
+// alert-email-end
+/* ---------- opportunity alert ----------
    Corp Dev only. After a new deal is saved the drawer offers the alert; any deal's drawer has "Opportunity alert".
-   The panel asks the function for a preview (built on the server from the deal as saved), shows who it goes to
-   (settings row "alerts", all ticked to start) and sends only on the click. The page never builds or sends the email
-   itself: "send" carries the deal id and the ticked addresses, nothing else. The function records each send as a
-   note of kind "Alert" on the deal. Example data never sends. The CEO login never sees any of it. */
+   The page builds the email itself from the deal as saved (ALERT_MAIL above), and shows it with what's left out and
+   who it goes to (settings row "alerts", all ticked to start). The main route needs nothing set up: Copy formatted
+   email, Open in email app (a mailto: link with the ticked addresses and the subject only), then Mark as sent, which
+   records the same note of kind "Alert" the function records (with via "email-app"). Nothing is copied, opened or
+   recorded without the reader's click. Sending through the site (supabase/functions/deal-alert, through Resend) is an
+   extra: the panel asks the function for a preview quietly, and shows "Send from the site" only when it answers that
+   it's set up. A function that's missing (404) or doesn't answer is remembered for the page's life, so it's asked
+   once. "send" carries the deal id and the ticked addresses, never email text. Example data never records. The CEO
+   login never sees any of it. */
 const ALERT_MAX=50;
 const ALERT_EMAIL_RE=/^[A-Za-z0-9.!#$%&'*+\/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
+const ALERT_MAILTO_MAX=2000;   // the longest mailto: link offered with the plain text in it (some email apps cut longer ones)
 const alertAllowed = () => !!S.session && S.session.role==="corpdev" && !S.writeLocked;
 const alertLive = () => !demoMode() && !S.dbMissing;
 const alertNotesOf = id => S.notes.filter(n=>n.dealId===id && n.kind==="Alert").sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
@@ -2592,8 +2857,9 @@ const people = n => `${n} ${n===1?"person":"people"}`;
 const dayOf = ms => fmtDate(iso(new Date(ms)));
 function alertSentLine(id){
   const ns=alertNotesOf(id), n=ns[ns.length-1]; if(!n) return "Not sent yet";
-  const c=+n.count||(Array.isArray(n.to)?n.to.length:0);
-  return `Sent ${dayOf(n.createdAt)} to ${people(c)} by ${nameOf(n.authorId,n.authorName)}${ns.length>1?` (${ns.length} times in all)`:""}`;
+  const c=+n.count||(Array.isArray(n.to)?n.to.length:0), all=ns.length>1?` (${ns.length} times in all)`:"";
+  return n.via==="email-app" ? `Sent ${dayOf(n.createdAt)} to ${people(c)}, marked as sent by ${nameOf(n.authorId,n.authorName)}${all}`
+    : `Sent ${dayOf(n.createdAt)} to ${people(c)} by ${nameOf(n.authorId,n.authorName)}${all}`;
 }
 function alertBoxInner(id){ return `<div class="alrow"><p id="alertSent">${esc(alertSentLine(id))}</p><button type="button" class="btn sm" data-act="alert-open" data-id="${esc(id)}">Preview alert</button></div>`; }
 function alertBoxHTML(id){
@@ -2601,6 +2867,25 @@ function alertBoxHTML(id){
   return `<div class="alertbox"><h3 class="sec">Opportunity alert</h3><div id="alertBox" data-id="${esc(id)}">${alertBoxInner(id)}</div></div>`;
 }
 function refreshAlertBox(){ const el=document.getElementById("alertBox"); if(el) el.innerHTML=alertBoxInner(el.dataset.id); }
+/* The site the reader is on, as the base for the Active Deals Portal link: no #..., ?... or index.html */
+function alertSiteUrl(){ try{ const u=new URL(location.href); u.hash=""; u.search=""; u.pathname=u.pathname.replace(/\/index\.html$/i,"/"); return u.href; }catch{ return ""; } }
+/* The email for the deal as saved (never the form): built here, the footer signed by this login in local time. */
+function alertMail(id){
+  const deal=D().deals.find(x=>x.id===id); if(!deal) return {error:"That deal isn't in the tracker. It may have been deleted."};
+  const now=Date.now();
+  return ALERT_MAIL.buildAlert({deal, id, siteUrl:alertSiteUrl(), now, sentBy:(S.session&&S.session.name)||"", stamp:ALERT_MAIL.localStamp(now)});
+}
+const alertRecipients = () => ALERT_MAIL.cleanRecipients({recipients:recipientsOf()});
+const alertTo = dr => (dr.rc||[]).map(x=>x.email).filter(e=>dr.ticks.has(e));
+const alertSiteReady = dr => !!(dr.site && dr.site.ready);
+/* The last alert for this deal: from the deal's notes, or the function's answer when that's newer. */
+function alertSent(dr){
+  const ns=alertNotesOf(dr.id), n=ns[ns.length-1];
+  const mine=n ? {at:n.createdAt, count:+n.count||(Array.isArray(n.to)?n.to.length:0), by:nameOf(n.authorId,n.authorName), times:ns.length, app:n.via==="email-app"} : null;
+  const fn=(dr.site&&dr.site.data&&dr.site.data.sent)||null;
+  return !fn ? mine : !mine ? fn : (+mine.at>=+fn.at ? mine : fn);
+}
+function prepAlert(dr){ dr.mail=alertMail(dr.id); dr.rc=alertRecipients(); dr.ticks=new Set(dr.rc.map(x=>x.email)); }
 /* Opens the panel. From the editor, unsaved edits are kept (Back returns to them) but not previewed. */
 function openAlert(id){
   if(!alertAllowed() || !id) return;
@@ -2609,9 +2894,10 @@ function openAlert(id){
     const now=dealFormValues(); dirty=!!dr.conflicts || Object.keys(now).some(k=>!same(now[k],dr.base[k]));
     captureForm(); prev=dr; }
   else if(dr && dr.kind==="view-deal" && dr.id===id) prev={kind:"view-deal", id};
-  S.drawer={kind:"alert", id, prev, dirty, st:{}, ticks:new Set()};
+  const nd=S.drawer={kind:"alert", id, prev, dirty, ticks:new Set(), site:null};
+  if(!dirty) prepAlert(nd);
   renderDrawer();
-  if(!dirty && alertLive()) loadAlert();
+  if(!dirty && alertLive() && nd.mail && !nd.mail.error) checkAlertSite();
 }
 function rerenderAlert(){ const dr=S.drawer; if(!dr||dr.kind!=="alert") return; dr.rendered=false; renderDrawer(); }
 /* Back to the deal (or to one field in the editor, from the list of empty fields). */
@@ -2634,61 +2920,149 @@ async function alertCall(payload){
     return {data:body};
   }catch{ return {err:"network", msg:"Couldn't reach the alert function. Check your connection and try again. Nothing was sent."}; }
 }
-async function loadAlert(){
+/* Is sending through the site set up? Asked quietly: any answer but "set up" just leaves the email-app route. */
+async function checkAlertSite(){
   const dr=S.drawer; if(!dr||dr.kind!=="alert") return;
-  dr.st={loading:true}; dr.done=null; dr.sendErr=null; dr.confirmAgain=false; rerenderAlert();
+  if(S.alertSiteMissing){ dr.site={ready:false}; return; }
+  dr.site={checking:true};
   const r=await alertCall({action:"preview", dealId:dr.id});
+  if(r.err==="not_deployed"||r.err==="network") S.alertSiteMissing=true;   // not asked again until the page reloads
   if(S.drawer!==dr) return;
-  if(r.err) dr.st={err:r.err, msg:r.msg};
-  else { dr.st={data:r.data}; dr.ticks=new Set((r.data.recipients||[]).map(x=>x.email)); }
-  rerenderAlert();
+  const ready=!r.err && !!r.data && !!r.data.setup && r.data.setup.ready===true;
+  dr.site = ready ? {ready:true, data:r.data} : {ready:false, fn:!r.err};
+  if(ready || dr.site.fn) rerenderAlert();
 }
-const NOT_DEPLOYED="The alert function isn't deployed yet, so nothing can be sent. The owner deploys it with: supabase functions deploy deal-alert --no-verify-jwt (README section 12).";
+const NOT_DEPLOYED="The alert function isn't deployed, so the site can't send it. Send it from your own email app instead (above).";
 async function alertSend(again){
-  const dr=S.drawer; if(!dr||dr.kind!=="alert"||dr.sending) return; const d=dr.st&&dr.st.data;
-  if(!d || !d.setup.ready || !alertLive()) return;
-  const to=(d.recipients||[]).map(x=>x.email).filter(e=>dr.ticks.has(e)); if(!to.length) return;
-  if(d.sent && !again){ dr.confirmAgain=true; rerenderAlert(); document.getElementById("alAgain")?.focus(); return; }
+  const dr=S.drawer; if(!dr||dr.kind!=="alert"||dr.sending||dr.marking||dr.marked||!alertSiteReady(dr)||!alertLive()) return;
+  const to=alertTo(dr); if(!to.length) return; const sent=alertSent(dr);
+  if(sent && !again){ dr.confirmAgain=true; dr.confirmMark=false; rerenderAlert(); document.getElementById("alAgain")?.focus(); return; }
   dr.sending=true; dr.confirmAgain=false; dr.sendErr=null; rerenderAlert();
-  const r=await alertCall({action:"send", dealId:dr.id, to, ...(d.sent?{again:true}:{})});
+  const r=await alertCall({action:"send", dealId:dr.id, to, ...(sent?{again:true}:{})});
   dr.sending=false;
-  if(r.err==="sent_before"){ d.sent={...(d.sent||{}), at:r.body.sentAt, count:r.body.count}; dr.confirmAgain=true; }
+  if(r.err==="sent_before"){ dr.site.data.sent={...(dr.site.data.sent||{}), at:r.body.sentAt, count:r.body.count}; dr.confirmAgain=true; }
   else if(r.err) dr.sendErr = r.err==="not_deployed" ? NOT_DEPLOYED : r.msg;
   else { dr.done=r.data; await refetch("notes"); }
   if(S.drawer===dr){ rerenderAlert(); document.getElementById(dr.done?"alDone":dr.sendErr?"alErr":"alAgain")?.focus(); }
 }
 function alertSendLabel(dr){ const n=dr.ticks.size; return dr.sending ? "Sending…" : `Send to ${people(n)}`; }
+
+/* ---- the email-app route: copy, open, paste and send, mark as sent ---- */
+function mailtoHref(to, subject, body){
+  const q=[subject?`subject=${encodeURIComponent(subject)}`:"", body?`body=${encodeURIComponent(body)}`:""].filter(Boolean).join("&");
+  return `mailto:${to.map(a=>encodeURIComponent(String(a).trim()).replace(/%40/g,"@")).join(",")}${q?"?"+q:""}`;
+}
+/* Puts the email on the clipboard as formatted content with the plain text alongside. False if the browser refuses. */
+async function copyRich(html, text){
+  try{ if(navigator.clipboard && navigator.clipboard.write && window.ClipboardItem){
+    await navigator.clipboard.write([new ClipboardItem({"text/html":new Blob([html],{type:"text/html"}), "text/plain":new Blob([text],{type:"text/plain"})})]); return true; } }catch{}
+  try{ let set=false; const h=e=>{ e.clipboardData.setData("text/html",html); e.clipboardData.setData("text/plain",text); e.preventDefault(); set=true; };
+    document.addEventListener("copy",h); let ok=false; try{ ok=document.execCommand("copy"); }finally{ document.removeEventListener("copy",h); } return !!ok && set; }catch{ return false; }
+}
+function alertStepsHTML(dr){
+  const m=dr.mail, to=alertTo(dr), n=to.length, none=!n, fin=!!(dr.done||dr.marked), c=dr.copy||{};
+  const plainOk=!none && mailtoHref(to, m.subject, m.text).length<=ALERT_MAILTO_MAX;
+  const off=none?" disabled":"";
+  const handSrc=c.hand ? ALERT_FRAME_HEAD+`<body style="margin:0;padding:8px;background-color:#FFFFFF">${ALERT_MAIL.pasteFragment(m.html)}</body>` : "";
+  return `<ol class="alsteps">
+    <li><b>Copy the email.</b> <span class="t2">It goes on your clipboard formatted, as in the preview, with the plain text alongside.</span>
+      <div class="acts"><button type="button" class="btn sm primary" id="alCopy" data-act="alert-copy">Copy formatted email</button></div>
+      ${c.msg?`<p class="almsg" id="alCopyMsg" role="status">${esc(c.msg)}</p>`:""}
+      ${c.refused?`<div class="alwarn" id="alCopyNo" role="status"><b>Your browser didn't allow copying the formatted email.</b> Copy the plain text instead, or select the email by hand and copy it.
+        <div class="acts"><button type="button" class="btn sm" id="alCopyText" data-act="alert-copy-text">Copy plain text</button><button type="button" class="btn sm" id="alSelect" data-act="alert-select" aria-pressed="${!!c.hand}">Select it by hand</button></div></div>`:""}
+      ${c.showText?`<label class="f">The plain text: select it all and copy it<textarea id="alPlainBox" rows="8" readonly spellcheck="false">${esc(m.text)}</textarea></label>`:""}
+      ${c.hand?`<p class="t2 almsg" id="alHandHow">Click inside the email below, press Ctrl+A (Cmd+A on a Mac) to select it all, then Ctrl+C (Cmd+C) to copy it.</p>
+        <iframe id="alHand" class="alframe alhand" sandbox="" referrerpolicy="no-referrer" title="The email, to select and copy by hand" srcdoc="${esc(handSrc)}"></iframe>`:""}</li>
+    <li><b>Open a new message, paste and send.</b> <span class="t2">${none?"Tick at least one person above first.":`It's addressed to the ${esc(people(n))} ticked, with the subject filled in and an empty body. Paste the email into the body (Ctrl+V, or Cmd+V on a Mac), check it and send it.`}</span>
+      <div class="acts"><button type="button" class="btn sm primary" id="alOpen" data-act="alert-mailto"${off}>Open in email app</button><button type="button" class="btn sm" id="alCopyTo" data-act="alert-copy-to"${off}>Copy recipients</button>${plainOk?`<button type="button" class="btn sm" id="alOpenText" data-act="alert-mailto-text">Open with plain text instead</button>`:""}</div>
+      <p class="t2 almsg">If your email app doesn't split the addresses, paste these into To.</p>
+      ${dr.toMsg?`<p class="almsg" id="alToMsg" role="status">${esc(dr.toMsg)}</p>`:""}
+      ${dr.toShow&&!none?`<label class="f">The addresses: select them and copy them<input type="text" id="alToBox" readonly value="${esc(to.join("; "))}"></label>`:""}
+      ${!none&&!plainOk?`<p class="t2 almsg" id="alNoPlain">Open with plain text isn't offered for this email: with the text in it, the link would be longer than some email apps accept. Copy and paste it instead.</p>`:""}</li>
+    <li><b>After you've sent it, mark it as sent.</b> <span class="t2">The site can't see your mailbox, so the alert is recorded on the deal only when you press this.</span>
+      <div class="acts"><button type="button" class="btn sm${fin?"":" primary"}" id="alMark" data-act="alert-mark"${none||fin||dr.marking||dr.sending?" disabled":""}>${dr.marking?"Recording…":"Mark as sent"}</button></div>
+      ${dr.markMsg?`<p class="almsg" id="alMarkMsg" role="status">${esc(dr.markMsg)}</p>`:""}</li>
+  </ol>`;
+}
+function refreshAlertSteps(){ const dr=S.drawer, el=document.getElementById("alSteps"); if(dr && dr.kind==="alert" && el && dr.mail && !dr.mail.error) el.innerHTML=alertStepsHTML(dr); }
+async function alertCopy(){
+  const dr=S.drawer; if(!dr||dr.kind!=="alert"||!dr.mail||dr.mail.error) return;
+  const html=ALERT_MAIL.pasteFragment(dr.mail.html), text=dr.mail.text;
+  S.lastAlertCopy={html, text};
+  const ok=await copyRich(html, text); if(S.drawer!==dr) return;
+  dr.copy = ok ? {msg:"Copied. Paste it into the body of the new message (step 2)."} : {refused:true};
+  refreshAlertSteps(); document.getElementById(ok?"alCopy":"alCopyText")?.focus();
+}
+async function alertCopyText(){
+  const dr=S.drawer; if(!dr||dr.kind!=="alert"||!dr.mail||dr.mail.error) return;
+  const ok=await copyText(dr.mail.text); if(S.drawer!==dr) return;
+  dr.copy={...(dr.copy||{}), msg: ok ? "Plain text copied. Paste it into the body of the new message (step 2)." : "Your browser didn't allow that either. Select the text below and copy it.", showText:!ok};
+  refreshAlertSteps(); if(!ok){ const t=document.getElementById("alPlainBox"); if(t){ t.focus(); t.select(); } }
+}
+async function alertCopyTo(){
+  const dr=S.drawer; if(!dr||dr.kind!=="alert") return; const to=alertTo(dr); if(!to.length) return;
+  const ok=await copyText(to.join("; ")); if(S.drawer!==dr) return;
+  dr.toMsg = ok ? `Copied ${to.length} ${to.length===1?"address":"addresses"}, separated by semicolons.` : "Your browser didn't allow copying. Select the addresses below and copy them.";
+  dr.toShow=!ok; refreshAlertSteps(); if(!ok){ const t=document.getElementById("alToBox"); if(t){ t.focus(); t.select(); } }
+}
+function alertMailto(withText){
+  const dr=S.drawer; if(!dr||dr.kind!=="alert"||!dr.mail||dr.mail.error) return; const to=alertTo(dr); if(!to.length) return;
+  if(withText && mailtoHref(to, dr.mail.subject, dr.mail.text).length>ALERT_MAILTO_MAX) return;
+  openMailto(to, dr.mail.subject, withText?dr.mail.text:"");
+}
+/* Records the alert as sent from the reader's own email app: the same note the function writes, plus via "email-app". */
+async function alertMark(again){
+  const dr=S.drawer; if(!dr||dr.kind!=="alert"||dr.marking||dr.marked||dr.done||dr.sending||!dr.mail||dr.mail.error) return;
+  const to=alertTo(dr); if(!to.length) return;
+  if(!alertLive()){ dr.markMsg="Nothing was recorded: these are example deals. Alerts are recorded on the live tracker."; refreshAlertSteps(); return; }
+  if(alertSent(dr) && !again){ dr.confirmMark=true; dr.confirmAgain=false; rerenderAlert(); document.getElementById("alMarkAgain")?.focus(); return; }
+  dr.marking=true; dr.confirmMark=false; dr.markErr=null; rerenderAlert();
+  const n=to.length, me=(S.session&&S.session.name)||"";
+  const note={kind:"Alert", dealId:dr.id, text:`New opportunity alert sent to ${people(n)} from their own email app (marked as sent)`, to, count:n, via:"email-app",
+    createdAt:Date.now(), authorId:S.meId||"", authorName:me};
+  const ok=await guard(()=>S.db.collection("notes").doc("n"+uid()).set(note));
+  dr.marking=false;
+  if(ok) dr.marked={count:n, by:me}; else dr.markErr="Not recorded. Check your connection and press Mark as sent again.";
+  if(S.drawer===dr){ rerenderAlert(); document.getElementById(ok?"alMarked":"alMark")?.focus(); }
+}
+
 function alertPanelHTML(dr){
-  const deal=D().deals.find(x=>x.id===dr.id)||{}; const st=dr.st||{}, d=st.data;
+  const deal=D().deals.find(x=>x.id===dr.id)||{}; const m=dr.mail;
   const box=(cls,html,id)=>`<div class="alwarn${cls?" "+cls:""}"${id?` id="${id}" tabindex="-1"`:""} role="status">${html}</div>`;
   let body="";
-  if(!alertLive()) body=box("","<b>Alerts need the live tracker.</b> These are example deals, so nothing can be previewed or sent. Add your first real deal, then send its alert from the deal.");
-  else if(dr.dirty) body=box("",`<b>This deal has unsaved changes.</b> Save them first, so the alert shows what's saved; it's built from the deal as saved, never from the form.<div class="acts"><button type="button" class="btn sm primary" data-act="alert-back">Back to the editor</button></div>`);
-  else if(st.loading) body=`<p class="t2">Loading the preview…</p>`;
-  else if(st.err==="not_deployed") body=box("",`<b>Not set up yet.</b> ${esc(NOT_DEPLOYED)}`);
-  else if(st.err) body=box("",`${esc(st.msg||"Couldn't load the preview.")}<div class="acts"><button type="button" class="btn sm" data-act="alert-retry">Try again</button></div>`);
-  else if(d){
-    const rc=d.recipients||[], n=dr.ticks.size, empty=d.empty||[];
-    body=`${d.setup.ready?"":box("",`<b>Not set up yet, so nothing can be sent:</b><ul>${d.setup.missing.map(m=>`<li>${esc(m.message)}</li>`).join("")}</ul>`)}
-    ${d.sent?`<p class="alsent">This alert was sent on ${esc(dayOf(d.sent.at))} to ${esc(people(+d.sent.count||0))}${d.sent.by?` by ${esc(d.sent.by)}`:""}${d.sent.times>1?` (${d.sent.times} times in all)`:""}.</p>`:""}
+  if(dr.dirty) body=box("",`<b>This deal has unsaved changes.</b> Save them first, so the alert shows what's saved; it's built from the deal as saved, never from the form.<div class="acts"><button type="button" class="btn sm primary" data-act="alert-back">Back to the editor</button></div>`);
+  else if(!m || m.error) body=box("",`${esc((m&&m.error)||"Couldn't build the email.")}<div class="acts"><button type="button" class="btn sm" data-act="alert-retry">Try again</button></div>`);
+  else {
+    const rc=dr.rc||[], n=dr.ticks.size, empty=m.empty||[], site=dr.site||{}, sent=alertSent(dr), fin=!!(dr.done||dr.marked);
+    body=`${alertLive()?"":box("","<b>These are example deals.</b> You can preview and copy the email, but nothing is recorded. Alerts are recorded on the live tracker.")}
+    ${sent?`<p class="alsent">This alert was sent on ${esc(dayOf(sent.at))} to ${esc(people(+sent.count||0))}${sent.by?` by ${esc(sent.by)}`:""}${sent.app?" (marked as sent from their own email app)":""}${sent.times>1?` (${sent.times} times in all)`:""}.</p>`:""}
     <div><div class="alhead"><h3 class="sec">The email</h3><div class="seg" role="group" aria-label="Show the email as">${[["html","Email"],["text","Plain text"]].map(([v,l])=>`<button type="button" class="btn sm" data-act="alert-view" data-v="${v}" aria-pressed="${(dr.view||"html")===v}">${l}</button>`).join("")}</div></div>
-      <div class="almail"><div class="alsub"><span class="t2">Subject</span><br><b id="alSubject">${esc(d.subject)}</b></div>
-      ${dr.view==="text"?`<pre class="albody" id="alText">${esc(d.text)}</pre>`
-        :`<iframe id="alFrame" class="alframe" sandbox="" referrerpolicy="no-referrer" loading="eager" title="The email as recipients will see it" srcdoc="${esc(alertSrcdoc(d.html))}"></iframe>`}</div>
-      ${d.linkMissing?`<p class="t2 allink">The Active Deals Portal link is missing, so the last sentence goes without it. ${esc(d.linkHelp||"")}</p>`:""}</div>
+      <div class="almail"><div class="alsub"><span class="t2">Subject</span><br><b id="alSubject">${esc(m.subject)}</b></div>
+      ${dr.view==="text"?`<pre class="albody" id="alText">${esc(m.text)}</pre>`
+        :`<iframe id="alFrame" class="alframe" sandbox="" referrerpolicy="no-referrer" loading="eager" title="The email as recipients will see it" srcdoc="${esc(alertSrcdoc(m.html))}"></iframe>`}</div>
+      ${m.linkMissing?`<p class="t2 allink">The Active Deals Portal link is missing, so the last sentence goes without it: this page's address isn't a web address.</p>`:""}</div>
     <div><h3 class="sec">Left out</h3>${empty.length?`<p class="t2" style="margin:0 0 6px">These are empty, so their ${empty.length===1?"part is":"parts are"} left out of the email. Click one to fill it in (then save, and preview again).</p>
       <div class="alempty" id="alEmpty">${empty.map(e=>`<button type="button" class="calbtn" data-act="alert-field" data-k="${esc(e.field)}">${esc(e.label)}</button>`).join("")}</div>`:`<p class="t2">Nothing: every line of the email is filled in.</p>`}</div>
     <div><h3 class="sec">Who it goes to</h3>${rc.length?`<div class="alrchead"><span id="alCount" aria-live="polite">${n} of ${rc.length} ticked</span><button type="button" class="calbtn" data-act="alert-all">Tick all</button><button type="button" class="calbtn" data-act="alert-none">Untick all</button></div>
-      <div class="alrc" role="group" aria-label="Recipients">${rc.map((p,i)=>`<label><input type="checkbox" name="alrcpt" id="al_r${i}" value="${esc(p.email)}"${dr.ticks.has(p.email)?" checked":""}${dr.done?" disabled":""}><span>${p.name?`${esc(p.name)} <span class="t2">&lt;${esc(p.email)}&gt;</span>`:esc(p.email)}</span></label>`).join("")}</div>`
+      <div class="alrc" role="group" aria-label="Recipients">${rc.map((p,i)=>`<label><input type="checkbox" name="alrcpt" id="al_r${i}" value="${esc(p.email)}"${dr.ticks.has(p.email)?" checked":""}${fin?" disabled":""}><span>${p.name?`${esc(p.name)} <span class="t2">&lt;${esc(p.email)}&gt;</span>`:esc(p.email)}</span></label>`).join("")}</div>`
       :`<p class="t2">No recipients yet. Add them under Deals &gt; Alert recipients.</p>`}</div>
-    ${dr.confirmAgain&&d.sent?box("",`<b>This alert was sent on ${esc(dayOf(d.sent.at))}. Send it again?</b><div class="acts"><button type="button" class="btn sm primary" id="alAgain" data-act="alert-again">Send again to ${esc(people(n))}</button><button type="button" class="btn sm" data-act="alert-again-no">Cancel</button></div>`):""}
+    ${site.ready?`<div class="alroute" id="alSite"><h3 class="sec">Send from the site</h3><p class="t2" style="margin:0">The site emails it to the people ticked. Use <b>Send</b> at the bottom of this panel.</p></div>`:""}
+    <div class="alroute" id="alApp"><h3 class="sec">${site.ready?"Or send it from your own email app":"Send it from your own email app"}</h3>
+      <div id="alSteps">${alertStepsHTML(dr)}</div>
+      ${site.fn&&!site.ready?`<p class="t2 almsg" id="alSiteNote">The site can also send alerts itself once its email service is set up (optional: README section 12).</p>`:""}</div>
+    ${dr.confirmAgain&&sent?box("",`<b>This alert was sent on ${esc(dayOf(sent.at))}. Send it again?</b><div class="acts"><button type="button" class="btn sm primary" id="alAgain" data-act="alert-again">Send again to ${esc(people(n))}</button><button type="button" class="btn sm" data-act="alert-again-no">Cancel</button></div>`):""}
+    ${dr.confirmMark&&sent?box("",`<b>This alert was sent on ${esc(dayOf(sent.at))}. Mark it as sent again?</b><div class="acts"><button type="button" class="btn sm primary" id="alMarkAgain" data-act="alert-mark-again">Mark as sent again to ${esc(people(n))}</button><button type="button" class="btn sm" data-act="alert-mark-no">Cancel</button></div>`):""}
     ${dr.sendErr?box("",`<b>Not sent.</b> ${esc(dr.sendErr)}`,"alErr"):""}
-    ${dr.done?box("alok",`<b>Sent to ${esc(people(dr.done.count))}.</b> ${dr.done.noted===false?esc(dr.done.message||""):"It's recorded in the deal's notes."}`,"alDone"):""}`;
+    ${dr.markErr?box("",`<b>${esc(dr.markErr)}</b>`,"alMarkErr"):""}
+    ${dr.done?box("alok",`<b>Sent to ${esc(people(dr.done.count))}.</b> ${dr.done.noted===false?esc(dr.done.message||""):"It's recorded in the deal's notes."}`,"alDone"):""}
+    ${dr.marked?box("alok",`<b>Marked as sent by ${esc(dr.marked.by||"you")} to ${esc(people(dr.marked.count))}.</b> It's recorded in the deal's notes. The site can't see your mailbox: this records that you sent it from your own email app.`,"alMarked"):""}`;
   }
-  const canSend = !!d && d.setup.ready && alertLive() && !dr.dirty && !dr.done && dr.ticks.size>0 && !dr.sending && !dr.confirmAgain;
+  const fin=!!(dr.done||dr.marked);
+  const siteOk=!!m && !m.error && alertSiteReady(dr) && alertLive() && !dr.dirty;
+  const canSend=siteOk && !fin && dr.ticks.size>0 && !dr.sending && !dr.marking && !dr.confirmAgain;
   return `<div class="drawer-h"><div style="flex:1;min-width:0"><div class="kicker">Opportunity alert</div><h2 id="drTitle">${esc(deal.codename||deal.target||"Deal")}</h2></div><button class="btn ghost" data-act="close" aria-label="Close">Close</button></div>
   <div class="drawer-b" id="alertPanel">${body}</div>
-  <div class="drawer-f"><button type="button" class="btn" data-act="alert-back">Back to the deal</button><span class="sp"></span><button class="btn" data-act="close">${dr.done?"Done":"Cancel"}</button>${d&&!dr.done&&alertLive()&&!dr.dirty?`<button type="button" class="btn primary" id="alSend" data-act="alert-send"${canSend?"":" disabled"}>${esc(alertSendLabel(dr))}</button>`:""}</div>`;
+  <div class="drawer-f"><button type="button" class="btn" data-act="alert-back">Back to the deal</button><span class="sp"></span><button class="btn" data-act="close">${fin?"Done":"Cancel"}</button>${siteOk&&!fin?`<button type="button" class="btn primary" id="alSend" data-act="alert-send"${canSend?"":" disabled"}>${esc(alertSendLabel(dr))}</button>`:""}</div>`;
 }
 /* The email's HTML is only ever shown inside a sandboxed iframe (no scripts, no same origin, no forms, no pop-ups),
    with a content policy that blocks every load and links that open nothing. It's never put into the page itself. */
@@ -2708,12 +3082,14 @@ function sizeAlertFrame(){
 }
 window.addEventListener("resize", ()=>{ clearTimeout(sizeAlertFrame.t); sizeAlertFrame.t=setTimeout(sizeAlertFrame,150); });
 function alertTick(el){
-  const dr=S.drawer; if(!dr||dr.kind!=="alert"||dr.done||dr.sending) return;
+  const dr=S.drawer; if(!dr||dr.kind!=="alert"||dr.done||dr.marked||dr.sending||dr.marking) return;
   if(el.checked) dr.ticks.add(el.value); else dr.ticks.delete(el.value);
-  if(dr.confirmAgain){ dr.confirmAgain=false; rerenderAlert(); return; }
-  const d=dr.st&&dr.st.data, c=document.getElementById("alCount"), b=document.getElementById("alSend");
-  if(c && d) c.textContent=`${dr.ticks.size} of ${d.recipients.length} ticked`;
-  if(b){ b.textContent=alertSendLabel(dr); b.disabled=!(d && d.setup.ready && dr.ticks.size>0); }
+  dr.toMsg=null; dr.toShow=false; dr.markMsg=null;
+  if(dr.confirmAgain||dr.confirmMark){ dr.confirmAgain=false; dr.confirmMark=false; rerenderAlert(); return; }
+  const c=document.getElementById("alCount"), b=document.getElementById("alSend");
+  if(c) c.textContent=`${dr.ticks.size} of ${(dr.rc||[]).length} ticked`;
+  if(b){ b.textContent=alertSendLabel(dr); b.disabled=!(alertSiteReady(dr) && dr.ticks.size>0); }
+  refreshAlertSteps();
 }
 function alertPromptHTML(dr){
   const deal=S.deals.find(x=>x.id===dr.id)||{};
@@ -3400,9 +3776,9 @@ function mailBoxHTML(b){
     <div class="acts"><button type="button" class="btn primary sm" data-act="mail-send">Open in email app</button><button type="button" class="btn sm" data-act="mail-copilot" title="Copies a drafting prompt and opens Microsoft 365 Copilot">Draft with Copilot</button></div>
   </div></div>`;
 }
+/* The one mailto: builder (mailtoHref, in the opportunity alert section): addresses and subject encoded, joined by commas */
 function openMailto(to, subject, body){
-  const q=[subject?`subject=${encodeURIComponent(subject)}`:"", body?`body=${encodeURIComponent(body)}`:""].filter(Boolean).join("&");
-  const url=`mailto:${to.map(a=>encodeURIComponent(a.trim()).replace(/%40/g,"@")).join(",")}${q?"?"+q:""}`;
+  const url=mailtoHref(to, subject, body);
   S.lastMailto=url;
   const a=document.createElement("a"); a.href=url; a.rel="noopener"; document.body.appendChild(a); a.click(); a.remove();
   return url;
@@ -4142,13 +4518,22 @@ document.addEventListener("click", async e=>{
     case "alert-open": openAlert(id); break;
     case "alert-back": alertBack(); break;
     case "alert-field": alertBack(t.dataset.k); break;
-    case "alert-retry": loadAlert(); break;
+    case "alert-retry": if(S.drawer&&S.drawer.kind==="alert"&&!S.drawer.dirty){ const dr=S.drawer; prepAlert(dr); rerenderAlert(); if(alertLive()&&dr.mail&&!dr.mail.error&&!dr.site) checkAlertSite(); } break;
     case "alert-view": if(S.drawer&&S.drawer.kind==="alert"){ S.drawer.view=t.dataset.v; rerenderAlert(); document.querySelector(`[data-act="alert-view"][data-v="${t.dataset.v}"]`)?.focus(); } break;
-    case "alert-all": case "alert-none": { const dr=S.drawer; if(!dr||dr.kind!=="alert"||dr.done||dr.sending||!dr.st.data) return;
-      dr.ticks=new Set(a==="alert-all"?dr.st.data.recipients.map(x=>x.email):[]); dr.confirmAgain=false; rerenderAlert(); document.querySelector(`[data-act="${a}"]`)?.focus(); break; }
+    case "alert-all": case "alert-none": { const dr=S.drawer; if(!dr||dr.kind!=="alert"||dr.done||dr.marked||dr.sending||dr.marking||!dr.rc) return;
+      dr.ticks=new Set(a==="alert-all"?dr.rc.map(x=>x.email):[]); dr.confirmAgain=false; dr.confirmMark=false; dr.toMsg=null; dr.toShow=false; dr.markMsg=null; rerenderAlert(); document.querySelector(`[data-act="${a}"]`)?.focus(); break; }
     case "alert-send": await alertSend(false); break;
     case "alert-again": await alertSend(true); break;
     case "alert-again-no": if(S.drawer&&S.drawer.kind==="alert"){ S.drawer.confirmAgain=false; rerenderAlert(); document.getElementById("alSend")?.focus(); } break;
+    case "alert-copy": await alertCopy(); break;
+    case "alert-copy-text": await alertCopyText(); break;
+    case "alert-select": if(S.drawer&&S.drawer.kind==="alert"){ const c=S.drawer.copy=S.drawer.copy||{}; c.hand=!c.hand; refreshAlertSteps(); document.getElementById("alSelect")?.focus(); } break;
+    case "alert-copy-to": await alertCopyTo(); break;
+    case "alert-mailto": alertMailto(false); break;
+    case "alert-mailto-text": alertMailto(true); break;
+    case "alert-mark": await alertMark(false); break;
+    case "alert-mark-again": await alertMark(true); break;
+    case "alert-mark-no": if(S.drawer&&S.drawer.kind==="alert"){ S.drawer.confirmMark=false; rerenderAlert(); document.getElementById("alMark")?.focus(); } break;
     case "alert-recipients": if(!canEditNow()) return; S.lastFocusEl=t; S.drawer={kind:"alert-recipients"}; renderDrawer(); break;
     case "alr-save": t.disabled=true; await saveAlertRecipients(); if(t.isConnected) t.disabled=false; break;
     case "csort": setSort("c",t.dataset.k); break;
