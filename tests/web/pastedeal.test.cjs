@@ -272,6 +272,16 @@ const HOSTILE=`<img src=x onerror="window.__xss=1">`;
   await shot(p,"pastedeal-unknown-phone.png","#pdUnk");
   await p.close();
 
+  // The deal team given over several rows, as a write-up does ("Corp Dev 1", "Corp Dev 2"): added together, not a repeat.
+  p=await pg(); await openNew(p);
+  await paste(p,"Codename\tLumen\nCorp Dev 1\tCorp Dev 2\nCorp Dev 2\tLeave blank unless someone else is staffed\nCorp Dev 3\tCorp Dev 1 (confirm)");
+  const ticked=await p.evaluate(()=>[...document.querySelectorAll("#drawerRoot input[name=tm]")].filter(e=>e.checked).map(e=>e.value).sort());
+  ok("team over several rows: both people ticked", JSON.stringify(ticked)===JSON.stringify(["u1","u2"]), ticked);
+  const remT=await txt(p,"#pdRem");
+  ok("team over several rows: the 'leave blank' row is a remark, and nothing is called a repeat", /Leave blank unless someone else is staffed/.test(remT) && !/Given again/.test(remT), remT);
+  ok("team over several rows: none of the rows is unrecognised", await count(p,"pdUnk")===0);
+  await p.close();
+
   ok("no stray requests", stray.length===0, stray);
   ok("no page errors", errs.length===0, errs);
   console.log(`${pass} passed, ${fail} failed`); await b.close(); process.exit(fail?1:0);

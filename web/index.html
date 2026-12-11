@@ -3213,7 +3213,7 @@ function readLinks(){ const dr=S.drawer; if(!dr||!dr.links) return; document.que
 const PD_ALT={codename:["Project","Project name","Code name"], target:["Company","Target company"], type:["Type","Transaction type"],
   track:["Track"], sector:["Line","Line of business"], hq:["Headquarters","Location"], website:["Web site","Web","URL"],
   keyStats:["Key figures","Key financials"], vision2030:["Vision 2030"], sellsideAdvisor:["Advisor","Sell-side bank"],
-  lead:["Lead","Owner"], teamIds:["Team"], ev:["EV","Enterprise value","Price"], gwp:["GWP","Gross written premium"],
+  lead:["Lead","Owner"], teamIds:["Team","Corp Dev","Corp Dev 1","Corp Dev 2","Corp Dev 3","Staffing"], ev:["EV","Enterprise value","Price"], gwp:["GWP","Gross written premium"],
   equity:["Book value","BV","Shareholders' equity"], netIncome:["NI","Net earnings"], cor:["COR"],
   outcomeDate:["Date closed","Date dropped"], deadReason:["Why dropped"], ceoSummary:["Summary","Executive summary"],
   keyRisks:["Risks"], business:["Business description","Description"], opportunity:["Rationale","Strategic rationale"],
@@ -3413,7 +3413,14 @@ function pdFill(confirmed){
   const rep={filled:0, chosen:0, need:[], remarks:[], unknown};
   const rem=(f,text,why,value,full)=>rep.remarks.push({key:f.key, label:f.label, text, why:pdWhy(why,f,value), full:full||text, ks:PD_KEYSTATS.includes(f.key)});
   const byKey=new Map();
-  for(const r of rows){ if(byKey.has(r.field.key)){ if(r.entry) rem(r.field, r.entry, "repeat"); } else byKey.set(r.field.key, r); }
+  // People can be given over several rows ("Corp Dev 1", "Corp Dev 2"): those are added together, not treated as a repeat.
+  for(const r of rows){ const prev=byKey.get(r.field.key), people=["team","bankers"].includes(r.field.kind);
+    if(!prev) byKey.set(r.field.key, r);
+    else if(!r.entry) continue;
+    else if(!people) rem(r.field, r.entry, "repeat");
+    else if(pdNoValue(r.entry)) rem(r.field, r.entry, "none");
+    else if(!prev.entry || pdNoValue(prev.entry)){ if(prev.entry) rem(prev.field, prev.entry, "none"); byKey.set(r.field.key, r); }
+    else byKey.set(r.field.key, {...prev, entry:prev.entry+"; "+r.entry}); }
   const vals=new Map(), stageNow=()=>vals.has("stage") ? vals.get("stage").value : val("f_stage");
   const stakeF=F.list.find(x=>x.key==="stake");
   for(const f of F.list){ const r=byKey.get(f.key); if(!r || !r.entry) continue;
