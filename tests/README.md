@@ -1,6 +1,6 @@
 # Tests
 
-About 1,400 checks across the site and the Supabase functions. They run on every pull request (GitHub > Actions > **Tests**); a red check means something broke, and the run's **test-output** download has screenshots from the failing suite.
+About 1,550 checks across the site and the Supabase functions. They run on every pull request (GitHub > Actions > **Tests**); a red check means something broke, and the run's **test-output** download has screenshots from the failing suite.
 
 ## Run them yourself
 
@@ -26,6 +26,7 @@ npm test
 | `functions/dealalert_test.ts` | The opportunity alert function: the exact email for a full deal (the HTML part is kept in `fixtures/dealalert_full.html`; set `DEALALERT_UPDATE=1` to accept a deliberate design change), every combination of empty lines, hostile values, recipients, limits, Resend errors, logins. Also loads the page's copy of the email builder from `web/index.html` and checks it builds exactly the same email, byte for byte, for the same deals (change both builders together), and checks the version for pasting. |
 | `web/dealalert.test.cjs` | The alert fields, recipients list, prompt and preview panel on the page, and sending through the site when it's set up; saves screenshots of the email at 600 and 360 pixels wide. |
 | `web/dealalert_outlook.test.cjs` | Sending the alert from your own email app with no function: the panel with no function, with one but no Resend, and with both; the preview built in the browser; Copy formatted email (read back from the clipboard), clipboard refused, the `mailto:` link, Copy recipients, the plain-text link, Mark as sent; example data, the CEO login, phone widths. |
+| `web/pastedeal.test.cjs` | Paste a deal on the new deal form, with made-up blocks only (`fixtures/paste-deal.txt` is the example): tab, colon, Markdown and two-space rows; labels; every number form, "no value" wording, choice (matched, unmatched, suggested, clicked) and date form, the ambiguous date; long text and list lines; remarks and Key stats; unrecognised rows; hostile text; a second paste; nothing requested, stored or logged; Corp Dev only; example data; the save and the alert prompt; desktop and phone (screenshots `pastedeal-*.png`). |
 | `functions/valuation_test.ts` | The valuation function: book and tangible book, consensus estimates, exchange rates, P/TBV history, and its handling of Kensho and Frankfurter answers. |
 | `web/valuation.test.cjs` | The Valuation tab's exhibits, settings and slides, and that Ascot's figures never leave the browser tab. |
 | `fixtures/` | Test data. **Every person, email and deal codename in it is made up**; firm names are real (the import tests check firm matching and logos). |
