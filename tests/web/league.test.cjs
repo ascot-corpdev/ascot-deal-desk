@@ -1,4 +1,4 @@
-// League table on the Banker CRM: ranking, side and advisor switches, firm grouping, CRM links, extra companies,
+// League table on the Banker CRM: ranking, side and advisor switches, firm grouping, CRM links, the company list,
 // errors. The league function is served by a stub. Firm names are real banks (public advisors); every company,
 // deal and person is made up.
 const OUTDIR=require("path").join(__dirname,"../out"); require("fs").mkdirSync(OUTDIR,{recursive:true});
@@ -31,7 +31,6 @@ const seed=[["bankers","b1",{name:"Avery Example",firm:"Goldman Sachs",title:"MD
       if(mode==="slow"){ await new Promise(res=>setTimeout(res,1500)); return r.fulfill({status:200,contentType:"application/json",body:JSON.stringify(LEAGUE)}).catch(()=>{}); }
       if(mode==="503") return r.fulfill({status:503,contentType:"application/json",body:JSON.stringify({error:"not_configured",message:"Kensho isn't connected yet."})});
       return r.fulfill({status:200,contentType:"application/json",body:JSON.stringify(LEAGUE)}); }
-    if(u==="https://a.supabase.co/functions/v1/comps") return r.fulfill({status:503,contentType:"application/json",body:'{"error":"not_configured"}'});
     if(/supabase\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:MOCK});
     if(/config\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:'window.DEALDESK_CONFIG={supabaseUrl:"https://a.supabase.co",supabaseAnonKey:"sb_publishable_k"};'});
     if(u.startsWith(BASE)) return r.fulfill({contentType:"text/html",body:fs.readFileSync(WEB+"/index.html","utf8")}); return r.fulfill({status:404,body:""});});
@@ -42,7 +41,7 @@ const seed=[["bankers","b1",{name:"Avery Example",firm:"Goldman Sachs",title:"MD
   // ---- the Bankers list loads the table quietly and shows each firm's place
   await p.goto(BASE+"#bankers"); await p.waitForTimeout(600);
   ok("switch shown; Bankers list by default", (await p.$$('button[data-act="bmode"]')).length===2 && (await p.getAttribute('button[data-act="bmode"][data-v="list"]',"aria-pressed"))==="true");
-  ok("asks for the Comps peers, 3 years, with the user's token", calls.length===1 && calls[0].body.years===3 && calls[0].body.companies.length===14 && calls[0].body.companies.includes("WRB") && calls[0].auth==="Bearer t", calls[0]);
+  ok("asks for the companies we track (the same 14 as before when nothing is saved), 3 years, with the user's token", calls.length===1 && calls[0].body.years===3 && calls[0].body.companies.length===14 && calls[0].body.companies.includes("WRB") && calls[0].auth==="Bearer t", calls[0]);
   ok("firm row shows its league table place", (await txt("body")).includes("#1 in league table") && (await txt("body")).includes("#2 in league table"));
 
   // ---- league table
@@ -54,7 +53,7 @@ const seed=[["bankers","b1",{name:"Avery Example",firm:"Goldman Sachs",title:"MD
   const cells=await p.$$eval("table.lgtbl tr.lgrow",rs=>rs.map(r=>[r.querySelector(".lgrecent").textContent.replace(/\s+/g," ").trim(), r.querySelectorAll("td")[7].textContent.trim()]));
   ok("latest deals listed, newest first", cells[0][0].startsWith("Example Specialty Holdings (Sample Insurance Group) Feb 2025Illustrative MGA LLC"), cells);
   ok("CRM people at the firm, matched across names", cells[0][1]==="Avery Example" && cells[1][1]==="Jordan Sample" && cells[2][1]==="No one", cells);
-  ok("companies line and errors", (await txt(".lgcos")).includes("Deals involving the 14 Comps peers") && (await txt("body")).includes("Not included: NOPE (Not found in Kensho)"));
+  ok("companies line and errors", (await txt(".lgcos")).startsWith("Deals involving the 14 companies we track: WRB, MKL,") && (await txt("body")).includes("Not included: NOPE (Not found in Kensho)"));
   ok("remembered per browser", await p.evaluate(()=>localStorage.getItem("dealdesk.bankerMode"))==="league");
 
   await p.click('button[data-act="lg-side"][data-v="buy"]'); await p.waitForTimeout(100);
@@ -77,17 +76,19 @@ const seed=[["bankers","b1",{name:"Avery Example",firm:"Goldman Sachs",title:"MD
   ok("5 years: a new request", calls.length===2 && calls[1].body.years===5);
   await p.click('button[data-act="lg-years"][data-v="3"]'); await p.waitForTimeout(300);
 
-  // ---- extra companies (Corp Dev)
-  await p.click('button[data-act="lg-edit"]'); await p.waitForSelector("#lg_extra");
-  await p.fill("#lg_extra","hci, lse:bez\nwrb\nbad$tick");
+  // ---- the company list (Corp Dev): one list, every company in one box
+  await p.click('button[data-act="lg-edit"]'); await p.waitForSelector("#lg_list");
+  const was=await p.inputValue("#lg_list");
+  ok("edit box holds the 14 companies", was.split("\n").length===14 && was.startsWith("WRB\nMKL"), was);
+  await p.fill("#lg_list",was+"\nhci, lse:bez\nwrb\nbad$tick");
   await p.click('button[data-act="lg-save"]'); await p.waitForTimeout(200);
   ok("bad ticker refused", (await txt("#toastRoot")).includes("doesn't look like a ticker") && !(await p.evaluate(()=>window.__mock.store.settings.league)));
-  await p.fill("#lg_extra","hci, lse:bez\nwrb"); await p.click('button[data-act="lg-save"]'); await p.waitForTimeout(500);
+  await p.fill("#lg_list",was+"\nhci, lse:bez\nwrb"); await p.click('button[data-act="lg-save"]'); await p.waitForTimeout(500);
   const st=await p.evaluate(()=>window.__mock.store.settings.league&&window.__mock.store.settings.league.doc);
-  ok("saved: uppercased, peers not repeated", st && JSON.stringify(st.companies)==='["HCI","LSE:BEZ"]', st);
+  ok("saved as one list: uppercased, not repeated", st && st.list.length===16 && JSON.stringify(st.list.slice(14))==='["HCI","LSE:BEZ"]' && !("companies" in st), st);
   const last=calls[calls.length-1];
   ok("new request includes them", last.body.companies.length===16 && last.body.companies.includes("LSE:BEZ"), last.body);
-  ok("companies line names them", (await txt(".lgcos")).includes("and 2 more (HCI, LSE:BEZ)"));
+  ok("companies line names them", (await txt(".lgcos")).startsWith("Deals involving the 16 companies we track:") && (await txt(".lgcos")).includes("HCI, LSE:BEZ."));
 
   // ---- banker drawer shows the firm's place
   await p.click('button[data-act="bmode"][data-v="list"]'); await p.waitForTimeout(100);

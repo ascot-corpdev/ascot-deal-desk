@@ -81,7 +81,7 @@ const seed=[
     p=await pg({width:w,height:800});
     const sw=await p.evaluate(()=>document.documentElement.scrollWidth); ok(`no sideways scroll at ${w}`, sw<=w, sw);
     const folds=await p.$$eval('button[data-act="ceo-fold"]',f=>f.map(x=>x.dataset.k+":"+x.getAttribute("aria-expanded")).join(" "));
-    ok(`phone ${w}: tables folded, next 90 days open`, folds==="stage:false next:true deals:false changes:false outcomes:false", folds);
+    ok(`phone ${w}: tables folded, next 90 days open`, folds==="stage:false next:true deals:false", folds);
     ok(`phone ${w}: tiles and timeline visible, table hidden`, await p.isVisible(".tiles") && await p.isVisible(".tl") && !(await p.isVisible("#ceoDeals table")));
     await p.screenshot({path:OUTDIR+`/dash-phone-${w}.png`,fullPage:true});
     await p.click('button[data-act="ceo-fold"][data-k="deals"]'); await p.waitForTimeout(100);

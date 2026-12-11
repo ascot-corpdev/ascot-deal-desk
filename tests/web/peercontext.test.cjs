@@ -6,7 +6,6 @@
 const OUTDIR=require("path").join(__dirname,"../out"); require("fs").mkdirSync(OUTDIR,{recursive:true});
 const { chromium } = require("playwright"); const fs=require("fs"); const path=require("path");
 const WEB=path.join(__dirname,"../../web"); const MOCK=fs.readFileSync(__dirname+"/mock-supabase.js","utf8"); const BASE="http://localhost:8123/";
-const SAMPLE=JSON.parse(fs.readFileSync(path.join(__dirname,"../fixtures/comps_sample.json"),"utf8"));
 let pass=0, fail=0; const ok=(n,c,x)=>{ if(c) pass++; else { fail++; console.log("FAIL "+n+"  "+JSON.stringify(x)); } };
 const DEFAULT=["LSE:BEZ","LSE:HSX","LSE:LRE","ACGL","EG","RNR","AXS","HG","WRB","MKL","AFG","THG"];
 const FY=new Date().getFullYear(), ASOF="2026-11-30";
@@ -55,7 +54,6 @@ const PX=v=>52+v/20*528, PY=v=>16+(1-v/3)*296;
       if(req.method()!=="GET"||req.postData()) p.outbound.push(u+" "+(req.postData()||""));
       const m=u.match(/\/functions\/v1\/([\w-]+)/);
       if(m){ p.fn.push({fn:m[1], raw:req.postData()||""});
-        if(m[1]==="comps-chat") return r.fulfill({status:200,contentType:"application/json",body:JSON.stringify({text:"Peers compared.",lookups:[]})});
         return r.fulfill({status:404,contentType:"application/json",body:'{"code":"NOT_FOUND"}'}); }
       if(/supabase\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:MOCK});
       if(/config\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:'window.DEALDESK_CONFIG={supabaseUrl:"https://a.supabase.co",supabaseAnonKey:"sb_publishable_k"};'});
@@ -63,7 +61,6 @@ const PX=v=>52+v/20*528, PY=v=>16+(1-v/3)*296;
       return r.fulfill({status:404,body:""}); });
     const seed=[...(opts.deals||DEALS)];
     if(opts.val!==null) seed.push(["kensho_store","valuation:latest",opts.val||peers()]);
-    if(opts.comps) seed.push(["kensho_store","comps:quarter",{...SAMPLE, tickers:["WRB","MKL","RLI","KNSL","SKWD","ACGL","AXS","EG","HG","BOW","PLMR","SIGI","LSE:HSX","LSE:LRE"]}]);
     await p.addInitScript(s=>{ window.__seed=s; },seed);
     await p.goto(BASE+(opts.hash||"#deals")); await p.waitForTimeout(500); return p; }
   const txt=async (p,sel)=>((await p.textContent(sel).catch(()=>""))||"").replace(/\s+/g," ").trim();
@@ -159,7 +156,7 @@ const PX=v=>52+v/20*528, PY=v=>16+(1-v/3)*296;
   await p.fill("#vi_tbv","2,900"); await p.waitForTimeout(100);
   ok("Ascot's figures not plotted; marked deal kept after typing them", (await p.$$("#pcVSvg g.pcpt")).length===8 && (await p.inputValue("#pc_mark"))==="d1" && !(await txt(p,"#pcValSec")).includes("Ascot"));
   await p.fill("#vi_tbv",""); await p.waitForTimeout(50);
-  // the deal never reaches a function: refresh the valuation, then ask the comps chat
+  // the deal never reaches a function: refresh the valuation
   await p.click('button[data-act="val-refresh"]'); await p.waitForTimeout(300);
   ok("valuation refresh asked (with the peers only)", p.fn.some(f=>f.fn==="valuation") && JSON.parse(p.fn.find(f=>f.fn==="valuation").raw).tickers.length===12);
   await p.setViewportSize({width:390,height:844}); await p.waitForTimeout(200);
@@ -172,14 +169,12 @@ const PX=v=>52+v/20*528, PY=v=>16+(1-v/3)*296;
   ok("nothing new stored (only the unchanged deals, settings and saved row)", after===before, [before.length, after.length]);
   await p.close();
 
-  // ---- the comps chat never sees the marked deal
-  p=await pg({comps:true, hash:"#valuation"});
+  // ---- an old #comps address: lands on Valuation (the Comps tab and its chat are gone); the marked deal goes nowhere
+  p=await pg({hash:"#valuation"});
   await p.selectOption("#pc_mark","d1"); await p.waitForTimeout(100);
   await p.goto(BASE+"#comps"); await p.waitForTimeout(400);
-  ok("Comps tab unchanged: no peer context there", !(await p.$("#pcValSec")) && !(await p.$("#pcVSvg")));
-  await p.click(".ccbox .chip >> nth=0"); await p.waitForTimeout(400);
-  const chat=p.fn.find(f=>f.fn==="comps-chat");
-  ok("comps-chat request carries nothing about the marked deal", !!chat && !SECRETS.some(s=>chat.raw.includes(s)) && !/Quillfeather|pc_mark|"mark"/.test(chat.raw), chat&&chat.raw.slice(0,200));
+  ok("#comps opens the Valuation tab with its peer context chart", (await p.evaluate(()=>location.hash))==="#valuation" && !!(await p.$("#pcValSec")) && !!(await p.$("#pcVSvg")) && !!(await p.$("#compsMoved")));
+  ok("no comps or comps-chat function is ever asked", !p.fn.some(f=>f.fn==="comps" || f.fn==="comps-chat"), p.fn.map(f=>f.fn));
   ok("no function call carries the deal", p.fn.every(f=>!SECRETS.some(s=>f.raw.includes(s))), p.fn.map(f=>f.fn));
   await p.close();
 

@@ -5,6 +5,6 @@ const WEB=require("path").join(__dirname,"../../web"); const MOCK=fs.readFileSyn
   await p.route("**/*",r=>{const u=r.request().url(); if(/supabase\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:MOCK}); if(/config\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:'window.DEALDESK_CONFIG={supabaseUrl:"https://a.supabase.co",supabaseAnonKey:"k"};'}); if(u.startsWith(BASE)) return r.fulfill({contentType:"text/html",body:fs.readFileSync(WEB+"/index.html","utf8")}); return r.fulfill({status:404,body:""});});
   await p.addInitScript(()=>{ window.__seed=[["deals","d1",{codename:"Harbor",stage:"LOI",ev:100,updatedAt:Date.now()}],["notes","n1",{kind:"Call",text:"Secret context",dealId:"d1",createdAt:Date.now()}]]; });
   await p.goto(BASE+"#ceo"); await p.waitForTimeout(500);
-  const t=await p.textContent("main"); const ok=!t.includes("Latest context from the team") && !t.includes("Secret context") && t.includes("Outcomes in");
+  const t=await p.textContent("main"); const ok=!t.includes("Latest context from the team") && !t.includes("Secret context") && t.includes("Deal summaries and documents");
   await p.goto(BASE+"#deal/d1"); await p.waitForTimeout(200); const still=(await p.textContent("#drawerRoot")).includes("Secret context");
   console.log(ok && still && !errs.length ? "3 passed, 0 failed" : "FAIL "+JSON.stringify({ok,still,errs})); await b.close(); })();

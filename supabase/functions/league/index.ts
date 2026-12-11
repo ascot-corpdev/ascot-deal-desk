@@ -1,7 +1,7 @@
 // League table for the Banker CRM, from S&P Global M&A data via Kensho. Any signed-in login may call it.
 // Kensho has no market-wide league table, so this one covers the deals of companies we choose: for each company,
 // its M&A transactions (as buyer, seller or target) started in the last N years, then each deal's participants and
-// their advisors. The page ranks the advisors. Uses the same Kensho secrets as the comps function (Supabase secrets
+// their advisors. The page ranks the advisors. Uses the same Kensho secrets as the valuation function (Supabase secrets
 // apply to every function). Each fetch is saved to public.kensho_store (migration 0007, row "league:<years>") so the
 // page opens from the last fetch and only asks Kensho again on Refresh; results are also kept in memory for 6 hours.
 //
