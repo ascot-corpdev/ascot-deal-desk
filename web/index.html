@@ -464,6 +464,9 @@ label.f em{font-weight:normal;font-style:normal;color:var(--muted)}
 @media (max-width:560px){.addnote{grid-template-columns:1fr}.addnote .btn{grid-column:1}}
 .empty{border:1px dashed var(--grid);padding:28px;text-align:center;display:flex;flex-direction:column;gap:10px;align-items:center}
 .empty p{margin:0;max-width:52ch}
+/* Cloudflare sign-on: the notice when the sign-in has ended, over everything, leaving the page (and an open drawer) as it is */
+.cflapse{position:fixed;left:0;right:0;bottom:0;z-index:55;background:var(--surface);border-top:4px solid var(--magenta);box-shadow:var(--shadow);padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px));display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
+.cflapse p{margin:0;flex:1 1 320px;min-width:0;overflow-wrap:anywhere}.cflapse .acts{display:flex;flex-wrap:wrap;gap:8px}.cflapse .t2{flex-basis:100%}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:10px 16px;z-index:60;font-size:13px;max-width:calc(100% - 32px)}
 
 /* Claude panel */
@@ -705,6 +708,9 @@ const DEMO = (() => {
 /* ---------- state ---------- */
 const CFG = Object.assign({}, window.DEALDESK_CONFIG || {});
 if(CFG.supabaseUrl) CFG.supabaseUrl = String(CFG.supabaseUrl).trim().replace(/\/+$/,"").replace(/\/(rest|auth)\/v1$/,"");
+// Served by the Cloudflare Worker (config.js written by worker/index.js): Cloudflare signs people in, and there is no
+// username or password here (section "Cloudflare sign-on" below). Decided by config.js alone, never by the address.
+const CF_SIGNON = CFG.signOn === "cloudflare";
 const S = {
   view:"ceo", sb:null, db:null, meId:null, me:null, writeLocked:false,
   deals:[], bankers:[], notes:[], loaded:{deals:false,bankers:false,notes:false}, stale:false, dbMissing:false, configMissing:false,
@@ -877,10 +883,12 @@ function render(){
   const v0=document.getElementById("view");
   document.getElementById("tabs").hidden = !S.session;
   document.getElementById("signoutBtn").hidden = !S.session;
-  document.getElementById("pwBtn").hidden = !S.session;
+  document.getElementById("pwBtn").hidden = !S.session || CF_SIGNON;
+  if(CF_SIGNON) document.querySelectorAll('#whoMenu [data-act="change-pw"]').forEach(b=>{ b.hidden=true; });   // Cloudflare signs people in: no password here
   document.getElementById("tabDeals").hidden = isCEO();
-  const wn=document.getElementById("whoName"); wn.textContent = S.session ? S.session.name : ""; wn.title = S.session ? `${S.session.username||""} · ${ROLES[S.session.role]||""}` : "";
-  document.getElementById("whoMenuName").innerHTML = S.session ? `<b>${esc(S.session.name)}</b><span>${esc(S.session.username||"")} · ${esc(ROLES[S.session.role]||"")}</span>` : "";
+  const who = S.session ? (S.session.email||S.session.username||"") : "";   // the email address on the Cloudflare route
+  const wn=document.getElementById("whoName"); wn.textContent = S.session ? S.session.name : ""; wn.title = S.session ? `${who} · ${ROLES[S.session.role]||""}` : "";
+  document.getElementById("whoMenuName").innerHTML = S.session ? `<b>${esc(S.session.name)}</b><span>${esc(who)} · ${esc(ROLES[S.session.role]||"")}</span>` : "";
   const dot=document.getElementById("whoDot"); if(S.session) dot.setAttribute("aria-label", `Account: ${S.session.name}`);
   if(!S.session) setMenu(false);
   renderLookupBtn();
@@ -1207,8 +1215,8 @@ async function readKenshoStore(id){
 }
 async function callKensho(fn, payload){
   try{
-    const {data:{session}}=await S.sb.auth.getSession(); if(!session) throw new Error("Your session ended. Sign in again.");
-    const res=await fetch(CFG.supabaseUrl.replace(/\/$/,"")+"/functions/v1/"+fn, {method:"POST",
+    const session=await fnSession(); if(!session) throw new Error("Your session ended. Sign in again.");
+    const res=await fnFetch(CFG.supabaseUrl.replace(/\/$/,"")+"/functions/v1/"+fn, {method:"POST",
       headers:{"Content-Type":"application/json","Authorization":"Bearer "+session.access_token,"apikey":CFG.supabaseAnonKey}, body:JSON.stringify({...payload, refresh:true})});
     let body=null; try{ body=await res.json(); }catch{}
     if(res.status===404) return {err:"not_deployed"};
@@ -2787,8 +2795,8 @@ function alertBack(field){
 }
 async function alertCall(payload){
   try{
-    const {data:{session}}=await S.sb.auth.getSession(); if(!session) return {err:"signed_out", msg:"Your session ended. Sign in again."};
-    const res=await fetch(CFG.supabaseUrl.replace(/\/$/,"")+"/functions/v1/deal-alert", {method:"POST",
+    const session=await fnSession(); if(!session) return {err:"signed_out", msg:"Your session ended. Sign in again."};
+    const res=await fnFetch(CFG.supabaseUrl.replace(/\/$/,"")+"/functions/v1/deal-alert", {method:"POST",
       headers:{"Content-Type":"application/json","Authorization":"Bearer "+session.access_token,"apikey":CFG.supabaseAnonKey}, body:JSON.stringify(payload)});
     let body=null; try{ body=await res.json(); }catch{}
     if(res.status===404 && !(body&&body.error)) return {err:"not_deployed"};
@@ -3065,6 +3073,7 @@ async function savePassword(){
   const a=document.getElementById("p_new").value, b=document.getElementById("p_again").value;
   if(a.length<12){ toast("Use at least 12 characters."); return; }
   if(a!==b){ toast("The two passwords don't match."); return; }
+  if(CF_SIGNON){ closeDrawer(); return; }   // no password on the Cloudflare route
   const {error}=await S.sb.auth.updateUser({password:a});
   if(error){ toast(error.message || "Couldn't change the password. Try again."); return; }
   toast("Password changed"); closeDrawer();
@@ -4175,11 +4184,17 @@ function msScopes(){ return cpEnabled() ? CP_SCOPES : "https://graph.microsoft.c
 function cpSigned(){ return !!(S.cp.token||S.cp.refresh); }
 function cpAuthority(){ return "https://login.microsoftonline.com/"+encodeURIComponent(String(CFG.msTenantId||CFG.copilotTenantId||"").trim()||"organizations")+"/oauth2/v2.0/"; }
 function cpRedirect(){ return new URL("auth.html", location.href.split("#")[0]).href; }
+/* On the Cloudflare route the site has a new address, so Microsoft sign-in returns to a new auth.html that the Microsoft
+   app must list as a redirect URI. Until the owner says it does (MS_REDIRECT_ADDED on the Worker), the panels say
+   which address to add instead of sending people to Microsoft's error page. The Pages copy is unchanged. */
+function msRedirectMissing(){ return CF_SIGNON && CFG.msRedirectAdded!==true; }
+function msRedirectHTML(){ return `<p class="t2 msredir" role="note">Microsoft sign-in isn't set up for this address yet. Ask IT to add <b>${esc(cpRedirect())}</b> as a redirect URI (Single-page application) on the deal desk's Microsoft app, then tell Corp Dev (README, Cloudflare sign-on).</p>`; }
 function b64url(bytes){ let s=""; for(const b of bytes) s+=String.fromCharCode(b); return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""); }
 function randomStr(n){ return b64url(crypto.getRandomValues(new Uint8Array(n))); }
 
 function cpSignIn(){
   if(S.cp.signingIn || !msClientId()) return;
+  if(msRedirectMissing()){ renderCP(); return; }
   // Open the window first, while the click still counts as a user action, or the browser blocks it.
   const popup=window.open("about:blank", "dealdeskSignIn", "popup,width=500,height=680");
   if(!popup){ S.cp.err="Your browser blocked the Microsoft sign-in window. Allow pop-ups for this site, then try again."; renderCP(); return; }
@@ -4281,7 +4296,7 @@ function cpSources(m){
 function cpClean(s){ return String(s||"").replace(/\[\^\d+\^\]/g,"").replace(/<\/?[A-Z][A-Za-z]*>/g,"").replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,"$1"); }
 function cpBodyHTML(){
   const signed=cpSigned();
-  const signIn = signed ? "" : `<p style="margin:0">Chat with Microsoft 365 Copilot about the tracker. Sign in with your Ascot Microsoft account; each question sends Copilot this login's view of the tracker, and Copilot can also look at your mail, meetings, chats and files.</p>
+  const signIn = signed ? "" : msRedirectMissing() ? `<p style="margin:0">Chat with Microsoft 365 Copilot about the tracker.</p>${msRedirectHTML()}<p class="t2" style="margin:0">Meanwhile, “Copy and open Copilot” below copies the tracker summary and opens Copilot in a new tab.</p>` : `<p style="margin:0">Chat with Microsoft 365 Copilot about the tracker. Sign in with your Ascot Microsoft account; each question sends Copilot this login's view of the tracker, and Copilot can also look at your mail, meetings, chats and files.</p>
     <div class="acts"><button class="btn sm accent" id="cpSignIn" data-act="cp-signin" ${S.cp.signingIn?"disabled":""}>${S.cp.signingIn?"Waiting for Microsoft sign-in…":"Sign in with Microsoft"}</button>${S.cp.signingIn?`<button class="btn sm" data-act="cp-cancel">Cancel</button>`:""}</div>`;
   const msgs = S.cp.msgs.map(m=> m.role==="user" ? `<div class="msg u">${esc(m.text)}</div>` :
     `<div class="msg a">${m.text?md(cpClean(m.text)):`<span class="thinking">${S.cp.busy?"Copilot is working on it. This can take up to a minute.":""}</span>`}${m.sources&&m.sources.length?`<div class="t2 cp-src">Sources: ${m.sources.map(x=>`<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.label)}</a>`).join(" · ")}</div>`:""}</div>${m.err?`<div class="msg err">${esc(m.err)}</div>`:""}`).join("");
@@ -4385,6 +4400,7 @@ function tcInner(){
     ${cpSigned()?`<button type="button" class="btn sm ghost" data-act="tc-refresh" ${S.tc.loading?"disabled":""}>${S.tc.loading?"Refreshing…":"Refresh"}</button>`:""}
     ${url?`<a class="btn sm" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${msClientId()?"Reply in Teams":"Open in Teams"} ↗</a>`:""}</div>`;
   if(!msClientId()) return head+`<p class="t2">The team's Teams group chat. Opens in Teams.</p>`;
+  if(!cpSigned() && msRedirectMissing()) return head+`<div class="empty"><p>The latest messages from the team's Teams chat need a Microsoft sign-in.</p>${msRedirectHTML()}</div>`;
   if(!cpSigned()) return head+`<div class="empty"><p>Sign in with your Ascot Microsoft account to see the latest messages from the team's Teams chat. Only members of the chat can see it.</p>
     <button type="button" class="btn sm accent" data-act="cp-signin" ${S.cp.signingIn?"disabled":""}>${S.cp.signingIn?"Waiting for Microsoft sign-in…":"Sign in with Microsoft"}</button>${S.cp.err?`<p class="t2">${esc(S.cp.err)}</p>`:""}</div>`;
   if(S.tc.err && !S.tc.msgs) return head+`<div class="empty"><p>${esc(S.tc.err)}</p></div>`;
@@ -4510,9 +4526,9 @@ function renderAI(){
   const b=root.querySelector(".ai-b"); b.scrollTop=b.scrollHeight;
 }
 async function callClaude(messages, signal){
-  const {data:{session}} = await S.sb.auth.getSession();
+  const session = await fnSession();
   if(!session) throw {code:"signed_out", message:"Your session ended. Sign in again."};
-  const res = await fetch(CFG.supabaseUrl.replace(/\/$/,"")+"/functions/v1/claude", {method:"POST", signal,
+  const res = await fnFetch(CFG.supabaseUrl.replace(/\/$/,"")+"/functions/v1/claude", {method:"POST", signal,
     headers:{"Content-Type":"application/json", "Authorization":"Bearer "+session.access_token, "apikey":CFG.supabaseAnonKey},
     body:JSON.stringify({messages})});
   let body=null; try{ body=await res.json(); }catch{}
@@ -4579,7 +4595,11 @@ document.addEventListener("click", async e=>{
     case "dsort": setSort("d",t.dataset.k); break;
     case "dfilter": S.stageFilter=t.dataset.v; render(); document.querySelector(`.fchip[data-v="${CSS.escape(t.dataset.v)}"]`)?.focus(); break;
     case "signout": signOut(); break;
-    case "change-pw": S.drawer={kind:"password"}; renderDrawer(); break;
+    case "cf-signin": cfSignInAgain(); break;
+    case "cf-retry": if(S.session) cfRenew(); else cfBoot(); break;
+    case "cf-reload": location.reload(); break;
+    case "cf-leave": location.assign("/auth/signout"); break;
+    case "change-pw": if(CF_SIGNON) break; S.drawer={kind:"password"}; renderDrawer(); break;
     case "save-pw": t.disabled=true; await savePassword(); t.disabled=false; break;
     case "view-deal": goRecord("deal",id,"view"); break;
     case "edit-deal": if(!canEditNow()||demoMode()) return; if(S.drawer&&S.drawer.kind==="view-deal"&&S.drawer.id===id) openEditor("deal",id); else goRecord("deal",id,"edit"); break;
@@ -4814,7 +4834,7 @@ function startPresence(){
   if(S.presence || !S.sb || !S.sb.channel) return;
   const ch=S.sb.channel("deal-desk-presence",{config:{presence:{key:TAB_ID}}});
   ch.on("presence",{event:"sync"},()=>{ S.others=Object.values(ch.presenceState()||{}).flat(); renderPresence(); });
-  ch.subscribe(st=>{ if(st==="SUBSCRIBED"){ S.presenceReady=true; trackPresence(); } });
+  ch.subscribe(st=>{ if(st==="SUBSCRIBED"){ S.presenceReady=true; trackPresence(); } else if(CF_SIGNON && st==="CLOSED" && S.presence===ch) cfChannelDown(); });
   S.presence=ch;
 }
 function trackPresence(){ if(!S.presence||!S.presenceReady||!S.session) return; Promise.resolve().then(()=>S.presence&&S.presence.track({id:S.meId, name:S.session.name, editing:S.editing||null})).catch(()=>{}); }
@@ -4835,9 +4855,14 @@ function startData(){
   startData.timer=setTimeout(()=>{ S.stale=true; render(); }, 10000);
   loadProfiles().then(render); loadSettings();
   TABLES.forEach(refetch);
+  subscribeData();
+}
+/* Live updates: one channel for the three tables. On the Cloudflare route the server closes a channel whose token has
+   ended (Supabase doesn't join it again by itself), so the page renews the token, joins again and reloads the tables. */
+function subscribeData(){
   let ch=S.sb.channel("deal-desk");
   TABLES.forEach(t=>{ ch=ch.on("postgres_changes",{event:"*",schema:"public",table:t},()=>refetchSoon(t)); });
-  S.channel=ch.subscribe();
+  S.channel = CF_SIGNON ? ch.subscribe(st=>{ if(st==="CLOSED" && S.channel===ch) cfChannelDown(); }) : ch.subscribe();
 }
 function stopData(){
   if(S.channel){ S.sb.removeChannel(S.channel); S.channel=null; }
@@ -4875,13 +4900,18 @@ async function doLogin(){
   await onSignedIn(data.session);
 }
 async function signOut(){
+  if(CF_SIGNON){ cfSignOut(); return; }
   try{ await S.sb.auth.signOut(); }catch{}
+  forgetSession();
+}
+function forgetSession(){
   stopData(); S.session=null; S.drawer=null; S.ai.open=false; S.ai.msgs=[]; S.ai.api=[]; S.sample=null;
   if(S.cp.ctrl) S.cp.ctrl.abort(); if(S.cp.cancelSignIn) S.cp.cancelSignIn(); S.cp=cpFresh(); S.tc=tcFresh(); S.league=null; S.leagueCache=null; S.leagueDefault=null; S.lgEdit=false; S.lgOpen=null; S.storeMissing=false; S.compsMoved=false; S.valIn={}; S.valuation=null; S.valuationCache=null; S.valIdx=null; S.pc=null;
   document.getElementById("whoDot").hidden=true; history.replaceState(null,"",location.pathname); render();
 }
 function loginHTML(){
   const wrap = inner => `<div class="login" role="region" aria-label="Sign in">${inner}</div>`;
+  if(CF_SIGNON) return wrap(cfLoginHTML());
   if(S.configMissing) return wrap(`<h2>Not connected yet</h2><p>This site has no database settings. Add the SUPABASE_URL and SUPABASE_ANON_KEY repository variables and redeploy (see the README).</p>`);
   if(!S.authChecked) return wrap(`<h2>Deal desk</h2><p>Loading…</p>`);
   return wrap(`<div class="kicker">Corporate development</div><h2>Sign in to the deal desk</h2>
@@ -4892,9 +4922,214 @@ function loginHTML(){
       <div class="inline"><button class="btn primary" ${S.loginBusy?"disabled":""}>${S.loginBusy?"Signing in…":"Sign in"}</button></div>
     </form><p class="source">Forgot your password? Ask the tracker owner to reset it.</p>`);
 }
+/* ---------- Cloudflare sign-on ----------
+   When config.js says signOn "cloudflare", the site is served by the Cloudflare Worker (worker/index.js) behind
+   Cloudflare Access, and there is no username and password here: Cloudflare has already signed the person in. The
+   Worker's /auth/session passes that sign-in to the signin function, which checks it, decides the role from its two
+   lists and returns a short Supabase session (the access token only, about an hour, never a refresh token) with the
+   person's profile. Without the flag (the GitHub Pages copy), the username and password sign-in above is unchanged.
+
+   supabase-js is given the token through its accessToken callback (cfToken): one source for every table read and
+   write, every function call (fnSession, fnFetch) and Realtime, which asks the callback when its socket connects and
+   on every heartbeat and sends a new token to its joined channels when it changes. The client's own sign-in is off
+   on this route (S.sb.auth throws), so nothing here keeps a session in the browser's storage. The token is renewed
+   through the Worker a few minutes before it ends, whenever the tab wakes (visible again, back online, focused) with
+   little time left, and once when Supabase answers 401. After a renewal Realtime is given the new token at once, and
+   a channel the server has closed is joined again and the tables reloaded, so nothing saved meanwhile is missed.
+   If Cloudflare's own sign-in has ended, the page says so and keeps everything on screen (an open drawer and what is
+   typed in it); "Sign in again" opens Cloudflare's sign-in in a new tab and the page carries on when it's done. */
+const CF_TIMING = {before:300000, retry:30000, soon:60000};   // renew this long before the end; retry a failed renewal; renew before use when less is left
+S.cf=null;        // {token, exp: when it ends on this computer's clock, timer, renewing}
+S.cfState=null;   // why no one is signed in yet: {kind:"loading"|"notset"|"unreachable"|"ended"|"refused"|"leaving", msg}
+S.cfLapsed=null;  // signed in, but Cloudflare's sign-in has ended: {msg}. The page stays as it is under a notice.
+const CF_ENDED = "Your Cloudflare sign-in has ended. Cloudflare sign-ins last a set time, and Corp Dev may have changed who can use the deal desk.";
+/* The token for a function call, on either route. */
+async function fnSession(){
+  if(CF_SIGNON){ const t=await cfToken(); return t ? {access_token:t} : null; }
+  const {data:{session}}=await S.sb.auth.getSession(); return session;
+}
+function fnFetch(input, init){ return CF_SIGNON ? cfFetch(input, init) : fetch(input, init); }
+/* Asks the Worker for a session. {ok:true, data} or {kind, msg}. A redirect means Access wants a fresh sign-in. */
+async function cfAsk(){
+  let res;
+  try{ res=await fetch("/auth/session", {method:"POST", credentials:"same-origin", redirect:"manual", cache:"no-store", headers:{"Content-Type":"application/json"}, body:'{"action":"session"}'}); }
+  catch{ return {kind:"unreachable", msg:"The sign-in service can't be reached. Check your connection and try again."}; }
+  if(res.type==="opaqueredirect" || res.status===0) return {kind:"ended", msg:CF_ENDED};
+  let body=null; try{ body=await res.json(); }catch{}
+  if(res.ok && body && typeof body.accessToken==="string" && body.accessToken && body.profile && ROLES[body.profile.role]) return {ok:true, data:body};
+  const msg=body && typeof body.message==="string" && body.message ? body.message : "";
+  const err=body && body.error;
+  if(err==="not_configured") return {kind:"notset", msg:msg||"Cloudflare let you in, but the deal desk isn't set up yet. Ask Corp Dev."};
+  if(res.status===401 || (res.status===403 && (err==="signin" || !err))) return {kind:"ended", msg:CF_ENDED};
+  if(res.status===403) return {kind:"refused", msg:msg||"You're signed in to Cloudflare, but you don't have a deal desk login. Ask Corp Dev."};
+  return {kind:"unreachable", msg:msg||"The sign-in service can't be reached. Try again in a minute."};
+}
+/* Takes a session from the Worker: the token and the profile the signin function returned. Role checks in the page
+   (isCEO, canEditNow) read this profile; row-level security checks the same role in the database. */
+function cfTake(d){
+  const now=Date.now(), life=Number(d.expiresIn)>0 ? Number(d.expiresIn)*1000 : Math.max(0, Number(d.expiresAt)*1000-now);
+  if(S.cf) clearTimeout(S.cf.timer);
+  S.cf={token:d.accessToken, exp:now+life, timer:null, renewing:null};
+  const p=d.profile, name=String(p.displayName||p.username||p.email||"").trim()||"Signed in";
+  const next={username:String(p.username||""), email:String(p.email||""), name, role:p.role};
+  const first=!S.session, roleChanged=!first && S.session.role!==next.role, changed=first || roleChanged || S.session.name!==next.name || S.session.email!==next.email;
+  S.meId=String(p.id||""); S.session=first ? next : Object.assign(S.session, next); S.me={name:S.session.name};
+  if(first || roleChanged){ S.writeLocked=false; S.sample=next.role==="corpdev"; S.toolsOk=true; }
+  const dot=document.getElementById("whoDot"); dot.hidden=false; dot.textContent=S.session.name.trim().split(/\s+/).map(x=>x[0]).slice(0,2).join("").toUpperCase();
+  if(roleChanged){ if(isCEO() && S.view==="deals") S.view="ceo"; loadSettings(); }
+  cfSchedule();
+  return changed;
+}
+function cfSchedule(delay){
+  if(!S.cf) return;
+  clearTimeout(S.cf.timer);
+  const left=S.cf.exp-Date.now();
+  if(delay===undefined) delay=Math.max(left/2, left-CF_TIMING.before);   // a few minutes before the end (halfway for a short token)
+  S.cf.timer=setTimeout(()=>{ cfRenew(); }, Math.max(1000, delay));
+}
+/* Renews the token. One renewal at a time; everyone waiting gets the same answer. */
+function cfRenew(){
+  if(!S.cf) return Promise.resolve(false);
+  if(S.cf.renewing) return S.cf.renewing;
+  const mine=S.cf;
+  mine.renewing=(async()=>{
+    const r=await cfAsk();
+    mine.renewing=null;
+    if(S.cf!==mine) return false;   // signed out meanwhile
+    if(r.ok){ const changed=cfTake(r.data); const was=!!S.cfLapsed; S.cfLapsed=null; cfLapseRender(); cfRealtime(); if((changed||was) && S.session) render(); return true; }
+    if(r.kind==="unreachable" && mine.exp-Date.now()>10000){ cfSchedule(CF_TIMING.retry); return false; }   // still good for now: try again shortly
+    if(r.kind==="refused"){ cfEnd(r); return false; }   // taken off both lists, or a link no longer fits: nothing stays on screen
+    cfLapse(r.kind==="unreachable" ? "The sign-in service can't be reached, so your session couldn't be renewed. Check your connection, then choose Try again." : r.msg, r.kind);
+    return false;
+  })();
+  return mine.renewing;
+}
+/* After a renewal: Realtime takes the new token now (it would at its next heartbeat anyway), and a channel the server
+   closed meanwhile is joined again, with the tables reloaded (the page's usual catch-up). */
+function cfRealtime(){
+  if(!S.sb || !S.started) return;
+  try{ const p=S.sb.realtime && S.sb.realtime.setAuth && S.sb.realtime.setAuth(); if(p && p.catch) p.catch(()=>{}); }catch{}
+  if(rtClosed()) rtRejoin();
+}
+/* A channel the server closed. (One that only errored is joined again by supabase-js itself, as after a network loss.) */
+function rtClosed(){ const c=x=>!!x && x.state==="closed"; return c(S.channel) || c(S.presence); }
+/* Joins the closed channels again and reloads the tables, the page's catch-up for anything saved meanwhile. A closed
+   channel has already left the client's list, so it is just let go: removing it again would remove its replacement,
+   which has the same name. What this tab is editing stays announced. */
+function rtRejoin(){
+  if(!S.started || !S.sb) return;
+  const closed=x=>!x || x.state==="closed";
+  if(closed(S.channel)){ S.channel=null; subscribeData(); }
+  if(closed(S.presence)){ const editing=S.editing; S.presence=null; S.presenceReady=false; S.others=[]; startPresence(); S.editing=editing; }
+  TABLES.forEach(t=>refetchSoon(t));
+}
+/* A channel closed without the page asking: renew first if the token is the reason, then join again. */
+function cfChannelDown(){
+  if(cfChannelDown.busy || S.cfLapsed || !S.cf) return;
+  cfChannelDown.busy=true;
+  setTimeout(async()=>{
+    try{ if(S.cf && S.cf.exp-Date.now()<CF_TIMING.before){ if(!(await cfRenew())) return; } if(S.cf && !S.cfLapsed && rtClosed()) rtRejoin(); }
+    finally{ cfChannelDown.busy=false; }
+  }, 500);
+}
+/* The token for the next request (supabase-js asks before each one, and Realtime on every heartbeat), renewed first
+   when it is about to end. */
+async function cfToken(){
+  if(S.cf && !S.cfLapsed && S.cf.exp-Date.now()<CF_TIMING.soon) await cfRenew();
+  return S.cf ? S.cf.token : null;
+}
+/* fetch for everything sent to Supabase: on a 401, renew the token once and send the same request again. */
+async function cfFetch(input, init){
+  const res=await fetch(input, init);
+  const url=typeof input==="string" ? input : input instanceof URL ? input.href : (input && input.url) || "";
+  if(res.status!==401 || !S.cf || !CFG.supabaseUrl || !url.startsWith(CFG.supabaseUrl) || (init && init.body && typeof init.body.getReader==="function")) return res;
+  const h=new Headers((init && init.headers) || (input && input.headers) || {}), was=(h.get("Authorization")||"").replace(/^Bearer\s+/i,"");
+  if(S.cf.token===was && !(await cfRenew())) return res;
+  if(!S.cf || S.cf.token===was) return res;
+  h.set("Authorization", "Bearer "+S.cf.token);
+  return fetch(input, {...(init||{}), headers:h});
+}
+/* The tab woke (visible again, back online, focused, or restored from the back-forward cache): a timer may have been
+   held up while it slept, so renew now if little time is left, or try again if the sign-in had ended. */
+function cfWake(){
+  if(!CF_SIGNON || !S.cf || S.cf.renewing) return;
+  if(S.cfLapsed){ if(S.cfLapsed.kind!=="refused") cfRenew(); return; }
+  if(S.cf.exp-Date.now()<CF_TIMING.before) cfRenew(); else cfSchedule();
+}
+document.addEventListener("visibilitychange", ()=>{ if(document.visibilityState==="visible") cfWake(); });
+window.addEventListener("online", cfWake); window.addEventListener("focus", cfWake); window.addEventListener("pageshow", e=>{ if(e.persisted) cfWake(); });
+/* Signed in, but the session couldn't be renewed: everything stays on screen (an open drawer and what's typed in it),
+   under a notice that says why and offers "Sign in again". Nothing is saved until a renewal works. */
+function cfLapse(msg, kind){
+  if(S.cf) clearTimeout(S.cf.timer);
+  S.cfLapsed={msg:msg||CF_ENDED, kind:kind||"ended"}; cfLapseRender();
+}
+function cfLapseRender(){
+  let el=document.getElementById("cfLapse");
+  if(!S.cfLapsed || !S.session){ if(el) el.remove(); return; }
+  if(!el){ el=document.createElement("div"); el.id="cfLapse"; el.className="cflapse"; el.setAttribute("role","alert"); document.body.appendChild(el); }
+  const l=S.cfLapsed, ended=l.kind==="ended";
+  el.innerHTML=`<p><b>${ended?"Your sign-in has ended.":l.kind==="refused"?"You can't use the deal desk now.":"Your session couldn't be renewed."}</b> ${esc(l.msg)} ${l.kind==="refused"?"":"What's on this page, including anything typed in an open form, stays here; save it once you're back in."}</p>
+    <div class="acts">${ended?`<button class="btn sm primary" data-act="cf-signin">Sign in again</button>`:""}${l.kind!=="refused"?`<button class="btn sm${ended?"":" primary"}" data-act="cf-retry">Try again</button>`:""}<button class="btn sm ghost" data-act="cf-reload">Reload page</button></div>
+    ${ended&&l.opened?`<p class="t2">Finish signing in to Cloudflare in the tab that opened. This page carries on by itself when you're done.</p>`:""}`;
+}
+/* "Sign in again" without leaving this page: Cloudflare's sign-in runs in a new tab at /auth/back, whose page tells
+   this one when it's done (BroadcastChannel); the browser's Cloudflare sign-in is then fresh, and the renewal works. */
+function cfSignInAgain(){
+  if(!S.cfLapsed) return;
+  const w=window.open("/auth/back", "_blank");
+  if(!w){ location.reload(); return; }   // a blocked tab: sign in again here instead (unsaved typing is lost)
+  S.cfLapsed.opened=true; cfLapseRender();
+}
+try{ const ch=new BroadcastChannel("dealdesk-signon"); ch.onmessage=ev=>{ if(ev.data==="signed-in" && S.cf && (S.cfLapsed || S.cf.exp-Date.now()<CF_TIMING.before)) cfRenew(); }; }catch{}
+function cfEnd(st){
+  if(S.cf) clearTimeout(S.cf.timer);
+  S.cf=null; S.cfLapsed=null; cfLapseRender();
+  if(S.session) forgetSession();
+  S.cfState={kind:st.kind, msg:st.msg}; S.authChecked=true; render();
+}
+async function cfSignOut(){
+  const t=S.cf && S.cf.token;
+  if(S.cf) clearTimeout(S.cf.timer);
+  S.cf=null; S.cfLapsed=null; cfLapseRender();
+  forgetSession();
+  S.cfState={kind:"leaving"}; render();
+  // End this Supabase session too (best effort), then let Access sign the browser out.
+  if(t && CFG.supabaseUrl){ try{ await Promise.race([fetch(CFG.supabaseUrl+"/auth/v1/logout?scope=local", {method:"POST", headers:{"Authorization":"Bearer "+t, "apikey":CFG.supabaseAnonKey}}), new Promise(r=>setTimeout(r, 3000))]); }catch{} }
+  location.assign("/auth/signout");
+}
+function cfLoginHTML(){
+  const st=S.cfState||{kind:"loading"};
+  const box=(h, p, btn) => `<div class="kicker">Corporate development</div><h2>${esc(h)}</h2><p role="${st.kind==="loading"||st.kind==="leaving"?"status":"alert"}">${esc(p)}</p>${btn||""}`;
+  if(st.kind==="notset") return box("Not set up yet", st.msg)+`<p class="source">The README has the steps (Cloudflare sign-on).</p>`;
+  if(st.kind==="unreachable") return box("Can't reach the sign-in service", st.msg, `<div class="inline"><button class="btn primary" data-act="cf-retry">Try again</button></div>`);
+  if(st.kind==="ended") return box("Your sign-in has ended", st.msg, `<div class="inline"><button class="btn primary" data-act="cf-reload">Sign in again</button></div>`);
+  if(st.kind==="refused") return box("No deal desk login", st.msg, `<div class="inline"><button class="btn" data-act="cf-leave">Sign out of Cloudflare</button></div><p class="source">To use another email address, sign out of Cloudflare and sign in again with it.</p>`);
+  if(st.kind==="leaving") return box("Signing you out", "One moment…");
+  return box("Deal desk", "Signing you in…");
+}
+async function cfBoot(){
+  S.cfState={kind:"loading"}; render();
+  if(!CFG.supabaseUrl || !CFG.supabaseAnonKey){
+    S.cfState={kind:"notset", msg: CFG.configProblem==="secret_key"
+      ? "Cloudflare let you in, but the deal desk isn't set up yet: the Worker's SUPABASE_PUBLISHABLE_KEY setting holds a secret key, which is never sent to browsers. Ask Corp Dev to set the publishable key (sb_publishable_...) instead."
+      : "Cloudflare let you in, but the deal desk isn't set up yet: the Worker doesn't know which Supabase project to use. Ask Corp Dev to set SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY on the Worker."};
+    S.authChecked=true; render(); return;
+  }
+  if(!window.supabase){ S.cfState={kind:"unreachable", msg:"Part of the page couldn't load. Check your connection and try again."}; S.authChecked=true; render(); return; }
+  const r=await cfAsk();
+  S.authChecked=true;
+  if(!r.ok){ S.cfState={kind:r.kind, msg:r.msg}; render(); return; }
+  S.cfState=null; S.loginErr="";
+  cfTake(r.data);   // first, so the client's first call for the token (Realtime's, as it is made) gets it
+  if(!S.sb){ S.sb=window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, {accessToken:cfToken, global:{fetch:cfFetch}}); S.db=makeDb(S.sb); }
+  try{ await S.sb.realtime.setAuth(); }catch{}   // so the channels join with the token, not just the publishable key
+  startData(); route();
+}
 async function boot(){
   try{ localStorage.removeItem("dealdesk.compsPeriod"); }catch{}   // the retired Comps tab's period choice
   route();
+  if(CF_SIGNON){ cfBoot(); return; }
   if(!CFG.supabaseUrl || !CFG.supabaseAnonKey || !window.supabase){ S.configMissing=true; render(); return; }
   S.sb=window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey);
   S.db=makeDb(S.sb);

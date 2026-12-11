@@ -1,5 +1,9 @@
 // In-memory stand-in for supabase-js: tables of {id, doc, updated_at, updated_by}, a trigger-like stamp,
 // realtime postgres_changes callbacks and presence. Test hooks live on window.__mock.
+// Cloudflare sign-on (tests/web/signon.test.cjs): a client made with the accessToken option records the token asked
+// for before each table call (__mock.tokens), refuses tokens in __mock.rejectTokens with PostgREST's 401 error, throws
+// on .auth as supabase-js does, keeps a channel state, and has realtime.setAuth (__mock.rtAuth). __mock.dropChannels()
+// closes the joined channels as the server does when a token ends; __mock.pingLive(table) reaches joined channels only.
 (function(){
   const clone = o => JSON.parse(JSON.stringify(o));
   let tick = 0;
@@ -22,6 +26,7 @@
   }
   const pgCbs = [];
   const presCbs = [];
+  let tokenFn = null;   // the accessToken option, when the page gives one
   const M = window.__mock = {
     store, log, tracked:undefined, presenceState:{}, bumpBeforeNextUpdate:null, channels:[],
     seed(table, id, doc){ store[table][id] = {id, doc:clone(doc), updated_at:stamp(), updated_by:OTHER}; },
@@ -38,6 +43,9 @@
     ping(table){ pgCbs.filter(c=>c.table===table).forEach(c=>c.cb({})); },
     setOthers(list){ M.presenceState = {}; list.forEach((p,i)=>{ M.presenceState["k"+i] = [{...p, presence_ref:"r"+i}]; }); presCbs.forEach(cb=>cb()); },
     doc(table, id){ return store[table][id] ? clone(store[table][id].doc) : null; },
+    tokens:[], rejectTokens:[], rtAuth:[], chans:[],
+    dropChannels(){ M.chans.filter(c=>c.state==="joined").forEach(c=>{ c.state="closed"; (c.statusCbs||[]).forEach(cb=>cb("CLOSED")); }); },
+    pingLive(table){ pgCbs.filter(c=>c.table===table && c.ch && c.ch.state==="joined").forEach(c=>c.cb({})); },
     row(table, id){ return store[table][id] ? clone(store[table][id]) : null; }
   };
 
@@ -53,10 +61,16 @@
       insert(rows){ st.op="insert"; st.vals=rows; return b; },
       update(vals){ st.op="update"; st.vals=vals; return b; },
       delete(){ st.op="delete"; return b; },
-      then(res, rej){ return Promise.resolve().then(run).then(res, rej); }
+      then(res, rej){ return tokenFn ? Promise.resolve().then(authed).then(e=>e||run()).then(res, rej) : Promise.resolve().then(run).then(res, rej); }
     };
     const match = r => st.eqs.every(([c,v]) => String(r[c]) === String(v)) && st.gtes.every(([c,v]) => String(r[c]) >= String(v)) && st.ins.every(([c,v]) => v.map(String).includes(String(r[c])));
     const shape = rows => { if(st.ord){ const [c,asc]=st.ord; rows.sort((a,b)=>(String(a[c])<String(b[c])?-1:String(a[c])>String(b[c])?1:0)*(asc?1:-1)); } return st.lim ? rows.slice(0, st.lim) : rows; };
+    async function authed(){
+      if(!tokenFn) return null;
+      const token = await tokenFn(); M.tokens.push({what:"table:"+table, op:st.op, token});
+      if(M.rejectTokens.includes(token)) return {data:null, error:{code:"PGRST301", message:"JWT expired"}};
+      return null;
+    }
     function run(){
       const T = store[table];
       if(table === "profiles"){
@@ -117,16 +131,24 @@
     },
     channel(name, opts){
       const ch = { name, opts,
-        on(type, filter, cb){ if(type==="postgres_changes") pgCbs.push({table:filter.table, cb}); if(type==="presence") presCbs.push(cb); return ch; },
-        subscribe(cb){ if(cb) setTimeout(()=>cb("SUBSCRIBED"), 0); return ch; },
+        state:"closed", statusCbs:[],
+        on(type, filter, cb){ if(type==="postgres_changes") pgCbs.push({table:filter.table, cb, ch}); if(type==="presence") presCbs.push(cb); return ch; },
+        subscribe(cb){ ch.state="joined"; if(cb){ ch.statusCbs.push(cb); setTimeout(()=>cb("SUBSCRIBED"), 0); } return ch; },
         track(p){ M.tracked = clone(p); return Promise.resolve("ok"); },
         untrack(){ M.tracked = null; M.untracked = true; return Promise.resolve("ok"); },
         presenceState(){ return M.presenceState; }
       };
-      M.channels.push(name);
+      M.channels.push(name); M.chans.push(ch);
       return ch;
     },
-    removeChannel(ch){ M.removed = (M.removed||[]).concat(ch.name); }
+    removeChannel(ch){ M.removed = (M.removed||[]).concat(ch.name); ch.state="closed"; },
+    realtime:{ async setAuth(t){ const v = t || (tokenFn ? await tokenFn() : null); M.rtAuth.push(v); } }
   };
-  window.supabase = { createClient(){ return client; } };
+  window.supabase = { createClient(url, key, opts){
+    if(opts && opts.accessToken){
+      tokenFn = opts.accessToken; M.createdWithToken = {url, key, fetch:!!(opts.global && opts.global.fetch)};
+      client.auth = new Proxy({}, {get(_, prop){ throw new Error("@supabase/supabase-js: Supabase Client is configured with the accessToken option, accessing supabase.auth."+String(prop)+" is not possible"); }});
+      Promise.resolve(tokenFn()).then(t=>M.rtAuth.push(t));   // as supabase-js does when the client is made
+    } else M.created = {url, key};
+    return client; } };
 })();
