@@ -366,4 +366,85 @@ ok("CORS preflight", (await handle(new Request("https://x.example.test/", { meth
 ok("resendReason without a body", resendReason(503, "") === "Resend had a problem. Try again in a few minutes. (status 503)", resendReason(503, ""));
 ok("oneLine trims and cuts", oneLine("  a\tb\r\nc  ", 3) === "a b" && oneLine(null) === "");
 
+// ---- 9. The page's copy of the builder (web/index.html, ALERT_MAIL) is identical to the function's
+// The page builds the email itself so the alert works with no function deployed. Both builders run on the same deals
+// here and must match byte for byte: change one and this fails until the other follows.
+const PAGE_SRC = await Deno.readTextFile(new URL("../../web/index.html", import.meta.url));
+const pb = PAGE_SRC.indexOf("// alert-email-begin"), pe = PAGE_SRC.indexOf("// alert-email-end");
+ok("page builder: found in web/index.html between its markers", pb > 0 && pe > pb);
+// deno-lint-ignore no-explicit-any
+const PAGE: any = new Function(PAGE_SRC.slice(pb, pe) + "\nreturn ALERT_MAIL;")();
+const both = (deal: Record<string, unknown>, o: { id?: string; site?: string; now?: number; by?: string } = {}) => {
+  const input = { deal, id: o.id ?? "d1", siteUrl: o.site === undefined ? SITE : o.site, now: o.now ?? NOW, sentBy: o.by ?? "Corp Dev 2" };
+  return [JSON.stringify(buildAlert(structuredClone(input))), JSON.stringify(PAGE.buildAlert(structuredClone(input)))];
+};
+const same = (name: string, deal: Record<string, unknown>, o: { id?: string; site?: string; now?: number; by?: string } = {}) => {
+  const [f, p] = both(deal, o);
+  let at = 0; while (at < f.length && f[at] === p[at]) at++;
+  ok("page builder = function builder: " + name, f === p, f === p ? "" : { at, fn: f.slice(Math.max(0, at - 80), at + 80), page: p.slice(Math.max(0, at - 80), at + 80) });
+};
+{ const p = PAGE.buildAlert({ deal: FULL, id: "d1", siteUrl: SITE, now: NOW, sentBy: "Corp Dev 2" });
+  ok("page builder: the full deal's HTML is the fixture, byte for byte", p.html === FULL_HTML);
+  ok("page builder: the full deal's text and subject", p.text === FULL_TEXT && p.subject === full.subject); }
+same("full deal (the snapshot)", FULL);
+same("sparse deal", SPARSE);
+same("no link (no site address)", FULL, { site: "" });
+same("site address not a web address", FULL, { site: "javascript:alert(1)" });
+same("site address with path, query and hash", FULL, { site: "https://tracker.example.test/desk/index.html?x=1#ceo" });
+same("http site (a local copy)", FULL, { site: "http://localhost:8080/" });
+same("hostile values", { codename: "Project <b>Bold</b>\r\nBcc: spy@example.test", target: HOST, business: "<script>alert(1)</script>\nSecond & 'third'\u2028x", opportunity: HOST + "\n\n\n\nend\u0007",
+  ownership: "Line one\nLine two\u2028three", website: "javascript:alert(1)", sellsideAdvisor: "\u0007Bell", stage: "<i>LOI</i>", process: "Whatever <b>", ndaDate: "<2026-11-05>", cor: "<1>", gwp: "1e3" });
+same("hostile id", FULL, { id: "d 1/#x\"<'" });
+same("hostile login name", FULL, { by: HOST + "\r\nBcc: x@example.test" });
+same("no login name", FULL, { by: "" });
+same("codename only", { codename: "Project Quill" });
+same("target only", { target: "Fable & Finch Re" });
+same("no name (the error)", { codename: "", target: " \n " });
+same("very long", { codename: "C".repeat(300), target: "T", business: "Long ".repeat(400), opportunity: "Long ".repeat(400), ownership: "Long ".repeat(400) });
+same("wide characters", { codename: "東".repeat(200), target: "Ünïcödé 🚀 Re", business: "emoji 🚀 and accents é" });
+same("old stages", { codename: "K", stage: "IOI" }); same("old stages 2", { codename: "K", stage: "Signed" });
+same("figures: zero, negative, strings, junk", { codename: "K", gwp: 0, equity: -50, netIncome: "30", cor: "97.25" });
+same("figures: small and NaN", { codename: "K", gwp: 6.5, equity: NaN, cor: "n/d", netIncome: "abc" });
+same("ROE rounding to minus zero", { codename: "K", equity: 1000, netIncome: -0.0001 });
+same("dates: this year, other years, not dates", { codename: "K", ndaDate: "2026-11-05", ioiDate: "2025-10-02", loiDate: "2026-13-45", bidDeadline: "soon" });
+same("a different 'now' (year rolls over)", FULL, { now: Date.parse("2027-01-02T23:59:00Z") });
+for (const w of ["data:text/html,hi", "ftp://x.example.test/", "https://user:pw@x.example.test/", "northwind", "https://a b.example.test/", "http://old.example.test/"]) same("website " + w, { codename: "K", website: w });
+{ let bad = 0, first: unknown = null;
+  for (let mask = 0; mask < 1 << GROUPS.length; mask++) {
+    const d: Record<string, unknown> = { ...FULL };
+    for (const [, ks] of GROUPS.filter((_, i) => mask & (1 << i))) for (const k of ks) d[k] = mask % 3 === 0 ? "" : mask % 3 === 1 ? undefined : null;
+    const [f, p] = both(d); if (f !== p) { bad++; first ??= mask; }
+  }
+  ok("page builder = function builder: all 512 combinations of empty lines", bad === 0, { bad, first }); }
+{ const doc = { recipients: [{ name: "Ann Example", email: "ann@example.test" }, { name: "Bo <Test>", email: "BO@Example.test" }, { name: "Dup", email: "ann@example.test" }, { name: "Bad", email: "not-an-email" },
+    { name: "Inj", email: "evil@example.test\r\nBcc: x@example.test" }, { email: "dee@example.test" }, ...Array.from({ length: 60 }, (_, i) => ({ email: `p${i}@example.test` }))] };
+  ok("page recipients cleaned exactly as the function cleans them", JSON.stringify(PAGE.cleanRecipients(doc)) === JSON.stringify(cleanRecipients(doc)) && PAGE.cleanRecipients(doc).length === 50 && JSON.stringify(PAGE.cleanRecipients(null)) === "[]"); }
+
+// The page's own parts: the footer in the reader's time zone, and the fragment for pasting
+{ const st = PAGE.localStamp(NOW, "Europe/London"), ny = PAGE.localStamp(NOW, "America/New_York"), tk = PAGE.localStamp(NOW, "Asia/Tokyo");
+  ok("local time with the zone named", st === "11 Dec 2026 at 10:00 GMT" && ny === "11 Dec 2026 at 05:00 EST" && /^11 Dec 2026 at 19:00 \S+$/.test(tk), [st, ny, tk]);
+  const p = PAGE.buildAlert({ deal: FULL, id: "d1", siteUrl: SITE, now: NOW, sentBy: "Corp Dev 2", stamp: ny });
+  ok("stamp: only the footer's time differs from the function's email", p.html === FULL_HTML.replace("on 11 Dec 2026 at 10:00 UTC.", "on 11 Dec 2026 at 05:00 EST.") && p.text === FULL_TEXT, p.html.match(/Sent by[^<]*/)?.[0]);
+  const h = PAGE.buildAlert({ deal: FULL, id: "d1", siteUrl: SITE, now: NOW, sentBy: "x", stamp: "<b>\r\nnow</b>" });
+  ok("stamp: escaped and kept to one line", h.html.includes("on &lt;b&gt; now&lt;/b&gt;.<br>")); }
+const fragOK = (f: string) => f.startsWith('<table role="presentation" width="600"') && f.endsWith("</table>")
+  && !/<html|<head|<body|<style|<title|<meta|<img|<script|<link|display:none|mso-hide|class=|url\(|@media/i.test(f);
+{ const f = PAGE.pasteFragment(FULL_HTML);
+  ok("paste fragment: the card only, no document parts, styles, classes, preheader or images", fragOK(f), f.slice(0, 200));
+  const tables = [...f.matchAll(/<table[^>]*>/g)].map((m) => m[0]);
+  ok("paste fragment: layout tables are presentation tables, widths as attributes where set", tables.length === 6 && tables.every((t) => /role="presentation"/.test(t)) && tables.every((t) => !/style="[^"]*width:/.test(t) || /\swidth="/.test(t)), tables);
+  ok("paste fragment: cells with a width carry it as an attribute", [...f.matchAll(/<td[^>]*>/g)].map((m) => m[0]).every((t) => !/style="[^"]*(?:^|;|")width:/.test(t) || /\swidth="/.test(t)));
+  ok("paste fragment: every element's look is inline (style or attributes)", [...f.matchAll(/<(div|td|a)\b([^>]*)>/g)].every((m) => /style="/.test(m[2]) || /bgcolor=/.test(m[2])));
+  const strip = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+  const bodyOnly = FULL_HTML.slice(FULL_HTML.indexOf("<body"), FULL_HTML.indexOf("</body>")).replace(/<div style="display:none[^]*?<\/div>/, "");
+  ok("paste fragment: the same visible text as the email", strip(f) === strip(bodyOnly), [strip(f).slice(0, 120), strip(bodyOnly).slice(0, 120)]);
+  ok("paste fragment: the same links (website, and the deal page twice)", [...f.matchAll(/href="([^"]*)"/g)].map((m) => m[1]).join(",") === "https://northwind.example.test/,https://tracker.example.test/#deal/d1,https://tracker.example.test/#deal/d1");
+  const hostile = PAGE.buildAlert({ deal: { codename: HOST, target: HOST, business: "<script>x</script>", website: "javascript:alert(1)" }, id: "d1", siteUrl: SITE, now: NOW, sentBy: HOST });
+  const hf = PAGE.pasteFragment(hostile.html);
+  ok("paste fragment, hostile values: still escaped, no tag or class from a value", fragOK(hf) && hf.includes("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;&amp;&quot;&#39;") && !/<img|<script|href="javascript/i.test(hf)
+    && ![...hf.matchAll(/<([a-z]+)/gi)].some((m) => !["table", "tr", "td", "div", "a", "br"].includes(m[1].toLowerCase())), [...new Set([...hf.matchAll(/<([a-z]+)/gi)].map((m) => m[1]))]);
+  ok("paste fragment of the sparse and no-link emails", fragOK(PAGE.pasteFragment(sparse.html)) && fragOK(PAGE.pasteFragment(nolink.html)) && !PAGE.pasteFragment(nolink.html).includes("href=\"https://tracker"));
+  ok("paste fragment of something else: empty", PAGE.pasteFragment("<p>hi</p>") === "" && PAGE.pasteFragment(undefined) === ""); }
+await Deno.writeTextFile(new URL("../out/dealalert_paste.html", import.meta.url), PAGE.pasteFragment(FULL_HTML));
+
 console.log(`${pass} passed, ${fail} failed`); if (fail) Deno.exit(1);

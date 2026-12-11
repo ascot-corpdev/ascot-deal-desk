@@ -1,7 +1,7 @@
 // Valuation exhibits for the deal desk's Valuation tab, from S&P Global data via Kensho: the trading comparables
 // table (market cap, P/BV, P/TBV, P/E on the prior and forward fiscal year, forward return on BV and TBV, debt to
 // capital, combined ratios) and each company's daily P/TBV over up to ten years. Any signed-in login may call it.
-// Uses the same Kensho secrets as the comps function. London-listed market caps are turned into US$ with ECB
+// Uses the same Kensho secrets as the league function. London-listed market caps are turned into US$ with ECB
 // reference rates from Frankfurter (api.frankfurter.dev, no key; Kensho has no exchange rates).
 // Ascot's own figures are never sent here: they're typed into the page and stay in the browser tab.
 //

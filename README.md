@@ -2,14 +2,15 @@
 
 M&A deal tracker and banker CRM for Corporate Development, styled on the Ascot PPT template.
 
-- **CEO view (read only):** four headline tiles (active deals, at LOI or diligence, pipeline EV with total GWP, and deals needing attention: overdue, stalled or with an open CEO question), pipeline by stage, the next 90 days as a week-by-week strip with a list underneath, deal summaries with Vision 2030 type, valuation, GWP, P/BV and each deal's profile and other docs (SharePoint links), what changed, outcomes and peer benchmarks. Click a tile or a stage row to list just those deals. On a phone the tiles and the next 90 days come first, and the other sections open when you tap their heading.
+- **CEO view (read only):** four headline tiles (active deals, at LOI or diligence, pipeline EV with total GWP, and deals needing attention: overdue, stalled or with an open CEO question), pipeline by stage, the next 90 days as a week-by-week strip with a list underneath, deal summaries with Vision 2030 type, valuation, GWP, P/BV and each deal's profile and other docs (SharePoint links), and a line linking to Performance Benchmarking and the AGL financials when those links are set (section 7). Click a tile or a stage row to list just those deals. On a phone the tiles and the next 90 days come first, and the other sections open when you tap their heading.
 - **Pipeline slide (CEO view):** switch the CEO view from Dashboard to Pipeline slide for the one-page table (company, ownership, HQ, 2025 key stats, project name, Vision 2030 type, description, current status, sell-side advisor), grouped Acquire, Add and Passed deals. **Download slide (.pptx)** builds it as 16:9 slides in the browser (`Ascot-pipeline-YYYY-MM-DD.pptx`, about 11 rows a slide). It follows Ascot styling (Arial, magenta title, navy header, spectrum stripe, footer) but isn't built from the official Ascot template file, so paste it into the template if you need the exact master.
 - **Add and Acquire:** each deal is either Acquire (buying all or part of a company; blue) or Add (business or capacity without buying a company: MGA / program, reinsurance / capacity, partnership; teal). It follows the deal type unless changed on the deal; the CEO view (with an All / Acquire / Add filter), Deals filters and board pack show the split.
 - **Deals and Banker CRM (Corp Dev):** add, edit and delete deals, bankers and notes; SharePoint links per deal; CSV export. The Banker CRM lists bankers linked to an active deal (Screening to Diligence) first, under **On active deals**, with everyone else under **Other bankers**; an **On active deals** filter shows only the first group.
 - **Valuation (every login, optional):** with section 7d set up, the five exhibits for the annual Ascot Group valuation: trading comparables (Lloyd's, Bermuda and U.S. specialty peers from S&P Global via Kensho, with group means and medians), historical P/TBV by peer group over ten years with 1, 3, 5 and 10-year averages, precedent transactions, the valuation approach worded from the figures, and the Ascot Group valuation summary (price per share and write-up). **Ascot's own figures are typed in on the tab and stay in that browser tab**: they're never saved to the tracker or sent to Kensho or any server, and they're cleared on sign-out. **Save to file** and **Open file** keep them on your own computer between sessions. **Download slides (.pptx)** builds the exhibits as four 16:9 slides.
 - **Peer context on a deal (every login, optional):** with section 7d set up, each deal's drawer has a **Peer context** section (folded shut; open it to see it) plotting the Valuation tab's listed peers by P/BV against forward return on book value, with the deal marked at its own P/BV and ROE and a line through the peers, so you can see whether a price looks rich or cheap beside peers with similar returns. The Valuation tab has the same chart with a **Mark a deal** picker. It's drawn in your browser from the saved Valuation figures: nothing about the deal is sent or saved.
 - **Team chat (production only, optional):** with step 9 set up, the Deals tab has a card for the team's Teams group chat. With only the chat ID set, it opens the chat in Teams. With a Microsoft sign-in app as well, it shows the latest messages, read only. Each person signs in with their own Microsoft account and sees the messages only if they're a member of the chat.
-- **Opportunity alerts (Corp Dev, optional):** with step 12 set up, saving a new deal offers to email a "New Acquisition Opportunity Alert" to the people on the team's alert list, and any deal's drawer has **Opportunity alert** to send one later or again. You see the email exactly as it will arrive, what's empty and left out, and who it goes to (everyone on the list ticked; untick anyone) before you click **Send**. Nothing is sent without that click. The CEO login doesn't see alerts or the list.
+- **Opportunity alerts (Corp Dev):** with step 12 done (one migration, then the list of people), saving a new deal offers a "New Acquisition Opportunity Alert" for the people on the team's alert list, and any deal's drawer has **Opportunity alert** to send one later or again. You see the email, what's empty and left out, and who it goes to (everyone on the list ticked; untick anyone), then send it from your own email app (Outlook, Outlook on the web, Gmail, Apple Mail): **Copy formatted email**, **Open in email app**, paste, send, and **Mark as sent** so the deal records it. No email service is needed. If the optional email service is set up, the site can also send it for you. Nothing is copied, sent or recorded without your click. The CEO login doesn't see alerts or the list.
+- **Performance Benchmarking link (optional):** with section 7 done, every login gets a **Benchmarking** link in the tabs (in the account menu on a phone) that opens the team's Performance Benchmarking dashboard in a new tab, and the CEO view says "Peer comparisons are in Performance Benchmarking". It's a link only: the deal desk never asks that dashboard for anything or shows its data. It replaces the old Comps tab; an old `#comps` address opens the Valuation tab with a note that Comps has moved.
 - **SNL lookup links (optional):** with step 11 done, every login gets an **SNL lookup** link in the header, and each deal's drawer gets **Open in SNL lookup** (Statutory, Profile, and Combination for Corp Dev) to look the target company up on the team's SNL lookup site. Only the company's name goes, after the `#` in the address, so it stays in your browser; nothing about the deal is sent or saved there.
 - **Ask Copilot (every login):** with step 8 set up, opens a chat panel beside the tracker that asks Microsoft 365 Copilot through Microsoft's Copilot Chat API. You sign in with your Microsoft account, and each question carries a plain-text brief of the tracker (deals, bankers, latest notes; under 15,000 characters) as context. Without step 8, it copies that brief and opens Microsoft 365 Copilot in a new tab to paste it into. In a banker's email box, **Draft with Copilot** copies a drafting prompt the same way. Use your company's Microsoft 365 sign-in so Copilot's enterprise data protection applies.
 
@@ -22,25 +23,24 @@ For Copilot (and other coding assistants): how the code works and the rules for 
 | `web/` | GitHub Pages (static) | The site. Talks to Supabase from the browser. |
 | `supabase/migrations/0001_deal_desk.sql` | Supabase Postgres | Tables, roles and row-level security: every login reads, only `corpdev` logins write, anonymous visitors get nothing. |
 | `supabase/migrations/0002_merge_stages.sql` | Supabase Postgres | Optional: rewrites stored IOI stages to LOI and Signed to Closed. The page already reads them that way. |
-| `supabase/migrations/0003_history.sql` | Supabase Postgres | Change history: a trigger records who changed which deal or banker field, from what, to what. Shown in each drawer and in "What changed" on the CEO view. Run once after 0001. |
-| `supabase/migrations/0004_settings.sql` | Supabase Postgres | Shared settings: the Comps peer list, the AGL financials link (link only) and the SNL lookup address (section 11). |
+| `supabase/migrations/0003_history.sql` | Supabase Postgres | Change history: a trigger records who changed which deal or banker field, from what, to what. Shown in each drawer, in the weekly digest and in the board pack's "What changed" slide. Run once after 0001. |
+| `supabase/migrations/0004_settings.sql` | Supabase Postgres | Shared settings: the site links (SNL lookup, Performance Benchmarking, the AGL financials link; links only; sections 7 and 11), the league table's companies, the Valuation settings and the alert list. |
 | `supabase/migrations/0005_ceo_questions.sql` | Supabase Postgres | CEO questions on deals: lets any login add a question to a deal in their own name. Corp Dev answers with notes. Run once after 0001. |
 | `supabase/functions/digest` | Supabase Edge Function | Optional weekly email digest (overdue, stalled, due this week, cold bankers, what changed), sent through Resend on a Supabase Cron schedule (`supabase/digest_schedule.sql`). |
-| `supabase/functions/deal-alert` | Supabase Edge Function | Optional opportunity alert email for a deal, sent through Resend when Corp Dev clicks Send. Built from the deal as saved; goes only to people on the alert list. Corp Dev logins only. See section 12. |
+| `supabase/functions/deal-alert` | Supabase Edge Function | Optional: lets the site send a deal's opportunity alert itself, through Resend, when Corp Dev clicks Send. Not needed for alerts, which the page builds and you send from your own email app. Built from the deal as saved; goes only to people on the alert list. Corp Dev logins only. See section 12. |
 | `supabase/migrations/0009_alerts.sql` | Supabase Postgres | Keeps the alert recipient list and the record of sent alerts to Corp Dev logins (the CEO login can't read them). Run once after 0004 and 0005. See section 12. |
-| `supabase/functions/comps` | Supabase Edge Function | Optional public comps from S&P Global via Kensho (kfinance) for the Comps tab, CEO view and board pack. Credentials stay in its secrets; each result is saved to `kensho_store` (section 7c). |
-| `supabase/functions/comps-chat` | Supabase Edge Function | Optional Claude chat on the Comps tab. Answers from S&P Global data via Kensho only (the table on screen plus lookups it makes itself); never sees the deal tracker. Any login. |
+| `supabase/functions/comps/` | Shared code (not a function) | The Kensho (kfinance) code the valuation and league functions share: sign-in and requests (`kensho.ts`), ticker lookup (`fetch.ts`), saving to `kensho_store` (`store.ts`) and statement helpers (`core.ts`). The folder keeps its old name; there is no `comps` function any more (section 7). |
 | `supabase/functions/valuation` | Supabase Edge Function | Optional valuation exhibits for the Valuation tab: peer market caps, book and tangible book value, consensus net income, debt to capital, combined ratios and ten years of daily P/TBV, from S&P Global via Kensho (exchange rates from the ECB via Frankfurter). Any login; never receives Ascot's figures. See section 7d. |
 | `supabase/migrations/0008_valuation_store.sql` | Supabase Postgres | Lets the valuation function save its last fetch in `kensho_store` (row `valuation:latest`). Run once after 0007. See section 7d. |
-| `supabase/functions/league` | Supabase Edge Function | Optional league table on the Banker CRM: which banks advised on M&A involving the Comps peers and other companies you list, from S&P Global via Kensho. Any login; each result is saved to `kensho_store`. See sections 7b and 7c. |
+| `supabase/functions/league` | Supabase Edge Function | Optional league table on the Banker CRM: which banks advised on M&A involving the companies we track (a list Corp Dev keeps), from S&P Global via Kensho. Any login; each result is saved to `kensho_store`. See sections 7b and 7c. |
 | `supabase/functions/claude` | Supabase Edge Function | Not used by the site at present (the Claude panel is switched off with `AI_PANEL` in `web/index.html` in favour of Ask Copilot). Kept so it can be turned back on. |
 | `scripts/logins.mjs` | Your machine | Creates, resets and removes logins with the Supabase service role key. |
 | `scripts/backup.mjs`, `scripts/restore.mjs` | Your machine | Encrypted backup of the tracker to `~/Documents/ascot-deal-desk-backups/`, and restore from it (`npm run backup`, `npm run restore`). See section 10. |
-| `supabase/migrations/0007_kensho_store.sql` | Supabase Postgres | The last Kensho results for the Comps tab and league table, so pages open at once and Kensho is asked only on Refresh. Written by the functions, read by any login. See section 7c. |
+| `supabase/migrations/0007_kensho_store.sql` | Supabase Postgres | The last Kensho results for the league table (and, with 0008, the Valuation tab), so pages open at once and Kensho is asked only on Refresh. Written by the functions, read by any login. See section 7c. |
 | `supabase/migrations/0006_keepalive.sql`, `.github/workflows/keepalive.yml` | Supabase, GitHub Actions | A daily call that keeps the free-tier project from pausing. Reads no data. See section 10. |
 | `web/auth.html` | GitHub Pages (static) | Return page for "Sign in with Microsoft" in the Ask Copilot panel. Hands the sign-in back to the tracker tab and closes. |
 | `.github/workflows/pages.yml` | GitHub Actions | Writes `web/config.js` from repository variables and publishes `web/` to Pages. |
-| `tests/`, `.github/workflows/tests.yml` | GitHub Actions | About 1,200 automated checks of the site and the functions, run on every pull request (`npm test` locally). See `tests/README.md`. |
+| `tests/`, `.github/workflows/tests.yml` | GitHub Actions | About 1,400 automated checks of the site and the functions, run on every pull request (`npm test` locally). See `tests/README.md`. |
 
 Passwords are checked by Supabase Auth on the server, and the database refuses reads and writes that a login's role does not allow, so the public URL shows nothing without a valid login.
 
@@ -121,13 +121,13 @@ Usernames become `username@deal-desk.local` behind the scenes; no email is ever 
 
 ### 5. Change history (recommended)
 
-In the **SQL editor**, run `supabase/migrations/0003_history.sql` once. From then on every change to a deal or banker is recorded (who, which field, from what, to what, when). It shows in each deal and banker drawer and in "What changed" on the CEO view. Logins can read the history; nobody can edit or delete it. Before you run it, the site shows recent updates only.
+In the **SQL editor**, run `supabase/migrations/0003_history.sql` once. From then on every change to a deal or banker is recorded (who, which field, from what, to what, when). It shows in each deal and banker drawer, in the weekly digest and in the board pack's "What changed" slide. Logins can read the history; nobody can edit or delete it. Before you run it, the site shows recent updates only.
 
 ### 5a. CEO questions on deals (recommended)
 
 In the **SQL editor**, run `supabase/migrations/0005_ceo_questions.sql` once. The CEO can then ask a question on any deal from its drawer (and follow up). Corp Dev sees open questions flagged on the Deals tab (an **Open questions** filter and a tag on the deal), replies from the deal, or marks a question answered. The CEO view shows the same tag, and replies appear live. The rule lets any login add only a question, on a deal, in their own name; the CEO still can't edit or delete anything. Until it's run, the CEO sees a message asking Corp Dev to run it.
 
-Also on deals: **Add to calendar** next to each next step (in the deal, the editor and Next 30 days) and next to peers' upcoming earnings calls on Comps downloads a calendar file that Outlook opens. The board pack has one slide per deal at LOI or in diligence.
+Also on deals: **Add to calendar** next to each next step (in the deal, the editor and Next 30 days) downloads a calendar file that Outlook opens. The board pack has one slide per deal at LOI or in diligence.
 
 ### 6. Weekly email digest (optional)
 
@@ -155,12 +155,12 @@ Every Monday morning the CEO and Corp Dev get an email with overdue next steps, 
    Drop `?dry=1` to send one now.
 5. Schedule it: open `supabase/digest_schedule.sql`, replace the two placeholders (your project URL and the same `DIGEST_SECRET`), and run it in the SQL editor. It sends on Mondays at 07:17 UTC; edit the schedule line to change that.
 
-### 7. Public comps from Kensho and the AGL financials link (optional)
+### 7. Kensho credentials, Performance Benchmarking and the AGL financials link (optional)
 
-The **Comps** tab shows listed specialty insurance peers (revenue, premiums, premium growth, net income, loss ratio, combined ratio, ROE, book value per share growth, market cap, P/B, P/E, earnings call dates), with medians. A toggle switches between the latest quarter, year to date (YTD) and the last twelve months (LTM); each browser remembers its choice, and the CEO view strip and board pack follow it. The CEO view shows the peer medians and the board pack gets a peers slide. Data comes from S&P Global through Kensho's API (kfinance). With section 7c done, the last fetch is saved and pages open from it; Kensho is asked again only when someone clicks **Refresh from Kensho**. You need Kensho API access (kfinance) for your firm; ask your S&P Global / Kensho contact.
+Peer comparisons live in the team's separate **Performance Benchmarking** dashboard (another site, with its own sign-in and data). The deal desk only links to it: every login gets a **Benchmarking** link where the Comps tab used to be (on a phone, in the account menu under your initials), and the CEO view shows "Peer comparisons are in Performance Benchmarking". The link opens the dashboard in a new tab; the deal desk never asks it for anything and shows none of its data. An old `#comps` address (from a bookmark, an old digest or a note) opens the Valuation tab with a one-line note that Comps has moved.
 
-1. **SQL editor:** run `supabase/migrations/0004_settings.sql` once. It holds the peer list and the AGL financials link (the link only; AGL's financials are not stored). Without it the page uses a default peer list.
-2. Give the function Kensho credentials, either a refresh token:
+1. **SQL editor:** run `supabase/migrations/0004_settings.sql` once (it holds the site links and the other shared settings).
+2. Give the functions Kensho credentials (Supabase secrets apply to every function), either a refresh token:
 
    ```bash
    supabase secrets set KENSHO_REFRESH_TOKEN=...
@@ -184,41 +184,31 @@ The **Comps** tab shows listed specialty insurance peers (revenue, premiums, pre
    supabase secrets set KENSHO_CLIENT_ID=... KENSHO_KEY_ID=... KENSHO_PRIVATE_KEY="$(cat ~/.kensho/kensho-private.pem)"
    ```
 
-3. Deploy it. `--no-verify-jwt` is safe: the function checks the caller's login itself (CEO and Corp Dev logins).
+3. On the site, a Corp Dev login opens **Deals**, clicks **Site links** and fills in:
+   - **Performance Benchmarking address**: the dashboard's `https://` address. Like the SNL lookup address (section 11), it must be a plain `https://` address with no username or password and no spaces, up to 300 characters; anything after a `?` or `#` is dropped. It's kept in the settings table, not in `web/config.js` or GitHub. Clear it and save to remove the link.
+   - **AGL financials link**: where AGL's financials are kept (for example the SharePoint file); only the link is saved, never the financials. It shows on the CEO view. A link saved earlier on the old Comps tab is read from where it was until this box is saved, so there's nothing to re-enter.
 
-   ```bash
-   supabase functions deploy comps --no-verify-jwt
-   ```
+The Kensho credentials serve the league table (7b) and the Valuation tab (7d); the Kensho code they share is in `supabase/functions/comps/` (the folder keeps its old name).
 
-4. On the site, open **Comps**, then **Edit peers** to set the tickers (London listings as `LSE:HSX`) and paste the **AGL financials** link (for example the SharePoint file). The link then appears on the Comps tab and in the CEO view.
-
-Ratios are calculated by the function from the reported figures and labelled "(derived)". ROE is annualised in the quarter and YTD views; P/E always uses twelve-month net income. Combined ratio = operating expenses excluding non-insurance businesses / premiums (S&P has no combined ratio line, so it can differ from the ratio a company reports). BVPS growth = equity / shares outstanding at the latest quarter end versus a year earlier, before dividends. Each company shows its own latest fiscal period, so period ends can differ; P/B and P/E are left blank where the market cap and the accounts are in different currencies.
-
-### 7a. Claude chat on the Comps tab (optional)
-
-The Comps tab gets an **Ask Claude about these comps** box for every login (CEO and Corp Dev). Claude answers from S&P Global data via Kensho only: the Comps table on screen, plus what it looks up itself (the same table for other tickers or periods, or one company's reported statements over up to 12 periods). It never sees deals, bankers or notes, doesn't search the web, and says so when the data doesn't cover a question. Each answer lists what it looked up. It uses Claude Opus 5.5 (set the secret `CLAUDE_MODEL` to change it), with Anthropic's server-side fallback switched on.
-
-Needs section 7 done (Kensho credentials) and an Anthropic API key from [console.anthropic.com](https://console.anthropic.com):
+**The Comps tab has been retired** (with its Claude chat, the CEO view's peer strip, the board pack's peers slide and the peers' earnings-call calendar files). If you deployed those functions earlier, you can remove them from Supabase; this is optional, as nothing calls them any more:
 
 ```bash
-supabase secrets set ANTHROPIC_API_KEY=sk-ant-...
+supabase functions delete comps
+supabase functions delete comps-chat
+supabase secrets unset ANTHROPIC_API_KEY   # only if nothing else uses it (the Claude panel in section 2 does, if you switched it on)
 ```
 
-```bash
-supabase functions deploy comps-chat --no-verify-jwt
-```
+### 7a. (Retired) Claude chat on the Comps tab
 
-`--no-verify-jwt` is safe: the function checks the caller's login itself. It uses the same `ALLOWED_ORIGIN` secret as the other functions. The comps function shares its Kensho code, so after pulling this change also redeploy it: `supabase functions deploy comps --no-verify-jwt`.
-
-Cost: each question is billed to your Anthropic account (a few cents; more when Claude looks things up). Check that Ascot's Kensho / S&P Global licence allows its data to be sent to an AI provider before switching this on.
+This was the **Ask Claude about these comps** box on the Comps tab. It went with the tab; peer questions now belong in Performance Benchmarking. To remove the deployed function, see the optional commands at the end of section 7. The section number is kept so references to 7b to 7d still hold.
 
 ### 7b. League table on the Banker CRM (optional)
 
-The **Banker CRM** tab gets a **Bankers / League table** switch. The league table ranks the firms that advised on M&A deals involving the companies we track: the Comps peers plus any others Corp Dev adds with **Edit companies** (up to 40 in all, by ticker). For each company, Kensho lists its deals as buyer, seller or target; the function then asks for each deal's participants and advisors. The page ranks firms by number of deals, with buy-side and sell-side counts, disclosed US dollar deal value, the latest deals and who we know there from the CRM. Click a firm to see its deals. Switches choose both sides, buy-side or sell-side; banks only (S&P's "financial advisor") or all advisors (lawyers and accountants too); and 1, 3 or 5 years. A banker's drawer and their firm's row show the firm's place in the table.
+The **Banker CRM** tab gets a **Bankers / League table** switch. The league table ranks the firms that advised on M&A deals involving the companies we track: one list of up to 40 tickers that Corp Dev keeps with **Edit companies**. It starts as the list the table used before the Comps tab was retired (the Comps peers plus the companies added here), so it shows the same companies until someone edits it; the first save stores it as one list. For each company, Kensho lists its deals as buyer, seller or target; the function then asks for each deal's participants and advisors. The page ranks firms by number of deals, with buy-side and sell-side counts, disclosed US dollar deal value, the latest deals and who we know there from the CRM. Click a firm to see its deals. Switches choose both sides, buy-side or sell-side; banks only (S&P's "financial advisor") or all advisors (lawyers and accountants too); and 1, 3 or 5 years. A banker's drawer and their firm's row show the firm's place in the table.
 
 What it is not: a market-wide league table. Kensho lists deals per company, so only these companies' deals count. S&P records no advisors on many smaller deals (most broker tuck-ins), and deals booked under a subsidiary may not appear under the listed parent. Firm names are grouped across legal entities ("Goldman Sachs & Co. LLC" and "Goldman Sachs International" count as Goldman Sachs).
 
-Needs section 7 done (the Kensho secrets apply to every function) and the settings table (`0004_settings.sql`, for the extra companies). Deploy:
+Needs section 7 done (the Kensho secrets apply to every function) and the settings table (`0004_settings.sql`, for the company list). Deploy:
 
 ```bash
 supabase functions deploy league --no-verify-jwt
@@ -226,14 +216,14 @@ supabase functions deploy league --no-verify-jwt
 
 `--no-verify-jwt` is safe: the function checks the caller's login itself. With section 7c done, the table opens from the last fetch, and **Refresh from Kensho** fetches it again.
 
-### 7c. Save Kensho results, refresh on click (recommended with 7 or 7b)
+### 7c. Save Kensho results, refresh on click (recommended with 7b or 7d)
 
-Without this, the Comps tab, the CEO view's peer strip and the league table ask Kensho every time someone opens them, which can take up to a minute. With it, the comps and league functions save each result in a `kensho_store` table, and pages open at once from the last fetch for every login. Kensho is asked again only when someone clicks **Refresh from Kensho**, when a view has never been fetched (a period or year range nobody has opened), or after the peer or company list is saved. If the list changes another way, the saved figures still show, marked out of date, until someone refreshes. The page says when the figures were last fetched.
+Without this, the league table asks Kensho every time someone opens it, which can take up to a minute. With it, the league function (and, with 0008, the valuation function) saves each result in a `kensho_store` table, and pages open at once from the last fetch for every login. Kensho is asked again only when someone clicks **Refresh from Kensho**, when a view has never been fetched (a year range nobody has opened), or after the company list is saved. If the list changes another way, the saved figures still show, marked out of date, until someone refreshes. The page says when the figures were last fetched.
 
 1. **SQL editor:** run `supabase/migrations/0007_kensho_store.sql`. Every login can read the table; only the functions can write to it (with the service role key Supabase gives every function, so there is no secret to set).
-2. Redeploy both functions: `supabase functions deploy comps --no-verify-jwt` and `supabase functions deploy league --no-verify-jwt`.
+2. Redeploy the league function: `supabase functions deploy league --no-verify-jwt`.
 
-The table holds S&P Global data (the Comps rows and the deals and advisors behind the league table), so check that Ascot's Kensho / S&P licence allows keeping it. To clear it, delete its rows in the Table Editor; pages will fetch again on the next visit.
+The table holds S&P Global data (the deals and advisors behind the league table, and the Valuation figures), so check that Ascot's Kensho / S&P licence allows keeping it. To clear it, delete its rows in the Table Editor; pages will fetch again on the next visit. Rows saved for the retired Comps tab (`comps:quarter`, `comps:ytd`, `comps:ltm`) are no longer read; to clear just those, run `delete from public.kensho_store where id like 'comps:%';` in the SQL editor (optional).
 
 ### 7d. Valuation exhibits (optional)
 
@@ -318,11 +308,11 @@ It asks for the passphrase, shows how many rows of each table the file holds, an
 
 ### 11. SNL lookup links (optional)
 
-Needs the settings table (`supabase/migrations/0004_settings.sql`, step 1 of section 7). On the site, a Corp Dev login opens **Deals**, clicks **SNL lookup link**, pastes the lookup site's address (`https://` only) and saves. The address is kept in the settings table, not in `web/config.js` or GitHub, so only signed-in logins see it. The links use the deal's **Target** as the company name; a deal without one gets no links. The lookup site fills its Find by name box with the name (up to 120 characters) and runs the search; you choose the match there. To remove every link, clear the box and save. On a phone the header link is in the account menu (your initials).
+Needs the settings table (`supabase/migrations/0004_settings.sql`, step 1 of section 7). On the site, a Corp Dev login opens **Deals**, clicks **Site links**, pastes the lookup site's address (`https://` only) in **SNL lookup address** and saves. The same drawer holds the second address, for Performance Benchmarking (section 7), with the same rules, and the AGL financials link. The address is kept in the settings table, not in `web/config.js` or GitHub, so only signed-in logins see it. The links use the deal's **Target** as the company name; a deal without one gets no links. The lookup site fills its Find by name box with the name (up to 120 characters) and runs the search; you choose the match there. To remove every SNL lookup link, clear that box and save. On a phone the header link is in the account menu (your initials).
 
-### 12. Opportunity alerts by email (optional)
+### 12. Opportunity alerts by email
 
-When a deal is added, Corp Dev can email a short alert about it to a chosen group of people. It reads:
+When a deal is added, Corp Dev can email a short alert about it to a chosen group of people, from their own email app. No email service, secret or function is needed. It reads:
 
 ```
 New Acquisition Opportunity Alert: Project Name
@@ -339,26 +329,36 @@ Key Dates: NDA 5 Nov | IOI 20 Nov | LOI 9 Dec | Bid deadline 15 Jan 2027
 For the latest deal information, materials, status, and next steps, view the Active Deals Portal.
 ```
 
-The first line is the subject (the codename, or the target when there's no codename). The email has a formatted HTML version in Ascot colours (the figures as tiles, a button to the deal) and a plain-text version as above. The values come from the deal as saved: Website, Business, COR, Opportunity, Process and the four key dates are fields in the deal editor (**Process and key dates**, and two boxes under the CEO summary); GWP, book value (equity), net income, ownership, sell-side advisor and stage are the existing fields. ROE is net income / equity, marked "(derived)". A line whose field is empty is left out. "Active Deals Portal" links to the deal's own page on the site.
+The first line is the subject (the codename, or the target when there's no codename). The email has a formatted version in Ascot colours (the figures as tiles, a button to the deal) and a plain-text version as above. Your browser builds it from the deal as saved (save your edits first): Website, Business, COR, Opportunity, Process and the four key dates are fields in the deal editor (**Process and key dates**, and two boxes under the CEO summary); GWP, book value (equity), net income, ownership, sell-side advisor and stage are the existing fields. ROE is net income / equity, marked "(derived)". A line whose field is empty is left out. "Active Deals Portal" links to the deal's own page on the site you're using. The footer says who's sending it and when, in your own time zone.
 
-It goes through Resend, as one email to the people ticked, from the sender address below. Each send is recorded as a note on the deal ("New opportunity alert sent to 6 people", with the addresses, who sent it and when). A deal's alert can't be sent twice within two minutes, sending it again later asks first, and the site sends at most 30 alerts in 24 hours.
+**Set up (once):**
 
-1. **SQL editor:** run `supabase/migrations/0009_alerts.sql` once (needs 0004 and 0005). It keeps the recipient list and sent-alert notes to Corp Dev logins.
-2. Set the function's secrets. It uses the digest's Resend key and `SITE_URL` (section 6); set them if you haven't. `ALERT_FROM` is the sender on your verified Resend domain (without it, `DIGEST_FROM` is used); `ALERT_REPLY_TO` is optional.
+1. **SQL editor:** run `supabase/migrations/0009_alerts.sql` once (needs 0004 and 0005). It keeps the recipient list and the record of sent alerts to Corp Dev logins.
+2. On the site, a Corp Dev login opens **Deals**, clicks **Alert recipients** and enters the list, one person a line (`Name <email>` or just the email, up to 50). Alerts can only go to people on this list.
+
+**Each alert:** open it from the prompt after saving a new deal, or from **Opportunity alert** in the deal's drawer, and check the preview and who's ticked. Then:
+
+1. **Copy formatted email.** It goes on your clipboard formatted, with the plain text alongside. If your browser won't allow it, the panel offers **Copy plain text**, or selecting the email by hand.
+2. **Open in email app.** A new message opens addressed to the people ticked, with the subject filled in. Paste the email into the body (Ctrl+V, or Cmd+V on a Mac) and send it. If your email app puts all the addresses in one (some versions of Outlook don't split them), use **Copy recipients** and paste them into To. **Open with plain text instead** puts the plain text in the message for you, when the email is short enough for a link.
+3. **Mark as sent.** The site can't see your mailbox, so the alert is recorded on the deal only when you press this ("New opportunity alert sent to 6 people from their own email app", with the addresses, who and when). That's how the deal shows "Sent 5 Nov to 6 people" and asks before an alert is recorded again.
+
+Example data can be previewed and copied, but nothing is recorded.
+
+**Optional: let the site send it.** With this set up, the panel also offers **Send from the site**: one email through Resend to the people ticked, recorded on the deal automatically. A deal's alert can't be sent this way twice within two minutes, and the site sends at most 30 alerts in 24 hours (alerts marked as sent from an email app count towards both). The site's email uses `SITE_URL` for the deal link and shows the time in UTC, so the preview then has two versions, **As the site sends it** and **For your email app**, and says which one it's showing.
+
+1. Create a Resend account and verify your sending domain (section 6, step 1), then set the secrets. It uses the digest's Resend key and `SITE_URL` (section 6) if you've set them. `ALERT_FROM` is the sender on your verified Resend domain (without it, `DIGEST_FROM` is used); `ALERT_REPLY_TO` is optional.
 
    ```bash
    supabase secrets set RESEND_API_KEY=re_... SITE_URL=https://YOUR_GITHUB_USER.github.io/REPO_NAME/ ALERT_FROM="Deal desk <...>" ALERT_REPLY_TO=...
    ```
 
-3. Deploy it. `--no-verify-jwt` is safe: the function checks the caller's login itself and only answers Corp Dev logins.
+2. Deploy it. `--no-verify-jwt` is safe: the function checks the caller's login itself and only answers Corp Dev logins.
 
    ```bash
    supabase functions deploy deal-alert --no-verify-jwt
    ```
 
-4. On the site, a Corp Dev login opens **Deals**, clicks **Alert recipients** and enters the list, one person a line (`Name <email>` or just the email, up to 50). Alerts can only go to people on this list.
-
-Until each step is done, the alert panel says what's missing and nothing can be sent. Example data never sends.
+Until both are done, the panel just doesn't offer **Send from the site**; the email-app route works the same either way.
 
 ## Running locally
 

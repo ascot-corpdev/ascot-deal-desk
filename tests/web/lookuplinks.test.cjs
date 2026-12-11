@@ -67,10 +67,10 @@ const lookupReqs=[];
   await openView(p,"dSp");
   ok("no address yet: no deal links", (await p.$$("#drawerRoot #lkDeal a")).length===0 && !(await p.isVisible("#lkDeal")));
   await closeDr(p); await go(p,"#deals");
-  ok("Corp Dev: SNL lookup link button in the Deals tools", await p.isVisible('.toolbar button[data-act="lookup-settings"]') && (await txt(p,'.toolbar button[data-act="lookup-settings"]'))==="SNL lookup link");
+  ok("Corp Dev: Site links button in the Deals tools", await p.isVisible('.toolbar button[data-act="lookup-settings"]') && (await txt(p,'.toolbar button[data-act="lookup-settings"]'))==="Site links");
   await p.click('.toolbar button[data-act="lookup-settings"]'); await p.waitForSelector("#lookupForm");
   await p.waitForTimeout(300); await p.screenshot({path:OUTDIR+"/lookuplinks-form-desk.png"});
-  ok("form: empty address, heading, the note on what a link shares", (await p.inputValue("#lk_url"))==="" && (await txt(p,"#drTitle"))==="SNL lookup link" && (await txt(p,"#lookupForm .lknote"))===NOTE, await txt(p,"#lookupForm .lknote"));
+  ok("form: empty address, heading, the note on what a link shares", (await p.inputValue("#lk_url"))==="" && (await txt(p,"#drTitle"))==="Site links" && (await txt(p,"#lookupForm .lknote"))===NOTE, await txt(p,"#lookupForm .lknote"));
   const bad=[
     ["http://lookup.example.test/","must start with https://"],
     ["javascript:alert(1)","must start with https://"],
@@ -89,7 +89,7 @@ const lookupReqs=[];
   await p.fill("#lk_url","  https://lookup.example.test/snl/?tab=1&who=me#profile?find=x  "); await p.click('button[data-act="lookup-save"]'); await p.waitForTimeout(300);
   let st=await stored(p);
   ok("saved: trimmed, ?... and #... removed", st && st.lookupUrl==="https://lookup.example.test/snl/", st);
-  ok("saved doc holds the address only, plus who saved it", st && Object.keys(st).sort().join(",")==="lookupUrl,updatedAt,updatedBy,updatedByName", st);
+  ok("saved doc holds the site addresses only (the other two empty here), plus who saved it", st && Object.keys(st).sort().join(",")==="aglUrl,benchmarkingUrl,lookupUrl,updatedAt,updatedBy,updatedByName" && st.benchmarkingUrl==="" && st.aglUrl==="", st);
   const wrote=await p.evaluate(n=>window.__mock.log.slice(n),log0);
   ok("saving writes one settings row and nothing else", wrote.length===1 && wrote[0].op==="upsert" && wrote[0].table==="settings" && wrote[0].id==="links", wrote);
   ok("form closes and says saved", !(await p.$("#lookupForm")) && (await txt(p,"#toastRoot"))==="Saved");
@@ -175,7 +175,7 @@ const lookupReqs=[];
   await go(p,"#deals"); await p.click('.toolbar button[data-act="lookup-settings"]'); await p.waitForSelector("#lookupForm");
   await p.fill("#lk_url",""); await p.click('button[data-act="lookup-save"]'); await p.waitForTimeout(300);
   st=await stored(p);
-  ok("cleared: saved empty, says so", st && st.lookupUrl==="" && (await txt(p,"#toastRoot"))==="SNL lookup links removed", st);
+  ok("cleared: saved empty, says so", st && st.lookupUrl==="" && (await txt(p,"#toastRoot"))==="Site links removed", st);
   ok("cleared: header link gone", !(await p.isVisible("#lookupBtn")) && (await p.getAttribute("#lookupBtn","href"))===null);
   await openView(p,"dSp");
   ok("cleared: deal links gone", (await p.$$("#drawerRoot #lkDeal a")).length===0);

@@ -2,7 +2,6 @@
 const OUTDIR=require("path").join(__dirname,"../out"); require("fs").mkdirSync(OUTDIR,{recursive:true});
 const { chromium } = require("playwright"); const fs=require("fs"); const path=require("path"); const os=require("os");
 const WEB=require("path").join(__dirname,"../../web"); const MOCK=fs.readFileSync(__dirname+"/mock-supabase.js","utf8"); const BASE="http://localhost:8123/";
-const SAMPLE=fs.readFileSync(path.join(__dirname,"../fixtures/comps_sample.json"),"utf8");
 const PPTX=fs.readFileSync(require("path").join(__dirname,"../../node_modules/pptxgenjs/dist/pptxgen.bundle.js"),"utf8");
 let pass=0, fail=0; const ok=(n,c,x)=>{ if(c) pass++; else { fail++; console.log("FAIL "+n+"  "+JSON.stringify(x)); } };
 const day=86400000, now=Date.now(), iso=t=>new Date(t).toISOString().slice(0,10);
@@ -17,7 +16,7 @@ const seed=[
   const b=await chromium.launch(); const errs=[];
   async function pg(opts={}){ const ctx=await b.newContext({viewport:opts.vp||{width:1440,height:900},acceptDownloads:true}); const p=await ctx.newPage(); p.on("pageerror",e=>errs.push(String(e)));
     await p.route("**/*",r=>{const u=r.request().url();
-      if(u==="https://a.supabase.co/functions/v1/comps") return r.fulfill({status:200,contentType:"application/json",body:SAMPLE});
+      if(u.includes("/functions/v1/")){ (p.fn=p.fn||[]).push(u); return r.fulfill({status:404,contentType:"application/json",body:'{"code":"NOT_FOUND"}'}); }
       if(u==="https://cdn.jsdelivr.net/npm/pptxgenjs@4.0.1/dist/pptxgen.bundle.js") return r.fulfill({contentType:"application/javascript",body:PPTX});
       if(/supabase\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:MOCK});
       if(/config\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:'window.DEALDESK_CONFIG={supabaseUrl:"https://a.supabase.co",supabaseAnonKey:"sb_publishable_k"};'});
@@ -109,11 +108,9 @@ const seed=[
   await p.click('button[data-act="ics-next-form"]'); await p.waitForTimeout(100);
   ok("no date: asks for one", (await txt(p,"#toastRoot")).includes("Set a due date"));
   await p.click('.drawer-f button[data-act="close"]').catch(()=>{}); await p.waitForTimeout(150);
-  // earnings call from Comps
+  // peers' earnings calls (from the retired Comps tab) are gone: #comps opens Valuation, no call buttons anywhere
   await p.goto(BASE+"#comps"); await p.waitForTimeout(500);
-  const [dl3]=await Promise.all([p.waitForEvent("download"), p.click('table.comps button[data-act="ics-call"]')]);
-  const ics3=fs.readFileSync(await dl3.path(),"utf8");
-  ok("earnings call .ics: timed one-hour event in UTC", ics3.includes("DTSTART:20270125T210000Z") && ics3.includes("DTEND:20270125T220000Z") && ics3.includes("SUMMARY:W. R. Berkley Corporation\\, Q4 2026 Earnings Call\\, Jan 25\\, 2027") && ics3.includes("TRIGGER:-PT30M"), ics3);
+  ok("no peers' earnings-call calendar files: #comps opens Valuation, no call buttons, no Comps function asked", (await p.evaluate(()=>location.hash))==="#valuation" && (await p.$$('[data-act="ics-call"]')).length===0 && !(p.fn||[]).some(u=>/\/comps/.test(u)), p.fn);
   await p.close();
 
   // ===== 4. Board pack: a slide per LOI / diligence deal
@@ -124,6 +121,8 @@ const seed=[
   const [nSlides, texts]=[parseInt(unz), unz.split("\n").slice(1).join("")];
   ok("two deal slides (Harbor at LOI, Summit in diligence; not Cedar)", nSlides===2 && texts.includes("Harbor: Strong E&amp;S platform at a fair price") && texts.includes("Summit: Diligence, $80M valuation") && !texts.includes("Cedar"), [nSlides, texts.slice(0,300)]);
   ok("Harbor slide: metrics, risks, next step, documents", ["Valuation ($M)","150","1.50x","10.0x","Reserve adequacy","QoE kickoff","Harbor profile","IC memo","Lead: A. Chen"].every(x=>texts.includes(x)), texts);
+  const titles=require("child_process").execSync(`cd ${path.dirname(f)}/pk && grep -h -o "<a:t>[^<]*</a:t>" ppt/slides/*.xml | sed 's/<[^>]*>//g' | tr '\\n' '|'`).toString();
+  ok("no peer benchmarks slide (the Comps figures are gone); outcomes and what changed slides kept", !titles.includes("Peers: median") && !titles.includes("S&amp;P Global") && titles.includes("closed and") && titles.includes("What changed in the last 7 days"), titles.slice(0,400));
   ok("document links are hyperlinks", require("child_process").execSync(`grep -h -o 'Target="https://ascot.sharepoint.com/[^"]*"' ${path.dirname(f)}/pk/ppt/slides/_rels/*.rels | sort -u`).toString().split("\n").filter(Boolean).length===2);
   await p.close();
   ok("no page errors", errs.length===0, errs);

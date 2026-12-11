@@ -9,19 +9,12 @@ verify_jwt = false
 [functions.digest]
 verify_jwt = false
 
-# The comps function checks the caller's login itself (any CEO or Corp Dev login),
-# like the claude function. Kensho credentials stay in its secrets.
-[functions.comps]
-verify_jwt = false
-
-[functions.comps-chat]
-verify_jwt = false
-
-# The league table (Banker CRM) checks the caller's login itself, like comps, and uses the same Kensho secrets.
+# The league table (Banker CRM) checks the caller's login itself (any CEO or Corp Dev login), like the claude
+# function. Kensho credentials stay in its secrets. Its Kensho code lives in supabase/functions/comps/ (shared).
 [functions.league]
 verify_jwt = false
 
-# The valuation exhibits (Valuation tab) check the caller's login themselves, like comps, and use the same Kensho secrets.
+# The valuation exhibits (Valuation tab) check the caller's login themselves, like league, and use the same Kensho secrets.
 [functions.valuation]
 verify_jwt = false
 

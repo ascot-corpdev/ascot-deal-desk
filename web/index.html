@@ -91,17 +91,6 @@ td.vis{white-space:nowrap}.vis .v-quick{color:var(--teal);font-weight:bold}.vis 
 @media screen{.cfold.shut .foldbody{display:none}}
 .tile span em{font-style:normal;color:var(--muted);font-size:12px}
 .stagerow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-/* Claude on the Comps tab */
-.ccbox{border:1px solid var(--grid);padding:14px 16px;display:grid;gap:10px}
-.ccbox .cch{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}.ccbox .cch h3{margin:0;font-size:15px}.ccbox .cch .grow{flex:1}
-.cclog{display:grid;gap:10px;max-height:460px;overflow:auto}
-.ccmsg{padding:8px 12px;max-width:100%;overflow-wrap:anywhere}.ccmsg.u{background:var(--tile);justify-self:end;max-width:85%}
-.ccmsg.a{border-left:3px solid var(--blue)}.ccmsg.a p{margin:0 0 6px}.ccmsg.a ul{margin:0 0 6px;padding-left:18px}
-.ccmsg.err{border-left:3px solid var(--magenta);color:var(--magenta)}
-.ccmsg .look{font-size:12px;color:var(--muted);margin-top:4px}
-.ccform{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end}.ccform textarea{width:100%;min-height:44px}
-.ccchips{display:flex;gap:6px;flex-wrap:wrap}
-@media (max-width:560px){.ccform{grid-template-columns:1fr}}
 /* Pipeline slide */
 .ceoleft{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .pstitle{margin-bottom:12px}
@@ -211,9 +200,6 @@ th[aria-sort="none"] .sorth:is(:hover,:focus-visible) .ar::before{content:"↕";
 .fchip .sw.st-done{background:var(--teal)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .mob{display:none}
-.comps td{white-space:nowrap}.comps th{white-space:normal;vertical-align:bottom}
-.comps td:first-child{white-space:normal;min-width:180px}
-.comps tr.med td{font-weight:bold;border-top:2px solid var(--ink);background:var(--tile)!important}
 /* Valuation tab */
 .vin{border:1px solid var(--grid);padding:12px 14px;display:flex;flex-direction:column;gap:10px}
 .vin-h{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}.vin-h .sec{margin:0}.vin-h .grow{flex:1}
@@ -284,9 +270,6 @@ th[aria-sort="none"] .sorth:is(:hover,:focus-visible) .ar::before{content:"↕";
 .pcleft{font-size:12px;margin-top:8px}.pcleft p{margin:0}.pcleft ul{margin:4px 0 0;padding-left:18px;color:var(--muted)}
 .pcpick{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:end;margin-bottom:10px}.pcpick .f{max-width:360px}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-.benchrow{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px}
-@media (max-width:900px){.benchrow{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.linkbtn{text-decoration:none}
 .tgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,560px),1fr));gap:20px}
 .tcard{border:1px solid var(--grid);padding:14px 16px;display:flex;flex-direction:column;gap:12px;min-width:0}
 .tcard .th{display:flex;gap:12px;align-items:center}
@@ -316,6 +299,11 @@ tr.inrow td:first-child{padding-left:24px}
 #teamsBtn{text-decoration:none}#teamsBtn .tb-s{display:none}
 /* SNL lookup links (settings row "links"): header button, account menu item on phones, a row in the deal drawer */
 #lookupBtn{text-decoration:none}
+/* Performance Benchmarking (settings row "links"): a link out in the tabs (account menu on phones), the CEO view line
+   and the notice for old #comps addresses. Underlined and plain weight, so it never reads as a tab of this site. */
+nav.tabs a.tabout{font-weight:normal;color:var(--blue);text-decoration:underline;text-underline-offset:4px;border-bottom-color:transparent}
+.benchline{margin:0;font-size:13px;color:var(--muted)}.benchline a,.movednote a{white-space:nowrap}
+.movednote{margin:0;padding:8px 12px;border-left:4px solid var(--blue);background:var(--tile);font-size:14px;overflow-wrap:anywhere}
 .whomenu a.wm-lk{all:unset;cursor:pointer;padding:9px 14px;font-weight:bold;font-size:13px;display:none}
 .whomenu a.wm-lk:hover,.whomenu a.wm-lk:focus-visible{background:var(--tile)}
 .lkdeal{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-top:6px;font-size:12px}
@@ -344,6 +332,15 @@ tr.inrow td:first-child{padding-left:24px}
 .alwarn ul{margin:6px 0 0;padding-left:18px}.alwarn .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .alsent{margin:0;font-size:13px}
 .allink{margin:6px 0 0}
+.alwhich{display:flex;flex-direction:column;gap:6px;margin-bottom:10px}.alwhich p{margin:0}
+.alroute{border-top:1px solid var(--grid);padding-top:12px;min-width:0}
+.alsteps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:14px;font-size:13px}
+.alsteps li{overflow-wrap:anywhere;min-width:0}
+.alsteps .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.alsteps .f{margin-top:8px}
+.alsteps textarea,.alsteps input[type=text]{width:100%;font-size:12px;font-weight:normal}
+.almsg{margin:6px 0 0;font-size:13px}
+.alframe.alhand{height:420px;margin-top:8px;border:1px solid var(--grid);background:#FFFFFF}
 .note .alto{margin-top:2px;font-size:12px;color:var(--muted);overflow-wrap:anywhere;white-space:normal}
 .seg{display:inline-flex}.seg .btn+.btn{margin-left:-1px}
 .bmode{margin-bottom:4px}
@@ -373,7 +370,7 @@ table.lgsub{width:100%;border-collapse:collapse;font-size:13px}table.lgsub th,ta
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   body,body.ai-docked,body.cp-docked{padding-right:0!important;font-size:12px}
   .printonly{display:block;margin:0;font-weight:bold}
-  .ceotrack,header.top .who,nav.tabs,.ceoacts,.toolbar,.fchips,.chgbar,#drawerRoot,#aiRoot,#cpRoot,.tchat,#toastRoot,.rowacts,.banner .btn{display:none!important}
+  .ceotrack,header.top .who,nav.tabs,.ceoacts,.toolbar,.fchips,#drawerRoot,#aiRoot,#cpRoot,.tchat,#toastRoot,.rowacts,.banner .btn{display:none!important}
   .wrap{max-width:none;padding-left:0;padding-right:0}
   main .wrap{gap:16px;padding-block:10px}
   .tbl-wrap{overflow:visible;border:0}
@@ -386,10 +383,6 @@ table.lgsub{width:100%;border-collapse:collapse;font-size:13px}table.lgsub th,ta
 .mlist.hist li{grid-template-columns:118px minmax(0,1fr)}
 .mlist.hist .d{font-weight:normal;color:var(--muted)}
 .mlist.hist p{font-size:13px}
-.chgbar{display:flex;justify-content:flex-end;margin:-4px 0 6px}
-.chgbar label{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
-.chgbar select{width:auto;padding:4px 8px;font-size:12px}
-.chg .d{white-space:nowrap}
 .stall{display:inline-block;font-size:10px;font-weight:bold;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);border:1px dashed var(--muted);padding:0 5px;margin-left:6px;vertical-align:1px}
 .age{margin-top:4px;white-space:nowrap}
 .hit{margin-top:3px;font-style:italic}
@@ -399,10 +392,6 @@ table.lgsub{width:100%;border-collapse:collapse;font-size:13px}table.lgsub th,ta
 .fchip .sw.rel{border:1px solid currentColor;background:transparent}
 .mlist li.click{cursor:pointer}
 .mlist li.click:hover p b{color:var(--magenta)}
-.outc{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:12px}
-.reasons{display:flex;flex-direction:column;gap:6px}
-.reasons .rr{display:grid;grid-template-columns:minmax(0,1.3fr) 28px minmax(0,1fr);gap:10px;align-items:center;font-size:13px}
-.reasons .ptrack i{background:var(--muted)}
 /* Optional columns give way when space is short (narrow windows, or the Claude panel docked) */
 @media (min-width:701px) and (max-width:1100px){table .opt{display:none}}
 @media (min-width:1200px) and (max-width:1640px){body.ai-docked table .opt,body.cp-docked table .opt{display:none}}
@@ -558,6 +547,7 @@ label.f em{font-weight:normal;font-style:normal;color:var(--muted)}
   #copilotBtn,#teamsBtn{padding:7px 10px}
   #teamsBtn .tb-x{display:none}#teamsBtn .tb-s{display:inline}
   #lookupBtn{display:none}.whomenu a.wm-lk{display:block}
+  nav.tabs a.tabout{display:none}
   nav.tabs{gap:0}
   nav.tabs a{padding:10px 6px}
   nav.tabs .tx{display:none}
@@ -612,14 +602,14 @@ label.f em{font-weight:normal;font-style:normal;color:var(--muted)}
       <button class="btn sm ghost" id="pwBtn" data-act="change-pw" hidden>Change password</button>
       <button class="btn sm" id="signoutBtn" data-act="signout" hidden>Sign out</button>
       <div class="whomenu" id="whoMenu" role="menu" hidden><div class="wm-n" id="whoMenuName"></div>
-        <button role="menuitem" data-act="change-pw">Change password</button><a role="menuitem" class="wm-lk" id="lookupMenu" data-act="menu-link" target="_blank" rel="noopener noreferrer" hidden>SNL lookup ↗</a><button role="menuitem" data-act="signout">Sign out</button></div>
+        <button role="menuitem" data-act="change-pw">Change password</button><a role="menuitem" class="wm-lk" id="lookupMenu" data-act="menu-link" target="_blank" rel="noopener noreferrer" hidden>SNL lookup ↗</a><a role="menuitem" class="wm-lk" id="benchMenu" data-act="menu-link" target="_blank" rel="noopener noreferrer" hidden title="Opens Performance Benchmarking, a separate site, in a new tab">Benchmarking ↗</a><button role="menuitem" data-act="signout">Sign out</button></div>
     </div>
     <nav class="tabs" aria-label="Views" id="tabs" hidden>
       <a href="#ceo" data-view="ceo">CEO<span class="tx"> view</span><span class="tag">read only</span></a>
       <a href="#deals" data-view="deals" id="tabDeals">Deals<span class="tag" id="tagDeals">production</span></a>
       <a href="#bankers" data-view="bankers">Banker<span class="tx"> CRM</span><span class="tp">s</span></a>
       <a href="#team" data-view="team">Team</a>
-      <a href="#comps" data-view="comps">Comps</a>
+      <a class="tabout" id="benchTab" target="_blank" rel="noopener noreferrer" hidden title="Opens Performance Benchmarking, a separate site, in a new tab">Benchmarking<span aria-hidden="true"> ↗</span><span class="sr"> (opens another site in a new tab)</span></a>
       <a href="#valuation" data-view="valuation">Valuation</a>
     </nav>
   </div>
@@ -807,17 +797,21 @@ function canEditNow(){ return !!S.db && !S.writeLocked && !!S.session && S.sessi
 function isCEO(){ return S.session && S.session.role==="ceo"; }
 
 /* ---------- routing ---------- */
-/* Links: #ceo, #deals, #bankers, or #deal/<id> and #banker/<id> to open a record. Back closes the drawer. */
+/* Links: #ceo, #deals, #bankers, or #deal/<id> and #banker/<id> to open a record. Back closes the drawer.
+   #comps (the retired Comps tab, still in old bookmarks, digests and notes) opens Valuation with a notice that peer
+   comparisons have moved to Performance Benchmarking. */
 function parseHash(){ let h=(location.hash||"").replace(/^#/,""); try{ h=decodeURIComponent(h); }catch{} const m=h.match(/^(deal|banker)\/(.+)$/); return m?{kind:m[1],id:m[2]}:{view:h}; }
 function route(){
   const r=parseHash();
   if(r.kind){
-    S.view = r.kind==="banker" ? "bankers" : (S.routed && ["ceo","team","comps","valuation"].includes(S.view)) ? S.view : isCEO() ? "ceo" : "deals";
+    S.view = r.kind==="banker" ? "bankers" : (S.routed && ["ceo","team","valuation"].includes(S.view)) ? S.view : isCEO() ? "ceo" : "deals";
     S.routed=true; render(); openRoute(r); return;
   }
   S.pushed=false;
   if(S.drawer && S.drawer.id && ["deal","view-deal","banker","alert"].includes(S.drawer.kind)) S.drawer=null;
-  let v = ["ceo","deals","bankers","team","comps","valuation"].includes(r.view) ? r.view : "ceo";
+  if(r.view==="comps"){ S.compsMoved=true; r.view="valuation"; history.replaceState(null,"","#valuation"); }
+  let v = ["ceo","deals","bankers","team","valuation"].includes(r.view) ? r.view : "ceo";
+  if(v!=="valuation") S.compsMoved=false;
   if(v==="deals" && isCEO()) v="ceo"; S.view=v; S.routed=true; render(); focusBack();
 }
 function openRoute(r){
@@ -871,13 +865,11 @@ function render(){
   if(!S.session) setMenu(false);
   renderLookupBtn();
   if(!S.session){ const keep=keepInputs(["li_user","li_pw"]); v0.innerHTML = loginHTML(); keep(); renderDrawer(); renderAI(); renderCP(); return; }
-  document.querySelectorAll("nav.tabs a").forEach(a => a.setAttribute("aria-current", a.dataset.view===S.view ? "page" : "false"));
+  document.querySelectorAll("nav.tabs a[data-view]").forEach(a => a.setAttribute("aria-current", a.dataset.view===S.view ? "page" : "false"));
   document.getElementById("tagDeals").textContent = canEditNow() ? "production" : "view only";
   const v=document.getElementById("view");
-  const html = S.view==="ceo" ? renderCEO() : S.view==="deals" ? renderDeals() : S.view==="team" ? renderTeam() : S.view==="comps" ? renderComps() : S.view==="valuation" ? renderValuation() : renderBankers();
-  const keepCc=keepInputs(["cc_input"]);
-  v.innerHTML = statusBanner() + html;
-  keepCc(); const ccl=document.getElementById("ccLog"); if(ccl) ccl.scrollTop=ccl.scrollHeight;
+  const html = S.view==="ceo" ? renderCEO() : S.view==="deals" ? renderDeals() : S.view==="team" ? renderTeam() : S.view==="valuation" ? renderValuation() : renderBankers();
+  v.innerHTML = statusBanner() + (S.view==="valuation" ? compsMovedHTML() : "") + html;
   const sq=document.getElementById("q"); if(sq){ sq.value=S.q; } const bq=document.getElementById("bq"); if(bq){ bq.value=S.bq; }
   renderDrawer(); renderAI(); renderCP();
 }
@@ -1016,10 +1008,6 @@ function renderCEO(){
   const withGwp = active.filter(d=>d.gwp!==""&&d.gwp!=null&&!isNaN(+d.gwp)), gwp = withGwp.reduce((s,d)=>s+(+d.gwp),0);
   const drill = ceoDrill(), shownDeals = drill ? active.filter(drill.f) : active;
   const tileBtn = (k,inner) => `<button type="button" class="tile" data-act="ceo-drill" data-v="${k}" aria-pressed="${!!drill&&drill.k===k}" title="Show these deals below">${inner}</button>`;
-  const yr = new Date().getFullYear();
-  const outYear = d => d.outcomeDate ? +String(d.outcomeDate).slice(0,4) : new Date(d.stageSince||d.updatedAt||0).getFullYear();
-  const closedY = deals.filter(d=>d.stage==="Closed" && outYear(d)===yr), deadY = deals.filter(d=>d.stage==="Dead" && outYear(d)===yr);
-  const reasons = Object.entries(deadY.reduce((m,d)=>{ const r=d.deadReason||"No reason recorded"; m[r]=(m[r]||0)+1; return m; },{})).sort((a,b)=>b[1]-a[1]);
   const byStage = ACTIVE.map(st => { const ds=active.filter(d=>d.stage===st); const sum=a=>a.reduce((s,d)=>s+(+d.ev||0),0);
     return {st, n:ds.length, ev:sum(ds), acq:sum(ds.filter(d=>trackOf(d)==="Acquire")), add:sum(ds.filter(d=>trackOf(d)==="Add")), nAcq:ds.filter(d=>trackOf(d)==="Acquire").length, nAdd:ds.filter(d=>trackOf(d)==="Add").length}; });
   const nAcq=active.filter(d=>trackOf(d)==="Acquire").length, nAdd=active.length-nAcq;
@@ -1064,17 +1052,7 @@ function renderCEO(){
     <div>${ceoSec("next",`Next ${NEXT_DAYS} days`,ceoTimelineHTML(active, ex))}</div>
   </section>
   <section id="ceoDeals">${ceoSec("deals","Deal summaries and documents",dealsBody)}</section>
-  ${benchStripHTML()}
-  <section class="cols">
-    <div>${ceoSec("changes","What changed",changesHTML())}</div>
-    <div>${ceoSec("outcomes",`Outcomes in ${yr}`,`
-    <div class="outc">
-      <div class="tile"><b class="c-teal">${closedY.length}</b><span>Closed</span><small>${money(closedY.reduce((s,d)=>s+(+d.ev||0),0))} EV</small></div>
-      <div class="tile"><b class="c-navy">${deadY.length}</b><span>Dropped (dead)</span><small>${deadY.length?`Most common reason: ${esc(reasons[0][0])}`:"None this year"}</small></div>
-    </div>
-    ${reasons.length?`<div class="reasons" aria-label="Why deals were dropped">${reasons.map(([r,n])=>`<div class="rr"><span>${esc(r)}</span><span class="num"><b>${n}</b></span><span class="ptrack"><i style="width:${Math.round(n/deadY.length*100)}%"></i></span></div>`).join("")}</div>`:""}`)}
-    </div>
-  </section>
+  ${benchLineHTML()}
   <p class="source">Source: Corp Dev deal tracker${lastUpd?`, last updated ${esc(fmtWhen(lastUpd))} by ${esc(nameOf(lastBy, deals.find(d=>d.updatedAt===lastUpd)?.updatedByName))}`:""}. Valuation (EV) and GWP in $M as entered by deal teams; pipeline totals and P/BV (valuation / equity) are derived.</p>`;
 }
 
@@ -1099,7 +1077,7 @@ function filteredDeals(){
   return sortWith(searchedDeals().filter(f), DEAL_SORTS, S.dsort, defaultDealOrder);
 }
 function setSort(which,k){
-  const so=({b:BANKER_SORTS,c:COMPS_SORTS}[which]||DEAL_SORTS)[k]; if(!so) return; const key=which+"sort"; const cur=S[key];
+  const so=({b:BANKER_SORTS}[which]||DEAL_SORTS)[k]; if(!so) return; const key=which+"sort"; const cur=S[key];
   if(!cur||cur.k!==k) S[key]={k, dir:so.dir};
   else if(cur.dir===so.dir) S[key]={k, dir:-so.dir};
   else S[key]=null;   // third click: back to the default order
@@ -1134,7 +1112,7 @@ function renderDeals(){
   <section class="toolbar">
     <div class="grow"><input type="search" id="q" placeholder="Search deals and their notes" aria-label="Search deals and their notes"></div>
     ${S.downloads?`<button class="btn" data-act="export">Export CSV</button>`:""}
-    ${edit?`<button class="btn" data-act="lookup-settings" title="Set the SNL lookup site's address">SNL lookup link</button>`:""}
+    ${edit?`<button class="btn" data-act="lookup-settings" title="Set the addresses of SNL lookup, Performance Benchmarking and the AGL financials">Site links</button>`:""}
     ${edit?`<button class="btn" data-act="alert-recipients" title="Who opportunity alerts go to">Alert recipients</button>`:""}
     ${edit?`<button class="btn primary" data-act="new-deal">New deal</button>`:""}
   </section>
@@ -1182,9 +1160,10 @@ function bankerChipsHTML(base){
     const cls = v==="cold" ? " late" : ""; const sw = RELS.includes(v) ? `<span class="sw rel rel-${esc(v)}" aria-hidden="true"></span>` : "";
     return `<button type="button" class="fchip${cls}" data-act="bfilter" data-v="${esc(v)}" aria-pressed="${on}">${sw}${esc(label)}<b>${n}</b></button>`; }).join("")}</div>`;
 }
-/* ---------- public comps (Kensho via the comps function) and the AGL financials link ----------
-   Comps are fetched live and kept in the page only. Settings (peer tickers, AGL link) live in the settings table (0004). */
-const DEFAULT_PEERS=["WRB","MKL","RLI","KNSL","SKWD","ACGL","AXS","EG","HG","BOW","PLMR","SIGI","LSE:HSX","LSE:LRE"];
+/* ---------- shared settings (settings table, migration 0004) and saved Kensho results ----------
+   One JSON document per row: "links" (site addresses, below), "league" (the league table's companies), "valuation",
+   "alerts". The "benchmark" row is from the retired Comps tab: it's still read, never written, for the AGL financials
+   link until that is saved in Site links, and for the league table's first list (leagueCfg). */
 const TICKER_RE=/^[A-Z0-9][A-Z0-9:._-]{0,24}$/;
 async function loadSettings(){
   if(!S.sb) return;
@@ -1193,26 +1172,9 @@ async function loadSettings(){
       if(!S.session || S.session.role!=="corpdev") delete S.settings.alerts; } }   // the alert list is Corp Dev's (and RLS, 0009)
   catch{ S.settingsMissing=true; }
   renderLookupBtn(); refreshLookupDeal();
-  if(["comps","ceo","valuation"].includes(S.view) && S.session) render();
+  if(["ceo","valuation","bankers"].includes(S.view) && S.session) render();
 }
-function benchCfg(){
-  const b=(S.settings||{}).benchmark||{};
-  const peers=Array.isArray(b.peers)&&b.peers.length ? b.peers : DEFAULT_PEERS;
-  return {peers, aglUrl: safeUrl(b.aglUrl||"")||"", custom: Array.isArray(b.peers)&&b.peers.length>0};
-}
-/* Period toggle for comps: latest quarter, year to date or last twelve months. Remembered per browser. */
-const COMPS_PERIODS={quarter:{btn:"Latest quarter",title:"latest quarter",strip:"latest quarter"},ytd:{btn:"YTD",title:"year to date",strip:"year to date"},ltm:{btn:"LTM",title:"last twelve months",strip:"last twelve months"}};
-const PERIOD_KEY="dealdesk.compsPeriod";
-function compsPeriod(){
-  if(!S.compsPeriod){ let v=null; try{ v=localStorage.getItem(PERIOD_KEY); }catch{} S.compsPeriod = v in COMPS_PERIODS ? v : "quarter"; }
-  return S.compsPeriod;
-}
-function setCompsPeriod(v){
-  if(!(v in COMPS_PERIODS) || v===compsPeriod()) return;
-  S.compsPeriod=v; try{ localStorage.setItem(PERIOD_KEY,v); }catch{}
-  loadComps(false);
-}
-/* Saved Kensho results (table kensho_store, migration 0007): the Comps tab, CEO view and league table open from the
+/* Saved Kensho results (table kensho_store, migration 0007): the league table and Valuation tab open from the
    last fetch, which every login can read. Kensho is asked only when someone clicks Refresh, when nothing is saved yet,
    or when the table isn't set up (then every visit asks, as before). The functions save each fetch themselves. */
 async function readKenshoStore(id){
@@ -1235,7 +1197,7 @@ async function callKensho(fn, payload){
   }catch(e){ return {err:"network", msg:(e&&e.message)||"Network error"}; }
 }
 const sameList = (a,b) => JSON.stringify([...(a||[])].sort())===JSON.stringify([...(b||[])].sort());
-/* One loader for comps and the league table. slot: "comps" | "league"; id: the saved row; list: the tickers the
+/* One loader for the league table and the Valuation tab. slot: "league" | "valuation"; id: the saved row; list: the tickers the
    view should cover (a saved copy for another list is shown, marked out of date). While refreshing, the old figures
    stay on screen; if the refresh fails they stay, with the reason above them. */
 async function loadSaved(slot, id, list, payload, force){
@@ -1256,12 +1218,6 @@ async function loadSaved(slot, id, list, payload, force){
   if(S[slot]===mine) S[slot]=out;
   return true;
 }
-async function loadComps(force){
-  const peers=benchCfg().peers, period=compsPeriod();
-  if(S.compsForce){ force=true; S.compsForce=false; }
-  if(!await loadSaved("comps", "comps:"+period, peers, {tickers:peers, period}, force)) return;
-  if(["comps","ceo"].includes(S.view)) render();
-}
 /* Notes under the status line: out of date for the current list, not saved, or no table to save to */
 function savedNotesHTML(c, edit, act, what, fn){
   const n=[];
@@ -1270,181 +1226,58 @@ function savedNotesHTML(c, edit, act, what, fn){
   else if(edit && c && c.unsaved) n.push(`This fetch couldn't be saved, so the next visit will ask Kensho again. Redeploy the ${fn} function (README, section 7c).`);
   return n.map(x=>`<p class="t2 savednote">${x}</p>`).join("");
 }
-const pctS = (v,sign) => v==null ? "n/d" : (v<0 ? `(${Math.abs(v).toFixed(1)}%)` : `${sign&&v>0?"+":""}${v.toFixed(1)}%`);
-const mS = v => v==null ? "n/d" : (v<0 ? `(${mnum(-v)})` : mnum(v));
-const xS = (v,dp) => v==null ? "n/d" : `${v.toFixed(dp)}x`;
-const COMPS_SORTS = {
-  name:{cmp:(a,b)=>a.name.localeCompare(b.name), dir:1},
-  revenue:{cmp:(a,b)=>a.revenue-b.revenue, dir:-1, blank:c=>c.revenue==null},
-  premiums:{cmp:(a,b)=>a.premiums-b.premiums, dir:-1, blank:c=>c.premiums==null},
-  premiumGrowth:{cmp:(a,b)=>a.premiumGrowth-b.premiumGrowth, dir:-1, blank:c=>c.premiumGrowth==null},
-  netIncome:{cmp:(a,b)=>a.netIncome-b.netIncome, dir:-1, blank:c=>c.netIncome==null},
-  lossRatio:{cmp:(a,b)=>a.lossRatio-b.lossRatio, dir:1, blank:c=>c.lossRatio==null},
-  combinedRatio:{cmp:(a,b)=>a.combinedRatio-b.combinedRatio, dir:1, blank:c=>c.combinedRatio==null},
-  bvpsGrowth:{cmp:(a,b)=>a.bvpsGrowth-b.bvpsGrowth, dir:-1, blank:c=>c.bvpsGrowth==null},
-  roe:{cmp:(a,b)=>a.roe-b.roe, dir:-1, blank:c=>c.roe==null},
-  marketCap:{cmp:(a,b)=>a.marketCap-b.marketCap, dir:-1, blank:c=>c.marketCap==null},
-  pb:{cmp:(a,b)=>a.pb-b.pb, dir:-1, blank:c=>c.pb==null},
-  pe:{cmp:(a,b)=>a.pe-b.pe, dir:-1, blank:c=>c.pe==null}
-};
-function compsStatusHTML(){
-  const c=S.comps, edit=canEditNow();
-  if(!c || c.loading) return `<p class="t2">Loading the ${COMPS_PERIODS[compsPeriod()].title} from Kensho… This can take up to a minute; after that the figures are saved for everyone until someone clicks Refresh.</p>`;
-  if(c.refreshing) return `<p class="t2 savednote">Refreshing from Kensho (up to a minute). The figures below are from ${esc(fmtWhen(c.at))} until the new ones arrive.</p>`;
-  if(c.err==="not_configured") return `<div class="banner"><span><b>Kensho isn't connected yet.</b> ${edit?"Set the Kensho credentials on the comps function (README, section 7).":"Ask the tracker owner to connect it."}</span></div>`;
-  if(c.err==="not_deployed") return `<div class="banner"><span><b>The comps function isn't deployed yet.</b> ${edit?"See README, section 7, to deploy it and connect Kensho.":"Ask the tracker owner to set it up."}</span></div>`;
-  if(c.err==="network") return `<div class="banner"><span><b>Couldn't reach the comps function.</b> ${edit?`The browser got no answer it could read. Check, in order: (1) the function is deployed: <code>supabase functions deploy comps --no-verify-jwt</code>; (2) it was deployed with <code>--no-verify-jwt</code> (redeploy with it if not); (3) the <code>ALLOWED_ORIGIN</code> secret is this site's address, <code>${esc(location.origin)}</code>. See README, section 7.`:"Ask the tracker owner to check the comps function."}</span><button class="btn sm" data-act="comps-refresh">Try again</button></div>`;
-  if(c.err) return `<div class="banner"><span><b>Couldn't load the comps.</b> ${esc(c.msg||c.err)}</span><button class="btn sm" data-act="comps-refresh">Try again</button></div>`;
-  return savedNotesHTML(c, edit, "comps-refresh", "peer", "comps");
-}
-function aglButton(){
-  const {aglUrl}=benchCfg();
-  return aglUrl ? `<a class="btn sm linkbtn" href="${esc(aglUrl)}" target="_blank" rel="noopener noreferrer" title="Opens the AGL financials where they're kept; nothing is stored here">AGL financials ↗</a>` : "";
-}
-/* ---------- Claude on the Comps tab ----------
-   Answers questions about the peers from S&P Global data via Kensho only (supabase/functions/comps-chat): the page
-   sends the Comps table on screen and the conversation, never the deal tracker. Any login can use it. */
-const CC_SUGGEST=["Rank the peers by combined ratio and show how far each is from the median",
-  "Who grew premiums fastest, and at what loss ratio?",
-  "Compare P/B with ROE across the peers: who looks cheap or expensive?"];
-function ccState(){ return S.cc || (S.cc={msgs:[], busy:false, ctrl:null}); }
-function ccScreen(){
-  const d=S.comps&&S.comps.data; if(!d) return null;
-  const keep=["ticker","name","quarter","periodEnd","currency","revenue","premiums","netIncome","revenueGrowth","premiumGrowth","lossRatio","expenseRatio","combinedRatio","roe","equity","bvps","bvpsGrowth","marketCap","marketCapCurrency","pb","pe","lastCall","nextCall","notes"];
-  return {period:d.period||compsPeriod(), asOf:d.asOf, units:"$M in each company's reporting currency; ratios in %", companies:d.companies.map(c=>Object.fromEntries(keep.map(k=>[k,c[k]]))), medians:d.medians, notShown:d.errors};
-}
-function compsChatHTML(){
-  const st=ccState(), ready=!!(S.comps&&S.comps.data);
-  const log = st.msgs.map(m=> m.role==="user" ? `<div class="ccmsg u">${esc(m.text)}</div>`
-    : m.err ? `<div class="ccmsg err">${esc(m.err)}</div>`
-    : `<div class="ccmsg a">${md(m.text)}${m.lookups&&m.lookups.length?`<div class="look">Looked up in Kensho: ${m.lookups.map(l=>esc(l.detail)).join("; ")}</div>`:""}</div>`).join("")
-    + (st.busy?`<div class="ccmsg a"><span class="t2">Claude is reading the comps${st.msgs.length>1?"":" and may look up more from Kensho"}. This can take up to a minute.</span></div>`:"");
-  return `<section class="ccbox" aria-label="Ask Claude about these comps">
-    <div class="cch"><h3>Ask Claude about these comps</h3><span class="t2">Uses S&amp;P Global data via Kensho only, not the deal tracker. Check figures before you use them.</span><span class="grow"></span>
-      ${st.msgs.length?`<button type="button" class="btn sm ghost" data-act="cc-clear">New chat</button>`:""}</div>
-    ${st.msgs.length||st.busy?`<div class="cclog" id="ccLog" aria-live="polite">${log}</div>`:""}
-    ${!st.msgs.length&&ready?`<div class="ccchips">${CC_SUGGEST.map(x=>`<button type="button" class="chip" data-act="cc-suggest">${esc(x)}</button>`).join("")}</div>`:""}
-    <div class="ccform"><textarea id="cc_input" rows="2" placeholder="${ready?"e.g. How has W. R. Berkley's combined ratio moved over the last eight quarters?":(!S.comps||S.comps.loading)?"Waiting for the comps table to load…":"Claude needs the comps table, which didn't load: see the message at the top of this page"}" aria-label="Question for Claude" ${ready?"":"disabled"}></textarea>
-      ${st.busy?`<button type="button" class="btn" data-act="cc-stop">Stop</button>`:`<button type="button" class="btn primary" data-act="cc-send" ${ready?"":"disabled"}>Ask</button>`}</div>
-  </section>`;
-}
-async function ccAsk(text){
-  const st=ccState(); text=String(text||"").trim(); if(!text||st.busy) return;
-  const screen=ccScreen(); if(!screen){ toast("Claude needs the comps table, which hasn't loaded yet."); return; }
-  st.msgs.push({role:"user", text}); st.busy=true; st.ctrl=new AbortController(); render();
-  let reply;
-  try{
-    const {data:{session}}=await S.sb.auth.getSession(); if(!session) throw {code:401};
-    // send the conversation as plain text (answers and questions), last 30 turns
-    const turns=st.msgs.filter(m=>m.text&&!m.err).slice(-30); while(turns.length&&turns[0].role!=="user") turns.shift();
-    const res=await fetch(CFG.supabaseUrl.replace(/\/$/,"")+"/functions/v1/comps-chat", {method:"POST", signal:st.ctrl.signal,
-      headers:{"Content-Type":"application/json","Authorization":"Bearer "+session.access_token,"apikey":CFG.supabaseAnonKey},
-      body:JSON.stringify({messages:turns.map(m=>({role:m.role,text:m.text})), screen})});
-    let body=null; try{ body=await res.json(); }catch{}
-    if(res.status===404) reply={role:"assistant", err: canEditNow() ? "The comps chat isn't deployed yet. Run: supabase functions deploy comps-chat --no-verify-jwt (README, section 7)." : "The comps chat isn't set up yet. Ask Corp Dev."};
-    else if(!res.ok) reply={role:"assistant", err:(body&&(body.message||body.error))||`The comps chat answered ${res.status}.`};
-    else reply={role:"assistant", text:String(body.text||""), lookups:body.lookups||[]};
-  }catch(e){
-    reply={role:"assistant", err: e&&e.name==="AbortError" ? "Stopped." : e&&e.code===401 ? "Your session ended. Sign in again." : "Couldn't reach the comps chat. Check your connection and try again."};
-  }
-  st.msgs.push(reply); st.busy=false; st.ctrl=null;
-  if(S.view==="comps") render();
-}
 
-function renderComps(){
-  loadComps(false);
-  const edit=canEditNow(), cfg=benchCfg(), c=S.comps, d=c&&c.data;
-  const rows = d ? sortWith([...d.companies], COMPS_SORTS, S.csort, (a,b)=>(b.marketCap??-1)-(a.marketCap??-1)) : [];
-  const md = (d&&d.medians)||{};
-  const quarters=[...new Set(rows.map(r=>r.quarter))];
-  const errs = d ? Object.entries(d.errors||{}) : [];
-  const th=(l,k,cls)=>sortTh(l,k,cls,"c");
-  const per=compsPeriod(), P=COMPS_PERIODS[per];
-  const growthNote = per==="quarter" ? "Premium growth versus the same quarter a year earlier." : per==="ytd" ? "Premium growth versus the same months a year earlier." : "Premium growth versus the twelve months to a year earlier.";
-  const roeNote = per==="quarter" ? "ROE = quarterly net income x 4 / equity (derived)" : per==="ytd" ? "ROE = year-to-date net income annualised / equity (derived)" : "ROE = twelve-month net income / equity (derived)";
-  const periodNote = per==="quarter" ? "Each company's latest fiscal quarter, so period ends can differ." : per==="ytd" ? "Each company's fiscal year to date at its latest quarter, so period ends can differ." : "Each company's last twelve months to its latest quarter, so period ends can differ.";
-  return `
-  <section class="ceohead"><div><h2 class="action-title">Public comps: ${P.title}${quarters.length===1?` (${esc(quarters[0])})`:""}</h2>
-    <p class="sub">${cfg.peers.length} listed specialty insurance peers from S&P Global via Kensho. ${S.comps&&S.comps.data&&S.comps.at?`Last fetched ${esc(fmtWhen(S.comps.at))}; Refresh asks Kensho again.`:"Refresh asks Kensho again."}</p></div>
-    <div class="ceoacts">${aglButton()}${!cfg.aglUrl&&edit?`<button type="button" class="btn sm" data-act="comps-settings">Add AGL financials link</button>`:""}<button type="button" class="btn sm" data-act="comps-refresh"${S.comps&&(S.comps.loading||S.comps.refreshing)?" disabled":""}>Refresh from Kensho</button>${edit?`<button type="button" class="btn sm" data-act="comps-settings">Edit peers</button>`:""}</div></section>
-  ${S.settingsMissing&&edit?`<div class="banner"><span>Using the default peer list. To choose your own peers and save the AGL financials link, run <b>supabase/migrations/0004_settings.sql</b> in Supabase.</span></div>`:""}
-  <section class="toolbar"><div class="seg" role="group" aria-label="Period">${Object.entries(COMPS_PERIODS).map(([k,v])=>`<button type="button" class="btn sm" data-act="comps-period" data-v="${k}" aria-pressed="${k===per}">${v.btn}</button>`).join("")}</div></section>
-  ${compsStatusHTML()}
-  ${rows.length?`<section><div class="tbl-wrap cardwrap"><table class="cards comps"><thead><tr>${th("Company","name")}<th>Period</th>${th("Revenue ($M)","revenue","num")}${th("Premiums ($M)","premiums","num")}${th("Premium growth","premiumGrowth","num")}${th("Net income ($M)","netIncome","num")}${th("Loss ratio","lossRatio","num")}${th("Combined ratio","combinedRatio","num")}${th("ROE","roe","num")}${th("BVPS growth","bvpsGrowth","num")}${th("Market cap ($M)","marketCap","num")}${th("P/B","pb","num")}${th("P/E","pe","num")}<th>Earnings calls</th></tr></thead><tbody>
-    ${rows.map(r=>`<tr><td><div class="t1">${esc(r.name)}</div><div class="t2">${esc(r.ticker)}${r.currency&&r.currency!=="USD"?` · ${esc(r.currency)}`:""}</div>${r.notes.map(n=>`<div class="t2">${esc(n)}</div>`).join("")}<div class="t2 mob">${esc(r.quarter)} · premium growth ${pctS(r.premiumGrowth,true)} · loss ratio ${pctS(r.lossRatio)} · combined ratio ${pctS(r.combinedRatio)} · ROE ${pctS(r.roe)} · BVPS growth ${pctS(r.bvpsGrowth,true)} · P/B ${xS(r.pb,2)} · P/E ${xS(r.pe,1)}</div></td>
-      <td class="c-hide">${esc(r.quarter)}</td><td class="num c-hide">${mS(r.revenue)}</td><td class="num c-hide">${mS(r.premiums)}</td><td class="num c-hide">${pctS(r.premiumGrowth,true)}</td><td class="num c-hide">${mS(r.netIncome)}</td>
-      <td class="num c-hide">${pctS(r.lossRatio)}</td><td class="num c-hide" title="${r.expenseRatio!=null?`Expense ratio ${pctS(r.expenseRatio)}`:""}">${pctS(r.combinedRatio)}</td><td class="num c-hide">${pctS(r.roe)}</td><td class="num c-hide">${pctS(r.bvpsGrowth,true)}${r.bvps!=null?`<div class="t2">BVPS ${r.bvps.toFixed(2)}</div>`:""}</td><td class="num c-hide">${mS(r.marketCap)}${r.marketCapCurrency&&r.marketCapCurrency!==r.currency?` <span class="t2">${esc(r.marketCapCurrency)}</span>`:""}</td><td class="num c-hide">${xS(r.pb,2)}</td><td class="num c-hide">${xS(r.pe,1)}</td>
-      <td class="c-full" data-label="Earnings calls">${r.lastCall?`${fmtDate(r.lastCall.date.slice(0,10))}`:'<span class="t2">n/d</span>'}${r.nextCall?`<div class="t2">Next: ${fmtDate(r.nextCall.date.slice(0,10))} ${calBtn("ics-call",`data-t="${esc(r.ticker)}"`)}</div>`:""}</td></tr>`).join("")}
-    <tr class="med"><td>Median (derived)</td><td class="c-hide"></td><td class="c-hide"></td><td class="c-hide"></td><td class="num c-hide">${pctS(md.premiumGrowth,true)}</td><td class="c-hide"></td><td class="num c-hide">${pctS(md.lossRatio)}</td><td class="num c-hide">${pctS(md.combinedRatio)}</td><td class="num c-hide">${pctS(md.roe)}</td><td class="num c-hide">${pctS(md.bvpsGrowth,true)}</td><td class="c-hide"></td><td class="num c-hide">${xS(md.pb,2)}</td><td class="num c-hide">${xS(md.pe,1)}</td><td class="c-hide"></td></tr>
-    </tbody></table></div></section>`:""}
-  ${compsChatHTML()}
-  ${errs.length?`<p class="t2">Not shown: ${errs.map(([t,m])=>`<b>${esc(t)}</b> (${esc(m)})`).join("; ")}.</p>`:""}
-  <p class="source">Source: S&amp;P Global Capital IQ via Kensho${c&&c.at?`, fetched ${esc(fmtWhen(c.at))}`:""}. ${periodNote} $M in each company's reporting currency. ${growthNote} Loss ratio = policy benefits / premiums (derived); combined ratio = operating expenses excluding non-insurance businesses / premiums, so loss ratio plus expense ratio (derived; hover for the expense ratio); ${roeNote}; BVPS growth = equity / shares outstanding at the latest quarter end versus a year earlier, before dividends (derived); equity = total assets - total liabilities - minority interest where not reported (derived); P/B and P/E (twelve-month net income) from the latest market cap (derived). AGL financials open where they're kept and are not stored here.</p>`;
-}
-/* CEO view strip: peer medians and the AGL link, only once Kensho answers */
-function benchStripHTML(){
-  loadComps(false);
-  const d=S.comps&&S.comps.data; if(!d || !d.companies.length) return "";
-  const md=d.medians||{}; const q=[...new Set(d.companies.map(r=>r.quarter))];
-  const tile=(v,l,c)=>`<div class="tile"><b class="${c}">${v}</b><span>${l}</span></div>`;
-  return `<section><h3 class="sec">Peer benchmarks</h3>
-    <div class="benchrow">${tile(pctS(md.premiumGrowth,true),"Median premium growth (YoY)","c-blue")}${tile(pctS(md.combinedRatio),"Median combined ratio (derived)","c-navy")}${tile(pctS(md.roe),"Median ROE (derived)","c-teal")}${tile(pctS(md.bvpsGrowth,true),"Median BVPS growth (YoY, derived)","c-blue")}${tile(xS(md.pb,2),"Median P/B (derived)","c-mag")}</div>
-    <p class="source" style="margin-top:8px">${d.companies.length} listed peers, ${COMPS_PERIODS[compsPeriod()].strip}${q.length===1?` (${esc(q[0])})`:""}, S&amp;P Global via Kensho. <a href="#comps">All comps</a>${benchCfg().aglUrl?` · <a href="${esc(benchCfg().aglUrl)}" target="_blank" rel="noopener noreferrer">AGL financials ↗</a>`:""}</p></section>`;
-}
-function compsSettingsHTML(){
-  const cfg=benchCfg(); const b=(S.settings||{}).benchmark||{};
-  return `<div class="drawer-h"><div style="flex:1;min-width:0"><div class="kicker">Comps</div><h2 id="drTitle">Peers and AGL link</h2></div><button class="btn ghost" data-act="close" aria-label="Close">Close</button></div>
-  <form class="drawer-b" id="compsForm" novalidate>
-    <label class="f full">Peer tickers <em>(one per line or comma separated, up to 25; London listings like LSE:HSX)</em><textarea id="cs_peers" rows="8">${esc(cfg.peers.join("\n"))}</textarea></label>
-    <label class="f full">AGL financials link <em>(where the financials are kept, e.g. SharePoint; only the link is saved)</em><input type="url" id="cs_agl" value="${esc(b.aglUrl||"")}" placeholder="https://yourco.sharepoint.com/..."></label>
-    ${S.settingsMissing?`<p class="over" style="margin:0">Saving needs the settings table: run supabase/migrations/0004_settings.sql in Supabase first.</p>`:""}
-  </form>
-  <div class="drawer-f"><button type="button" class="btn ghost" data-act="cs-defaults">Reset peers to default</button><span class="sp"></span><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="comps-save">Save</button></div>`;
-}
-async function saveCompsSettings(){
-  const peers=[...new Set((document.getElementById("cs_peers")?.value||"").split(/[\s,;]+/).map(t=>t.trim().toUpperCase()).filter(Boolean))];
-  const bad=peers.find(t=>!TICKER_RE.test(t));
-  if(bad){ toast(`"${bad}" doesn't look like a ticker. Use letters, numbers and a colon, like LSE:HSX.`); return; }
-  if(!peers.length||peers.length>25){ toast("List between 1 and 25 tickers."); return; }
-  const raw=val("cs_agl"); const agl=raw?safeUrl(raw):"";
-  if(raw && (!agl || !agl.startsWith("https://"))){ toast("The AGL financials link must start with https://"); return; }
-  const doc={...(((S.settings||{}).benchmark)||{}), peers, aglUrl:agl||"", updatedAt:Date.now(), updatedBy:S.meId||"", updatedByName:S.session?.name||""};
-  const {error}=await S.sb.from("settings").upsert({id:"benchmark", doc});
-  if(error){ toast(/settings|PGRST205|42P01/i.test(String(error.code||"")+String(error.message||"")) ? "Run supabase/migrations/0004_settings.sql in Supabase first, then save again." : "Couldn't save: "+(error.message||"try again")); return; }
-  toast("Saved"); S.comps=null; S.compsCache={}; S.compsForce=true; closeDrawer(); await loadSettings();
-}
-
-/* ---------- SNL lookup links ----------
-   The team's SNL lookup site (a separate site with its own database and logins). Only its address is kept, in the
-   settings table (row "links", doc {lookupUrl}; any login reads, Corp Dev writes), never in config.js. Links open
+/* ---------- Site links: SNL lookup, Performance Benchmarking, AGL financials ----------
+   Addresses of other places the team uses, kept in the settings table (row "links", doc {lookupUrl, benchmarkingUrl,
+   aglUrl}; any login reads, Corp Dev writes from Deals > Site links), never in config.js. The page only links to
+   them (plain <a target="_blank" rel="noopener noreferrer"> with no data-act): clicking one writes nothing, and the
+   page never calls these sites or shows their data. */
+/* SNL lookup: the team's SNL lookup site (a separate site with its own database and logins). Links open
    ADDRESS#statutory|profile|combination?find=<company name>: the name sits after the "#", which the browser never
-   sends to a server, and nothing else about the deal goes. Links are plain <a> tags with no data-act: clicking one
-   writes nothing and the page never calls the lookup site itself. Combination is Corp Dev only, as on that site. */
+   sends to a server, and nothing else about the deal goes. Combination is Corp Dev only, as on that site. */
 const LOOKUP_VIEWS=[["statutory","Statutory"],["profile","Profile"],["combination","Combination"]];
 const LOOKUP_NOTE="Opens the company in SNL lookup. Only the company's name goes, in your browser; nothing about the deal is sent or saved there.";
+/* Performance Benchmarking: the team's peer comparison dashboard (another site, its own sign-in and data, including
+   the organisation's own figures, which are never stored here). It replaces the old Comps tab: a link in the tabs
+   (account menu on phones), a line on the CEO view, and a notice when an old #comps address is opened. */
+const BENCH_NOTE="Every login gets a Benchmarking link that opens the dashboard in a new tab. The deal desk never reads its data.";
+const AGL_NOTE="Shown on the CEO view. Only the link is kept here; the financials stay where they are.";
 /* A plain https:// address, no credentials or spaces, at most 300 characters; any ?... or #... is dropped. */
-function cleanLookupUrl(raw){
-  const s=String(raw??"").trim();
+function cleanSiteUrl(raw, site){
+  const s=String(raw??"").trim(), what=`The ${site} address`;
   if(!s) return {url:""};
-  if(s.length>300) return {error:"The SNL lookup address is too long. Use the site's own address (up to 300 characters)."};
-  if(/\s/.test(s)) return {error:"The SNL lookup address can't contain spaces."};
-  const u=safeUrl(s); if(!u || !u.startsWith("https://")) return {error:"The SNL lookup address must start with https://"};
+  if(s.length>300) return {error:`${what} is too long. Use the site's own address (up to 300 characters).`};
+  if(/\s/.test(s)) return {error:`${what} can't contain spaces.`};
+  const u=safeUrl(s); if(!u || !u.startsWith("https://")) return {error:`${what} must start with https://`};
   const x=new URL(u);
-  if(x.username || x.password || /^https:\/\/[^/?#]*@/i.test(s)) return {error:"Leave any username or password out of the SNL lookup address."};
+  if(x.username || x.password || /^https:\/\/[^/?#]*@/i.test(s)) return {error:`Leave any username or password out of the ${site} address.`};
   x.hash=""; x.search="";
   const out=x.href.replace(/[?#]+$/,"");
-  return out.length>300 ? {error:"The SNL lookup address is too long. Use the site's own address (up to 300 characters)."} : {url:out};
+  return out.length>300 ? {error:`${what} is too long. Use the site's own address (up to 300 characters).`} : {url:out};
 }
+const cleanLookupUrl = raw => cleanSiteUrl(raw, "SNL lookup");
+const cleanBenchUrl = raw => cleanSiteUrl(raw, "Performance Benchmarking");
+const siteLinks = () => (S.settings||{}).links||{};
 function lookupBase(){
   if(S.settingsMissing) return "";
-  const r=cleanLookupUrl(((S.settings||{}).links||{}).lookupUrl||""); return r.url||"";
+  const r=cleanLookupUrl(siteLinks().lookupUrl||""); return r.url||"";
 }
+function benchBase(){
+  if(S.settingsMissing) return "";
+  const r=cleanBenchUrl(siteLinks().benchmarkingUrl||""); return r.url||"";
+}
+/* The AGL financials link as saved: in Site links once saved there, else where the Comps tab kept it ("benchmark"). */
+function aglSaved(){
+  const l=siteLinks();
+  return String(("aglUrl" in l ? l.aglUrl : ((S.settings||{}).benchmark||{}).aglUrl) || "");
+}
+function aglLink(){ return S.settingsMissing ? "" : (safeUrl(aglSaved())||""); }
 const lookupName = d => String((d&&d.target)||"").trim();
 const lookupHref = (base, view, name) => base+"#"+view+"?find="+encodeURIComponent(name);
 function renderLookupBtn(){
-  const base=S.session ? lookupBase() : "";
-  for(const id of ["lookupBtn","lookupMenu"]){ const el=document.getElementById(id); if(!el) continue;
-    el.hidden=!base; if(base) el.href=base; else el.removeAttribute("href"); }
+  const base=S.session ? lookupBase() : "", bench=S.session ? benchBase() : "";
+  for(const [id,href] of [["lookupBtn",base],["lookupMenu",base],["benchTab",bench],["benchMenu",bench]]){ const el=document.getElementById(id); if(!el) continue;
+    el.hidden=!href; if(href) el.href=href; else el.removeAttribute("href"); }
 }
 /* "Open in SNL lookup" on a deal: the target company's name only (never the codename). No name, no links. */
 function lookupDealHTML(d){
@@ -1458,29 +1291,46 @@ function refreshLookupDeal(){
   const el=document.getElementById("lkDeal"); if(!el) return;
   const d=D().deals.find(x=>x.id===el.dataset.id); el.innerHTML=d?lookupDealHTML(d):"";
 }
+const outLink = (href, text, title) => `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="${esc(title)}">${text} ↗</a>`;
+/* CEO view, where the Comps peer strip was: one quiet line with the links, or nothing */
+function benchLineHTML(){
+  const bench=benchBase(), agl=aglLink(); if(!bench && !agl) return "";
+  return `<p class="benchline" id="benchLine">${bench?`Peer comparisons are in ${outLink(bench,"Performance Benchmarking","Opens Performance Benchmarking, a separate site, in a new tab")}`:""}${bench&&agl?" · ":""}${agl?outLink(agl,"AGL financials","Opens the AGL financials where they're kept; nothing is stored here"):""}</p>`;
+}
+/* Old #comps addresses land on Valuation with this notice (S.compsMoved, set in route()) */
+function compsMovedHTML(){
+  if(!S.compsMoved) return "";
+  const bench=benchBase();
+  return `<p class="movednote" id="compsMoved" role="status">${bench?`Comps has moved: peer comparisons are now in ${outLink(bench,"Performance Benchmarking","Opens Performance Benchmarking, a separate site, in a new tab")}.`:"Comps has moved: peer comparisons are now in the team's Performance Benchmarking dashboard."}</p>`;
+}
 function lookupSettingsHTML(){
-  const cur=((S.settings||{}).links||{}).lookupUrl||"";
-  return `<div class="drawer-h"><div style="flex:1;min-width:0"><div class="kicker">Deals</div><h2 id="drTitle">SNL lookup link</h2></div><button class="btn ghost" data-act="close" aria-label="Close">Close</button></div>
+  const l=siteLinks();
+  const field=(id,label,hint,val,ph,note)=>`<label class="f full">${label} <em>(${hint})</em><input type="url" id="${id}" value="${esc(val)}" placeholder="${ph}" maxlength="${id==="agl_url"?2000:400}" autocomplete="off" spellcheck="false"></label>
+    <p class="lknote">${esc(note)}</p>`;
+  return `<div class="drawer-h"><div style="flex:1;min-width:0"><div class="kicker">Deals</div><h2 id="drTitle">Site links</h2></div><button class="btn ghost" data-act="close" aria-label="Close">Close</button></div>
   <form class="drawer-b" id="lookupForm" novalidate>
-    <label class="f full">SNL lookup address <em>(the site's https:// address; leave empty to remove the links)</em><input type="url" id="lk_url" value="${esc(cur)}" placeholder="https://lookup.example.com/" maxlength="400" autocomplete="off" spellcheck="false"></label>
-    <p class="lknote">${esc(LOOKUP_NOTE)}</p>
-    <p class="t2" style="margin:0">With an address saved, every login gets an <b>SNL lookup</b> link in the header, and each deal with a target company gets <b>Open in SNL lookup</b> links (Statutory, Profile and, for Corp Dev, Combination).</p>
+    ${field("lk_url","SNL lookup address","the site's https:// address; leave empty to remove the links",l.lookupUrl||"","https://lookup.example.com/",LOOKUP_NOTE)}
+    ${field("bm_url","Performance Benchmarking address","the dashboard's https:// address; leave empty to remove the link",l.benchmarkingUrl||"","https://benchmarking.example.com/",BENCH_NOTE)}
+    ${field("agl_url","AGL financials link","where the financials are kept, e.g. SharePoint; only the link is saved",aglSaved(),"https://yourco.sharepoint.com/...",AGL_NOTE)}
     ${S.settingsMissing?`<p class="over" style="margin:0">Saving needs the settings table: run supabase/migrations/0004_settings.sql in Supabase first.</p>`:""}
+    <button type="submit" class="vh" tabindex="-1" aria-hidden="true">Save</button>
   </form>
   <div class="drawer-f"><span class="sp"></span><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="lookup-save">Save</button></div>`;
 }
 async function saveLookupSettings(){
   if(!canEditNow()) return;
-  const r=cleanLookupUrl(val("lk_url"));
-  if(r.error){ toast(r.error); return; }
-  const doc={...(((S.settings||{}).links)||{}), lookupUrl:r.url, updatedAt:Date.now(), updatedBy:S.meId||"", updatedByName:S.session?.name||""};
+  const r=cleanLookupUrl(val("lk_url")); if(r.error){ toast(r.error); return; }
+  const bm=cleanBenchUrl(val("bm_url")); if(bm.error){ toast(bm.error); return; }
+  const rawAgl=val("agl_url"), agl=rawAgl?safeUrl(rawAgl):"";
+  if(rawAgl && (!agl || !agl.startsWith("https://"))){ toast("The AGL financials link must start with https://"); return; }
+  const doc={...siteLinks(), lookupUrl:r.url, benchmarkingUrl:bm.url, aglUrl:agl||"", updatedAt:Date.now(), updatedBy:S.meId||"", updatedByName:S.session?.name||""};
   const {error}=await S.sb.from("settings").upsert({id:"links", doc});
   if(error){ toast(/settings|PGRST205|42P01/i.test(String(error.code||"")+String(error.message||"")) ? "Run supabase/migrations/0004_settings.sql in Supabase first, then save again." : "Couldn't save: "+(error.message||"try again")); return; }
-  toast(r.url?"Saved":"SNL lookup links removed"); closeDrawer(); await loadSettings();
+  toast(r.url||bm.url||agl?"Saved":"Site links removed"); closeDrawer(); await loadSettings();
 }
 
 /* ---------- League table (Banker CRM) ----------
-   Advisors on M&A deals involving the Comps peers plus a list Corp Dev keeps (settings "league"), from S&P Global
+   Advisors on M&A deals involving the companies we track, a list Corp Dev keeps (settings "league"), from S&P Global
    via Kensho (supabase/functions/league). Not a market-wide ranking: Kensho lists deals per company, so the table
    covers those companies' deals only. The function returns deals and their advisors; ranking happens here. */
 const LEAGUE_YEARS=[1,3,5];
@@ -1490,13 +1340,26 @@ function bankerMode(){
   return S.bmode;
 }
 function setBankerMode(v){ S.bmode = v==="league" ? "league" : "list"; try{ localStorage.setItem(BMODE_KEY,S.bmode); }catch{} }
+const LEAGUE_MAX=40;
+/* The list the retired Comps tab used when no peers were saved; the league table starts from it in that case. */
+const LEAGUE_DEFAULT=["WRB","MKL","RLI","KNSL","SKWD","ACGL","AXS","EG","HG","BOW","PLMR","SIGI","LSE:HSX","LSE:LRE"];
+/* The companies we track: the league row's own list ({list}) once Corp Dev has saved it. Until then it's worked out
+   exactly as the table had it when it used "the Comps peers plus others": the peers saved in the "benchmark" row (or
+   LEAGUE_DEFAULT), then the extra companies saved in the league row ({companies}), without repeats, at most 40. So
+   the table shows the same companies with no one doing anything, and the next save stores them as one list. */
 function leagueCfg(){
   const l=(S.settings||{}).league||{};
-  const extra=Array.isArray(l.companies)?l.companies.filter(t=>TICKER_RE.test(t)):[];
-  const peers=benchCfg().peers;
-  const companies=[...new Set([...peers,...extra])].slice(0,40);
+  const own=Array.isArray(l.list)?l.list.filter(t=>TICKER_RE.test(t)):[];
+  let companies;
+  if(own.length) companies=[...new Set(own)].slice(0,LEAGUE_MAX);
+  else {
+    const b=(S.settings||{}).benchmark||{};
+    const peers=Array.isArray(b.peers)&&b.peers.length ? b.peers : LEAGUE_DEFAULT;
+    const extra=Array.isArray(l.companies)?l.companies.filter(t=>TICKER_RE.test(t)):[];
+    companies=[...new Set([...peers,...extra])].slice(0,LEAGUE_MAX);
+  }
   const years=LEAGUE_YEARS.includes(S.lgYears)?S.lgYears:(LEAGUE_YEARS.includes(l.years)?l.years:3);
-  return {peers, extra, companies, years};
+  return {companies, years};
 }
 /* Advisor names as S&P records them ("Goldman Sachs & Co. LLC", "JPMorgan Chase Bank, N.A., Investment Arm")
    roll up to one firm. Banker firms in the CRM go through the same function, so the two match. */
@@ -1531,6 +1394,7 @@ function advisorBrand(name){
 }
 const brandKey = s => advisorBrand(s).toLowerCase();
 async function loadLeague(force){
+  if(!S.settings && !S.settingsMissing) return;   // the company list is in the settings: wait for them (loadSettings renders again)
   const cfg=leagueCfg();
   if(S.leagueForce){ force=true; S.leagueForce=false; }
   if(!await loadSaved("league", "league:"+cfg.years, cfg.companies, {companies:cfg.companies, years:cfg.years}, force)) return;
@@ -1579,18 +1443,18 @@ function leagueStatusHTML(){
   const c=S.league, edit=canEditNow();
   if(!c || c.loading) return `<p class="t2">Loading deals and advisors from Kensho… This can take up to a minute; after that the table is saved for everyone until someone clicks Refresh.</p>`;
   if(c.refreshing) return `<p class="t2 savednote">Refreshing from Kensho (up to a minute). The table below is from ${esc(fmtWhen(c.at))} until the new one arrives.</p>`;
-  if(c.err==="not_configured") return `<div class="banner"><span><b>Kensho isn't connected to the league function yet.</b> ${edit?"Set the Kensho secrets (README, section 7); they serve the comps and league functions alike.":"Ask the tracker owner to connect it."}</span></div>`;
+  if(c.err==="not_configured") return `<div class="banner"><span><b>Kensho isn't connected to the league function yet.</b> ${edit?"Set the Kensho secrets (README, section 7); they serve the league and valuation functions alike.":"Ask the tracker owner to connect it."}</span></div>`;
   if(c.err==="not_deployed") return `<div class="banner"><span><b>The league function isn't deployed yet.</b> ${edit?"See README, section 7b: <code>supabase functions deploy league --no-verify-jwt</code>.":"Ask the tracker owner to set it up."}</span></div>`;
   if(c.err==="network") return `<div class="banner"><span><b>Couldn't reach the league function.</b> ${edit?`Check it's deployed with <code>--no-verify-jwt</code> and that <code>ALLOWED_ORIGIN</code> is <code>${esc(location.origin)}</code> (README, section 7b).`:"Ask the tracker owner to check the league function."}</span><button class="btn sm" data-act="lg-refresh">Try again</button></div>`;
   if(c.err) return `<div class="banner"><span><b>Couldn't load the league table.</b> ${esc(c.msg||c.err)}</span><button class="btn sm" data-act="lg-refresh">Try again</button></div>`;
   return savedNotesHTML(c, edit, "lg-refresh", "company", "league");
 }
 function leagueCompaniesHTML(cfg, edit){
-  if(S.lgEdit && edit) return `<section class="lgedit"><label class="f full">Companies besides the Comps peers <em>(tickers, one per line or comma separated; up to ${40-cfg.peers.length}; London listings like LSE:BEZ)</em><textarea id="lg_extra" rows="4">${esc(cfg.extra.join("\n"))}</textarea></label>
-    <p class="t2">The ${cfg.peers.length} Comps peers are always included: ${esc(cfg.peers.join(", "))}. Change those on the Comps tab.</p>
+  if(S.lgEdit && edit) return `<section class="lgedit"><label class="f full">Companies we track <em>(tickers, one per line or comma separated; up to ${LEAGUE_MAX}; London listings like LSE:BEZ)</em><textarea id="lg_list" rows="8" spellcheck="false">${esc(cfg.companies.join("\n"))}</textarea></label>
+    <p class="t2">The table covers M&amp;A deals in which one of these companies was buyer, seller or target.</p>
     ${S.settingsMissing?`<p class="over">Saving needs the settings table: run supabase/migrations/0004_settings.sql in Supabase first.</p>`:""}
     <div class="rowacts"><button type="button" class="btn primary sm" data-act="lg-save">Save companies</button><button type="button" class="btn sm" data-act="lg-edit-cancel">Cancel</button></div></section>`;
-  return `<p class="t2 lgcos">Deals involving the ${cfg.peers.length} Comps peers${cfg.extra.length?` and ${cfg.extra.length} more (${esc(cfg.extra.join(", "))})`:""}. ${edit?`<button type="button" class="btn sm ghost" data-act="lg-edit">Edit companies</button>`:""}</p>`;
+  return `<p class="t2 lgcos">Deals involving the ${cfg.companies.length} compan${cfg.companies.length===1?"y":"ies"} we track: ${esc(cfg.companies.join(", "))}. ${edit?`<button type="button" class="btn sm ghost" data-act="lg-edit">Edit companies</button>`:""}</p>`;
 }
 function renderLeague(){
   loadLeague(false);
@@ -1633,12 +1497,13 @@ function renderLeague(){
   <p class="source">Source: S&amp;P Global Capital IQ via Kensho${c&&c.at?`, fetched ${esc(fmtWhen(c.at))}`:""}. Deals started since ${d?esc(fmtDate(d.since)):"the start of the period"} in which a listed company was buyer, seller or target (deals between two listed companies count once); cancelled and withdrawn deals left out. A firm counts once per deal: buy-side when it advised a buyer, sell-side when it advised the target or a seller. Banks = advisors S&amp;P records as financial advisors. Firm names are grouped across their legal entities. Value adds up disclosed values of US dollar deals.</p>`;
 }
 async function saveLeagueCompanies(){
-  const cfg=leagueCfg();
-  const extra=[...new Set((document.getElementById("lg_extra")?.value||"").split(/[\s,;]+/).map(t=>t.trim().toUpperCase()).filter(Boolean))].filter(t=>!cfg.peers.includes(t));
-  const bad=extra.find(t=>!TICKER_RE.test(t));
+  const list=[...new Set((document.getElementById("lg_list")?.value||"").split(/[\s,;]+/).map(t=>t.trim().toUpperCase()).filter(Boolean))];
+  const bad=list.find(t=>!TICKER_RE.test(t));
   if(bad){ toast(`"${bad}" doesn't look like a ticker. Use letters, numbers and a colon, like LSE:BEZ.`); return; }
-  if(cfg.peers.length+extra.length>40){ toast(`Up to ${40-cfg.peers.length} companies besides the Comps peers.`); return; }
-  const doc={...(((S.settings||{}).league)||{}), companies:extra, updatedAt:Date.now(), updatedBy:S.meId||"", updatedByName:S.session?.name||""};
+  if(!list.length || list.length>LEAGUE_MAX){ toast(`List between 1 and ${LEAGUE_MAX} companies.`); return; }
+  // one list from now on: the extras saved alongside the old Comps peers are folded into it
+  const {companies:_old, ...rest}=((S.settings||{}).league)||{};
+  const doc={...rest, list, updatedAt:Date.now(), updatedBy:S.meId||"", updatedByName:S.session?.name||""};
   const {error}=await S.sb.from("settings").upsert({id:"league", doc});
   if(error){ toast(/settings|PGRST205|42P01/i.test(String(error.code||"")+String(error.message||"")) ? "Run supabase/migrations/0004_settings.sql in Supabase first, then save again." : "Couldn't save: "+(error.message||"try again")); return; }
   toast("Saved"); S.lgEdit=false; S.league=null; S.leagueCache={}; S.leagueForce=true; await loadSettings(); render();
@@ -2462,7 +2327,6 @@ function renderDrawer(){
   else if(dr.kind==="password") body=passwordFormHTML();
   else if(dr.kind==="deal") body=dealFormHTML(dr);
   else if(dr.kind==="import") body=importHTML();
-  else if(dr.kind==="comps-settings") body=compsSettingsHTML();
   else if(dr.kind==="lookup-settings") body=lookupSettingsHTML();
   else if(dr.kind==="val-settings") body=valSettingsHTML();
   else if(dr.kind==="copilot") body=copilotHTML(dr);
@@ -2549,17 +2413,16 @@ async function postQuestion(dealId, text, replyTo){
 function icsEsc(v){ return String(v||"").replace(/\\/g,"\\\\").replace(/;/g,"\\;").replace(/,/g,"\\,").replace(/\r?\n/g,"\\n"); }
 function icsFold(line){ const out=[]; let r=line; while(r.length>73){ out.push(r.slice(0,73)); r=" "+r.slice(73); } out.push(r); return out.join("\r\n"); }
 const icsStamp = d => d.toISOString().replace(/[-:]/g,"").replace(/\.\d{3}/,"");
-function icsText({uid, title, date, start, mins, desc, url}){
+function icsText({uid, title, date, desc, url}){
   const L=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Ascot Group//Deal desk//EN","CALSCALE:GREGORIAN","METHOD:PUBLISH","BEGIN:VEVENT",
     "UID:"+uid+"@ascot-deal-desk","DTSTAMP:"+icsStamp(new Date())];
-  if(date){ const nx=new Date(date+"T00:00:00Z"); nx.setUTCDate(nx.getUTCDate()+1);
-    L.push("DTSTART;VALUE=DATE:"+date.replace(/-/g,""), "DTEND;VALUE=DATE:"+nx.toISOString().slice(0,10).replace(/-/g,""), "TRANSP:TRANSPARENT"); }
-  else { const st=new Date(start); L.push("DTSTART:"+icsStamp(st), "DTEND:"+icsStamp(new Date(st.getTime()+(mins||60)*60000))); }
+  const nx=new Date(date+"T00:00:00Z"); nx.setUTCDate(nx.getUTCDate()+1);
+  L.push("DTSTART;VALUE=DATE:"+date.replace(/-/g,""), "DTEND;VALUE=DATE:"+nx.toISOString().slice(0,10).replace(/-/g,""), "TRANSP:TRANSPARENT");
   L.push("SUMMARY:"+icsEsc(title));
   if(desc) L.push("DESCRIPTION:"+icsEsc(desc));
   if(url) L.push("URL:"+url);
-  // reminder: 9am the day before for a due date, 30 minutes before a call
-  L.push("BEGIN:VALARM","ACTION:DISPLAY","DESCRIPTION:"+icsEsc(title),"TRIGGER:"+(date?"-PT15H":"-PT30M"),"END:VALARM","END:VEVENT","END:VCALENDAR");
+  // reminder: 9am the day before the due date
+  L.push("BEGIN:VALARM","ACTION:DISPLAY","DESCRIPTION:"+icsEsc(title),"TRIGGER:-PT15H","END:VALARM","END:VEVENT","END:VCALENDAR");
   return L.map(icsFold).join("\r\n")+"\r\n";
 }
 function icsSave(ev, file){
@@ -2577,14 +2440,271 @@ function icsNextStep(d){
 }
 function calBtn(act, attrs){ return S.downloads ? `<button type="button" class="calbtn" data-act="${act}" ${attrs} title="Downloads a calendar file for Outlook">Add to calendar</button>` : ""; }
 
-/* ---------- opportunity alert (supabase/functions/deal-alert) ----------
+/* ---------- alert email: the page's copy of the deal-alert function's builder ----------
+   The same subject, plain text and HTML as buildAlert in supabase/functions/deal-alert/core.ts, built in the browser
+   from the deal as saved, so the alert works with no function deployed. The two copies must not drift:
+   tests/functions/dealalert_test.ts loads this block from this file and runs both on the same deals, and they must
+   match byte for byte. Change both together. Self-contained (no page helpers) so that test can run it on its own.
+   Only the page's copy has `stamp` (the footer's time, given as the reader's local time) and pasteFragment(). */
+// alert-email-begin
+const ALERT_MAIL = (() => {
+const SUBJECT_PREFIX = "New Acquisition Opportunity Alert: ";
+const SUBJECT_MAX = 150;
+const MAX_RECIPIENTS = 50;
+const PROCESSES = ["Bank-led auction", "Bilateral", "Proprietary", "Other"];
+const STAGE_ALIAS = { IOI: "LOI", Signed: "Closed" };
+const CLOSING = "For the latest deal information, materials, status, and next steps, view the Active Deals Portal.";
+const PORTAL = "Active Deals Portal";
+
+function oneLine(v, max = 300) {
+  const s = String(v ?? "").replace(/[\u0000-\u001F\u007F-\u009F\u2028\u2029]/g, " ").replace(/\s+/g, " ").trim();
+  const cps = Array.from(s);
+  return cps.length > max ? cps.slice(0, max).join("").trimEnd() : s;
+}
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const has = (v) => v !== "" && v != null && !(typeof v === "number" && isNaN(v)) && !isNaN(Number(v)) && String(v).trim() !== "";
+
+function money(v) {
+  const n = Number(v); if (n === 0) return "$0M";
+  const a = Math.abs(n);
+  return (n < 0 ? "-" : "") + "$" + (a < 10 ? a.toFixed(1) : Math.round(a).toLocaleString("en-US")) + "M";
+}
+const pct = (n) => (Object.is(Number(n.toFixed(1)), -0) ? 0 : n).toFixed(1) + "%";
+
+function fmtDate(s, now) {
+  const v = String(s ?? "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return "";
+  const d = new Date(v + "T00:00:00Z"); if (isNaN(d.getTime())) return "";
+  const yr = d.getUTCFullYear() !== new Date(now).getUTCFullYear();
+  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC", ...(yr ? { year: "numeric" } : {}) });
+}
+
+function webAddress(v) {
+  const s = String(v ?? "").trim(); if (!s || /\s/.test(s) || s.length > 300) return "";
+  try { const u = new URL(s); return (u.protocol === "https:" || u.protocol === "http:") && !u.username && !u.password ? u.href : ""; } catch { return ""; }
+}
+
+function siteBase(v) {
+  const s = webAddress(v); if (!s) return "";
+  const u = new URL(s); u.hash = ""; u.search = "";
+  return u.href.replace(/[?#]+$/, "").replace(/\/+$/, "");
+}
+const dealLink = (site, id) => (site ? `${site}/#deal/${encodeURIComponent(id)}` : "");
+
+const alertName = (d) => oneLine(d.codename, 200) || oneLine(d.target, 200);
+
+function subjectFor(d) {
+  const s = Array.from(SUBJECT_PREFIX + alertName(d));
+  return (s.length > SUBJECT_MAX ? s.slice(0, SUBJECT_MAX).join("") : s.join("")).trimEnd();
+}
+
+function keyFinancials(d) {
+  const parts = [], empty = [];
+  if (has(d.gwp)) parts.push(`GWP ${money(d.gwp)}`); else empty.push({ field: "gwp", label: "GWP" });
+  if (has(d.equity)) parts.push(`Book value ${money(d.equity)}`); else empty.push({ field: "equity", label: "Book value (equity)" });
+  if (has(d.cor)) parts.push(`COR ${pct(Number(d.cor))}`); else empty.push({ field: "cor", label: "COR (combined ratio)" });
+  const eq = Number(d.equity);
+  if (has(d.netIncome) && has(d.equity) && eq > 0) parts.push(`ROE ${pct(Number(d.netIncome) / eq * 100)} (derived)`);
+  else empty.push({ field: has(d.netIncome) ? "equity" : "netIncome", label: has(d.netIncome) ? "ROE (needs equity above zero)" : "ROE (needs net income and equity)" });
+  return { text: parts.join(" | "), empty };
+}
+
+const DATE_PARTS = [["ndaDate", "NDA"], ["ioiDate", "IOI"], ["loiDate", "LOI"], ["bidDeadline", "Bid deadline"]];
+function keyDates(d, now) {
+  const parts = [], empty = [];
+  for (const [k, l] of DATE_PARTS) { const f = fmtDate(d[k], now); if (f) parts.push(`${l} ${f}`); else empty.push({ field: k, label: l === "Bid deadline" ? "Bid deadline" : `${l} date` }); }
+  return { text: parts.join(" | "), empty };
+}
+
+function financialTiles(d) {
+  const t = [];
+  if (has(d.gwp)) t.push({ figure: money(d.gwp), label: "GWP" });
+  if (has(d.equity)) t.push({ figure: money(d.equity), label: "Book value" });
+  if (has(d.cor)) t.push({ figure: pct(Number(d.cor)), label: "COR" });
+  if (has(d.netIncome) && has(d.equity) && Number(d.equity) > 0) t.push({ figure: pct(Number(d.netIncome) / Number(d.equity) * 100), label: "ROE (derived)" });
+  return t;
+}
+
+function paragraphs(v, max) {
+  const s = Array.from(String(v ?? "").replace(/\r\n?/g, "\n").replace(/[\u2028\u2029]/g, "\n").replace(/[\u0000-\u0009\u000B-\u001F\u007F-\u009F]/g, " ")
+    .split("\n").map((l) => l.replace(/\s+/g, " ").trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim());
+  return esc((s.length > max ? s.slice(0, max).join("").trimEnd() : s.join(""))).replace(/\n/g, "<br>");
+}
+function when(now) {
+  const d = new Date(now);
+  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) + " at " + d.toISOString().slice(11, 16) + " UTC";
+}
+
+const C = { ink: "#262166", magenta: "#EB008C", blue: "#00539E", tile: "#EEEEF5", alt: "#F5F5FA", grid: "#D9DCE6", muted: "#5F5F6B", white: "#FFFFFF" };
+const STRIPE = ["#262166", "#944599", "#EB008C", "#0081C3", "#00539E", "#00857C"];
+const FONT = "Arial,Helvetica,sans-serif";
+
+function buildAlert(input) {
+  const { deal: d, id, now } = input;
+  const name = alertName(d);
+  if (!name) return { error: "This deal has no target or codename, so the alert has nothing to name it by. Add one in the editor and save first." };
+  const target = oneLine(d.target, 200);
+  const websiteRaw = oneLine(d.website, 300), website = webAddress(websiteRaw);
+  const process = PROCESSES.includes(String(d.process ?? "")) ? String(d.process) : "";
+  const stageRaw = oneLine(d.stage, 60), stage = STAGE_ALIAS[stageRaw] ?? stageRaw;
+  const kf = keyFinancials(d), kd = keyDates(d, now);
+  const one = (field, label, value) => (value ? [] : [{ field, label }]);
+
+  const lines = [
+    { label: "Target", value: target || name, missing: one("target", "Target (the codename is used instead)", target) },
+    { label: "Website", value: websiteRaw, html: website ? `<a href="${esc(website)}" target="_blank" style="color:${C.blue};text-decoration:underline;word-break:break-all">${esc(website)}</a>` : esc(websiteRaw), missing: one("website", "Website", websiteRaw) },
+    { label: "Business", value: oneLine(d.business, 600), html: paragraphs(d.business, 600), missing: one("business", "Business", oneLine(d.business, 600)) },
+    { label: "Key Financials", value: kf.text, missing: kf.empty },
+    { label: "Seller / Ownership", value: oneLine(d.ownership, 200), missing: [] },
+    { label: "Opportunity", value: oneLine(d.opportunity, 600), html: paragraphs(d.opportunity, 600), missing: one("opportunity", "Opportunity", oneLine(d.opportunity, 600)) },
+    { label: "Process", value: process, missing: [] },
+    { label: "Advisor / Bank", value: oneLine(d.sellsideAdvisor, 200), missing: [] },
+    { label: "Stage", value: stage, missing: [] },
+    { label: "Key Dates", value: kd.text, html: esc(kd.text).split(" | ").join("<br>"), missing: kd.empty },
+  ];
+  const FIELD = { "Seller / Ownership": ["ownership", "Seller / Ownership"],
+    Process: ["process", "Process"], "Advisor / Bank": ["sellsideAdvisor", "Advisor / Bank (sell-side advisor)"], Stage: ["stage", "Stage"] };
+  for (const l of lines) if (FIELD[l.label]) l.missing = one(FIELD[l.label][0], FIELD[l.label][1], l.value);
+  const empty = lines.flatMap((l) => l.missing);
+  const shown = lines.filter((l) => l.value);
+
+  const site = siteBase(input.siteUrl), link = dealLink(site, id);
+  const subject = subjectFor(d);
+  const text = [subject, ...shown.map((l) => `${l.label}: ${l.value}`), CLOSING + (link ? `\n${link}` : "")].join("\n") + "\n";
+
+  const td = (style) => `font-family:${FONT};${style}`;
+  const tiles = financialTiles(d);
+  const tw = tiles.length ? Math.floor((100 - (tiles.length - 1) * 2) / tiles.length) : 0;
+  const tileRow = tiles.length ? `
+<tr><td class="pad" style="padding:20px 32px 4px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%"><tr>
+${tiles.map((t, i) => `${i ? `<td class="tgap" width="2%" style="width:2%;font-size:0;line-height:0">&nbsp;</td>` : ""}<td class="tile" width="${tw}%" valign="top" bgcolor="${C.tile}" style="${td(`width:${tw}%;background-color:${C.tile};padding:14px 12px;color:${C.ink}`)}">
+<div style="${td(`font-size:22px;line-height:26px;font-weight:bold;color:${C.ink};white-space:nowrap`)}">${esc(t.figure)}</div>
+<div style="${td(`font-size:12px;line-height:16px;color:${C.muted};padding-top:4px`)}">${esc(t.label)}</div></td>`).join("\n")}
+</tr></table></td></tr>` : "";
+  const rows = shown.filter((l) => l.label !== "Key Financials").map((l, i) => `<tr>
+<td class="lab" width="150" valign="top" style="${td(`width:150px;padding:11px 14px 10px 0;${i ? `border-top:1px solid ${C.grid};` : ""}font-size:13px;line-height:20px;color:${C.muted};font-weight:bold`)}">${esc(l.label)}</td>
+<td class="val" valign="top" style="${td(`padding:10px 0;${i ? `border-top:1px solid ${C.grid};` : ""}font-size:15px;line-height:22px;color:${C.ink};word-wrap:break-word;overflow-wrap:anywhere`)}">${l.html ?? esc(l.value)}</td></tr>`).join("\n");
+  const pill = stage ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:10px"><tr><td style="${td(`border:1px solid ${C.ink};padding:3px 10px;font-size:12px;line-height:16px;font-weight:bold;color:${C.ink}`)}">Stage: ${esc(stage)}</td></tr></table>` : "";
+  const subName = oneLine(d.codename, 200) && target ? `<div style="${td(`font-size:16px;line-height:22px;color:${C.ink};padding-top:4px`)}">${esc(target)}</div>` : "";
+  const button = link ? `
+<tr><td class="pad" style="padding:24px 32px 4px">
+<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${C.ink}" style="background-color:${C.ink}">
+<a href="${esc(link)}" target="_blank" style="${td(`display:inline-block;padding:13px 24px;font-size:15px;line-height:20px;font-weight:bold;color:${C.white};text-decoration:none`)}">Open the Active Deals Portal</a>
+</td></tr></table></td></tr>` : "";
+  const closing = link
+    ? esc(CLOSING.slice(0, CLOSING.indexOf(PORTAL))) + `<a href="${esc(link)}" target="_blank" style="color:${C.blue};text-decoration:underline">${PORTAL}</a>.`
+    : esc(CLOSING);
+  const by = oneLine(input.sentBy, 80);
+  const pre = [target || name, stage].filter(Boolean).join(" · ");
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light only">
+<meta name="supported-color-schemes" content="light">
+<title>${esc(subject)}</title>
+<style>
+:root{color-scheme:light only;supported-color-schemes:light}
+@media only screen and (max-width:620px){
+.card{width:100%!important}
+}
+@media only screen and (max-width:480px){
+.tile{padding:10px 12px!important}
+.pad{padding-left:18px!important;padding-right:18px!important}
+.tile{display:block!important;width:auto!important;border-bottom:8px solid #FFFFFF}
+.tgap{display:none!important}
+.lab,.val{display:block!important;width:auto!important}
+.lab{padding-bottom:0!important}
+.val{border-top:0!important;padding-top:2px!important}
+.name{font-size:24px!important;line-height:30px!important}
+}
+</style>
+</head>
+<body style="margin:0;padding:0;background-color:${C.alt}" bgcolor="${C.alt}">
+<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:${C.alt};opacity:0">${esc(pre)}${"&#8204;&nbsp;".repeat(40)}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.alt}" style="width:100%;background-color:${C.alt}">
+<tr><td align="center" style="padding:24px 10px">
+<table role="presentation" class="card" width="600" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.white}" style="width:600px;max-width:600px;background-color:${C.white};border:1px solid ${C.grid}">
+<tr><td style="padding:0;font-size:0;line-height:0">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%"><tr>${STRIPE.map((c) => `<td height="6" bgcolor="${c}" style="height:6px;background-color:${c};font-size:0;line-height:0">&nbsp;</td>`).join("")}</tr></table>
+</td></tr>
+<tr><td class="pad" style="${td(`padding:26px 32px 6px;color:${C.ink}`)}">
+<div style="${td(`font-size:12px;line-height:16px;font-weight:bold;letter-spacing:0.06em;text-transform:uppercase;color:${C.ink}`)}">Corporate development</div>
+<div style="${td(`font-size:20px;line-height:26px;font-weight:bold;color:${C.magenta};padding-top:8px`)}">New acquisition opportunity</div>
+<div class="name" style="${td(`font-size:28px;line-height:34px;font-weight:bold;color:${C.ink};padding-top:4px;word-wrap:break-word;overflow-wrap:anywhere`)}">${esc(name)}</div>
+${subName}${pill}
+</td></tr>${tileRow}
+<tr><td class="pad" style="padding:18px 32px 0">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;table-layout:fixed">
+${rows}
+</table></td></tr>${button}
+<tr><td class="pad" style="${td(`padding:16px 32px 26px;font-size:14px;line-height:21px;color:${C.ink}`)}">${closing}</td></tr>
+<tr><td class="pad" bgcolor="${C.tile}" style="${td(`padding:14px 32px;background-color:${C.tile};font-size:12px;line-height:18px;color:${C.muted}`)}">Sent${by ? ` by ${esc(by)}` : ""} from the Corp Dev deal desk on ${esc(input.stamp ? oneLine(input.stamp, 80) : when(now))}.<br>Confidential: for the named recipients only.</td></tr>
+</table>
+</td></tr></table>
+</body>
+</html>
+`;
+  return { subject, text, html, empty, link, linkMissing: !link };
+}
+
+function isEmail(v) {
+  const s = String(v ?? "");
+  return s.length <= 254 && /^[A-Za-z0-9.!#$%&'*+\/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/.test(s);
+}
+
+function cleanRecipients(doc) {
+  const list = Array.isArray(doc?.recipients) ? doc.recipients : [];
+  const out = [], seen = new Set();
+  for (const r of list) {
+    const email = String(r?.email ?? "").trim().toLowerCase();
+    if (!isEmail(email) || seen.has(email)) continue;
+    seen.add(email);
+    out.push({ name: oneLine(r?.name, 80).replace(/[<>"]/g, ""), email });
+    if (out.length >= MAX_RECIPIENTS) break;
+  }
+  return out;
+}
+
+/* ---- page only ---- */
+/** The footer's time in the reader's own time zone, with the zone named: "11 Dec 2026 at 10:00 GMT". */
+function localStamp(now, timeZone) {
+  const d = new Date(now), tz = timeZone ? { timeZone } : {};
+  const day = d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", ...tz });
+  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", ...tz });
+  let zone = "";
+  try { zone = (new Intl.DateTimeFormat("en-US", { timeZoneName: "short", ...tz }).formatToParts(d).find((p) => p.type === "timeZoneName") || {}).value || ""; } catch { /* below */ }
+  if (!zone) { const off = -new Date(now).getTimezoneOffset(), a = Math.abs(off); zone = "UTC" + (off < 0 ? "-" : "+") + String(Math.floor(a / 60)).padStart(2, "0") + ":" + String(a % 60).padStart(2, "0"); }
+  return `${day} at ${time} ${zone}`;
+}
+/** The email for pasting into an email app: the card only, from the HTML above. Email apps are stricter with pasted
+    content than with received mail, so: no <html>, <head>, <style>, <title> or hidden preheader, no classes (their
+    rules live in the <style> block), every style inline, tables with widths as attributes, no images. */
+function pasteFragment(html) {
+  const h = String(html ?? ""), start = h.indexOf('<table role="presentation" class="card"'), end = "</table>\n</td></tr></table>\n</body>", j = h.lastIndexOf(end);
+  if (start < 0 || j < start) return "";
+  return h.slice(start, j + "</table>".length).replace(/ class="[^"]*"/g, "");
+}
+
+return { buildAlert, cleanRecipients, isEmail, siteBase, localStamp, pasteFragment, MAX_RECIPIENTS };
+})();
+// alert-email-end
+/* ---------- opportunity alert ----------
    Corp Dev only. After a new deal is saved the drawer offers the alert; any deal's drawer has "Opportunity alert".
-   The panel asks the function for a preview (built on the server from the deal as saved), shows who it goes to
-   (settings row "alerts", all ticked to start) and sends only on the click. The page never builds or sends the email
-   itself: "send" carries the deal id and the ticked addresses, nothing else. The function records each send as a
-   note of kind "Alert" on the deal. Example data never sends. The CEO login never sees any of it. */
+   The page builds the email itself from the deal as saved (ALERT_MAIL above), and shows it with what's left out and
+   who it goes to (settings row "alerts", all ticked to start). The main route needs nothing set up: Copy formatted
+   email, Open in email app (a mailto: link with the ticked addresses and the subject only), then Mark as sent, which
+   records the same note of kind "Alert" the function records (with via "email-app"). Nothing is copied, opened or
+   recorded without the reader's click. Sending through the site (supabase/functions/deal-alert, through Resend) is an
+   extra: the panel asks the function for a preview quietly, and shows "Send from the site" only when it answers that
+   it's set up. A function that's missing (404) or doesn't answer is remembered for the page's life, so it's asked
+   once. "send" carries the deal id and the ticked addresses, never email text. Example data never records. The CEO
+   login never sees any of it. */
 const ALERT_MAX=50;
 const ALERT_EMAIL_RE=/^[A-Za-z0-9.!#$%&'*+\/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
+const ALERT_MAILTO_MAX=2000;   // the longest mailto: link offered with the plain text in it (some email apps cut longer ones)
 const alertAllowed = () => !!S.session && S.session.role==="corpdev" && !S.writeLocked;
 const alertLive = () => !demoMode() && !S.dbMissing;
 const alertNotesOf = id => S.notes.filter(n=>n.dealId===id && n.kind==="Alert").sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
@@ -2592,8 +2712,9 @@ const people = n => `${n} ${n===1?"person":"people"}`;
 const dayOf = ms => fmtDate(iso(new Date(ms)));
 function alertSentLine(id){
   const ns=alertNotesOf(id), n=ns[ns.length-1]; if(!n) return "Not sent yet";
-  const c=+n.count||(Array.isArray(n.to)?n.to.length:0);
-  return `Sent ${dayOf(n.createdAt)} to ${people(c)} by ${nameOf(n.authorId,n.authorName)}${ns.length>1?` (${ns.length} times in all)`:""}`;
+  const c=+n.count||(Array.isArray(n.to)?n.to.length:0), all=ns.length>1?` (${ns.length} times in all)`:"";
+  return n.via==="email-app" ? `Sent ${dayOf(n.createdAt)} to ${people(c)}, marked as sent by ${nameOf(n.authorId,n.authorName)}${all}`
+    : `Sent ${dayOf(n.createdAt)} to ${people(c)} by ${nameOf(n.authorId,n.authorName)}${all}`;
 }
 function alertBoxInner(id){ return `<div class="alrow"><p id="alertSent">${esc(alertSentLine(id))}</p><button type="button" class="btn sm" data-act="alert-open" data-id="${esc(id)}">Preview alert</button></div>`; }
 function alertBoxHTML(id){
@@ -2601,6 +2722,26 @@ function alertBoxHTML(id){
   return `<div class="alertbox"><h3 class="sec">Opportunity alert</h3><div id="alertBox" data-id="${esc(id)}">${alertBoxInner(id)}</div></div>`;
 }
 function refreshAlertBox(){ const el=document.getElementById("alertBox"); if(el) el.innerHTML=alertBoxInner(el.dataset.id); }
+/* The site the reader is on, as the base for the Active Deals Portal link: no #..., ?... or index.html */
+function alertSiteUrl(){ try{ const u=new URL(location.href); u.hash=""; u.search=""; u.pathname=u.pathname.replace(/\/index\.html$/i,"/"); return u.href; }catch{ return ""; } }
+/* The email for the deal as saved (never the form): built here, the footer signed by this login in local time. */
+function alertMail(id){
+  const deal=D().deals.find(x=>x.id===id); if(!deal) return {error:"That deal isn't in the tracker. It may have been deleted."};
+  const now=Date.now();
+  return ALERT_MAIL.buildAlert({deal, id, siteUrl:alertSiteUrl(), now, sentBy:(S.session&&S.session.name)||"", stamp:ALERT_MAIL.localStamp(now)});
+}
+const alertRecipients = () => ALERT_MAIL.cleanRecipients({recipients:recipientsOf()});
+const alertTo = dr => (dr.rc||[]).map(x=>x.email).filter(e=>dr.ticks.has(e));
+const alertSiteReady = dr => !!(dr.site && dr.site.ready);
+const alertShowsSite = dr => alertSiteReady(dr) && dr.src!=="app";
+/* The last alert for this deal: from the deal's notes, or the function's answer when that's newer. */
+function alertSent(dr){
+  const ns=alertNotesOf(dr.id), n=ns[ns.length-1];
+  const mine=n ? {at:n.createdAt, count:+n.count||(Array.isArray(n.to)?n.to.length:0), by:nameOf(n.authorId,n.authorName), times:ns.length, app:n.via==="email-app"} : null;
+  const fn=(dr.site&&dr.site.data&&dr.site.data.sent)||null;
+  return !fn ? mine : !mine ? fn : (+mine.at>=+fn.at ? mine : fn);
+}
+function prepAlert(dr){ dr.mail=alertMail(dr.id); dr.rc=alertRecipients(); dr.ticks=new Set(dr.rc.map(x=>x.email)); }
 /* Opens the panel. From the editor, unsaved edits are kept (Back returns to them) but not previewed. */
 function openAlert(id){
   if(!alertAllowed() || !id) return;
@@ -2609,9 +2750,10 @@ function openAlert(id){
     const now=dealFormValues(); dirty=!!dr.conflicts || Object.keys(now).some(k=>!same(now[k],dr.base[k]));
     captureForm(); prev=dr; }
   else if(dr && dr.kind==="view-deal" && dr.id===id) prev={kind:"view-deal", id};
-  S.drawer={kind:"alert", id, prev, dirty, st:{}, ticks:new Set()};
+  const nd=S.drawer={kind:"alert", id, prev, dirty, ticks:new Set(), site:null};
+  if(!dirty) prepAlert(nd);
   renderDrawer();
-  if(!dirty && alertLive()) loadAlert();
+  if(!dirty && alertLive() && nd.mail && !nd.mail.error) checkAlertSite();
 }
 function rerenderAlert(){ const dr=S.drawer; if(!dr||dr.kind!=="alert") return; dr.rendered=false; renderDrawer(); }
 /* Back to the deal (or to one field in the editor, from the list of empty fields). */
@@ -2634,61 +2776,155 @@ async function alertCall(payload){
     return {data:body};
   }catch{ return {err:"network", msg:"Couldn't reach the alert function. Check your connection and try again. Nothing was sent."}; }
 }
-async function loadAlert(){
+/* Is sending through the site set up? Asked quietly: any answer but "set up" just leaves the email-app route. */
+async function checkAlertSite(){
   const dr=S.drawer; if(!dr||dr.kind!=="alert") return;
-  dr.st={loading:true}; dr.done=null; dr.sendErr=null; dr.confirmAgain=false; rerenderAlert();
+  if(S.alertSiteMissing){ dr.site={ready:false}; return; }
+  dr.site={checking:true};
   const r=await alertCall({action:"preview", dealId:dr.id});
+  if(r.err==="not_deployed"||r.err==="network") S.alertSiteMissing=true;   // not asked again until the page reloads
   if(S.drawer!==dr) return;
-  if(r.err) dr.st={err:r.err, msg:r.msg};
-  else { dr.st={data:r.data}; dr.ticks=new Set((r.data.recipients||[]).map(x=>x.email)); }
-  rerenderAlert();
+  const ready=!r.err && !!r.data && !!r.data.setup && r.data.setup.ready===true;
+  dr.site = ready ? {ready:true, data:r.data} : {ready:false, fn:!r.err};
+  if(ready || dr.site.fn) rerenderAlert();
 }
-const NOT_DEPLOYED="The alert function isn't deployed yet, so nothing can be sent. The owner deploys it with: supabase functions deploy deal-alert --no-verify-jwt (README section 12).";
+const NOT_DEPLOYED="The alert function isn't deployed, so the site can't send it. Send it from your own email app instead (above).";
 async function alertSend(again){
-  const dr=S.drawer; if(!dr||dr.kind!=="alert"||dr.sending) return; const d=dr.st&&dr.st.data;
-  if(!d || !d.setup.ready || !alertLive()) return;
-  const to=(d.recipients||[]).map(x=>x.email).filter(e=>dr.ticks.has(e)); if(!to.length) return;
-  if(d.sent && !again){ dr.confirmAgain=true; rerenderAlert(); document.getElementById("alAgain")?.focus(); return; }
-  dr.sending=true; dr.confirmAgain=false; dr.sendErr=null; rerenderAlert();
-  const r=await alertCall({action:"send", dealId:dr.id, to, ...(d.sent?{again:true}:{})});
+  const dr=S.drawer; if(!dr||dr.kind!=="alert"||dr.sending||dr.marking||dr.marked||!alertSiteReady(dr)||!alertLive()) return;
+  const to=alertTo(dr); if(!to.length) return; const sent=alertSent(dr);
+  if(sent && !again){ dr.confirmAgain=true; dr.confirmMark=false; dr.src="site"; rerenderAlert(); document.getElementById("alAgain")?.focus(); return; }
+  dr.sending=true; dr.confirmAgain=false; dr.sendErr=null; dr.src="site"; rerenderAlert();
+  const r=await alertCall({action:"send", dealId:dr.id, to, ...(sent?{again:true}:{})});
   dr.sending=false;
-  if(r.err==="sent_before"){ d.sent={...(d.sent||{}), at:r.body.sentAt, count:r.body.count}; dr.confirmAgain=true; }
+  if(r.err==="sent_before"){ dr.site.data.sent={...(dr.site.data.sent||{}), at:r.body.sentAt, count:r.body.count}; dr.confirmAgain=true; }
   else if(r.err) dr.sendErr = r.err==="not_deployed" ? NOT_DEPLOYED : r.msg;
   else { dr.done=r.data; await refetch("notes"); }
   if(S.drawer===dr){ rerenderAlert(); document.getElementById(dr.done?"alDone":dr.sendErr?"alErr":"alAgain")?.focus(); }
 }
 function alertSendLabel(dr){ const n=dr.ticks.size; return dr.sending ? "Sending…" : `Send to ${people(n)}`; }
+
+/* ---- the email-app route: copy, open, paste and send, mark as sent ---- */
+function mailtoHref(to, subject, body){
+  const q=[subject?`subject=${encodeURIComponent(subject)}`:"", body?`body=${encodeURIComponent(body)}`:""].filter(Boolean).join("&");
+  return `mailto:${to.map(a=>encodeURIComponent(String(a).trim()).replace(/%40/g,"@")).join(",")}${q?"?"+q:""}`;
+}
+/* Puts the email on the clipboard as formatted content with the plain text alongside. False if the browser refuses. */
+async function copyRich(html, text){
+  try{ if(navigator.clipboard && navigator.clipboard.write && window.ClipboardItem){
+    await navigator.clipboard.write([new ClipboardItem({"text/html":new Blob([html],{type:"text/html"}), "text/plain":new Blob([text],{type:"text/plain"})})]); return true; } }catch{}
+  try{ let set=false; const h=e=>{ e.clipboardData.setData("text/html",html); e.clipboardData.setData("text/plain",text); e.preventDefault(); set=true; };
+    document.addEventListener("copy",h); let ok=false; try{ ok=document.execCommand("copy"); }finally{ document.removeEventListener("copy",h); } return !!ok && set; }catch{ return false; }
+}
+function alertStepsHTML(dr){
+  const m=dr.mail, to=alertTo(dr), n=to.length, none=!n, fin=!!(dr.done||dr.marked), c=dr.copy||{};
+  const plainOk=!none && mailtoHref(to, m.subject, m.text).length<=ALERT_MAILTO_MAX;
+  const off=none?" disabled":"";
+  const handSrc=c.hand ? ALERT_FRAME_HEAD+`<body style="margin:0;padding:8px;background-color:#FFFFFF">${ALERT_MAIL.pasteFragment(m.html)}</body>` : "";
+  return `<ol class="alsteps">
+    <li><b>Copy the email.</b> <span class="t2">It goes on your clipboard formatted, as in the preview, with the plain text alongside.</span>
+      <div class="acts"><button type="button" class="btn sm primary" id="alCopy" data-act="alert-copy">Copy formatted email</button></div>
+      ${c.msg?`<p class="almsg" id="alCopyMsg" role="status">${esc(c.msg)}</p>`:""}
+      ${c.refused?`<div class="alwarn" id="alCopyNo" role="status"><b>Your browser didn't allow copying the formatted email.</b> Copy the plain text instead, or select the email by hand and copy it.
+        <div class="acts"><button type="button" class="btn sm" id="alCopyText" data-act="alert-copy-text">Copy plain text</button><button type="button" class="btn sm" id="alSelect" data-act="alert-select" aria-pressed="${!!c.hand}">Select it by hand</button></div></div>`:""}
+      ${c.showText?`<label class="f">The plain text: select it all and copy it<textarea id="alPlainBox" rows="8" readonly spellcheck="false">${esc(m.text)}</textarea></label>`:""}
+      ${c.hand?`<p class="t2 almsg" id="alHandHow">Click inside the email below, press Ctrl+A (Cmd+A on a Mac) to select it all, then Ctrl+C (Cmd+C) to copy it.</p>
+        <iframe id="alHand" class="alframe alhand" sandbox="" referrerpolicy="no-referrer" title="The email, to select and copy by hand" srcdoc="${esc(handSrc)}"></iframe>`:""}</li>
+    <li><b>Open a new message, paste and send.</b> <span class="t2">${none?"Tick at least one person above first.":`It's addressed to the ${esc(people(n))} ticked, with the subject filled in and an empty body. Paste the email into the body (Ctrl+V, or Cmd+V on a Mac), check it and send it.`}</span>
+      <div class="acts"><button type="button" class="btn sm primary" id="alOpen" data-act="alert-mailto"${off}>Open in email app</button><button type="button" class="btn sm" id="alCopyTo" data-act="alert-copy-to"${off}>Copy recipients</button>${plainOk?`<button type="button" class="btn sm" id="alOpenText" data-act="alert-mailto-text">Open with plain text instead</button>`:""}</div>
+      <p class="t2 almsg">If your email app doesn't split the addresses, paste these into To.</p>
+      ${dr.toMsg?`<p class="almsg" id="alToMsg" role="status">${esc(dr.toMsg)}</p>`:""}
+      ${dr.toShow&&!none?`<label class="f">The addresses: select them and copy them<input type="text" id="alToBox" readonly value="${esc(to.join("; "))}"></label>`:""}
+      ${!none&&!plainOk?`<p class="t2 almsg" id="alNoPlain">Open with plain text isn't offered for this email: with the text in it, the link would be longer than some email apps accept. Copy and paste it instead.</p>`:""}</li>
+    <li><b>After you've sent it, mark it as sent.</b> <span class="t2">The site can't see your mailbox, so the alert is recorded on the deal only when you press this.</span>
+      <div class="acts"><button type="button" class="btn sm${fin?"":" primary"}" id="alMark" data-act="alert-mark"${none||fin||dr.marking||dr.sending?" disabled":""}>${dr.marking?"Recording…":"Mark as sent"}</button></div>
+      ${dr.markMsg?`<p class="almsg" id="alMarkMsg" role="status">${esc(dr.markMsg)}</p>`:""}</li>
+  </ol>`;
+}
+function refreshAlertSteps(){ const dr=S.drawer, el=document.getElementById("alSteps"); if(dr && dr.kind==="alert" && el && dr.mail && !dr.mail.error) el.innerHTML=alertStepsHTML(dr); }
+async function alertCopy(){
+  const dr=S.drawer; if(!dr||dr.kind!=="alert"||!dr.mail||dr.mail.error) return;
+  const html=ALERT_MAIL.pasteFragment(dr.mail.html), text=dr.mail.text;
+  S.lastAlertCopy={html, text};
+  const ok=await copyRich(html, text); if(S.drawer!==dr) return;
+  dr.copy = ok ? {msg:"Copied. Paste it into the body of the new message (step 2)."} : {refused:true};
+  if(alertShowsSite(dr)){ dr.src="app"; rerenderAlert(); } else refreshAlertSteps();   // the preview now shows what was copied
+  document.getElementById(ok?"alCopy":"alCopyText")?.focus();
+}
+async function alertCopyText(){
+  const dr=S.drawer; if(!dr||dr.kind!=="alert"||!dr.mail||dr.mail.error) return;
+  const ok=await copyText(dr.mail.text); if(S.drawer!==dr) return;
+  dr.copy={...(dr.copy||{}), msg: ok ? "Plain text copied. Paste it into the body of the new message (step 2)." : "Your browser didn't allow that either. Select the text below and copy it.", showText:!ok};
+  refreshAlertSteps(); if(!ok){ const t=document.getElementById("alPlainBox"); if(t){ t.focus(); t.select(); } }
+}
+async function alertCopyTo(){
+  const dr=S.drawer; if(!dr||dr.kind!=="alert") return; const to=alertTo(dr); if(!to.length) return;
+  const ok=await copyText(to.join("; ")); if(S.drawer!==dr) return;
+  dr.toMsg = ok ? `Copied ${to.length} ${to.length===1?"address":"addresses"}, separated by semicolons.` : "Your browser didn't allow copying. Select the addresses below and copy them.";
+  dr.toShow=!ok; refreshAlertSteps(); if(!ok){ const t=document.getElementById("alToBox"); if(t){ t.focus(); t.select(); } }
+}
+function alertMailto(withText){
+  const dr=S.drawer; if(!dr||dr.kind!=="alert"||!dr.mail||dr.mail.error) return; const to=alertTo(dr); if(!to.length) return;
+  if(withText && mailtoHref(to, dr.mail.subject, dr.mail.text).length>ALERT_MAILTO_MAX) return;
+  openMailto(to, dr.mail.subject, withText?dr.mail.text:"");
+}
+/* Records the alert as sent from the reader's own email app: the same note the function writes, plus via "email-app". */
+async function alertMark(again){
+  const dr=S.drawer; if(!dr||dr.kind!=="alert"||dr.marking||dr.marked||dr.done||dr.sending||!dr.mail||dr.mail.error) return;
+  const to=alertTo(dr); if(!to.length) return;
+  if(!alertLive()){ dr.markMsg="Nothing was recorded: these are example deals. Alerts are recorded on the live tracker."; refreshAlertSteps(); return; }
+  if(alertSent(dr) && !again){ dr.confirmMark=true; dr.confirmAgain=false; rerenderAlert(); document.getElementById("alMarkAgain")?.focus(); return; }
+  dr.marking=true; dr.confirmMark=false; dr.markErr=null; rerenderAlert();
+  const n=to.length, me=(S.session&&S.session.name)||"";
+  const note={kind:"Alert", dealId:dr.id, text:`New opportunity alert sent to ${people(n)} from their own email app (marked as sent)`, to, count:n, via:"email-app",
+    createdAt:Date.now(), authorId:S.meId||"", authorName:me};
+  const ok=await guard(()=>S.db.collection("notes").doc("n"+uid()).set(note));
+  dr.marking=false;
+  if(ok) dr.marked={count:n, by:me}; else dr.markErr="Not recorded. Check your connection and press Mark as sent again.";
+  if(S.drawer===dr){ rerenderAlert(); document.getElementById(ok?"alMarked":"alMark")?.focus(); }
+}
+
 function alertPanelHTML(dr){
-  const deal=D().deals.find(x=>x.id===dr.id)||{}; const st=dr.st||{}, d=st.data;
+  const deal=D().deals.find(x=>x.id===dr.id)||{}; const m=dr.mail;
   const box=(cls,html,id)=>`<div class="alwarn${cls?" "+cls:""}"${id?` id="${id}" tabindex="-1"`:""} role="status">${html}</div>`;
   let body="";
-  if(!alertLive()) body=box("","<b>Alerts need the live tracker.</b> These are example deals, so nothing can be previewed or sent. Add your first real deal, then send its alert from the deal.");
-  else if(dr.dirty) body=box("",`<b>This deal has unsaved changes.</b> Save them first, so the alert shows what's saved; it's built from the deal as saved, never from the form.<div class="acts"><button type="button" class="btn sm primary" data-act="alert-back">Back to the editor</button></div>`);
-  else if(st.loading) body=`<p class="t2">Loading the preview…</p>`;
-  else if(st.err==="not_deployed") body=box("",`<b>Not set up yet.</b> ${esc(NOT_DEPLOYED)}`);
-  else if(st.err) body=box("",`${esc(st.msg||"Couldn't load the preview.")}<div class="acts"><button type="button" class="btn sm" data-act="alert-retry">Try again</button></div>`);
-  else if(d){
-    const rc=d.recipients||[], n=dr.ticks.size, empty=d.empty||[];
-    body=`${d.setup.ready?"":box("",`<b>Not set up yet, so nothing can be sent:</b><ul>${d.setup.missing.map(m=>`<li>${esc(m.message)}</li>`).join("")}</ul>`)}
-    ${d.sent?`<p class="alsent">This alert was sent on ${esc(dayOf(d.sent.at))} to ${esc(people(+d.sent.count||0))}${d.sent.by?` by ${esc(d.sent.by)}`:""}${d.sent.times>1?` (${d.sent.times} times in all)`:""}.</p>`:""}
+  if(dr.dirty) body=box("",`<b>This deal has unsaved changes.</b> Save them first, so the alert shows what's saved; it's built from the deal as saved, never from the form.<div class="acts"><button type="button" class="btn sm primary" data-act="alert-back">Back to the editor</button></div>`);
+  else if(!m || m.error) body=box("",`${esc((m&&m.error)||"Couldn't build the email.")}<div class="acts"><button type="button" class="btn sm" data-act="alert-retry">Try again</button></div>`);
+  else {
+    const rc=dr.rc||[], n=dr.ticks.size, empty=m.empty||[], site=dr.site||{}, sent=alertSent(dr), fin=!!(dr.done||dr.marked);
+    // Two versions only when the site can send it: the function's own (what Send from the site sends) and the page's
+    // (what you copy). The preview shows one and says which; the site's is shown until you use the email-app route.
+    const siteV=alertShowsSite(dr), v=siteV ? site.data : m;
+    const which=site.ready ? `<div class="alwhich"><div class="seg" role="group" aria-label="Which version">${[["site","As the site sends it"],["app","For your email app"]].map(([k,l])=>`<button type="button" class="btn sm" data-act="alert-src" data-v="${k}" aria-pressed="${(siteV?"site":"app")===k}">${l}</button>`).join("")}</div>
+      <p class="t2" id="alWhich">${siteV?"Showing the email exactly as <b>Send from the site</b> sends it (its link is the site address set for the function, and the time is in UTC).":"Showing the email you copy into your own email app (its link is this page's address, and the time is yours)."}</p></div>` : "";
+    body=`${alertLive()?"":box("","<b>These are example deals.</b> You can preview and copy the email, but nothing is recorded. Alerts are recorded on the live tracker.")}
+    ${sent?`<p class="alsent">This alert was sent on ${esc(dayOf(sent.at))} to ${esc(people(+sent.count||0))}${sent.by?` by ${esc(sent.by)}`:""}${sent.app?" (marked as sent from their own email app)":""}${sent.times>1?` (${sent.times} times in all)`:""}.</p>`:""}
     <div><div class="alhead"><h3 class="sec">The email</h3><div class="seg" role="group" aria-label="Show the email as">${[["html","Email"],["text","Plain text"]].map(([v,l])=>`<button type="button" class="btn sm" data-act="alert-view" data-v="${v}" aria-pressed="${(dr.view||"html")===v}">${l}</button>`).join("")}</div></div>
-      <div class="almail"><div class="alsub"><span class="t2">Subject</span><br><b id="alSubject">${esc(d.subject)}</b></div>
-      ${dr.view==="text"?`<pre class="albody" id="alText">${esc(d.text)}</pre>`
-        :`<iframe id="alFrame" class="alframe" sandbox="" referrerpolicy="no-referrer" loading="eager" title="The email as recipients will see it" srcdoc="${esc(alertSrcdoc(d.html))}"></iframe>`}</div>
-      ${d.linkMissing?`<p class="t2 allink">The Active Deals Portal link is missing, so the last sentence goes without it. ${esc(d.linkHelp||"")}</p>`:""}</div>
+      ${which}<div class="almail"><div class="alsub"><span class="t2">Subject</span><br><b id="alSubject">${esc(v.subject)}</b></div>
+      ${dr.view==="text"?`<pre class="albody" id="alText">${esc(v.text)}</pre>`
+        :`<iframe id="alFrame" class="alframe" sandbox="" referrerpolicy="no-referrer" loading="eager" title="The email as recipients will see it" srcdoc="${esc(alertSrcdoc(v.html))}"></iframe>`}</div>
+      ${v.linkMissing?`<p class="t2 allink">The Active Deals Portal link is missing, so the last sentence goes without it. ${siteV?esc(site.data.linkHelp||""):"This page's address isn't a web address."}</p>`:""}</div>
     <div><h3 class="sec">Left out</h3>${empty.length?`<p class="t2" style="margin:0 0 6px">These are empty, so their ${empty.length===1?"part is":"parts are"} left out of the email. Click one to fill it in (then save, and preview again).</p>
       <div class="alempty" id="alEmpty">${empty.map(e=>`<button type="button" class="calbtn" data-act="alert-field" data-k="${esc(e.field)}">${esc(e.label)}</button>`).join("")}</div>`:`<p class="t2">Nothing: every line of the email is filled in.</p>`}</div>
     <div><h3 class="sec">Who it goes to</h3>${rc.length?`<div class="alrchead"><span id="alCount" aria-live="polite">${n} of ${rc.length} ticked</span><button type="button" class="calbtn" data-act="alert-all">Tick all</button><button type="button" class="calbtn" data-act="alert-none">Untick all</button></div>
-      <div class="alrc" role="group" aria-label="Recipients">${rc.map((p,i)=>`<label><input type="checkbox" name="alrcpt" id="al_r${i}" value="${esc(p.email)}"${dr.ticks.has(p.email)?" checked":""}${dr.done?" disabled":""}><span>${p.name?`${esc(p.name)} <span class="t2">&lt;${esc(p.email)}&gt;</span>`:esc(p.email)}</span></label>`).join("")}</div>`
+      <div class="alrc" role="group" aria-label="Recipients">${rc.map((p,i)=>`<label><input type="checkbox" name="alrcpt" id="al_r${i}" value="${esc(p.email)}"${dr.ticks.has(p.email)?" checked":""}${fin?" disabled":""}><span>${p.name?`${esc(p.name)} <span class="t2">&lt;${esc(p.email)}&gt;</span>`:esc(p.email)}</span></label>`).join("")}</div>`
       :`<p class="t2">No recipients yet. Add them under Deals &gt; Alert recipients.</p>`}</div>
-    ${dr.confirmAgain&&d.sent?box("",`<b>This alert was sent on ${esc(dayOf(d.sent.at))}. Send it again?</b><div class="acts"><button type="button" class="btn sm primary" id="alAgain" data-act="alert-again">Send again to ${esc(people(n))}</button><button type="button" class="btn sm" data-act="alert-again-no">Cancel</button></div>`):""}
+    ${site.ready?`<div class="alroute" id="alSite"><h3 class="sec">Send from the site</h3><p class="t2" style="margin:0">The site emails it to the people ticked. Use <b>Send</b> at the bottom of this panel.</p></div>`:""}
+    <div class="alroute" id="alApp"><h3 class="sec">${site.ready?"Or send it from your own email app":"Send it from your own email app"}</h3>
+      <div id="alSteps">${alertStepsHTML(dr)}</div>
+      ${site.fn&&!site.ready?`<p class="t2 almsg" id="alSiteNote">The site can also send alerts itself once its email service is set up (optional: README section 12).</p>`:""}</div>
+    ${dr.confirmAgain&&sent?box("",`<b>This alert was sent on ${esc(dayOf(sent.at))}. Send it again?</b><div class="acts"><button type="button" class="btn sm primary" id="alAgain" data-act="alert-again">Send again to ${esc(people(n))}</button><button type="button" class="btn sm" data-act="alert-again-no">Cancel</button></div>`):""}
+    ${dr.confirmMark&&sent?box("",`<b>This alert was sent on ${esc(dayOf(sent.at))}. Mark it as sent again?</b><div class="acts"><button type="button" class="btn sm primary" id="alMarkAgain" data-act="alert-mark-again">Mark as sent again to ${esc(people(n))}</button><button type="button" class="btn sm" data-act="alert-mark-no">Cancel</button></div>`):""}
     ${dr.sendErr?box("",`<b>Not sent.</b> ${esc(dr.sendErr)}`,"alErr"):""}
-    ${dr.done?box("alok",`<b>Sent to ${esc(people(dr.done.count))}.</b> ${dr.done.noted===false?esc(dr.done.message||""):"It's recorded in the deal's notes."}`,"alDone"):""}`;
+    ${dr.markErr?box("",`<b>${esc(dr.markErr)}</b>`,"alMarkErr"):""}
+    ${dr.done?box("alok",`<b>Sent to ${esc(people(dr.done.count))}.</b> ${dr.done.noted===false?esc(dr.done.message||""):"It's recorded in the deal's notes."}`,"alDone"):""}
+    ${dr.marked?box("alok",`<b>Marked as sent by ${esc(dr.marked.by||"you")} to ${esc(people(dr.marked.count))}.</b> It's recorded in the deal's notes. The site can't see your mailbox: this records that you sent it from your own email app.`,"alMarked"):""}`;
   }
-  const canSend = !!d && d.setup.ready && alertLive() && !dr.dirty && !dr.done && dr.ticks.size>0 && !dr.sending && !dr.confirmAgain;
+  const fin=!!(dr.done||dr.marked);
+  const siteOk=!!m && !m.error && alertSiteReady(dr) && alertLive() && !dr.dirty;
+  const canSend=siteOk && !fin && dr.ticks.size>0 && !dr.sending && !dr.marking && !dr.confirmAgain;
   return `<div class="drawer-h"><div style="flex:1;min-width:0"><div class="kicker">Opportunity alert</div><h2 id="drTitle">${esc(deal.codename||deal.target||"Deal")}</h2></div><button class="btn ghost" data-act="close" aria-label="Close">Close</button></div>
   <div class="drawer-b" id="alertPanel">${body}</div>
-  <div class="drawer-f"><button type="button" class="btn" data-act="alert-back">Back to the deal</button><span class="sp"></span><button class="btn" data-act="close">${dr.done?"Done":"Cancel"}</button>${d&&!dr.done&&alertLive()&&!dr.dirty?`<button type="button" class="btn primary" id="alSend" data-act="alert-send"${canSend?"":" disabled"}>${esc(alertSendLabel(dr))}</button>`:""}</div>`;
+  <div class="drawer-f"><button type="button" class="btn" data-act="alert-back">Back to the deal</button><span class="sp"></span><button class="btn" data-act="close">${fin?"Done":"Cancel"}</button>${siteOk&&!fin?`<button type="button" class="btn primary" id="alSend" data-act="alert-send"${canSend?"":" disabled"}>${esc(alertSendLabel(dr))}</button>`:""}</div>`;
 }
 /* The email's HTML is only ever shown inside a sandboxed iframe (no scripts, no same origin, no forms, no pop-ups),
    with a content policy that blocks every load and links that open nothing. It's never put into the page itself. */
@@ -2708,12 +2944,14 @@ function sizeAlertFrame(){
 }
 window.addEventListener("resize", ()=>{ clearTimeout(sizeAlertFrame.t); sizeAlertFrame.t=setTimeout(sizeAlertFrame,150); });
 function alertTick(el){
-  const dr=S.drawer; if(!dr||dr.kind!=="alert"||dr.done||dr.sending) return;
+  const dr=S.drawer; if(!dr||dr.kind!=="alert"||dr.done||dr.marked||dr.sending||dr.marking) return;
   if(el.checked) dr.ticks.add(el.value); else dr.ticks.delete(el.value);
-  if(dr.confirmAgain){ dr.confirmAgain=false; rerenderAlert(); return; }
-  const d=dr.st&&dr.st.data, c=document.getElementById("alCount"), b=document.getElementById("alSend");
-  if(c && d) c.textContent=`${dr.ticks.size} of ${d.recipients.length} ticked`;
-  if(b){ b.textContent=alertSendLabel(dr); b.disabled=!(d && d.setup.ready && dr.ticks.size>0); }
+  dr.toMsg=null; dr.toShow=false; dr.markMsg=null;
+  if(dr.confirmAgain||dr.confirmMark){ dr.confirmAgain=false; dr.confirmMark=false; rerenderAlert(); return; }
+  const c=document.getElementById("alCount"), b=document.getElementById("alSend");
+  if(c) c.textContent=`${dr.ticks.size} of ${(dr.rc||[]).length} ticked`;
+  if(b){ b.textContent=alertSendLabel(dr); b.disabled=!(alertSiteReady(dr) && dr.ticks.size>0); }
+  refreshAlertSteps();
 }
 function alertPromptHTML(dr){
   const deal=S.deals.find(x=>x.id===dr.id)||{};
@@ -3066,19 +3304,15 @@ function renderHistory(){
   el.innerHTML=h.rows.map(r=>`<li><span class="d">${esc(fmtWhen(Date.parse(r.changed_at)))}</span><div>${changeLines(kind,r).map(l=>`<p>${esc(l)}</p>`).join("")}<p class="meta">${esc(nameOf(r.changed_by))}</p></div></li>`).join("");
 }
 
-/* "What changed" on the CEO view: from the history table, or from the records themselves until it exists */
-function ensureChanges(){
-  if(!S.sb || demoMode()) return; const c=S.changes;
-  if(c && c.days===S.chgDays && (c.rows||c.err||c.loading)) return;
-  loadChanges();
-}
+/* Recent changes for the board pack's "What changed" slide: from the history table, or from the records themselves
+   until it exists */
 async function loadChanges(){
   const days=S.chgDays; S.changes={days, loading:true};
   const since=new Date(Date.now()-days*DAY_MS).toISOString(); let res;
   try{ const {data,error}=await S.sb.from("history").select("tbl,record_id,op,changes,changed_at,changed_by").gte("changed_at",since).order("changed_at",{ascending:false}).limit(300);
     res = error ? {days, err:historyErr(error)} : {days, rows:data||[]}; }catch(e){ res={days, err:historyErr(e)}; }
   if(!S.changes || S.changes.days!==days) return;
-  S.changes=res; if(S.view==="ceo" && S.session) render();
+  S.changes=res;
 }
 function changeItems(){
   const c=S.changes; const days=S.chgDays; const items=[];
@@ -3109,17 +3343,6 @@ function changeItems(){
   }
   return items;
 }
-function changesHTML(){
-  ensureChanges(); const c=S.changes;
-  const bar=`<div class="chgbar"><label>Period<select id="chgDays" aria-label="Period for what changed">${[7,14,30].map(n=>`<option value="${n}"${S.chgDays===n?" selected":""}>Last ${n} days</option>`).join("")}</select></label></div>`;
-  if(demoMode()) return bar+`<p class="t2">Changes appear here once deals are saved.</p>`;
-  if(!c || c.loading) return bar+`<p class="t2">Loading…</p>`;
-  const items=changeItems(); const shown=items.slice(0,12);
-  const note = c.err==="missing" ? `<p class="source" style="margin-top:8px">Showing latest updates only. Run supabase/migrations/0003_history.sql in Supabase for a full change log.</p>` : c.err ? `<p class="source" style="margin-top:8px">Couldn't load the change log: ${esc(c.err)}</p>` : "";
-  if(!shown.length) return bar+`<p class="t2">Nothing changed in the last ${S.chgDays} days.</p>`+note;
-  return bar+`<ul class="mlist chg">${shown.map(i=>`<li${i.id?` class="click" data-act="view-deal" data-id="${esc(i.id)}" tabindex="0"`:""}><span class="d">${esc(new Date(i.at).toLocaleDateString("en-GB",{day:"numeric",month:"short"}))}</span><div><p>${i.html}</p><p class="meta">${esc(i.by)}</p></div></li>`).join("")}</ul>${items.length>shown.length?`<p class="t2" style="margin-top:6px">And ${items.length-shown.length} more.</p>`:""}`+note;
-}
-
 function showVal(k,v){
   if(k==="bankerIds"){ const a=Array.isArray(v)?v:[]; return a.map(i=>(S.bankers.find(b=>b.id===i)||{}).name||"a removed banker").join(", ")||"none"; }
   if(k==="teamIds"){ const a=Array.isArray(v)?v:[]; return a.map(i=>nameOf(i)).join(", ")||"none"; }
@@ -3357,22 +3580,7 @@ async function exportBoardPack(){
   tbl(sl,rr,{x:8.42,y:3.6,w:4.38,colW:[3.38,1.0]});
   source(sl, `${src}${S.changes&&S.changes.err==="missing"?" Changes show latest updates only (change log not switched on).":" Changes from the tracker's change log."}`);
 
-  // 5. Peer benchmarks (only when Kensho answered)
-  if(!S.comps || S.comps.loading) await loadComps(false);
-  const cd=S.comps&&S.comps.data;
-  if(cd && cd.companies.length){
-    sl=pptx.addSlide({masterName:"CONTENT"});
-    const md=cd.medians||{};
-    title(sl, `Peers: median combined ratio ${pctS(md.combinedRatio)}, ROE ${pctS(md.roe)}, P/B ${xS(md.pb,2)} (derived)`);
-    const top=[...cd.companies].sort((a,b)=>(b.marketCap??-1)-(a.marketCap??-1)).slice(0,12);
-    const cr=[head([["Company"],["Period"],["Premium growth",1],["Loss ratio",1],["Combined ratio",1],["ROE",1],["BVPS growth",1],["P/B",1],["P/E",1]])];
-    top.forEach((r,j)=>cr.push([{text:r.name,options:{...cellOpts(j),bold:true}},{text:r.quarter,options:cellOpts(j)},{text:pctS(r.premiumGrowth,true),options:cellOpts(j,1)},{text:pctS(r.lossRatio),options:cellOpts(j,1)},{text:pctS(r.combinedRatio),options:cellOpts(j,1)},{text:pctS(r.roe),options:cellOpts(j,1)},{text:pctS(r.bvpsGrowth,true),options:cellOpts(j,1)},{text:xS(r.pb,2),options:cellOpts(j,1)},{text:xS(r.pe,1),options:cellOpts(j,1)}]));
-    cr.push([{text:"Median (derived)",options:{bold:true,color:C.mag}},{text:""},{text:pctS(md.premiumGrowth,true),options:{align:"right",bold:true,color:C.mag}},{text:pctS(md.lossRatio),options:{align:"right",bold:true,color:C.mag}},{text:pctS(md.combinedRatio),options:{align:"right",bold:true,color:C.mag}},{text:pctS(md.roe),options:{align:"right",bold:true,color:C.mag}},{text:pctS(md.bvpsGrowth,true),options:{align:"right",bold:true,color:C.mag}},{text:xS(md.pb,2),options:{align:"right",bold:true,color:C.mag}},{text:xS(md.pe,1),options:{align:"right",bold:true,color:C.mag}}]);
-    tbl(sl,cr,{x:0.52,y:1.3,w:12.28,colW:[3.4,1.4,1.3,1.1,1.3,0.9,1.28,0.8,0.8]});
-    source(sl, `Source: S&P Global Capital IQ via Kensho, ${asOf}. ${({quarter:"Each company's latest fiscal quarter.",ytd:"Each company's fiscal year to date.",ltm:"Each company's last twelve months."})[compsPeriod()]} Loss and combined ratios, ROE${compsPeriod()==="ltm"?"":" (annualised)"}, BVPS growth (year on year), P/B and P/E (twelve-month net income) derived.`);
-  }
-
-  // 6. Bankers
+  // 5. Bankers
   sl=pptx.addSlide({masterName:"CONTENT"});
   const coldN=bankers.filter(isColdB).length;
   title(sl, `${bankers.length} banker${bankers.length===1?"":"s"}; ${coldN} not contacted in 90 days`);
@@ -3400,9 +3608,9 @@ function mailBoxHTML(b){
     <div class="acts"><button type="button" class="btn primary sm" data-act="mail-send">Open in email app</button><button type="button" class="btn sm" data-act="mail-copilot" title="Copies a drafting prompt and opens Microsoft 365 Copilot">Draft with Copilot</button></div>
   </div></div>`;
 }
+/* The one mailto: builder (mailtoHref, in the opportunity alert section): addresses and subject encoded, joined by commas */
 function openMailto(to, subject, body){
-  const q=[subject?`subject=${encodeURIComponent(subject)}`:"", body?`body=${encodeURIComponent(body)}`:""].filter(Boolean).join("&");
-  const url=`mailto:${to.map(a=>encodeURIComponent(a.trim()).replace(/%40/g,"@")).join(",")}${q?"?"+q:""}`;
+  const url=mailtoHref(to, subject, body);
   S.lastMailto=url;
   const a=document.createElement("a"); a.href=url; a.rel="noopener"; document.body.appendChild(a); a.click(); a.remove();
   return url;
@@ -4111,9 +4319,6 @@ document.addEventListener("click", async e=>{
     case "ics-next": icsNextStep(D().deals.find(x=>x.id===t.dataset.id)); break;
     case "ics-next-form": { const dr=S.drawer, d=dr&&S.deals.find(x=>x.id===dr.id); if(!d) return;
       icsNextStep({...d, nextStep:val("f_nextStep")||d.nextStep, nextStepDate:val("f_nextStepDate"), codename:val("f_codename")||d.codename, lead:val("f_lead")||d.lead}); break; }
-    case "ics-call": { const r=S.comps&&S.comps.data&&S.comps.data.companies.find(c=>c.ticker===t.dataset.t); if(!r||!r.nextCall) return;
-      icsSave({uid:"call-"+r.ticker+"-"+r.nextCall.date.slice(0,10), title:r.nextCall.name||`${r.name} earnings call`, start:r.nextCall.date, mins:60,
-        desc:`${r.name} (${r.ticker}) earnings call. Date from S&P Global via Kensho; check the company's investor relations page for dial-in details.`}, `${r.ticker} earnings call ${r.nextCall.date.slice(0,10)}`); break; }
     case "tc-more": S.tc.more=!S.tc.more; tcRender(); break;
     case "mail-firm": mailFirm(t.dataset.firm); break;
     case "open-mate": e.preventDefault(); history.replaceState(null,"","#banker/"+encodeURIComponent(id)); S.lastFocusId=id; openRoute({kind:"banker",id}); break;
@@ -4128,30 +4333,30 @@ document.addEventListener("click", async e=>{
     case "ceo-fold": { const k=t.dataset.k; S.ceoFold[k] = t.getAttribute("aria-expanded")!=="true"; render(); document.querySelector(`button[data-act="ceo-fold"][data-k="${CSS.escape(k)}"]`)?.focus(); break; }
     case "ceo-next-all": S.nextAll=!S.nextAll; render(); break;
     case "pipeline-pptx": t.disabled=true; try{ await exportPipelineSlide(); }catch(e){ toast("Couldn't build the slide: "+((e&&e.message)||"try again")); } t.disabled=false; break;
-    case "cc-send": { const i=document.getElementById("cc_input"); const v=i?i.value:""; if(!v.trim()){ toast("Type a question first."); i&&i.focus(); return; } if(i) i.value=""; ccAsk(v); break; }
-    case "cc-suggest": ccAsk(t.textContent); break;
-    case "cc-stop": if(ccState().ctrl) ccState().ctrl.abort(); break;
-    case "cc-clear": if(ccState().ctrl) ccState().ctrl.abort(); S.cc=null; render(); document.getElementById("cc_input")?.focus(); break;
-    case "comps-refresh": loadComps(true); render(); break;
-    case "comps-period": setCompsPeriod(t.dataset.v); render(); break;
-    case "cs-defaults": { const ta=document.getElementById("cs_peers"); if(ta) ta.value=DEFAULT_PEERS.join("\n"); break; }
-    case "comps-settings": if(!canEditNow()) return; S.lastFocusEl=t; S.drawer={kind:"comps-settings"}; renderDrawer(); break;
-    case "comps-save": t.disabled=true; await saveCompsSettings(); if(t.isConnected) t.disabled=false; break;
     case "lookup-settings": if(!canEditNow()) return; S.lastFocusEl=t; S.drawer={kind:"lookup-settings"}; renderDrawer(); break;
     case "lookup-save": t.disabled=true; await saveLookupSettings(); if(t.isConnected) t.disabled=false; break;
     case "alert-open": openAlert(id); break;
     case "alert-back": alertBack(); break;
     case "alert-field": alertBack(t.dataset.k); break;
-    case "alert-retry": loadAlert(); break;
+    case "alert-retry": if(S.drawer&&S.drawer.kind==="alert"&&!S.drawer.dirty){ const dr=S.drawer; prepAlert(dr); rerenderAlert(); if(alertLive()&&dr.mail&&!dr.mail.error&&!dr.site) checkAlertSite(); } break;
     case "alert-view": if(S.drawer&&S.drawer.kind==="alert"){ S.drawer.view=t.dataset.v; rerenderAlert(); document.querySelector(`[data-act="alert-view"][data-v="${t.dataset.v}"]`)?.focus(); } break;
-    case "alert-all": case "alert-none": { const dr=S.drawer; if(!dr||dr.kind!=="alert"||dr.done||dr.sending||!dr.st.data) return;
-      dr.ticks=new Set(a==="alert-all"?dr.st.data.recipients.map(x=>x.email):[]); dr.confirmAgain=false; rerenderAlert(); document.querySelector(`[data-act="${a}"]`)?.focus(); break; }
+    case "alert-all": case "alert-none": { const dr=S.drawer; if(!dr||dr.kind!=="alert"||dr.done||dr.marked||dr.sending||dr.marking||!dr.rc) return;
+      dr.ticks=new Set(a==="alert-all"?dr.rc.map(x=>x.email):[]); dr.confirmAgain=false; dr.confirmMark=false; dr.toMsg=null; dr.toShow=false; dr.markMsg=null; rerenderAlert(); document.querySelector(`[data-act="${a}"]`)?.focus(); break; }
     case "alert-send": await alertSend(false); break;
     case "alert-again": await alertSend(true); break;
     case "alert-again-no": if(S.drawer&&S.drawer.kind==="alert"){ S.drawer.confirmAgain=false; rerenderAlert(); document.getElementById("alSend")?.focus(); } break;
+    case "alert-src": if(S.drawer&&S.drawer.kind==="alert"){ S.drawer.src=t.dataset.v; rerenderAlert(); document.querySelector(`[data-act="alert-src"][data-v="${t.dataset.v}"]`)?.focus(); } break;
+    case "alert-copy": await alertCopy(); break;
+    case "alert-copy-text": await alertCopyText(); break;
+    case "alert-select": if(S.drawer&&S.drawer.kind==="alert"){ const c=S.drawer.copy=S.drawer.copy||{}; c.hand=!c.hand; refreshAlertSteps(); document.getElementById("alSelect")?.focus(); } break;
+    case "alert-copy-to": await alertCopyTo(); break;
+    case "alert-mailto": alertMailto(false); break;
+    case "alert-mailto-text": alertMailto(true); break;
+    case "alert-mark": await alertMark(false); break;
+    case "alert-mark-again": await alertMark(true); break;
+    case "alert-mark-no": if(S.drawer&&S.drawer.kind==="alert"){ S.drawer.confirmMark=false; rerenderAlert(); document.getElementById("alMark")?.focus(); } break;
     case "alert-recipients": if(!canEditNow()) return; S.lastFocusEl=t; S.drawer={kind:"alert-recipients"}; renderDrawer(); break;
     case "alr-save": t.disabled=true; await saveAlertRecipients(); if(t.isConnected) t.disabled=false; break;
-    case "csort": setSort("c",t.dataset.k); break;
     case "val-refresh": loadValuation(true); render(); break;
     case "val-settings": if(!canEditNow()) return; S.lastFocusEl=t; S.drawer={kind:"val-settings"}; renderDrawer(); break;
     case "val-save": if(!canEditNow()) return; t.disabled=true; await saveValSettings(); if(t.isConnected) t.disabled=false; break;
@@ -4262,7 +4467,6 @@ document.addEventListener("change", e=>{
   if(e.target.id==="cpWeb"){ S.cp.web=e.target.checked; return; }
   if(e.target.name==="alrcpt"){ alertTick(e.target); return; }
   if(e.target.matches && e.target.matches("input[data-imi]")){ const p=S.drawer&&S.drawer.im&&S.drawer.im.people[+e.target.dataset.imi]; if(p){ p.take=e.target.checked; renderImportPreview(); } return; }
-  if(e.target.id==="chgDays"){ S.chgDays=+e.target.value; S.changes=null; render(); document.getElementById("chgDays")?.focus(); return; }
   if(e.target.id==="f_type"){ const t=document.getElementById("f_track"); if(t && t.dataset.auto==="1") t.value=defaultTrack(e.target.value); }
   if(e.target.id==="f_track"){ e.target.dataset.auto="0"; }
   if(e.target.id==="f_stage"){ const st=e.target.value, box=document.getElementById("outcomeBox"); if(!box) return;
@@ -4367,7 +4571,7 @@ async function doLogin(){
 async function signOut(){
   try{ await S.sb.auth.signOut(); }catch{}
   stopData(); S.session=null; S.drawer=null; S.ai.open=false; S.ai.msgs=[]; S.ai.api=[]; S.sample=null;
-  if(S.cp.ctrl) S.cp.ctrl.abort(); if(S.cp.cancelSignIn) S.cp.cancelSignIn(); S.cp=cpFresh(); S.tc=tcFresh(); if(S.cc&&S.cc.ctrl) S.cc.ctrl.abort(); S.cc=null; S.league=null; S.leagueCache=null; S.leagueDefault=null; S.lgEdit=false; S.lgOpen=null; S.comps=null; S.compsCache=null; S.storeMissing=false; S.valIn={}; S.valuation=null; S.valuationCache=null; S.valIdx=null; S.pc=null;
+  if(S.cp.ctrl) S.cp.ctrl.abort(); if(S.cp.cancelSignIn) S.cp.cancelSignIn(); S.cp=cpFresh(); S.tc=tcFresh(); S.league=null; S.leagueCache=null; S.leagueDefault=null; S.lgEdit=false; S.lgOpen=null; S.storeMissing=false; S.compsMoved=false; S.valIn={}; S.valuation=null; S.valuationCache=null; S.valIdx=null; S.pc=null;
   document.getElementById("whoDot").hidden=true; history.replaceState(null,"",location.pathname); render();
 }
 function loginHTML(){
@@ -4383,6 +4587,7 @@ function loginHTML(){
     </form><p class="source">Forgot your password? Ask the tracker owner to reset it.</p>`);
 }
 async function boot(){
+  try{ localStorage.removeItem("dealdesk.compsPeriod"); }catch{}   // the retired Comps tab's period choice
   route();
   if(!CFG.supabaseUrl || !CFG.supabaseAnonKey || !window.supabase){ S.configMissing=true; render(); return; }
   S.sb=window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey);

@@ -1,7 +1,9 @@
 // Opportunity alerts: the new deal fields everywhere a deal field goes, the alert recipients list, the prompt after a
-// new deal, the preview panel (sandboxed email, empty fields, ticks, send, sent before, failures, not set up, unsaved
-// edits), example data, the CEO login, phone widths. The deal-alert function is played by this file (route below):
-// nothing reaches Resend or Supabase. Every person, address, deal and figure here is made up.
+// new deal, the preview panel (sandboxed email built in the page, empty fields, ticks, sending through the site when
+// it's set up, sent before, failures, unsaved edits), example data, the CEO login, phone widths. The email-app route
+// (copy, open, mark as sent) and the panel with no function are in dealalert_outlook.test.cjs. The deal-alert function
+// is played by this file (route below): nothing reaches Resend or Supabase. Every person, address, deal and figure
+// here is made up.
 const OUTDIR=require("path").join(__dirname,"../out"); require("fs").mkdirSync(OUTDIR,{recursive:true});
 const { chromium } = require("playwright"); const fs=require("fs"), path=require("path");
 const WEB=path.join(__dirname,"../../web"); const MOCK=fs.readFileSync(__dirname+"/mock-supabase.js","utf8"); const BASE="http://localhost:8123/";
@@ -170,18 +172,20 @@ const calls=[];
   await p.click('button[data-act="new-deal"]'); await p.waitForSelector("#dealForm"); await p.fill("#f_codename","Project Lumen 2"); await save(p);
   await p.click('#drawerRoot button[data-act="alert-open"]'); await p.waitForSelector("#alertPanel iframe"); await p.waitForTimeout(500);
   const newId=await p.evaluate(()=>S.deals.find(d=>d.codename==="Project Lumen 2").id);
-  ok("Preview alert asks the function for a preview of that deal, with the login's token", calls.at(-1).body.action==="preview" && calls.at(-1).body.dealId===newId && Object.keys(calls.at(-1).body).length===2 && calls.at(-1).auth==="Bearer t", calls.at(-1));
+  ok("Preview alert asks the function (quietly, whether the site can send it) with that deal and the login's token", calls.at(-1).body.action==="preview" && calls.at(-1).body.dealId===newId && Object.keys(calls.at(-1).body).length===2 && calls.at(-1).auth==="Bearer t", calls.at(-1));
 
   // ---- 6. The panel
   const fr=await p.$("#alFrame");
   ok("panel: the email in an iframe with a strict sandbox", (await fr.getAttribute("sandbox"))==="" && (await fr.getAttribute("referrerpolicy"))==="no-referrer");
   const srcdoc=await fr.getAttribute("srcdoc");
-  ok("panel: the iframe shows exactly the function's HTML (plus a policy that blocks every load and a link target)", srcdoc.replace(FRAME_HEAD,"")===FULL_HTML && srcdoc.indexOf(FRAME_HEAD)===srcdoc.indexOf("<head>")+6);
-  ok("panel: the email's HTML is never in the page itself", !(await p.evaluate(()=>document.body.innerHTML.includes("Open the Active Deals Portal</a>"))) && (await p.$$("#drawerRoot .tile, #drawerRoot td.lab")).length===0);
+  ok("panel: the site can send it, so the preview shows the function's own email and says so", srcdoc.replace(FRAME_HEAD,"")===FULL_HTML && srcdoc.indexOf(FRAME_HEAD)===srcdoc.indexOf("<head>")+6
+    && (await txt(p,"#alWhich")).startsWith("Showing the email exactly as Send from the site sends it") && (await p.getAttribute('button[data-act="alert-src"][data-v="site"]',"aria-pressed"))==="true");
+  // (outside <script>: the page's own copy of the builder holds the template as source text)
+  ok("panel: the email's HTML is never in the page itself", !(await p.evaluate(()=>{ const c=document.body.cloneNode(true); c.querySelectorAll("script").forEach(x=>x.remove()); return c.innerHTML.includes("Open the Active Deals Portal</a>"); })) && (await p.$$("#drawerRoot .tile, #drawerRoot td.lab")).length===0);
   const fh=await p.$eval("#alFrame",f=>parseInt(f.style.height||"0"));
   const realH=await (async()=>{ const q=await b.newPage({viewport:{width:Math.round(await p.$eval("#alFrame",f=>f.clientWidth)),height:600}}); await q.route("**/*",r=>r.abort()); await q.setContent(FULL_HTML); const h=await q.evaluate(()=>document.documentElement.scrollHeight); await q.close(); return h; })();
   ok("panel: the iframe is sized to the email", Math.abs(fh-realH)<=8, [fh,realH]);
-  ok("panel: subject shown", (await txt(p,"#alSubject"))==="New Acquisition Opportunity Alert: Project Lumen");
+  ok("panel: subject shown (the site's version)", (await txt(p,"#alSubject"))==="New Acquisition Opportunity Alert: Project Lumen");
   await p.screenshot({path:OUTDIR+"/dealalert-panel-desk.png",fullPage:false});
   const frame=(await fr.contentFrame());
   ok("panel: the email renders inside (tiles and the portal button)", frame && (await frame.$$eval("td.tile",x=>x.length))===4 && (await frame.textContent("a[href$='#deal/d1']"))==="Open the Active Deals Portal");
@@ -193,7 +197,17 @@ const calls=[];
   ok("panel: plain-text toggle shows the text part, as text", (await p.textContent("#alText"))===FULL_TEXT && !(await p.$("#alFrame")) && (await p.getAttribute('button[data-act="alert-view"][data-v="text"]',"aria-pressed"))==="true");
   await p.click('button[data-act="alert-view"][data-v="html"]'); await p.waitForTimeout(200);
   ok("panel: back to the email", !!(await p.$("#alFrame")));
-  ok("panel: empty fields listed with links back", (await p.$$eval("#alEmpty button",x=>x.map(e=>e.dataset.k+":"+e.textContent).join("|")))==="business:Business|ioiDate:IOI date|website:Website");
+  // the other version: what you copy into your own email app, built in the page from the saved deal
+  await p.click('button[data-act="alert-src"][data-v="app"]'); await p.waitForTimeout(300);
+  const built=await p.evaluate(()=>S.drawer.mail);
+  const srcApp=(await p.getAttribute("#alFrame","srcdoc")).replace(FRAME_HEAD,"");
+  ok("panel: For your email app shows the page's version of the saved deal, and says so", srcApp===built.html && built.html.includes(">Project Lumen 2</div>") && built.html.includes(`href="http://localhost:8123/#deal/${newId}"`)
+    && (await txt(p,"#alSubject"))==="New Acquisition Opportunity Alert: Project Lumen 2" && (await txt(p,"#alWhich")).startsWith("Showing the email you copy into your own email app"), built.html.slice(0,200));
+  await p.click('button[data-act="alert-view"][data-v="text"]'); await p.waitForTimeout(100);
+  ok("panel: its plain text", (await p.textContent("#alText"))===built.text && built.text.startsWith("New Acquisition Opportunity Alert: Project Lumen 2\nTarget: Project Lumen 2\n"));
+  await p.click('button[data-act="alert-view"][data-v="html"]'); await p.click('button[data-act="alert-src"][data-v="site"]'); await p.waitForTimeout(200);
+  const emptyL=await p.$$eval("#alEmpty button",x=>x.map(e=>e.dataset.k+":"+e.textContent).join("|"));
+  ok("panel: empty fields listed with links back", emptyL.startsWith("target:Target (the codename is used instead)|website:Website|business:Business|gwp:GWP|") && emptyL.endsWith("|bidDeadline:Bid deadline"), emptyL);
   ok("panel: everyone ticked, with a count", (await p.$$eval('input[name="alrcpt"]',x=>x.filter(e=>e.checked).length))===8 && (await txt(p,"#alCount"))==="8 of 8 ticked" && (await txt(p,"#alSend"))==="Send to 8 people" && !(await p.isDisabled("#alSend")));
   await p.uncheck("#al_r1"); await p.uncheck("#al_r6");
   ok("panel: unticking updates count and button", (await txt(p,"#alCount"))==="6 of 8 ticked" && (await txt(p,"#alSend"))==="Send to 6 people");
@@ -252,20 +266,24 @@ const calls=[];
     ok("limit shown plainly: "+name, re.test(await txt(p,"#alErr")));
     await p.close(); }
 
-  // not set up
-  p=await pg({fn:{setup:{ready:false,missing:[{key:"resend_key",message:"The Resend API key isn't set. The owner runs: supabase secrets set RESEND_API_KEY=..."},{key:"recipients",message:"No recipients yet. Corp Dev adds them under Deals > Alert recipients."}]},recipients:[],linkMissing:true}});
-  await openEdit(p,"dA"); await p.click('#alertBox button[data-act="alert-open"]'); await p.waitForSelector("#alertPanel .alwarn"); await p.waitForTimeout(200);
+  // sending through the site not set up (no Resend key, no sender): no error; the email-app route only, no Send
+  p=await pg({fn:{setup:{ready:false,missing:[{key:"resend_key",message:"The Resend API key isn't set. The owner runs: supabase secrets set RESEND_API_KEY=..."}]},linkMissing:true}});
+  await openEdit(p,"dA"); await p.click('#alertBox button[data-act="alert-open"]'); await p.waitForSelector("#alSteps"); await p.waitForTimeout(300);
   const ns=await txt(p,"#alertPanel");
-  ok("not set up: says exactly what, and what to do", ns.includes("Not set up yet, so nothing can be sent:") && ns.includes("supabase secrets set RESEND_API_KEY=...") && ns.includes("Deals > Alert recipients") && await p.isDisabled("#alSend"), ns);
-  ok("no SITE_URL: the preview says the link is missing and how to set it", (await txt(p,".allink")).includes("The Active Deals Portal link is missing") && (await txt(p,".allink")).includes("supabase secrets set SITE_URL="));
+  ok("site not set up: no error or setup list, no Send; the email-app steps", !ns.includes("Not set up") && !ns.includes("RESEND_API_KEY") && !(await p.$("#alertPanel .alwarn")) && !(await p.$("#alSend")) && await p.isVisible("#alCopy") && (await txt(p,"#alApp h3"))==="Send it from your own email app", ns);
+  ok("no SITE_URL needed: the link is this page's own address", !(await p.$(".allink")) && (await p.evaluate(()=>S.drawer.mail.link))==="http://localhost:8123/#deal/dA");
   await p.close();
   p=await pg({fn:{mode:"notdeployed"}});
-  await openEdit(p,"dA"); await p.click('#alertBox button[data-act="alert-open"]'); await p.waitForSelector("#alertPanel .alwarn"); await p.waitForTimeout(200);
-  ok("function not deployed: says so with the deploy command, no Send button", (await txt(p,"#alertPanel")).includes("supabase functions deploy deal-alert --no-verify-jwt") && !(await p.$("#alSend")));
+  await openEdit(p,"dA"); await p.click('#alertBox button[data-act="alert-open"]'); await p.waitForSelector("#alSteps"); await p.waitForTimeout(300);
+  ok("function not deployed: no error or deploy command, no Send button; the email-app steps", !(await txt(p,"#alertPanel")).includes("supabase functions deploy") && !(await p.$("#alertPanel .alwarn")) && !(await p.$("#alSend")) && await p.isVisible("#alCopy"));
   await p.close();
-  p=await pg({fn:{preview:()=>({status:422,json:{error:"no_name",message:"This deal has no target or codename, so the alert has nothing to name it by. Add one in the editor and save first."}})}});
+  p=await pg({fn:{preview:()=>({status:500,json:{error:"db",message:"Couldn't read the deal. Try again."}})}});
   await openEdit(p,"dA"); await p.click('#alertBox button[data-act="alert-open"]'); await p.waitForTimeout(400);
-  ok("a deal that can't be alerted: the reason, with Try again", (await txt(p,"#alertPanel")).includes("no target or codename") && await p.isVisible('button[data-act="alert-retry"]') && !(await p.$("#alSend")));
+  ok("the function answering an error: no error shown, the email-app route", !(await txt(p,"#alertPanel")).includes("Couldn't read") && !(await p.$("#alSend")) && await p.isVisible("#alCopy") && !!(await p.$("#alFrame")));
+  await p.close();
+  p=await pg({seed:SEED.concat([["deals","dN",{stage:"Screening",ev:5,updatedAt:now}]])});
+  c0=n0(); await openView(p,"dN"); await p.click('#alertBox button[data-act="alert-open"]'); await p.waitForTimeout(300);
+  ok("a deal that can't be alerted (no target or codename): the reason, with Try again; nothing asked", (await txt(p,"#alertPanel")).includes("no target or codename") && await p.isVisible('button[data-act="alert-retry"]') && !(await p.$("#alSend")) && !(await p.$("#alCopy")) && n0()===c0);
   await p.close();
 
   // unsaved edits; the empty-field links
@@ -278,23 +296,24 @@ const calls=[];
   await save(p); await openEdit(p,"dA");
   await p.click('#alertBox button[data-act="alert-open"]'); await p.waitForSelector("#alEmpty"); await p.waitForTimeout(200);
   ok("after saving: the preview loads", n0()===c0+1);
-  await p.click('#alEmpty button[data-k="website"]'); await p.waitForSelector("#dealForm"); await p.waitForTimeout(150);
-  ok("an empty field's link goes to that field in the editor", await p.evaluate(()=>document.activeElement&&document.activeElement.id)==="f_website");
+  await p.click('#alEmpty button[data-k="ioiDate"]'); await p.waitForSelector("#dealForm"); await p.waitForTimeout(150);
+  ok("an empty field's link goes to that field in the editor", await p.evaluate(()=>document.activeElement&&document.activeElement.id)==="f_ioiDate");
   await p.close();
 
-  // hostile text from the function or the database stays text
-  p=await pg({fn:{subject:"New Acquisition Opportunity Alert: "+HOSTILE, empty:[{field:"website",label:HOSTILE}], recipients:[{name:HOSTILE,email:"p1@example.test"}]}});
+  // hostile text from the database stays text
+  p=await pg({seed:SEED.map(s=>s[1]==="dH"?["deals","dH",{...s[2],codename:"Project "+HOSTILE}]:s[1]==="alerts"?["settings","alerts",{recipients:[{name:"Person "+HOSTILE,email:"p1@example.test"}]}]:s)});
   await openView(p,"dH"); await p.waitForTimeout(100);
   ok("hostile deal text in the read view stays text", (await txt(p,"#drawerRoot")).includes(HOSTILE) && (await p.$$("#drawerRoot img")).length===0 && !(await p.$('#drawerRoot a[href^="javascript"]')));
   await p.click('#alertBox button[data-act="alert-open"]'); await p.waitForSelector("#alSend"); await p.waitForTimeout(300);
-  ok("hostile subject, empty label and recipient name stay text", (await txt(p,"#alSubject")).includes(HOSTILE) && (await txt(p,"#alEmpty")).includes(HOSTILE) && (await txt(p,".alrc")).includes(HOSTILE) && (await p.$$("#drawerRoot img")).length===0 && (await p.evaluate(()=>window.__xss))===undefined);
+  await p.click('button[data-act="alert-src"][data-v="app"]'); await p.waitForTimeout(200);
+  ok("hostile subject and recipient name stay text", (await txt(p,"#alSubject")).includes("Project "+HOSTILE) && (await txt(p,".alrc")).includes("Person img src=x onerror=window.__xss=1&'") && (await p.$$("#drawerRoot img")).length===0 && (await p.evaluate(()=>window.__xss))===undefined, await txt(p,".alrc"));
   await p.close();
 
-  // ---- 7. Example data never sends
+  // ---- 7. Example data never sends or records (preview and copy: dealalert_outlook.test.cjs)
   p=await pg({seed:[]});
   await openView(p,"xd1");
   c0=n0(); await p.click('#alertBox button[data-act="alert-open"]'); await p.waitForTimeout(300);
-  ok("example data: the panel says alerts need the live tracker; nothing asked or sent", (await txt(p,"#alertPanel")).includes("Alerts need the live tracker.") && n0()===c0 && !(await p.$("#alSend")));
+  ok("example data: the panel says these are example deals and nothing is recorded; the preview shows; nothing asked or sent", (await txt(p,"#alertPanel")).includes("These are example deals.") && (await txt(p,"#alertPanel")).includes("Alerts are recorded on the live tracker.") && !!(await p.$("#alFrame")) && n0()===c0 && !(await p.$("#alSend")));
   await p.close();
 
   // ---- 8. CEO login
