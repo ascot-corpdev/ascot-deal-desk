@@ -178,24 +178,34 @@ const calls=[];
   const fr=await p.$("#alFrame");
   ok("panel: the email in an iframe with a strict sandbox", (await fr.getAttribute("sandbox"))==="" && (await fr.getAttribute("referrerpolicy"))==="no-referrer");
   const srcdoc=await fr.getAttribute("srcdoc");
-  const built=await p.evaluate(()=>S.drawer.mail);
-  ok("panel: the iframe shows exactly the email the page built from the saved deal (plus a policy that blocks every load and a link target)", srcdoc.replace(FRAME_HEAD,"")===built.html && srcdoc.indexOf(FRAME_HEAD)===srcdoc.indexOf("<head>")+6 && built.html.includes(">Project Lumen 2</div>") && built.html.includes(`href="http://localhost:8123/#deal/${newId}"`), built.html.slice(0,200));
-  ok("panel: the email's HTML is never in the page itself", !(await p.evaluate(()=>document.body.innerHTML.includes("Open the Active Deals Portal</a>"))) && (await p.$$("#drawerRoot .tile, #drawerRoot td.lab")).length===0);
+  ok("panel: the site can send it, so the preview shows the function's own email and says so", srcdoc.replace(FRAME_HEAD,"")===FULL_HTML && srcdoc.indexOf(FRAME_HEAD)===srcdoc.indexOf("<head>")+6
+    && (await txt(p,"#alWhich")).startsWith("Showing the email exactly as Send from the site sends it") && (await p.getAttribute('button[data-act="alert-src"][data-v="site"]',"aria-pressed"))==="true");
+  // (outside <script>: the page's own copy of the builder holds the template as source text)
+  ok("panel: the email's HTML is never in the page itself", !(await p.evaluate(()=>{ const c=document.body.cloneNode(true); c.querySelectorAll("script").forEach(x=>x.remove()); return c.innerHTML.includes("Open the Active Deals Portal</a>"); })) && (await p.$$("#drawerRoot .tile, #drawerRoot td.lab")).length===0);
   const fh=await p.$eval("#alFrame",f=>parseInt(f.style.height||"0"));
-  const realH=await (async()=>{ const q=await b.newPage({viewport:{width:Math.round(await p.$eval("#alFrame",f=>f.clientWidth)),height:600}}); await q.route("**/*",r=>r.abort()); await q.setContent(built.html); const h=await q.evaluate(()=>document.documentElement.scrollHeight); await q.close(); return h; })();
+  const realH=await (async()=>{ const q=await b.newPage({viewport:{width:Math.round(await p.$eval("#alFrame",f=>f.clientWidth)),height:600}}); await q.route("**/*",r=>r.abort()); await q.setContent(FULL_HTML); const h=await q.evaluate(()=>document.documentElement.scrollHeight); await q.close(); return h; })();
   ok("panel: the iframe is sized to the email", Math.abs(fh-realH)<=8, [fh,realH]);
-  ok("panel: subject shown", (await txt(p,"#alSubject"))==="New Acquisition Opportunity Alert: Project Lumen 2");
+  ok("panel: subject shown (the site's version)", (await txt(p,"#alSubject"))==="New Acquisition Opportunity Alert: Project Lumen");
   await p.screenshot({path:OUTDIR+"/dealalert-panel-desk.png",fullPage:false});
   const frame=(await fr.contentFrame());
-  ok("panel: the email renders inside (no figures, so no tiles; the portal button)", frame && (await frame.$$eval("td.tile",x=>x.length))===0 && (await frame.textContent(`a[href$='#deal/${newId}']`))==="Open the Active Deals Portal");
+  ok("panel: the email renders inside (tiles and the portal button)", frame && (await frame.$$eval("td.tile",x=>x.length))===4 && (await frame.textContent("a[href$='#deal/d1']"))==="Open the Active Deals Portal");
   const before=await p.evaluate(()=>location.href);
-  if(frame) await frame.click(`a[href$='#deal/${newId}']`).catch(()=>{});
+  if(frame) await frame.click("a[href$='#deal/d1']").catch(()=>{});
   await p.waitForTimeout(200);
   ok("panel: a link in the email opens nothing (no new tab, page unchanged)", p.context().pages().length===1 && (await p.evaluate(()=>location.href))===before);
   await p.click('button[data-act="alert-view"][data-v="text"]'); await p.waitForTimeout(100);
-  ok("panel: plain-text toggle shows the text part, as text", (await p.textContent("#alText"))===built.text && built.text.startsWith("New Acquisition Opportunity Alert: Project Lumen 2\nTarget: Project Lumen 2\n") && !(await p.$("#alFrame")) && (await p.getAttribute('button[data-act="alert-view"][data-v="text"]',"aria-pressed"))==="true");
+  ok("panel: plain-text toggle shows the text part, as text", (await p.textContent("#alText"))===FULL_TEXT && !(await p.$("#alFrame")) && (await p.getAttribute('button[data-act="alert-view"][data-v="text"]',"aria-pressed"))==="true");
   await p.click('button[data-act="alert-view"][data-v="html"]'); await p.waitForTimeout(200);
   ok("panel: back to the email", !!(await p.$("#alFrame")));
+  // the other version: what you copy into your own email app, built in the page from the saved deal
+  await p.click('button[data-act="alert-src"][data-v="app"]'); await p.waitForTimeout(300);
+  const built=await p.evaluate(()=>S.drawer.mail);
+  const srcApp=(await p.getAttribute("#alFrame","srcdoc")).replace(FRAME_HEAD,"");
+  ok("panel: For your email app shows the page's version of the saved deal, and says so", srcApp===built.html && built.html.includes(">Project Lumen 2</div>") && built.html.includes(`href="http://localhost:8123/#deal/${newId}"`)
+    && (await txt(p,"#alSubject"))==="New Acquisition Opportunity Alert: Project Lumen 2" && (await txt(p,"#alWhich")).startsWith("Showing the email you copy into your own email app"), built.html.slice(0,200));
+  await p.click('button[data-act="alert-view"][data-v="text"]'); await p.waitForTimeout(100);
+  ok("panel: its plain text", (await p.textContent("#alText"))===built.text && built.text.startsWith("New Acquisition Opportunity Alert: Project Lumen 2\nTarget: Project Lumen 2\n"));
+  await p.click('button[data-act="alert-view"][data-v="html"]'); await p.click('button[data-act="alert-src"][data-v="site"]'); await p.waitForTimeout(200);
   const emptyL=await p.$$eval("#alEmpty button",x=>x.map(e=>e.dataset.k+":"+e.textContent).join("|"));
   ok("panel: empty fields listed with links back", emptyL.startsWith("target:Target (the codename is used instead)|website:Website|business:Business|gwp:GWP|") && emptyL.endsWith("|bidDeadline:Bid deadline"), emptyL);
   ok("panel: everyone ticked, with a count", (await p.$$eval('input[name="alrcpt"]',x=>x.filter(e=>e.checked).length))===8 && (await txt(p,"#alCount"))==="8 of 8 ticked" && (await txt(p,"#alSend"))==="Send to 8 people" && !(await p.isDisabled("#alSend")));
@@ -286,8 +296,8 @@ const calls=[];
   await save(p); await openEdit(p,"dA");
   await p.click('#alertBox button[data-act="alert-open"]'); await p.waitForSelector("#alEmpty"); await p.waitForTimeout(200);
   ok("after saving: the preview loads", n0()===c0+1);
-  await p.click('#alEmpty button[data-k="website"]'); await p.waitForSelector("#dealForm"); await p.waitForTimeout(150);
-  ok("an empty field's link goes to that field in the editor", await p.evaluate(()=>document.activeElement&&document.activeElement.id)==="f_website");
+  await p.click('#alEmpty button[data-k="ioiDate"]'); await p.waitForSelector("#dealForm"); await p.waitForTimeout(150);
+  ok("an empty field's link goes to that field in the editor", await p.evaluate(()=>document.activeElement&&document.activeElement.id)==="f_ioiDate");
   await p.close();
 
   // hostile text from the database stays text
@@ -295,6 +305,7 @@ const calls=[];
   await openView(p,"dH"); await p.waitForTimeout(100);
   ok("hostile deal text in the read view stays text", (await txt(p,"#drawerRoot")).includes(HOSTILE) && (await p.$$("#drawerRoot img")).length===0 && !(await p.$('#drawerRoot a[href^="javascript"]')));
   await p.click('#alertBox button[data-act="alert-open"]'); await p.waitForSelector("#alSend"); await p.waitForTimeout(300);
+  await p.click('button[data-act="alert-src"][data-v="app"]'); await p.waitForTimeout(200);
   ok("hostile subject and recipient name stay text", (await txt(p,"#alSubject")).includes("Project "+HOSTILE) && (await txt(p,".alrc")).includes("Person img src=x onerror=window.__xss=1&'") && (await p.$$("#drawerRoot img")).length===0 && (await p.evaluate(()=>window.__xss))===undefined, await txt(p,".alrc"));
   await p.close();
 

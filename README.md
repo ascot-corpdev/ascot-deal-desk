@@ -40,7 +40,7 @@ For Copilot (and other coding assistants): how the code works and the rules for 
 | `supabase/migrations/0006_keepalive.sql`, `.github/workflows/keepalive.yml` | Supabase, GitHub Actions | A daily call that keeps the free-tier project from pausing. Reads no data. See section 10. |
 | `web/auth.html` | GitHub Pages (static) | Return page for "Sign in with Microsoft" in the Ask Copilot panel. Hands the sign-in back to the tracker tab and closes. |
 | `.github/workflows/pages.yml` | GitHub Actions | Writes `web/config.js` from repository variables and publishes `web/` to Pages. |
-| `tests/`, `.github/workflows/tests.yml` | GitHub Actions | About 1,300 automated checks of the site and the functions, run on every pull request (`npm test` locally). See `tests/README.md`. |
+| `tests/`, `.github/workflows/tests.yml` | GitHub Actions | About 1,400 automated checks of the site and the functions, run on every pull request (`npm test` locally). See `tests/README.md`. |
 
 Passwords are checked by Supabase Auth on the server, and the database refuses reads and writes that a login's role does not allow, so the public URL shows nothing without a valid login.
 
@@ -344,7 +344,7 @@ The first line is the subject (the codename, or the target when there's no coden
 
 Example data can be previewed and copied, but nothing is recorded.
 
-**Optional: let the site send it.** With this set up, the panel also offers **Send from the site**: one email through Resend to the people ticked, recorded on the deal automatically. A deal's alert can't be sent this way twice within two minutes, and the site sends at most 30 alerts in 24 hours (alerts marked as sent from an email app count towards both). The site's email uses `SITE_URL` for the deal link and shows the time in UTC.
+**Optional: let the site send it.** With this set up, the panel also offers **Send from the site**: one email through Resend to the people ticked, recorded on the deal automatically. A deal's alert can't be sent this way twice within two minutes, and the site sends at most 30 alerts in 24 hours (alerts marked as sent from an email app count towards both). The site's email uses `SITE_URL` for the deal link and shows the time in UTC, so the preview then has two versions, **As the site sends it** and **For your email app**, and says which one it's showing.
 
 1. Create a Resend account and verify your sending domain (section 6, step 1), then set the secrets. It uses the digest's Resend key and `SITE_URL` (section 6) if you've set them. `ALERT_FROM` is the sender on your verified Resend domain (without it, `DIGEST_FROM` is used); `ALERT_REPLY_TO` is optional.
 

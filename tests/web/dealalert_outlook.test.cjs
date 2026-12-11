@@ -211,6 +211,11 @@ const calls=[];
   await openPanel(p,"d1"); await p.waitForSelector("#alSend");
   ok("site set up: Send from the site, then Or send it from your own email app", (await txt(p,"#alSite h3"))==="Send from the site" && (await txt(p,"#alApp h3"))==="Or send it from your own email app"
     && await p.evaluate(()=>!!(document.getElementById("alSite").compareDocumentPosition(document.getElementById("alApp")) & Node.DOCUMENT_POSITION_FOLLOWING)) && (await txt(p,"#alSend"))==="Send to 8 people" && await p.isVisible("#alCopy"));
+  ok("site set up: the preview shows the site's own email (the function's preview) and says so", (await p.getAttribute("#alFrame","srcdoc")).replace(FRAME_HEAD,"")==="<p>x</p>" && (await txt(p,"#alWhich")).startsWith("Showing the email exactly as Send from the site sends it"));
+  await clearClip(p); await p.click("#alCopy"); await p.waitForTimeout(300);
+  ok("site set up: copying switches the preview to the version copied, and says so", (await p.getAttribute("#alFrame","srcdoc")).replace(FRAME_HEAD,"")===PAGE_HTML && (await txt(p,"#alWhich")).startsWith("Showing the email you copy into your own email app") && (await p.getAttribute('button[data-act="alert-src"][data-v="app"]',"aria-pressed"))==="true" && (await txt(p,"#alCopyMsg")).startsWith("Copied."));
+  await p.click('button[data-act="alert-src"][data-v="site"]'); await p.waitForTimeout(200);
+  ok("site set up: and back to the site's version", (await p.getAttribute("#alFrame","srcdoc")).replace(FRAME_HEAD,"")==="<p>x</p>");
   await p.uncheck("#al_r0"); await p.waitForTimeout(100);
   ok("site set up: ticking updates both routes", (await txt(p,"#alSend"))==="Send to 7 people" && (await txt(p,"#alSteps")).includes("addressed to the 7 people ticked"));
   await p.$eval("#alApp",e=>e.scrollIntoView({block:"start"})); await p.waitForTimeout(100);

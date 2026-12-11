@@ -332,12 +332,13 @@ nav.tabs a.tabout{font-weight:normal;color:var(--blue);text-decoration:underline
 .alwarn ul{margin:6px 0 0;padding-left:18px}.alwarn .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .alsent{margin:0;font-size:13px}
 .allink{margin:6px 0 0}
+.alwhich{display:flex;flex-direction:column;gap:6px;margin-bottom:10px}.alwhich p{margin:0}
 .alroute{border-top:1px solid var(--grid);padding-top:12px;min-width:0}
 .alsteps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:14px;font-size:13px}
 .alsteps li{overflow-wrap:anywhere;min-width:0}
 .alsteps .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .alsteps .f{margin-top:8px}
-.alsteps textarea,.alsteps input[type=text]{width:100%;font-size:12px}
+.alsteps textarea,.alsteps input[type=text]{width:100%;font-size:12px;font-weight:normal}
 .almsg{margin:6px 0 0;font-size:13px}
 .alframe.alhand{height:420px;margin-top:8px;border:1px solid var(--grid);background:#FFFFFF}
 .note .alto{margin-top:2px;font-size:12px;color:var(--muted);overflow-wrap:anywhere;white-space:normal}
@@ -2732,6 +2733,7 @@ function alertMail(id){
 const alertRecipients = () => ALERT_MAIL.cleanRecipients({recipients:recipientsOf()});
 const alertTo = dr => (dr.rc||[]).map(x=>x.email).filter(e=>dr.ticks.has(e));
 const alertSiteReady = dr => !!(dr.site && dr.site.ready);
+const alertShowsSite = dr => alertSiteReady(dr) && dr.src!=="app";
 /* The last alert for this deal: from the deal's notes, or the function's answer when that's newer. */
 function alertSent(dr){
   const ns=alertNotesOf(dr.id), n=ns[ns.length-1];
@@ -2790,8 +2792,8 @@ const NOT_DEPLOYED="The alert function isn't deployed, so the site can't send it
 async function alertSend(again){
   const dr=S.drawer; if(!dr||dr.kind!=="alert"||dr.sending||dr.marking||dr.marked||!alertSiteReady(dr)||!alertLive()) return;
   const to=alertTo(dr); if(!to.length) return; const sent=alertSent(dr);
-  if(sent && !again){ dr.confirmAgain=true; dr.confirmMark=false; rerenderAlert(); document.getElementById("alAgain")?.focus(); return; }
-  dr.sending=true; dr.confirmAgain=false; dr.sendErr=null; rerenderAlert();
+  if(sent && !again){ dr.confirmAgain=true; dr.confirmMark=false; dr.src="site"; rerenderAlert(); document.getElementById("alAgain")?.focus(); return; }
+  dr.sending=true; dr.confirmAgain=false; dr.sendErr=null; dr.src="site"; rerenderAlert();
   const r=await alertCall({action:"send", dealId:dr.id, to, ...(sent?{again:true}:{})});
   dr.sending=false;
   if(r.err==="sent_before"){ dr.site.data.sent={...(dr.site.data.sent||{}), at:r.body.sentAt, count:r.body.count}; dr.confirmAgain=true; }
@@ -2845,7 +2847,8 @@ async function alertCopy(){
   S.lastAlertCopy={html, text};
   const ok=await copyRich(html, text); if(S.drawer!==dr) return;
   dr.copy = ok ? {msg:"Copied. Paste it into the body of the new message (step 2)."} : {refused:true};
-  refreshAlertSteps(); document.getElementById(ok?"alCopy":"alCopyText")?.focus();
+  if(alertShowsSite(dr)){ dr.src="app"; rerenderAlert(); } else refreshAlertSteps();   // the preview now shows what was copied
+  document.getElementById(ok?"alCopy":"alCopyText")?.focus();
 }
 async function alertCopyText(){
   const dr=S.drawer; if(!dr||dr.kind!=="alert"||!dr.mail||dr.mail.error) return;
@@ -2888,13 +2891,18 @@ function alertPanelHTML(dr){
   else if(!m || m.error) body=box("",`${esc((m&&m.error)||"Couldn't build the email.")}<div class="acts"><button type="button" class="btn sm" data-act="alert-retry">Try again</button></div>`);
   else {
     const rc=dr.rc||[], n=dr.ticks.size, empty=m.empty||[], site=dr.site||{}, sent=alertSent(dr), fin=!!(dr.done||dr.marked);
+    // Two versions only when the site can send it: the function's own (what Send from the site sends) and the page's
+    // (what you copy). The preview shows one and says which; the site's is shown until you use the email-app route.
+    const siteV=alertShowsSite(dr), v=siteV ? site.data : m;
+    const which=site.ready ? `<div class="alwhich"><div class="seg" role="group" aria-label="Which version">${[["site","As the site sends it"],["app","For your email app"]].map(([k,l])=>`<button type="button" class="btn sm" data-act="alert-src" data-v="${k}" aria-pressed="${(siteV?"site":"app")===k}">${l}</button>`).join("")}</div>
+      <p class="t2" id="alWhich">${siteV?"Showing the email exactly as <b>Send from the site</b> sends it (its link is the site address set for the function, and the time is in UTC).":"Showing the email you copy into your own email app (its link is this page's address, and the time is yours)."}</p></div>` : "";
     body=`${alertLive()?"":box("","<b>These are example deals.</b> You can preview and copy the email, but nothing is recorded. Alerts are recorded on the live tracker.")}
     ${sent?`<p class="alsent">This alert was sent on ${esc(dayOf(sent.at))} to ${esc(people(+sent.count||0))}${sent.by?` by ${esc(sent.by)}`:""}${sent.app?" (marked as sent from their own email app)":""}${sent.times>1?` (${sent.times} times in all)`:""}.</p>`:""}
     <div><div class="alhead"><h3 class="sec">The email</h3><div class="seg" role="group" aria-label="Show the email as">${[["html","Email"],["text","Plain text"]].map(([v,l])=>`<button type="button" class="btn sm" data-act="alert-view" data-v="${v}" aria-pressed="${(dr.view||"html")===v}">${l}</button>`).join("")}</div></div>
-      <div class="almail"><div class="alsub"><span class="t2">Subject</span><br><b id="alSubject">${esc(m.subject)}</b></div>
-      ${dr.view==="text"?`<pre class="albody" id="alText">${esc(m.text)}</pre>`
-        :`<iframe id="alFrame" class="alframe" sandbox="" referrerpolicy="no-referrer" loading="eager" title="The email as recipients will see it" srcdoc="${esc(alertSrcdoc(m.html))}"></iframe>`}</div>
-      ${m.linkMissing?`<p class="t2 allink">The Active Deals Portal link is missing, so the last sentence goes without it: this page's address isn't a web address.</p>`:""}</div>
+      ${which}<div class="almail"><div class="alsub"><span class="t2">Subject</span><br><b id="alSubject">${esc(v.subject)}</b></div>
+      ${dr.view==="text"?`<pre class="albody" id="alText">${esc(v.text)}</pre>`
+        :`<iframe id="alFrame" class="alframe" sandbox="" referrerpolicy="no-referrer" loading="eager" title="The email as recipients will see it" srcdoc="${esc(alertSrcdoc(v.html))}"></iframe>`}</div>
+      ${v.linkMissing?`<p class="t2 allink">The Active Deals Portal link is missing, so the last sentence goes without it. ${siteV?esc(site.data.linkHelp||""):"This page's address isn't a web address."}</p>`:""}</div>
     <div><h3 class="sec">Left out</h3>${empty.length?`<p class="t2" style="margin:0 0 6px">These are empty, so their ${empty.length===1?"part is":"parts are"} left out of the email. Click one to fill it in (then save, and preview again).</p>
       <div class="alempty" id="alEmpty">${empty.map(e=>`<button type="button" class="calbtn" data-act="alert-field" data-k="${esc(e.field)}">${esc(e.label)}</button>`).join("")}</div>`:`<p class="t2">Nothing: every line of the email is filled in.</p>`}</div>
     <div><h3 class="sec">Who it goes to</h3>${rc.length?`<div class="alrchead"><span id="alCount" aria-live="polite">${n} of ${rc.length} ticked</span><button type="button" class="calbtn" data-act="alert-all">Tick all</button><button type="button" class="calbtn" data-act="alert-none">Untick all</button></div>
@@ -4337,6 +4345,7 @@ document.addEventListener("click", async e=>{
     case "alert-send": await alertSend(false); break;
     case "alert-again": await alertSend(true); break;
     case "alert-again-no": if(S.drawer&&S.drawer.kind==="alert"){ S.drawer.confirmAgain=false; rerenderAlert(); document.getElementById("alSend")?.focus(); } break;
+    case "alert-src": if(S.drawer&&S.drawer.kind==="alert"){ S.drawer.src=t.dataset.v; rerenderAlert(); document.querySelector(`[data-act="alert-src"][data-v="${t.dataset.v}"]`)?.focus(); } break;
     case "alert-copy": await alertCopy(); break;
     case "alert-copy-text": await alertCopyText(); break;
     case "alert-select": if(S.drawer&&S.drawer.kind==="alert"){ const c=S.drawer.copy=S.drawer.copy||{}; c.hand=!c.hand; refreshAlertSteps(); document.getElementById("alSelect")?.focus(); } break;
