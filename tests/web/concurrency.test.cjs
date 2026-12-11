@@ -62,7 +62,8 @@ async function save(page){ await page.click('.drawer-f button[data-act="save-dea
     await p.click('button[data-act="new-deal"]'); await p.waitForSelector("#dealForm");
     await p.fill("#f_codename", "Pier"); await p.click('.drawer-f button[data-act="save-deal"]'); await p.waitForTimeout(150);
     const ids = await p.evaluate(()=>Object.values(window.__mock.store.deals).filter(r=>r.doc.codename==="Pier").length);
-    check("new deal created", ids === 1 && (await toastText(p)).includes("Deal created"));
+    check("new deal created", ids === 1 && (await p.locator("#drawerRoot .saved").innerText().catch(()=>"")).includes("Deal created"));
+    await p.click('#drawerRoot .drawer-f button[data-act="close"]'); await p.waitForTimeout(100);  // "Not now" on the new opportunity alert prompt
     // Open and save with no edits: nothing written
     const before = (await p.evaluate(()=>window.__mock.log.length));
     await openDeal(p); await save(p);

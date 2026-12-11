@@ -300,6 +300,27 @@ tr.inrow td:first-child{padding-left:24px}
 .lkdeal a{text-decoration:none}
 .lknote{margin:0;font-size:12px;color:var(--muted)}
 .btn[aria-pressed="true"]{background:var(--ink);color:#fff;border-color:var(--ink)}
+/* Opportunity alert */
+.fgrid .shim{min-height:0}
+@media (max-width:560px){.fgrid .shim{display:none}}
+.alertbox .alrow{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between}
+.alertbox .alrow p{margin:0;font-size:13px;color:var(--muted)}
+.alhead{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between;margin-bottom:10px}.alhead .sec{margin:0;flex:1 1 160px}
+.almail{border:1px solid var(--grid);background:var(--alt);padding:10px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.almail .alsub{font-size:13px;overflow-wrap:anywhere;padding:0 4px}
+.alframe{display:block;width:100%;height:600px;border:0;background:#F5F5FA}
+.albody{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--font);font-size:13px;line-height:1.5;background:var(--surface);padding:12px;border:1px solid var(--grid)}
+.alempty{display:flex;flex-wrap:wrap;gap:6px 14px}
+.alrchead{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin-bottom:6px;font-size:13px;font-weight:bold}
+.alrc{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:6px 12px;border:1px solid var(--grid);padding:8px;max-height:280px;overflow:auto}
+.alrc label{display:flex;gap:6px;align-items:flex-start;font-size:13px;overflow-wrap:anywhere;min-width:0}
+.alrc input{width:auto;margin-top:2px}
+.alwarn{background:var(--tile);border-left:4px solid var(--magenta);padding:10px 12px;font-size:13px;overflow-wrap:anywhere}
+.alwarn.alok{border-left-color:var(--teal)}
+.alwarn ul{margin:6px 0 0;padding-left:18px}.alwarn .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.alsent{margin:0;font-size:13px}
+.allink{margin:6px 0 0}
+.note .alto{margin-top:2px;font-size:12px;color:var(--muted);overflow-wrap:anywhere;white-space:normal}
 .seg{display:inline-flex}.seg .btn+.btn{margin-left:-1px}
 .bmode{margin-bottom:4px}
 .lgtbl td.lgrank{font-weight:bold;color:var(--ink);width:36px}
@@ -597,7 +618,14 @@ const LATE = ["LOI","Diligence"];
 const STAGE_CLASS = {"Screening":"st-1","NDA signed":"st-2","LOI":"st-3","Diligence":"st-4","Closed":"st-done","On hold":"st-hold","Dead":"st-dead"};
 /* Retired stages, read as their replacement (stored values change on the next stage edit, or via migration 0002) */
 const STAGE_ALIAS = {"IOI":"LOI","Signed":"Closed"};
-function normDeal(d){ if(d && STAGE_ALIAS[d.stage]) d.stage=STAGE_ALIAS[d.stage]; return d; }
+/* Fields added for the opportunity alert. Older deals don't have them: on loading (fill), they read as blank. They're
+   never written back as blanks (only fields someone changes are saved), so the change history stays clean. */
+const ALERT_FIELDS = ["website","business","cor","opportunity","process","ndaDate","ioiDate","loiDate","bidDeadline"];
+const PROCESSES = ["Bank-led auction","Bilateral","Proprietary","Other"];
+const KEY_DATES = [["ndaDate","NDA"],["ioiDate","IOI"],["loiDate","LOI"],["bidDeadline","Bid deadline"]];
+function normDeal(d, fill){ if(!d) return d; if(STAGE_ALIAS[d.stage]) d.stage=STAGE_ALIAS[d.stage];
+  if(fill) for(const k of ALERT_FIELDS) if(d[k]==null) d[k]="";
+  return d; }
 const TYPES = ["Acquisition","Minority investment","MGA / program","Reinsurance / capacity","Divestiture","Partnership","Other"];
 /* Two tracks: Acquire (buying all or part of a company) and Add (bringing in business or capacity without buying a
    company). A deal's track follows its type unless someone sets it on the deal (d.track). */
@@ -612,7 +640,7 @@ const PRIORITIES = ["High","Medium","Low"];
 const ORIGINS = ["Banker-led","Proprietary","Inbound","Auction"];
 const RELS = ["Strong","Active","Developing","Dormant"];
 const NOTE_KINDS = ["Update","Call","Email","Meeting","Diligence","Board / IC","Decision"];
-const DEAL_FIELDS = ["codename","target","type","sector","stage","priority","origin","track","ownership","hq","keyStats","vision2030","sellsideAdvisor","ev","gwp","equity","netIncome","stake","lead","nextStep","nextStepDate","ceoSummary","keyRisks","bankerIds","links"];
+const DEAL_FIELDS = ["codename","target","type","sector","stage","priority","origin","track","ownership","hq","keyStats","vision2030","sellsideAdvisor","ev","gwp","equity","netIncome","stake","lead","nextStep","nextStepDate","ceoSummary","keyRisks","bankerIds","links",...ALERT_FIELDS];
 const BANKER_FIELDS = ["name","firm","title","email","phone","coverage","relationship","lastContact","context"];
 
 /* ---------- example data (in memory only, never written) ---------- */
@@ -764,7 +792,7 @@ function route(){
     S.routed=true; render(); openRoute(r); return;
   }
   S.pushed=false;
-  if(S.drawer && S.drawer.id && ["deal","view-deal","banker"].includes(S.drawer.kind)) S.drawer=null;
+  if(S.drawer && S.drawer.id && ["deal","view-deal","banker","alert"].includes(S.drawer.kind)) S.drawer=null;
   let v = ["ceo","deals","bankers","team","comps","valuation"].includes(r.view) ? r.view : "ceo";
   if(v==="deals" && isCEO()) v="ceo"; S.view=v; S.routed=true; render(); focusBack();
 }
@@ -773,7 +801,7 @@ function openRoute(r){
   if(!S.session || !S.loaded[tbl]){ S.pendingRoute=r; return; }
   S.pendingRoute=null;
   const dr=S.drawer;
-  if(dr && dr.id===r.id && (r.kind==="banker" ? dr.kind==="banker" : (dr.kind==="deal"||dr.kind==="view-deal"))) return;
+  if(dr && dr.id===r.id && (r.kind==="banker" ? dr.kind==="banker" : (dr.kind==="deal"||dr.kind==="view-deal"||dr.kind==="alert"))) return;
   const rec=D()[tbl].find(x=>x.id===r.id);
   if(!rec){ toast(r.kind==="deal" ? "That deal isn't in the tracker. It may have been deleted." : "That banker isn't in the CRM. They may have been deleted."); history.replaceState(null,"","#"+S.view); S.pushed=false; return; }
   const mode=S.wantMode; S.wantMode=null; S.lastFocusId=S.lastFocusId||r.id;
@@ -1083,6 +1111,7 @@ function renderDeals(){
     <div class="grow"><input type="search" id="q" placeholder="Search deals and their notes" aria-label="Search deals and their notes"></div>
     ${S.downloads?`<button class="btn" data-act="export">Export CSV</button>`:""}
     ${edit?`<button class="btn" data-act="lookup-settings" title="Set the SNL lookup site's address">SNL lookup link</button>`:""}
+    ${edit?`<button class="btn" data-act="alert-recipients" title="Who opportunity alerts go to">Alert recipients</button>`:""}
     ${edit?`<button class="btn primary" data-act="new-deal">New deal</button>`:""}
   </section>
   ${dealChipsHTML()}
@@ -1136,7 +1165,8 @@ const TICKER_RE=/^[A-Z0-9][A-Z0-9:._-]{0,24}$/;
 async function loadSettings(){
   if(!S.sb) return;
   try{ const {data,error}=await S.sb.from("settings").select("id,doc");
-    if(error){ S.settingsMissing=true; } else { S.settingsMissing=false; S.settings=Object.fromEntries((data||[]).map(r=>[r.id, r.doc||{}])); } }
+    if(error){ S.settingsMissing=true; } else { S.settingsMissing=false; S.settings=Object.fromEntries((data||[]).map(r=>[r.id, r.doc||{}]));
+      if(!S.session || S.session.role!=="corpdev") delete S.settings.alerts; } }   // the alert list is Corp Dev's (and RLS, 0009)
   catch{ S.settingsMissing=true; }
   renderLookupBtn(); refreshLookupDeal();
   if(["comps","ceo","valuation"].includes(S.view) && S.session) render();
@@ -2200,6 +2230,9 @@ function renderDrawer(){
   else if(dr.kind==="lookup-settings") body=lookupSettingsHTML();
   else if(dr.kind==="val-settings") body=valSettingsHTML();
   else if(dr.kind==="copilot") body=copilotHTML(dr);
+  else if(dr.kind==="alert") body=alertPanelHTML(dr);
+  else if(dr.kind==="alert-prompt") body=alertPromptHTML(dr);
+  else if(dr.kind==="alert-recipients") body=alertRecipientsHTML(dr);
   else body=bankerFormHTML(dr);
   // The read-only deal drawer is rebuilt when data changes: keep the scroll position, anything half-typed
   // (question boxes) and the cursor, and don't replay the slide-in animation.
@@ -2212,7 +2245,9 @@ function renderDrawer(){
     const b=root.querySelector(".drawer-b"); if(b) b.scrollTop=keep.top;
     if(keep.act){ const a=document.getElementById(keep.act); if(a){ a.focus({preventScroll:true}); if(keep.sel!=null&&a.setSelectionRange) try{ a.setSelectionRange(keep.sel,keep.sel); }catch{} } } }
   renderDrAlert(); renderPresence(); renderHistory(); loadHistory(histKey(dr));
-  const f=root.querySelector("input,textarea,select"); if(f && dr.kind!=="view-deal" && !same) f.focus();
+  if(dr.kind==="alert") sizeAlertFrame();
+  const f=root.querySelector("input,textarea,select"); if(f && !["view-deal","alert","alert-prompt"].includes(dr.kind) && !same) f.focus();
+  if(!same && ["alert","alert-prompt"].includes(dr.kind)){ const h=root.querySelector(".drawer-h h2"); if(h){ h.tabIndex=-1; h.focus({preventScroll:true}); } }
 }
 
 /* ---------- CEO questions on a deal ----------
@@ -2306,6 +2341,190 @@ function icsNextStep(d){
 }
 function calBtn(act, attrs){ return S.downloads ? `<button type="button" class="calbtn" data-act="${act}" ${attrs} title="Downloads a calendar file for Outlook">Add to calendar</button>` : ""; }
 
+/* ---------- opportunity alert (supabase/functions/deal-alert) ----------
+   Corp Dev only. After a new deal is saved the drawer offers the alert; any deal's drawer has "Opportunity alert".
+   The panel asks the function for a preview (built on the server from the deal as saved), shows who it goes to
+   (settings row "alerts", all ticked to start) and sends only on the click. The page never builds or sends the email
+   itself: "send" carries the deal id and the ticked addresses, nothing else. The function records each send as a
+   note of kind "Alert" on the deal. Example data never sends. The CEO login never sees any of it. */
+const ALERT_MAX=50;
+const ALERT_EMAIL_RE=/^[A-Za-z0-9.!#$%&'*+\/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
+const alertAllowed = () => !!S.session && S.session.role==="corpdev" && !S.writeLocked;
+const alertLive = () => !demoMode() && !S.dbMissing;
+const alertNotesOf = id => S.notes.filter(n=>n.dealId===id && n.kind==="Alert").sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
+const people = n => `${n} ${n===1?"person":"people"}`;
+const dayOf = ms => fmtDate(iso(new Date(ms)));
+function alertSentLine(id){
+  const ns=alertNotesOf(id), n=ns[ns.length-1]; if(!n) return "Not sent yet";
+  const c=+n.count||(Array.isArray(n.to)?n.to.length:0);
+  return `Sent ${dayOf(n.createdAt)} to ${people(c)} by ${nameOf(n.authorId,n.authorName)}${ns.length>1?` (${ns.length} times in all)`:""}`;
+}
+function alertBoxInner(id){ return `<div class="alrow"><p id="alertSent">${esc(alertSentLine(id))}</p><button type="button" class="btn sm" data-act="alert-open" data-id="${esc(id)}">Preview alert</button></div>`; }
+function alertBoxHTML(id){
+  if(!alertAllowed() || !id) return "";
+  return `<div class="alertbox"><h3 class="sec">Opportunity alert</h3><div id="alertBox" data-id="${esc(id)}">${alertBoxInner(id)}</div></div>`;
+}
+function refreshAlertBox(){ const el=document.getElementById("alertBox"); if(el) el.innerHTML=alertBoxInner(el.dataset.id); }
+/* Opens the panel. From the editor, unsaved edits are kept (Back returns to them) but not previewed. */
+function openAlert(id){
+  if(!alertAllowed() || !id) return;
+  const dr=S.drawer; let prev=null, dirty=false;
+  if(dr && dr.kind==="deal" && dr.id===id){
+    const now=dealFormValues(); dirty=!!dr.conflicts || Object.keys(now).some(k=>!same(now[k],dr.base[k]));
+    captureForm(); prev=dr; }
+  else if(dr && dr.kind==="view-deal" && dr.id===id) prev={kind:"view-deal", id};
+  S.drawer={kind:"alert", id, prev, dirty, st:{}, ticks:new Set()};
+  renderDrawer();
+  if(!dirty && alertLive()) loadAlert();
+}
+function rerenderAlert(){ const dr=S.drawer; if(!dr||dr.kind!=="alert") return; dr.rendered=false; renderDrawer(); }
+/* Back to the deal (or to one field in the editor, from the list of empty fields). */
+function alertBack(field){
+  const dr=S.drawer; if(!dr||dr.kind!=="alert") return; const p=dr.prev;
+  if(p && p.kind==="deal"){ S.drawer=p; p.rendered=false; renderDrawer(); restoreForm(); refreshNotes(); }
+  else if(p && p.kind==="view-deal" && !field){ S.drawer={kind:"view-deal", id:dr.id}; renderDrawer(); }
+  else if(canEditNow() && alertLive() && S.deals.some(x=>x.id===dr.id)) openEditor("deal", dr.id);
+  else { closeDrawer(); return; }
+  if(field){ const el=document.getElementById("f_"+field); if(el){ el.scrollIntoView({block:"center"}); el.focus(); } }
+}
+async function alertCall(payload){
+  try{
+    const {data:{session}}=await S.sb.auth.getSession(); if(!session) return {err:"signed_out", msg:"Your session ended. Sign in again."};
+    const res=await fetch(CFG.supabaseUrl.replace(/\/$/,"")+"/functions/v1/deal-alert", {method:"POST",
+      headers:{"Content-Type":"application/json","Authorization":"Bearer "+session.access_token,"apikey":CFG.supabaseAnonKey}, body:JSON.stringify(payload)});
+    let body=null; try{ body=await res.json(); }catch{}
+    if(res.status===404 && !(body&&body.error)) return {err:"not_deployed"};
+    if(!res.ok) return {err:(body&&body.error)||("http_"+res.status), msg:(body&&body.message)||`The alert function answered ${res.status}. Nothing was sent.`, body:body||{}};
+    return {data:body};
+  }catch{ return {err:"network", msg:"Couldn't reach the alert function. Check your connection and try again. Nothing was sent."}; }
+}
+async function loadAlert(){
+  const dr=S.drawer; if(!dr||dr.kind!=="alert") return;
+  dr.st={loading:true}; dr.done=null; dr.sendErr=null; dr.confirmAgain=false; rerenderAlert();
+  const r=await alertCall({action:"preview", dealId:dr.id});
+  if(S.drawer!==dr) return;
+  if(r.err) dr.st={err:r.err, msg:r.msg};
+  else { dr.st={data:r.data}; dr.ticks=new Set((r.data.recipients||[]).map(x=>x.email)); }
+  rerenderAlert();
+}
+const NOT_DEPLOYED="The alert function isn't deployed yet, so nothing can be sent. The owner deploys it with: supabase functions deploy deal-alert --no-verify-jwt (README section 12).";
+async function alertSend(again){
+  const dr=S.drawer; if(!dr||dr.kind!=="alert"||dr.sending) return; const d=dr.st&&dr.st.data;
+  if(!d || !d.setup.ready || !alertLive()) return;
+  const to=(d.recipients||[]).map(x=>x.email).filter(e=>dr.ticks.has(e)); if(!to.length) return;
+  if(d.sent && !again){ dr.confirmAgain=true; rerenderAlert(); document.getElementById("alAgain")?.focus(); return; }
+  dr.sending=true; dr.confirmAgain=false; dr.sendErr=null; rerenderAlert();
+  const r=await alertCall({action:"send", dealId:dr.id, to, ...(d.sent?{again:true}:{})});
+  dr.sending=false;
+  if(r.err==="sent_before"){ d.sent={...(d.sent||{}), at:r.body.sentAt, count:r.body.count}; dr.confirmAgain=true; }
+  else if(r.err) dr.sendErr = r.err==="not_deployed" ? NOT_DEPLOYED : r.msg;
+  else { dr.done=r.data; await refetch("notes"); }
+  if(S.drawer===dr){ rerenderAlert(); document.getElementById(dr.done?"alDone":dr.sendErr?"alErr":"alAgain")?.focus(); }
+}
+function alertSendLabel(dr){ const n=dr.ticks.size; return dr.sending ? "Sending…" : `Send to ${people(n)}`; }
+function alertPanelHTML(dr){
+  const deal=D().deals.find(x=>x.id===dr.id)||{}; const st=dr.st||{}, d=st.data;
+  const box=(cls,html,id)=>`<div class="alwarn${cls?" "+cls:""}"${id?` id="${id}" tabindex="-1"`:""} role="status">${html}</div>`;
+  let body="";
+  if(!alertLive()) body=box("","<b>Alerts need the live tracker.</b> These are example deals, so nothing can be previewed or sent. Add your first real deal, then send its alert from the deal.");
+  else if(dr.dirty) body=box("",`<b>This deal has unsaved changes.</b> Save them first, so the alert shows what's saved; it's built from the deal as saved, never from the form.<div class="acts"><button type="button" class="btn sm primary" data-act="alert-back">Back to the editor</button></div>`);
+  else if(st.loading) body=`<p class="t2">Loading the preview…</p>`;
+  else if(st.err==="not_deployed") body=box("",`<b>Not set up yet.</b> ${esc(NOT_DEPLOYED)}`);
+  else if(st.err) body=box("",`${esc(st.msg||"Couldn't load the preview.")}<div class="acts"><button type="button" class="btn sm" data-act="alert-retry">Try again</button></div>`);
+  else if(d){
+    const rc=d.recipients||[], n=dr.ticks.size, empty=d.empty||[];
+    body=`${d.setup.ready?"":box("",`<b>Not set up yet, so nothing can be sent:</b><ul>${d.setup.missing.map(m=>`<li>${esc(m.message)}</li>`).join("")}</ul>`)}
+    ${d.sent?`<p class="alsent">This alert was sent on ${esc(dayOf(d.sent.at))} to ${esc(people(+d.sent.count||0))}${d.sent.by?` by ${esc(d.sent.by)}`:""}${d.sent.times>1?` (${d.sent.times} times in all)`:""}.</p>`:""}
+    <div><div class="alhead"><h3 class="sec">The email</h3><div class="seg" role="group" aria-label="Show the email as">${[["html","Email"],["text","Plain text"]].map(([v,l])=>`<button type="button" class="btn sm" data-act="alert-view" data-v="${v}" aria-pressed="${(dr.view||"html")===v}">${l}</button>`).join("")}</div></div>
+      <div class="almail"><div class="alsub"><span class="t2">Subject</span><br><b id="alSubject">${esc(d.subject)}</b></div>
+      ${dr.view==="text"?`<pre class="albody" id="alText">${esc(d.text)}</pre>`
+        :`<iframe id="alFrame" class="alframe" sandbox="" referrerpolicy="no-referrer" loading="eager" title="The email as recipients will see it" srcdoc="${esc(alertSrcdoc(d.html))}"></iframe>`}</div>
+      ${d.linkMissing?`<p class="t2 allink">The Active Deals Portal link is missing, so the last sentence goes without it. ${esc(d.linkHelp||"")}</p>`:""}</div>
+    <div><h3 class="sec">Left out</h3>${empty.length?`<p class="t2" style="margin:0 0 6px">These are empty, so their ${empty.length===1?"part is":"parts are"} left out of the email. Click one to fill it in (then save, and preview again).</p>
+      <div class="alempty" id="alEmpty">${empty.map(e=>`<button type="button" class="calbtn" data-act="alert-field" data-k="${esc(e.field)}">${esc(e.label)}</button>`).join("")}</div>`:`<p class="t2">Nothing: every line of the email is filled in.</p>`}</div>
+    <div><h3 class="sec">Who it goes to</h3>${rc.length?`<div class="alrchead"><span id="alCount" aria-live="polite">${n} of ${rc.length} ticked</span><button type="button" class="calbtn" data-act="alert-all">Tick all</button><button type="button" class="calbtn" data-act="alert-none">Untick all</button></div>
+      <div class="alrc" role="group" aria-label="Recipients">${rc.map((p,i)=>`<label><input type="checkbox" name="alrcpt" id="al_r${i}" value="${esc(p.email)}"${dr.ticks.has(p.email)?" checked":""}${dr.done?" disabled":""}><span>${p.name?`${esc(p.name)} <span class="t2">&lt;${esc(p.email)}&gt;</span>`:esc(p.email)}</span></label>`).join("")}</div>`
+      :`<p class="t2">No recipients yet. Add them under Deals &gt; Alert recipients.</p>`}</div>
+    ${dr.confirmAgain&&d.sent?box("",`<b>This alert was sent on ${esc(dayOf(d.sent.at))}. Send it again?</b><div class="acts"><button type="button" class="btn sm primary" id="alAgain" data-act="alert-again">Send again to ${esc(people(n))}</button><button type="button" class="btn sm" data-act="alert-again-no">Cancel</button></div>`):""}
+    ${dr.sendErr?box("",`<b>Not sent.</b> ${esc(dr.sendErr)}`,"alErr"):""}
+    ${dr.done?box("alok",`<b>Sent to ${esc(people(dr.done.count))}.</b> ${dr.done.noted===false?esc(dr.done.message||""):"It's recorded in the deal's notes."}`,"alDone"):""}`;
+  }
+  const canSend = !!d && d.setup.ready && alertLive() && !dr.dirty && !dr.done && dr.ticks.size>0 && !dr.sending && !dr.confirmAgain;
+  return `<div class="drawer-h"><div style="flex:1;min-width:0"><div class="kicker">Opportunity alert</div><h2 id="drTitle">${esc(deal.codename||deal.target||"Deal")}</h2></div><button class="btn ghost" data-act="close" aria-label="Close">Close</button></div>
+  <div class="drawer-b" id="alertPanel">${body}</div>
+  <div class="drawer-f"><button type="button" class="btn" data-act="alert-back">Back to the deal</button><span class="sp"></span><button class="btn" data-act="close">${dr.done?"Done":"Cancel"}</button>${d&&!dr.done&&alertLive()&&!dr.dirty?`<button type="button" class="btn primary" id="alSend" data-act="alert-send"${canSend?"":" disabled"}>${esc(alertSendLabel(dr))}</button>`:""}</div>`;
+}
+/* The email's HTML is only ever shown inside a sandboxed iframe (no scripts, no same origin, no forms, no pop-ups),
+   with a content policy that blocks every load and links that open nothing. It's never put into the page itself. */
+const ALERT_FRAME_HEAD=`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><base target="_blank">`;
+function alertSrcdoc(html){ const h=String(html||""); const i=h.search(/<head[^>]*>/i);
+  return i<0 ? ALERT_FRAME_HEAD+h : h.replace(/<head[^>]*>/i, m=>m+ALERT_FRAME_HEAD); }
+/* Sized to its content: the visible frame can't be read from here (no same origin), so a hidden copy with scripts
+   still off but the same origin is laid out at the same width, measured and removed. */
+function sizeAlertFrame(){
+  const f=document.getElementById("alFrame"); if(!f) return;
+  const m=document.createElement("iframe");
+  m.setAttribute("sandbox","allow-same-origin"); m.setAttribute("aria-hidden","true"); m.tabIndex=-1;
+  m.style.cssText=`position:fixed;left:-10000px;top:0;height:200px;border:0;visibility:hidden;width:${f.clientWidth||600}px`;
+  m.addEventListener("load",()=>{ try{ const doc=m.contentDocument; const hgt=Math.max(doc.documentElement.scrollHeight, doc.body?doc.body.scrollHeight:0);
+    if(f.isConnected && hgt) f.style.height=Math.min(hgt+4, 4000)+"px"; }catch{} m.remove(); });
+  m.srcdoc=f.getAttribute("srcdoc")||""; document.body.appendChild(m);
+}
+window.addEventListener("resize", ()=>{ clearTimeout(sizeAlertFrame.t); sizeAlertFrame.t=setTimeout(sizeAlertFrame,150); });
+function alertTick(el){
+  const dr=S.drawer; if(!dr||dr.kind!=="alert"||dr.done||dr.sending) return;
+  if(el.checked) dr.ticks.add(el.value); else dr.ticks.delete(el.value);
+  if(dr.confirmAgain){ dr.confirmAgain=false; rerenderAlert(); return; }
+  const d=dr.st&&dr.st.data, c=document.getElementById("alCount"), b=document.getElementById("alSend");
+  if(c && d) c.textContent=`${dr.ticks.size} of ${d.recipients.length} ticked`;
+  if(b){ b.textContent=alertSendLabel(dr); b.disabled=!(d && d.setup.ready && dr.ticks.size>0); }
+}
+function alertPromptHTML(dr){
+  const deal=S.deals.find(x=>x.id===dr.id)||{};
+  return `<div class="drawer-h"><div style="flex:1;min-width:0"><div class="kicker">New deal</div><h2 id="drTitle">${esc(deal.codename||"Deal created")}</h2></div><button class="btn ghost" data-act="close" aria-label="Close">Close</button></div>
+  <div class="drawer-b"><div class="saved"><b>Deal created.</b><span>It's in the tracker and the CEO view.</span></div>
+    <div id="alertPrompt"><h3 class="sec">Send a new opportunity alert?</h3><p style="margin:0">You'll see the email and choose who gets it before anything is sent.</p></div></div>
+  <div class="drawer-f"><span class="sp"></span><button type="button" class="btn" data-act="close">Not now</button><button type="button" class="btn primary" data-act="alert-open" data-id="${esc(dr.id)}">Preview alert</button></div>`;
+}
+/* The recipient list: settings row "alerts", {recipients:[{name, email}]}. One person a line, "Name <email>" or the email. */
+function parseRecipients(text){
+  const list=[], bad=[], seen=new Set(); let dupes=0;
+  String(text||"").split(/\r?\n/).forEach((raw,i)=>{
+    const line=raw.trim(); if(!line) return;
+    let name="", email=line; const m=line.match(/^(.*?)\s*<([^<>]*)>$/);
+    if(m){ name=m[1].replace(/^["']+|["']+$/g,"").trim(); email=m[2].trim(); }
+    email=email.toLowerCase();
+    if(email.length>254 || !ALERT_EMAIL_RE.test(email)){ bad.push({line:i+1, text:line}); return; }
+    if(seen.has(email)){ dupes++; return; } seen.add(email);
+    list.push({name:name.replace(/[\u0000-\u001f\u007f<>"]/g,"").replace(/\s+/g," ").trim().slice(0,80), email});
+  });
+  return {list, bad, dupes};
+}
+const recipientsOf = () => { const r=((S.settings||{}).alerts||{}).recipients; return Array.isArray(r)?r:[]; };
+function alertRecipientsHTML(dr){
+  const cur=dr.text!=null ? dr.text : recipientsOf().map(r=>r.name?`${r.name} <${r.email}>`:r.email).join("\n");
+  return `<div class="drawer-h"><div style="flex:1;min-width:0"><div class="kicker">Deals</div><h2 id="drTitle">Alert recipients</h2></div><button class="btn ghost" data-act="close" aria-label="Close">Close</button></div>
+  <form class="drawer-b" id="alrForm" novalidate>
+    <label class="f full">The default list for opportunity alerts <em>(one person a line: Name &lt;email&gt;, or just the email; up to ${ALERT_MAX})</em><textarea id="alr_list" rows="12" spellcheck="false" autocapitalize="none" placeholder="Ann Example <ann@example.com>&#10;bo@example.com">${esc(cur)}</textarea></label>
+    <p class="t2" style="margin:0">Each alert starts with everyone here ticked, and you can untick people before sending. Alerts can only go to people on this list. Only Corp Dev logins see it.</p>
+    <div id="alrErr" role="alert">${dr.errs?`<div class="alwarn"><b>Not saved.</b><ul>${dr.errs.map(e=>`<li>${esc(e)}</li>`).join("")}</ul></div>`:""}</div>
+    ${S.settingsMissing?`<p class="over" style="margin:0">Saving needs the settings table: run supabase/migrations/0004_settings.sql in Supabase first.</p>`:""}
+  </form>
+  <div class="drawer-f"><span class="sp"></span><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="alr-save">Save</button></div>`;
+}
+async function saveAlertRecipients(){
+  if(!canEditNow()) return; const dr=S.drawer; if(!dr||dr.kind!=="alert-recipients") return;
+  const text=document.getElementById("alr_list")?.value||""; const {list,bad,dupes}=parseRecipients(text);
+  const errs=bad.slice(0,8).map(b=>`Line ${b.line} isn't an email address: ${b.text.slice(0,120)}`);
+  if(bad.length>8) errs.push(`And ${bad.length-8} more lines like that.`);
+  if(list.length>ALERT_MAX) errs.push(`That's ${list.length} people. An alert can go to ${ALERT_MAX} at most.`);
+  if(errs.length){ dr.text=text; dr.errs=errs; dr.rendered=false; renderDrawer(); return; }
+  const doc={recipients:list, updatedAt:Date.now(), updatedBy:S.meId||"", updatedByName:S.session?.name||""};
+  const {error}=await S.sb.from("settings").upsert({id:"alerts", doc});
+  if(error){ toast(/settings|PGRST205|42P01/i.test(String(error.code||"")+String(error.message||"")) ? "Run supabase/migrations/0004_settings.sql in Supabase first, then save again." : "Couldn't save: "+(error.message||"try again")); return; }
+  toast(`Saved: ${people(list.length)}${dupes?` (${dupes} repeated ${dupes===1?"address":"addresses"} left out)`:""}`); closeDrawer(); await loadSettings();
+}
+
 /* Store a track only when it differs from what the type implies, or was set on the deal already: then deals keep
    following their type, and the change history shows only real choices. */
 function trackField(){ const el=document.getElementById("f_track"); if(!el) return undefined;
@@ -2315,7 +2534,7 @@ function multiplesLine(d){ return `P/BV ${multS(dealPB(d),2)} · P/E ${multS(dea
 function viewDealHTML(id){
   const {deals,bankers,notes}=D(); const d=deals.find(x=>x.id===id); if(!d) return `<div class="drawer-h"><h2 id="drTitle">Deal not found</h2><button class="btn ghost" data-act="close">Close</button></div>`;
   const bk=(d.bankerIds||[]).map(i=>bankers.find(b=>b.id===i)).filter(Boolean);
-  const ns=notes.filter(n=>n.dealId===id && !isQA(n)).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).slice(0,8);
+  const ns=notes.filter(n=>n.dealId===id && !isQA(n) && !(n.kind==="Alert" && !alertAllowed())).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).slice(0,8);
   return `<div class="drawer-h"><div style="flex:1;min-width:0"><div class="kicker">${esc([d.type||"Deal",d.sector].filter(Boolean).join(" · "))}</div><h2 id="drTitle">${esc(d.codename)}${d.target?`: ${esc(d.target)}`:""}</h2>${lookupDealBox(d)}</div>${linkBtn("deal",d.id)}<button class="btn ghost" data-act="close" aria-label="Close">Close</button></div>
   <div class="drawer-b">
     <div class="stagerow">${trackPill(d)}${stagePill(d.stage)}${ageHTML(d).replace('class="t2 age"','class="t2"')}</div>
@@ -2323,16 +2542,21 @@ function viewDealHTML(id){
       [multS(dealPB(d),2),"P/BV <em>(calculated)</em>"],[multS(dealPE(d),1),"P/E <em>(calculated)</em>"]].map(([v,l])=>`<div class="tile"><b style="font-size:22px">${esc(v)}</b><span>${l}</span></div>`).join("")}</div>
     <div><h3 class="sec">Summary</h3><p class="prose">${esc(d.ceoSummary||"No summary yet.")}</p></div>
     ${d.keyRisks?`<div><h3 class="sec">Key risks</h3><p class="prose">${esc(d.keyRisks)}</p></div>`:""}
+    ${d.business?`<div><h3 class="sec">Business</h3><p class="prose">${esc(d.business)}</p></div>`:""}
+    ${d.opportunity?`<div><h3 class="sec">Opportunity</h3><p class="prose">${esc(d.opportunity)}</p></div>`:""}
     ${questionsSectionHTML(d.id, "Questions")}
     <div><h3 class="sec">Profile</h3>${links(profileLinks(d.links),"No profile yet")}</div>
     <div><h3 class="sec">Other docs</h3>${links(otherLinks(d.links),"None")}</div>
-    <dl class="kv"><dt>Next step</dt><dd>${esc(d.nextStep||"n/d")}${d.nextStepDate?` (${fmtDate(d.nextStepDate)}) ${calBtn("ics-next",`data-id="${esc(d.id)}"`)}`:""}</dd><dt>Deal lead</dt><dd>${esc(d.lead||"n/d")}</dd><dt>Origin</dt><dd>${esc(d.origin||"n/d")}</dd><dt>Bankers</dt><dd>${bk.map(b=>`${esc(b.name)} (${esc(b.firm)})`).join(", ")||"None"}</dd><dt>Stake</dt><dd>${d.stake!==""&&d.stake!=null?esc(d.stake)+"%":"n/d"}</dd><dt>Priority</dt><dd>${esc(d.priority||"n/d")}</dd>${["Closed","Dead"].includes(d.stage)?`<dt>Outcome</dt><dd>${esc(d.stage)}${d.outcomeDate?` on ${fmtDate(d.outcomeDate)}`:""}${d.stage==="Dead"&&d.deadReason?`: ${esc(d.deadReason)}`:""}${d.outcomeNote?`. ${esc(d.outcomeNote)}`:""}</dd>`:""}</dl>
+    <dl class="kv"><dt>Next step</dt><dd>${esc(d.nextStep||"n/d")}${d.nextStepDate?` (${fmtDate(d.nextStepDate)}) ${calBtn("ics-next",`data-id="${esc(d.id)}"`)}`:""}</dd><dt>Deal lead</dt><dd>${esc(d.lead||"n/d")}</dd><dt>Origin</dt><dd>${esc(d.origin||"n/d")}</dd>${websiteKV(d)}<dt>Process</dt><dd>${esc(PROCESSES.includes(d.process)?d.process:"n/d")}</dd>${keyDatesKV(d)}<dt>Combined ratio</dt><dd>${d.cor!==""&&d.cor!=null&&!isNaN(+d.cor)?esc((+d.cor).toFixed(1)+"%"):"n/d"}</dd><dt>Bankers</dt><dd>${bk.map(b=>`${esc(b.name)} (${esc(b.firm)})`).join(", ")||"None"}</dd><dt>Stake</dt><dd>${d.stake!==""&&d.stake!=null?esc(d.stake)+"%":"n/d"}</dd><dt>Priority</dt><dd>${esc(d.priority||"n/d")}</dd>${["Closed","Dead"].includes(d.stage)?`<dt>Outcome</dt><dd>${esc(d.stage)}${d.outcomeDate?` on ${fmtDate(d.outcomeDate)}`:""}${d.stage==="Dead"&&d.deadReason?`: ${esc(d.deadReason)}`:""}${d.outcomeNote?`. ${esc(d.outcomeNote)}`:""}</dd>`:""}</dl>
+    ${alertBoxHTML(d.id)}
     <div><h3 class="sec">Recent context</h3>${ns.length?`<div class="notes">${ns.map(noteHTML).join("")}</div>`:`<p class="t2">No notes yet.</p>`}</div>
     <div><h3 class="sec">History</h3><ul class="mlist hist" id="histList"></ul></div>
   </div>
   <div class="drawer-f">${canEditNow()&&!demoMode()&&!S.dbMissing?`<button class="btn primary" data-act="edit-deal" data-id="${esc(d.id)}">Edit in production view</button>`:""}<span class="sp"></span><button class="btn" data-act="close">Close</button></div>`;
 }
 
+function websiteKV(d){ const u=safeUrl(d.website||""); return `<dt>Website</dt><dd>${u?`<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(u)}</a>`:"n/d"}</dd>`; }
+function keyDatesKV(d){ const ds=KEY_DATES.filter(([k])=>/^\d{4}-\d{2}-\d{2}$/.test(String(d[k]||""))).map(([k,l])=>`${l} ${fmtDate(d[k])}`); return ds.length?`<dt>Key dates</dt><dd>${esc(ds.join(" · "))}</dd>`:""; }
 function passwordFormHTML(){
   return `<div class="drawer-h"><div style="flex:1;min-width:0"><div class="kicker">Your login</div><h2 id="drTitle">Change password</h2></div><button class="btn ghost" data-act="close" aria-label="Close">Close</button></div>
   <form class="drawer-b" id="pwForm" novalidate>
@@ -2351,7 +2575,9 @@ async function savePassword(){
   toast("Password changed"); closeDrawer();
 }
 function noteHTML(n, editable){
-  return `<div class="note"><div class="h"><span class="k">${esc(n.kind||"Update")}</span><span class="m">${n.createdAt?esc(fmtWhen(n.createdAt)):""}${n.authorId||n.authorName?" · "+esc(nameOf(n.authorId,n.authorName)):""}</span><span class="sp"></span>${editable?`<button class="btn sm ghost" data-act="del-note" data-id="${esc(n.id)}">${S.drawer&&S.drawer.confirmNote===n.id?"Confirm delete":"Delete"}</button>`:""}</div><p>${esc(n.text)}</p></div>`;
+  if(n.kind==="Alert") editable=false;   // the record of a sent alert stays
+  const to = n.kind==="Alert" && Array.isArray(n.to) && n.to.length && alertAllowed() ? `<p class="t2 alto">To: ${esc(n.to.join(", "))}</p>` : "";
+  return `<div class="note"><div class="h"><span class="k">${esc(n.kind||"Update")}</span><span class="m">${n.createdAt?esc(fmtWhen(n.createdAt)):""}${n.authorId||n.authorName?" · "+esc(nameOf(n.authorId,n.authorName)):""}</span><span class="sp"></span>${editable?`<button class="btn sm ghost" data-act="del-note" data-id="${esc(n.id)}">${S.drawer&&S.drawer.confirmNote===n.id?"Confirm delete":"Delete"}</button>`:""}</div><p>${esc(n.text)}</p>${to}</div>`;
 }
 
 function sel(id,opts,val){ return `<select id="${id}">${opts.map(o=>`<option${o===val?" selected":""}>${esc(o)}</option>`).join("")}</select>`; }
@@ -2370,6 +2596,7 @@ function dealFormHTML(dr){
       <label class="f">Sector / line<input type="text" id="f_sector" value="${esc(d.sector||"")}" placeholder="E&amp;S casualty"></label>
       <label class="f">Ownership<input type="text" id="f_ownership" value="${esc(d.ownership||"")}" placeholder="PE-backed, family owned, public"></label>
       <label class="f">HQ<input type="text" id="f_hq" value="${esc(d.hq||"")}" placeholder="City, state or country"></label>
+      <label class="f">Website <em>(the target's)</em><input type="url" id="f_website" value="${esc(d.website||"")}" placeholder="https://company.com" maxlength="300" autocapitalize="none" spellcheck="false"></label>
       <label class="f full">Key stats <em>(for the pipeline slide, e.g. 2025 GWP, revenue, EBITDA)</em><input type="text" id="f_keyStats" value="${esc(d.keyStats||"")}" placeholder="$120M GWP; $18M EBITDA"></label>
       <label class="f">Vision 2030 type<select id="f_vision2030"><option value=""${d.vision2030?"":" selected"}>Not set</option>${VISION_TYPES.map(v=>`<option${d.vision2030===v?" selected":""}>${v}</option>`).join("")}</select></label>
       <label class="f">Sell-side advisor<input type="text" id="f_sellsideAdvisor" value="${esc(d.sellsideAdvisor||"")}" placeholder="Firm running the process"></label>
@@ -2384,6 +2611,7 @@ function dealFormHTML(dr){
       <label class="f">Target GWP <em>($M)</em><input type="number" step="0.1" id="f_gwp" value="${esc(d.gwp??"")}"></label>
       <label class="f">Equity <em>($M, book value)</em><input type="number" step="0.1" id="f_equity" value="${esc(d.equity??"")}"></label>
       <label class="f">Net income <em>($M, last 12 months)</em><input type="number" step="0.1" id="f_netIncome" value="${esc(d.netIncome??"")}"></label>
+      <label class="f">Combined ratio <em>(COR, %)</em><input type="number" step="0.1" id="f_cor" value="${esc(d.cor??"")}"></label>
       <label class="f">Stake <em>(%)</em><input type="number" step="1" min="0" max="100" id="f_stake" value="${esc(d.stake??"")}"></label>
       <p class="f full t2" id="f_multiples" aria-live="polite">${multiplesLine(d)}</p>
     </div></div>
@@ -2400,7 +2628,15 @@ function dealFormHTML(dr){
     <div><h3 class="sec">Summary for the CEO</h3><div class="fgrid">
       <label class="f full">CEO summary <em>(shown in the CEO view; two or three sentences)</em><textarea id="f_ceoSummary" rows="3">${esc(d.ceoSummary||"")}</textarea></label>
       <label class="f full">Key risks and open diligence items<textarea id="f_keyRisks" rows="3">${esc(d.keyRisks||"")}</textarea></label>
+      <label class="f full">Business <em>(for the opportunity alert: the company, its products and key markets, in one or two sentences)</em><textarea id="f_business" rows="2" maxlength="${ALERT_TEXT_MAX}">${esc(d.business||"")}</textarea></label>
+      <label class="f full">Opportunity <em>(strategic rationale or timing, briefly)</em><textarea id="f_opportunity" rows="2" maxlength="${ALERT_TEXT_MAX}">${esc(d.opportunity||"")}</textarea></label>
     </div></div>
+    <div><h3 class="sec">Process and key dates</h3><div class="fgrid">
+      <label class="f">Process<select id="f_process"><option value=""${PROCESSES.includes(d.process)?"":" selected"}>Not set</option>${PROCESSES.map(v=>`<option${d.process===v?" selected":""}>${v}</option>`).join("")}</select></label>
+      <span class="shim" aria-hidden="true"></span>
+      ${KEY_DATES.map(([k,l])=>`<label class="f">${l==="Bid deadline"?l:l+" date"}<input type="date" id="f_${k}" value="${esc(d[k]||"")}"></label>`).join("")}
+    </div></div>
+    ${isNew?"":alertBoxHTML(d.id||dr.id)}
     <div><h3 class="sec">Profile and other docs (SharePoint)</h3>
       <div id="linkRows">${linkRowsHTML(dr.links)}</div>
       <button type="button" class="btn sm" data-act="add-link">Add link</button>
@@ -2459,7 +2695,7 @@ function bankerFormHTML(dr){
 }
 
 function refreshNotes(){
-  refreshQuestions();
+  refreshQuestions(); refreshAlertBox();
   const dr=S.drawer; const el=document.getElementById("noteList"); if(!dr||!el) return;
   const key = dr.kind==="deal" ? "dealId" : "bankerId";
   const ns = S.notes.filter(n=>n[key]===dr.id && !isQA(n)).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
@@ -2484,11 +2720,22 @@ async function guard(fn, okMsg){
 const val = id => (document.getElementById(id)?.value ?? "").trim();
 const numOrBlank = s => s==="" ? "" : (isNaN(+s) ? "" : +s);
 
+/* The target's website: https:// added when it's typed without one; anything but a web address is refused. */
+const ALERT_TEXT_MAX=600;
+function cleanWebsite(raw){
+  let v=String(raw??"").trim(); if(!v) return {url:""};
+  if(!/^[a-z][a-z0-9+.-]*:/i.test(v) && /^[^\s\/:@]+\.[^\s\/:@]{2,}([\/?#].*)?$/.test(v)) v="https://"+v;
+  const u=safeUrl(v);
+  if(!u || /\s/.test(v) || v.length>300 || new URL(u).username || new URL(u).password) return {error:"The website must be a web address, like https://company.com."};
+  return {url:u};
+}
 function dealFormValues(){
   readLinks();
   return {codename:val("f_codename"), target:val("f_target"), type:val("f_type"), track:trackField(), sector:val("f_sector"), ownership:val("f_ownership"), hq:val("f_hq"), keyStats:val("f_keyStats"), vision2030:val("f_vision2030"), sellsideAdvisor:val("f_sellsideAdvisor"), stage:val("f_stage"), priority:val("f_priority"),
     ev:numOrBlank(val("f_ev")), gwp:numOrBlank(val("f_gwp")), equity:numOrBlank(val("f_equity")), netIncome:numOrBlank(val("f_netIncome")), stake:numOrBlank(val("f_stake")), origin:val("f_origin"), lead:val("f_lead"),
     nextStep:val("f_nextStep"), nextStepDate:val("f_nextStepDate"), ceoSummary:val("f_ceoSummary"), keyRisks:val("f_keyRisks"),
+    website:(w=>w.error?val("f_website"):w.url)(cleanWebsite(val("f_website"))), business:val("f_business").slice(0,ALERT_TEXT_MAX), cor:numOrBlank(val("f_cor")), opportunity:val("f_opportunity").slice(0,ALERT_TEXT_MAX),
+    process:PROCESSES.includes(val("f_process"))?val("f_process"):"", ndaDate:val("f_ndaDate"), ioiDate:val("f_ioiDate"), loiDate:val("f_loiDate"), bidDeadline:val("f_bidDeadline"),
     outcomeDate:val("f_outcomeDate"), deadReason:val("f_deadReason"), outcomeNote:val("f_outcomeNote"),
     bankerIds:[...document.querySelectorAll('#drawerRoot input[name=bk]:checked')].map(e=>e.value),
     teamIds:[...document.querySelectorAll('#drawerRoot input[name=tm]:checked')].map(e=>e.value),
@@ -2498,6 +2745,7 @@ function dealPayloadFromForm(){
   const p=dealFormValues();
   const bad = p.links.find(l=>!safeUrl(l.url)); if(bad) return {error:`"${bad.url}" is not a web address. Paste the full https:// link.`};
   if(!p.codename) return {error:"Give the deal a codename."};
+  const w=cleanWebsite(p.website); if(w.error) return w;
   return p;
 }
 function bankerFormValues(){
@@ -2535,9 +2783,13 @@ async function casWrite(table,id,build){
 function whoChanged(row){ const d=row.doc||{}; return (row.updated_by && d.updatedBy && d.updatedBy!==row.updated_by) ? nameOf(row.updated_by) : nameOf(row.updated_by, d.updatedByName); }
 const FIELD_LABELS={codename:"Codename",target:"Target",type:"Deal type",sector:"Sector",stage:"Stage",priority:"Priority",track:"Add / Acquire",ownership:"Ownership",hq:"HQ",keyStats:"Key stats",vision2030:"Vision 2030 type",sellsideAdvisor:"Sell-side advisor",ev:"Valuation",gwp:"Target GWP",equity:"Equity",netIncome:"Net income",stake:"Stake",
   origin:"Origin",lead:"Deal lead",nextStep:"Next step",nextStepDate:"Next step date",ceoSummary:"CEO summary",keyRisks:"Key risks",bankerIds:"Bankers",teamIds:"Deal team",links:"Profile and other docs",
-  name:"Name",firm:"Firm",website:"Firm website",title:"Title",coverage:"Coverage",email:"Email",phone:"Phone",relationship:"Relationship",lastContact:"Last contact",context:"Relationship context",outcomeDate:"Outcome date",deadReason:"Reason dropped",outcomeNote:"Outcome note"};
+  name:"Name",firm:"Firm",website:"Firm website",title:"Title",coverage:"Coverage",email:"Email",phone:"Phone",relationship:"Relationship",lastContact:"Last contact",context:"Relationship context",outcomeDate:"Outcome date",deadReason:"Reason dropped",outcomeNote:"Outcome note",
+  business:"Business",cor:"Combined ratio (COR)",opportunity:"Opportunity",process:"Process",ndaDate:"NDA date",ioiDate:"IOI date",loiDate:"LOI date",bidDeadline:"Bid deadline"};
+/* Deals and bankers share the labels except "website": the target's website on a deal, the firm's on a banker. */
+const DEAL_LABELS={website:"Website"};
+const labelOf = (kind,k) => (kind!=="banker" && DEAL_LABELS[k]) || FIELD_LABELS[k] || k;
 /* ---------- change history (supabase/migrations/0003_history.sql) ---------- */
-const LONG_FIELDS=["ceoSummary","keyRisks","context","outcomeNote"];
+const LONG_FIELDS=["ceoSummary","keyRisks","context","outcomeNote","business","opportunity"];
 const histKey = dr => dr && dr.id && (dr.kind==="banker" ? "banker:"+dr.id : (dr.kind==="deal"||dr.kind==="view-deal") ? "deal:"+dr.id : null);
 function historyErr(e){ return /history|PGRST205|42P01/i.test(String(e&&e.code||"")+" "+String(e&&e.message||"")) ? "missing" : String(e&&e.message||"error"); }
 async function loadHistory(key){
@@ -2559,7 +2811,7 @@ function linkChange(from,to){
 function changeLines(kind,row){
   if(row.op==="insert") return [kind==="banker"?"Added the banker":"Created the deal"];
   if(row.op==="delete") return ["Deleted"];
-  return Object.entries(row.changes||{}).map(([k,c])=>{ const L=FIELD_LABELS[k]||k;
+  return Object.entries(row.changes||{}).map(([k,c])=>{ const L=labelOf(kind,k);
     if(LONG_FIELDS.includes(k)) return `${L} edited`;
     if(k==="links") return linkChange(c&&c.from, c&&c.to);
     const f = k==="stage" ? (STAGE_ALIAS[c&&c.from]||c&&c.from) : c&&c.from, t = k==="stage" ? (STAGE_ALIAS[c&&c.to]||c&&c.to) : c&&c.to;
@@ -2635,7 +2887,8 @@ function showVal(k,v){
   if(k==="teamIds"){ const a=Array.isArray(v)?v:[]; return a.map(i=>nameOf(i)).join(", ")||"none"; }
   if(k==="links"){ const a=Array.isArray(v)?v:[]; return a.map(l=>l.label||l.url).join(", ")||"none"; }
   v=normV(v); if(v==="") return "blank";
-  if(/Date$|lastContact/.test(k)) return fmtDate(v);
+  if(/Date$|lastContact|bidDeadline/.test(k)) return fmtDate(v);
+  if(k==="cor" && !isNaN(+v)) return (+v).toFixed(1)+"%";
   v=String(v); return v.length>140 ? v.slice(0,140)+"…" : v;
 }
 function setFormField(k,v){
@@ -2657,7 +2910,7 @@ function renderDrAlert(){
     <div class="acts" style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn sm primary" data-act="gone-recreate">Recreate it</button><button type="button" class="btn sm" data-act="close">Discard my changes</button></div></div>`; return; }
   if(dr.conflicts && dr.conflicts.length){
     el.innerHTML=`<div class="conflict"><h3>Someone else saved this ${noun} while you were editing</h3><p>Choose which value to keep for each field, then save. Their other changes are kept.</p>
-    ${dr.conflicts.map((c,i)=>`<div class="cf"><div>${esc(c.who)} changed <b>${esc(FIELD_LABELS[c.k]||c.k)}</b> to <b>${esc(showVal(c.k,c.theirs))}</b> while you were editing; you have <b>${esc(showVal(c.k,c.mine))}</b>.</div>
+    ${dr.conflicts.map((c,i)=>`<div class="cf"><div>${esc(c.who)} changed <b>${esc(labelOf(dr.kind,c.k))}</b> to <b>${esc(showVal(c.k,c.theirs))}</b> while you were editing; you have <b>${esc(showVal(c.k,c.mine))}</b>.</div>
       <div class="acts"><button type="button" class="btn sm${c.choice==="theirs"?" on":""}" data-act="cf-pick" data-i="${i}" data-c="theirs" aria-pressed="${c.choice==="theirs"}">Keep theirs</button><button type="button" class="btn sm${c.choice==="mine"?" on":""}" data-act="cf-pick" data-i="${i}" data-c="mine" aria-pressed="${c.choice==="mine"}">Use mine</button></div></div>`).join("")}
     <div><button type="button" class="btn sm primary" data-act="save-${dr.kind}">Save</button></div></div>`;
     return; }
@@ -2672,7 +2925,12 @@ async function saveRecord(kind){
   if(!dr.id){
     const id=(kind==="deal"?"d":"b")+uid();
     const body={...read(), createdAt:Date.now(), ...(kind==="deal"?{createdBy:S.meId||"", stageSince:Date.now()}:{}), ...meta};
-    if(await guard(()=>S.db.collection(table).doc(id).set(body), kind==="deal"?"Deal created":"Banker added")) closeDrawer();
+    // A new deal by Corp Dev: the alert prompt says "Deal created" itself (a toast would cover its buttons on a phone)
+    const prompt = kind==="deal" && alertAllowed();
+    if(await guard(()=>S.db.collection(table).doc(id).set(body), kind==="deal"?(prompt?null:"Deal created"):"Banker added")){
+      // A new deal: offer the opportunity alert, once, for this save. Nothing opens or sends by itself.
+      if(prompt && S.drawer===dr && S.deals.some(x=>x.id===id)){ S.drawer={kind:"alert-prompt", id}; renderDrawer(); }
+      else closeDrawer(); }
     return;
   }
   if(dr.gone){ toast("Choose Recreate it or Discard my changes."); return; }
@@ -2724,7 +2982,7 @@ async function addNote(target, kind, text){
     if(target.kind==="banker") await S.db.collection("bankers").doc(target.id).update({lastContact:TODAY()}); }, "Note added");
 }
 function closeDrawer(){
-  const dr=S.drawer; const rec = dr && dr.id && ["deal","view-deal","banker"].includes(dr.kind);
+  const dr=S.drawer; const rec = dr && dr.id && ["deal","view-deal","banker","alert"].includes(dr.kind);
   S.drawer=null; renderDrawer();
   if(rec && parseHash().kind){ if(S.pushed){ S.pushed=false; history.back(); return; } history.replaceState(null,"","#"+S.view); }
   focusBack();
@@ -3092,9 +3350,9 @@ async function importSave(){
 /* ---------- CSV export ---------- */
 async function exportCSV(){
   const {bankers}=D(); const rows=filteredDeals();
-  const cols=["Codename","Target","Type","Add / Acquire","Ownership","HQ","Key stats","Vision 2030 type","Sell-side advisor","Sector","Stage","Priority","Valuation ($M)","GWP ($M)","Equity ($M)","Net income ($M)","P/BV (calculated)","P/E (calculated)","Stake (%)","Origin","Lead","Deal team","Next step","Next step date","Bankers","CEO summary","Key risks","Links"];
+  const cols=["Codename","Target","Type","Add / Acquire","Ownership","HQ","Key stats","Vision 2030 type","Sell-side advisor","Sector","Stage","Priority","Valuation ($M)","GWP ($M)","Equity ($M)","Net income ($M)","P/BV (calculated)","P/E (calculated)","Stake (%)","Origin","Lead","Deal team","Next step","Next step date","Bankers","CEO summary","Key risks","Links","Website","Business","COR (%)","Opportunity","Process","NDA date","IOI date","LOI date","Bid deadline"];
   const q=v=>`"${String(v??"").replace(/"/g,'""')}"`;
-  const lines=[cols.map(q).join(",")].concat(rows.map(d=>[d.codename,d.target,d.type,trackOf(d),d.ownership,d.hq,d.keyStats,d.vision2030,d.sellsideAdvisor,d.sector,d.stage,d.priority,d.ev,d.gwp,d.equity,d.netIncome,dealPB(d)==null?"":dealPB(d).toFixed(2),dealPE(d)==null?"":dealPE(d).toFixed(1),d.stake,d.origin,d.lead,(d.teamIds||[]).map(i=>nameOf(i)).join("; "),d.nextStep,d.nextStepDate,(d.bankerIds||[]).map(i=>bankers.find(b=>b.id===i)).filter(Boolean).map(b=>`${b.name} (${b.firm})`).join("; "),d.ceoSummary,d.keyRisks,(d.links||[]).map(l=>l.url).join(" ")].map(q).join(",")));
+  const lines=[cols.map(q).join(",")].concat(rows.map(d=>[d.codename,d.target,d.type,trackOf(d),d.ownership,d.hq,d.keyStats,d.vision2030,d.sellsideAdvisor,d.sector,d.stage,d.priority,d.ev,d.gwp,d.equity,d.netIncome,dealPB(d)==null?"":dealPB(d).toFixed(2),dealPE(d)==null?"":dealPE(d).toFixed(1),d.stake,d.origin,d.lead,(d.teamIds||[]).map(i=>nameOf(i)).join("; "),d.nextStep,d.nextStepDate,(d.bankerIds||[]).map(i=>bankers.find(b=>b.id===i)).filter(Boolean).map(b=>`${b.name} (${b.firm})`).join("; "),d.ceoSummary,d.keyRisks,(d.links||[]).map(l=>l.url).join(" "),safeUrl(d.website||"")||"",d.business,d.cor,d.opportunity,d.process,d.ndaDate,d.ioiDate,d.loiDate,d.bidDeadline].map(q).join(",")));
   const url=URL.createObjectURL(new Blob(["\ufeff"+lines.join("\r\n")],{type:"text/csv;charset=utf-8"}));
   const a=document.createElement("a"); a.href=url; a.download=`deal-tracker-${TODAY()}.csv`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),2000);
 }
@@ -3113,7 +3371,7 @@ function copilotBrief(withHead=true){
   const head=!withHead ? "" : `You're helping Ascot's Corporate Development team. Below is our M&A deal tracker as of ${TODAY()}. Use only this information; say so if something isn't in it. Confidential: internal use only.\n\nMy question: \n\n`;
   const parts=[`ACTIVE DEALS (${act.length})\n${act.map(dealLine).join("\n")||"- none"}`];
   if(other.length) parts.push(`CLOSED, ON HOLD OR DEAD (${other.length})\n${other.map(dealLine).join("\n")}`);
-  const recent=[...notes].sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+  const recent=notes.filter(n=>!(n.kind==="Alert" && isCEO())).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
   const dealName=id=>(deals.find(d=>d.id===id)||{}).codename, bName=id=>{ const b=bankers.find(x=>x.id===id); return b?`${b.name}${b.firm?` (${b.firm})`:""}`:null; };
   const noteLine=n=>`- ${d10(n.createdAt)} ${dealName(n.dealId)||bName(n.bankerId)||""} ${n.kind?`[${n.kind}]`:""}: ${clip(plainNote(n),220)}`;
   let text, nb=bankers.length, nn=Math.min(recent.length,30);
@@ -3398,7 +3656,7 @@ function tcSectionHTML(){ return tcEnabled() ? `<section class="tchat" id="tcBox
 function tcRender(){ const el=document.getElementById("tcBox"); if(el) el.innerHTML=tcInner(); }
 
 /* ---------- Claude helper ---------- */
-const ALLOWED_DEAL_CHANGES = ["target","type","track","ownership","hq","keyStats","vision2030","sellsideAdvisor","sector","stage","priority","ev","gwp","equity","netIncome","stake","origin","lead","nextStep","nextStepDate","ceoSummary","keyRisks","outcomeDate","deadReason","outcomeNote"];
+const ALLOWED_DEAL_CHANGES = ["target","type","track","ownership","hq","keyStats","vision2030","sellsideAdvisor","sector","stage","priority","ev","gwp","equity","netIncome","stake","origin","lead","nextStep","nextStepDate","ceoSummary","keyRisks","outcomeDate","deadReason","outcomeNote",...ALERT_FIELDS];
 const ALLOWED_BANKER_CHANGES = ["firm","website","title","coverage","relationship","lastContact","context","email","phone"];
 
 function aiData(){
@@ -3436,14 +3694,17 @@ const TOOL_EXEC = {
 function cleanChanges(obj, allowed){
   const out={}; if(!obj||typeof obj!=="object") return out;
   for(const k of allowed){ if(!(k in obj)) continue; let v=obj[k];
-    if(["ev","gwp","stake"].includes(k)) v = v===""||v==null ? "" : (isNaN(+v)?undefined:+v);
+    if(["ev","gwp","stake","cor"].includes(k)) v = v===""||v==null ? "" : (isNaN(+v)?undefined:+v);
+    else if(k==="process") v = v===""||PROCESSES.includes(v)?v:undefined;
+    else if(k==="website"){ const w=cleanWebsite(v); v = w.error?undefined:w.url; }
+    else if(k==="business"||k==="opportunity") v = String(v??"").slice(0,ALERT_TEXT_MAX);
     else if(k==="stage"){ v = STAGE_ALIAS[v]||v; v = STAGES.includes(v)?v:undefined; }
     else if(k==="type") v = TYPES.includes(v)?v:undefined;
     else if(k==="priority") v = PRIORITIES.includes(v)?v:undefined;
     else if(k==="origin") v = ORIGINS.includes(v)?v:undefined;
     else if(k==="relationship") v = RELS.includes(v)?v:undefined;
     else if(k==="deadReason") v = DEAD_REASONS.includes(v)?v:undefined;
-    else if(/Date$|lastContact/.test(k)) v = /^\d{4}-\d{2}-\d{2}$/.test(String(v))?String(v):undefined;
+    else if(/Date$|lastContact|bidDeadline/.test(k)) v = /^\d{4}-\d{2}-\d{2}$/.test(String(v))?String(v):undefined;
     else v = String(v??"").slice(0,4000);
     if(v!==undefined) out[k]=v; }
   return out;
@@ -3640,6 +3901,18 @@ document.addEventListener("click", async e=>{
     case "comps-save": t.disabled=true; await saveCompsSettings(); if(t.isConnected) t.disabled=false; break;
     case "lookup-settings": if(!canEditNow()) return; S.lastFocusEl=t; S.drawer={kind:"lookup-settings"}; renderDrawer(); break;
     case "lookup-save": t.disabled=true; await saveLookupSettings(); if(t.isConnected) t.disabled=false; break;
+    case "alert-open": openAlert(id); break;
+    case "alert-back": alertBack(); break;
+    case "alert-field": alertBack(t.dataset.k); break;
+    case "alert-retry": loadAlert(); break;
+    case "alert-view": if(S.drawer&&S.drawer.kind==="alert"){ S.drawer.view=t.dataset.v; rerenderAlert(); document.querySelector(`[data-act="alert-view"][data-v="${t.dataset.v}"]`)?.focus(); } break;
+    case "alert-all": case "alert-none": { const dr=S.drawer; if(!dr||dr.kind!=="alert"||dr.done||dr.sending||!dr.st.data) return;
+      dr.ticks=new Set(a==="alert-all"?dr.st.data.recipients.map(x=>x.email):[]); dr.confirmAgain=false; rerenderAlert(); document.querySelector(`[data-act="${a}"]`)?.focus(); break; }
+    case "alert-send": await alertSend(false); break;
+    case "alert-again": await alertSend(true); break;
+    case "alert-again-no": if(S.drawer&&S.drawer.kind==="alert"){ S.drawer.confirmAgain=false; rerenderAlert(); document.getElementById("alSend")?.focus(); } break;
+    case "alert-recipients": if(!canEditNow()) return; S.lastFocusEl=t; S.drawer={kind:"alert-recipients"}; renderDrawer(); break;
+    case "alr-save": t.disabled=true; await saveAlertRecipients(); if(t.isConnected) t.disabled=false; break;
     case "csort": setSort("c",t.dataset.k); break;
     case "val-refresh": loadValuation(true); render(); break;
     case "val-settings": if(!canEditNow()) return; S.lastFocusEl=t; S.drawer={kind:"val-settings"}; renderDrawer(); break;
@@ -3735,6 +4008,7 @@ document.addEventListener("change", e=>{
   if(e.target.id==="im_file"){ importFile(e.target); return; }
   if(e.target.id==="vi_file"){ valInOpen(e.target); return; }
   if(e.target.id==="cpWeb"){ S.cp.web=e.target.checked; return; }
+  if(e.target.name==="alrcpt"){ alertTick(e.target); return; }
   if(e.target.matches && e.target.matches("input[data-imi]")){ const p=S.drawer&&S.drawer.im&&S.drawer.im.people[+e.target.dataset.imi]; if(p){ p.take=e.target.checked; renderImportPreview(); } return; }
   if(e.target.id==="chgDays"){ S.chgDays=+e.target.value; S.changes=null; render(); document.getElementById("chgDays")?.focus(); return; }
   if(e.target.id==="f_type"){ const t=document.getElementById("f_track"); if(t && t.dataset.auto==="1") t.value=defaultTrack(e.target.value); }
@@ -3760,7 +4034,7 @@ async function refetch(table){
   const {data, error}=await q;
   if(error){ if(!S.loaded[table]) toast("Couldn't load the tracker: "+error.message); return; }
   S[table]=(data||[]).map(r=>({...(r.doc||{}), id:r.id, _v:r.updated_at, _by:r.updated_by}));
-  if(table==="deals") S.deals.forEach(normDeal);
+  if(table==="deals") S.deals.forEach(d=>normDeal(d,true));
   if(table==="deals"||table==="bankers"){ if(S.changes && !S.changes.loading) S.changes=null; const hk=histKey(S.drawer); if(hk) setTimeout(()=>loadHistory(hk),0); }
   S.loaded[table]=true; if(table==="deals") clearTimeout(startData.timer);
   if(S.drawer && S.drawer.kind==="view-deal") S.drawer.rendered=false;

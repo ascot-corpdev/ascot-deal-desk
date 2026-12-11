@@ -20,10 +20,11 @@ An M&A deal tracker and banker CRM for Ascot's Corporate Development team, style
 | (Deals tab) Teams chat card | `tcSectionHTML()`, state `S.tc`, config `teamsChatId`. Production only (`tcEnabled()`: `canEditNow()`, not `demoMode()` or `S.dbMissing`); never on the CEO view. Shows only a Teams link (`tcLink()`) unless a sign-in app is set (`msClientId()`: `msClientId`, or the Copilot app). Then it's read only: Graph v1.0 `/chats/{id}/messages` (`Chat.Read`; `msScopes()` asks for Copilot's permissions only when `cpEnabled()`). Polls every 30 s while the Deals tab is visible. Message HTML becomes text through `DOMParser`, then `esc()`. Never use `innerHTML` with message content. |
 | `web/auth.html` | Redirect page for Microsoft sign-in in the Copilot panel. Posts the response to the tracker tab over `BroadcastChannel("dealdesk-auth")` and closes. Keep it self-contained: no external scripts. |
 | `.github/workflows/pages.yml` | On every push to `main`: writes `web/config.js` and publishes `web/` to GitHub Pages. **A merge to `main` is a deploy.** |
-| `supabase/migrations/0001..0004_*.sql` | Schema, roles, RLS, change history trigger, settings table. Run by hand in the Supabase SQL editor. |
+| `supabase/migrations/0001..0009_*.sql` | Schema, roles, RLS, change history trigger, settings table. Run by hand in the Supabase SQL editor. |
 | `supabase/functions/comps/` | Public comps from S&P Global via Kensho (kfinance). `core.ts` is the pure maths (tested), `kensho.ts` is auth and HTTP, `index.ts` is the handler. |
 | `supabase/functions/valuation/` | Valuation exhibits from Kensho for the Valuation tab (see "Valuation tab" below). |
 | `supabase/functions/digest/` | Weekly email digest through Resend, run by `supabase/digest_schedule.sql` (pg_cron). |
+| `supabase/functions/deal-alert/` | Opportunity alert email for one deal through Resend, on a Corp Dev click (see "Opportunity alerts" below). `core.ts` builds the email (pure, tested). |
 | `supabase/functions/claude/` | Claude assistant backend. **Not used at present** (see "Assistant" below). |
 | `supabase/config.toml` | `verify_jwt = false` for functions that check the login themselves. |
 | `scripts/logins.mjs` | Creates, resets and removes logins. Needs the Supabase secret key, so it runs on the owner's machine only. |
@@ -55,6 +56,7 @@ The patterns used throughout:
 - **Deal links:** each link is `{label, url, type}` with `type` `"profile"` or `"other"`. Older links without a type count as the profile when the label contains "profile" (`isProfile()`).
 - **Roles:** `isCEO()` and `canEditNow()`. The CEO login is read only in the page and in RLS; never rely on the page alone for permissions.
 - **SNL lookup links:** the address of the team's separate SNL lookup site lives in `settings` row `links` (`{lookupUrl}`), never in `config.js`. Corp Dev edits it from the Deals tab (**SNL lookup link**, drawer `lookup-settings`, `saveLookupSettings()`); `cleanLookupUrl()` allows `https://` only, no credentials or spaces, up to 300 characters, and drops any `?...`/`#...`. `lookupDealHTML(d)` puts `ADDRESS#statutory|profile|combination?find=<encodeURIComponent(d.target)>` in both deal drawers (`#lkDeal`; Combination for Corp Dev only; no target, no links); the header has `#lookupBtn` (on phones `#lookupMenu` in the account menu). Only the target's name goes, after the `#`. The links are plain `<a target="_blank" rel="noopener noreferrer">` with no `data-act`: clicking writes nothing, and the page never calls the lookup site. Never add the address or links to the Copilot brief, board pack, pipeline slide, digest or CSV.
+- **Opportunity alerts:** `supabase/functions/deal-alert` (Corp Dev only; reads the caller's role itself) builds the email from the deal **as saved** (`core.ts`, `buildAlert`) and sends it through Resend to addresses that must be on settings row `alerts` (`{recipients:[{name,email}]}`, edited in Deals > **Alert recipients**, `saveAlertRecipients()`). The page sends only `{action:"preview"|"send", dealId, to, again}`; never send email text from the page. Each send is a note `{kind:"Alert", dealId, to, count}` written by the function; it's how "sent before" and the limits (2 minutes per deal, 30 a day) are known, and the page doesn't offer to delete it. The panel (`alertPanelHTML`, drawer kind `alert`; the prompt after a new deal is `alert-prompt`) shows the email's HTML only in a `sandbox=""` iframe (`alertSrcdoc`), never in the page. Deal fields `website`, `business`, `cor`, `opportunity`, `process`, `ndaDate`, `ioiDate`, `loiDate`, `bidDeadline` (`ALERT_FIELDS`) feed it. The CEO login never sees the list, the alerts or their notes (page and `0009_alerts.sql`); keep the list out of the Copilot brief, board pack, pipeline slide, digest and CSV.
 - **Board pack:** `exportBoardPack()` builds a PowerPoint in the browser with PptxGenJS 4.0.1, lazy-loaded from jsDelivr, in Ascot house style.
 - **Libraries:** only from CDNs with exact versions (supabase-js 2.117.2, PptxGenJS 4.0.1). Don't add a build step or npm packages to the site.
 
@@ -99,6 +101,7 @@ These need the Supabase CLI or SQL editor and the Supabase secret key. Write the
 ```bash
 supabase functions deploy comps --no-verify-jwt
 supabase functions deploy digest --no-verify-jwt
+supabase functions deploy deal-alert --no-verify-jwt
 supabase secrets set NAME=value
 ```
 

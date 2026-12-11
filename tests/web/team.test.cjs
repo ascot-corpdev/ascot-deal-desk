@@ -56,6 +56,7 @@ const seed=[
   await p.click('button[data-act="new-deal"]'); await p.waitForSelector("#dealForm");
   ok("new deal: I'm ticked by default", (await p.$$eval('#dealForm input[name=tm]',x=>x.map(e=>e.value+":"+e.checked).join(",")))==="u1:true,u2:false");
   await p.fill("#f_codename","Golf"); await p.click('.drawer-f button[data-act="save-deal"]'); await p.waitForTimeout(300);
+  await p.click('#drawerRoot .drawer-f button[data-act="close"]'); await p.waitForTimeout(100);  // "Not now" on the new opportunity alert prompt
   // Mine chip
   ok("Mine chip count (Alpha, Bravo, Golf)", (await txt('.fchip[data-v="mine"] b'))==="3", await txt('.fchip[data-v="mine"] b'));
   await p.click('.fchip[data-v="mine"]'); await p.waitForTimeout(100);
