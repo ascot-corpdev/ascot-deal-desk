@@ -3,7 +3,9 @@ const OUTDIR=require("path").join(__dirname,"../out"); require("fs").mkdirSync(O
 const WEB=require("path").join(__dirname,"../../web"); const MOCK=fs.readFileSync(__dirname+"/mock-supabase.js","utf8"); const BASE="http://deal.test/";
 let pass=0,fail=0; const ok=(n,c,x)=>{ if(c){pass++;} else {fail++; console.log("FAIL "+n+" "+JSON.stringify(x));} };
 const seed=[["bankers","b1",{name:"Ann",firm:"Marsh",relationship:"Strong",lastContact:"2026-10-01"}]];
-[["A","Screening",50,"2026-12-01",3],["B","LOI",800,"2026-10-01",1],["C","Diligence","", "",2],["D","Dead",5,"2026-09-01",4],["E","IOI",6.5,"2026-10-15",5]]
+// Next-step dates relative to today, so A stays due in the future and B and E stay overdue whenever this runs
+const dIn=n=>{ const x=new Date(); x.setDate(x.getDate()+n); return new Date(x.getTime()-x.getTimezoneOffset()*60000).toISOString().slice(0,10); };
+[["A","Screening",50,dIn(20),3],["B","LOI",800,dIn(-70),1],["C","Diligence","", "",2],["D","Dead",5,dIn(-100),4],["E","IOI",6.5,dIn(-55),5]]
  .forEach(([c,st,ev,nd,u])=>seed.push(["deals","d"+c,{codename:c,stage:st,ev,nextStepDate:nd,priority:["High","Low","Medium","High","Low"][u-1],lead:"L"+u,updatedAt:u*1000,bankerIds:["b1"]}]));
 (async()=>{ const b=await chromium.launch(); const errs=[];
  async function pg(vp){ const p=await b.newPage({viewport:vp}); p.on("pageerror",e=>errs.push(String(e)));
