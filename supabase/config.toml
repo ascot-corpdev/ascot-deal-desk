@@ -24,3 +24,7 @@ verify_jwt = false
 # The valuation exhibits (Valuation tab) check the caller's login themselves, like comps, and use the same Kensho secrets.
 [functions.valuation]
 verify_jwt = false
+
+# The opportunity alert (Deals) checks the caller's login itself and answers Corp Dev logins only.
+[functions.deal-alert]
+verify_jwt = false

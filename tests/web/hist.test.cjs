@@ -38,6 +38,7 @@ const seed=[
   await p.keyboard.press("Escape"); await p.waitForTimeout(150);
   // new deal + delete
   await p.click('button[data-act="new-deal"]'); await p.waitForSelector("#dealForm"); await p.fill("#f_codename","Zulu"); await p.click('.drawer-f button[data-act="save-deal"]'); await p.waitForTimeout(250);
+  await p.click('#drawerRoot .drawer-f button[data-act="close"]'); await p.waitForTimeout(100);  // "Not now" on the new opportunity alert prompt
   await p.click('tr[data-id="dB"]'); await p.waitForSelector("#dealForm"); await p.click('button[data-act="del-deal"]'); await p.click('button[data-act="del-deal-yes"]'); await p.waitForTimeout(250);
   // banker history
   await p.goto(BASE+"#bankers"); await p.waitForTimeout(200); await p.click('tr[data-id="b1"]'); await p.waitForSelector("#bankerForm");

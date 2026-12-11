@@ -1,0 +1,369 @@
+// Runs supabase/functions/deal-alert under Deno with a stand-in database and a stand-in Resend. Nothing is sent
+// anywhere: every request goes to the fake fetch below. All people, addresses, deals and figures are made up.
+(globalThis as any).__ALERT_TEST__ = true;
+const { handle, PER_DAY } = await import(new URL("../../supabase/functions/deal-alert/index.ts", import.meta.url).href);
+const core = await import(new URL("../../supabase/functions/deal-alert/core.ts", import.meta.url).href);
+const { buildAlert, cleanRecipients, checkTo, resendReason, oneLine } = core;
+
+let pass = 0, fail = 0;
+const ok = (n: string, c: boolean, x?: unknown) => { if (c) pass++; else { fail++; console.log("FAIL " + n, JSON.stringify(x)); } };
+const NOW = Date.parse("2026-12-11T10:00:00Z"), MIN = 60_000, DAY = 86_400_000;
+const SITE = "https://tracker.example.test/";
+
+const FULL = {
+  codename: "Project Lumen", target: "Northwind Mutual Insurance Company", website: "https://northwind.example.test/",
+  business: "Specialty E&S casualty carrier writing contractors and small habitational risks in 14 US states, sold through wholesale brokers.",
+  gwp: 1250, equity: 430, cor: 94.5, netIncome: 48.2, ownership: "Owned by Example Capital Partners, a made-up private equity fund",
+  opportunity: "The owner wants a strategic buyer before year end; fits our E&S casualty growth plan.", process: "Bank-led auction",
+  sellsideAdvisor: "Example Advisory LLC", stage: "LOI", ndaDate: "2026-11-05", ioiDate: "2026-11-20", loiDate: "2026-12-09", bidDeadline: "2027-01-15",
+  ev: 900, lead: "A. Example", ceoSummary: "Not part of the email.", keyRisks: "Not part of the email either.",
+};
+const FULL_TEXT = `New Acquisition Opportunity Alert: Project Lumen
+Target: Northwind Mutual Insurance Company
+Website: https://northwind.example.test/
+Business: Specialty E&S casualty carrier writing contractors and small habitational risks in 14 US states, sold through wholesale brokers.
+Key Financials: GWP $1,250M | Book value $430M | COR 94.5% | ROE 11.2% (derived)
+Seller / Ownership: Owned by Example Capital Partners, a made-up private equity fund
+Opportunity: The owner wants a strategic buyer before year end; fits our E&S casualty growth plan.
+Process: Bank-led auction
+Advisor / Bank: Example Advisory LLC
+Stage: LOI
+Key Dates: NDA 5 Nov | IOI 20 Nov | LOI 9 Dec | Bid deadline 15 Jan 2027
+For the latest deal information, materials, status, and next steps, view the Active Deals Portal.
+https://tracker.example.test/#deal/d1
+`;
+// The HTML part for FULL is kept as a fixture so a change to the design is deliberate. To accept a new design on
+// purpose: DEALALERT_UPDATE=1 deno run -A tests/functions/dealalert_test.ts, then look at the screenshots.
+const FIXTURE = new URL("../fixtures/dealalert_full.html", import.meta.url);
+if (Deno.env.get("DEALALERT_UPDATE") === "1") {
+  const a = buildAlert({ deal: FULL, id: "d1", siteUrl: SITE, now: NOW, sentBy: "Corp Dev 2" });
+  await Deno.writeTextFile(FIXTURE, a.html);
+}
+const FULL_HTML = await Deno.readTextFile(FIXTURE);
+const build = (deal: Record<string, unknown>, o: { id?: string; site?: string } = {}) => buildAlert({ deal, id: o.id ?? "d1", siteUrl: o.site === undefined ? SITE : o.site, now: NOW, sentBy: "Corp Dev 2" });
+const linesOf = (t: string) => t.trimEnd().split("\n");
+const labelsOf = (t: string) => linesOf(t).slice(1).map((l) => l.split(":")[0]);
+
+// ---- 1. The email for a full deal, exactly, in both parts
+const full = build(FULL);
+ok("full deal: subject", full.subject === "New Acquisition Opportunity Alert: Project Lumen", full.subject);
+ok("full deal: plain text exactly", full.text === FULL_TEXT, full.text);
+ok("full deal: HTML exactly", full.html === FULL_HTML, full.html);
+ok("full deal: nothing empty, link present", full.empty.length === 0 && !full.linkMissing && full.link === "https://tracker.example.test/#deal/d1", full.empty);
+ok("full deal: no CEO summary, risks, valuation or lead", !/Not part|900|A\. Example/.test(full.text + full.html));
+ok("full deal: no images, scripts, links to stylesheets, forms, url(), tracking or em dashes", !/<img|<script|<iframe|<link|<form|<input|<object|<embed|<video|<svg|url\(|@import|background-image|pixel|beacon|—/i.test(full.html + full.text), full.html);
+const addrs = (h: string) => [...h.matchAll(/(?:href|src|action|background)\s*=\s*"([^"]*)"/gi)].map((m) => m[1]);
+ok("full deal: the only addresses are the website and the deal page (button and sentence)", addrs(full.html).join(",") === "https://northwind.example.test/,https://tracker.example.test/#deal/d1,https://tracker.example.test/#deal/d1", addrs(full.html));
+ok("full deal: no other web address anywhere in the HTML", [...full.html.matchAll(/https?:\/\/[^\s"<]+/g)].every((m) => m[0] === "https://northwind.example.test/" || m[0] === "https://tracker.example.test/#deal/d1"));
+ok("full deal: bulletproof button (a table cell with a background and a padded link)", /<td bgcolor="#262166" style="background-color:#262166">\s*<a href="https:\/\/tracker\.example\.test\/#deal\/d1" target="_blank" style="[^"]*padding:13px 24px[^"]*">Open the Active Deals Portal<\/a>/.test(full.html));
+ok("full deal: sentence links Active Deals Portal too", full.html.includes('view the <a href="https://tracker.example.test/#deal/d1" target="_blank" style="color:#00539E;text-decoration:underline">Active Deals Portal</a>.'));
+ok("full deal: four tiles in order, ROE marked derived", [...full.html.matchAll(/class="tile"[\s\S]*?<div[^>]*>([^<]*)<\/div>\s*<div[^>]*>([^<]*)<\/div>/g)].map((m) => m[1] + " " + m[2]).join("|") === "$1,250M GWP|$430M Book value|94.5% COR|11.2% ROE (derived)", [...full.html.matchAll(/class="tile"/g)].length);
+ok("full deal: rows in the owner's order, Key Financials as tiles", [...full.html.matchAll(/class="lab"[^>]*>([^<]*)</g)].map((m) => m[1]).join("|") === "Target|Website|Business|Seller / Ownership|Opportunity|Process|Advisor / Bank|Stage|Key Dates");
+ok("full deal: kicker, headline, name, target under it, stage pill", /Corporate development<\/div>\s*<div[^>]*>New acquisition opportunity<\/div>\s*<div class="name"[^>]*>Project Lumen<\/div>\s*<div[^>]*>Northwind Mutual Insurance Company<\/div><table[^>]*><tr><td[^>]*>Stage: LOI<\/td>/.test(full.html));
+ok("full deal: each key date on its own line", full.html.includes(">NDA 5 Nov<br>IOI 20 Nov<br>LOI 9 Dec<br>Bid deadline 15 Jan 2027</td>"));
+ok("full deal: footer says who and when, and confidential", full.html.includes("Sent by Corp Dev 2 from the Corp Dev deal desk on 11 Dec 2026 at 10:00 UTC.<br>Confidential: for the named recipients only."));
+ok("full deal: lang, title, light colour scheme, preheader with target and stage", full.html.includes('<html lang="en">') && full.html.includes("<title>New Acquisition Opportunity Alert: Project Lumen</title>") && full.html.includes('<meta name="color-scheme" content="light only">') && /<div style="display:none;[^"]*">Northwind Mutual Insurance Company · LOI&#8204;/.test(full.html));
+ok("full deal: tables are presentation, the card is 600 wide by attribute and style", /<table role="presentation" class="card" width="600"[^>]*style="width:600px;max-width:600px/.test(full.html) && [...full.html.matchAll(/<table(?![^>]*role="presentation")/g)].length === 0);
+ok("full deal: small (well under 100 KB)", new TextEncoder().encode(full.html).length < 20_000, full.html.length);
+await Deno.writeTextFile(new URL("../out/dealalert_full.html", import.meta.url), full.html);
+await Deno.writeTextFile(new URL("../out/dealalert_full.txt", import.meta.url), full.text);
+const SPARSE = { codename: "Project Quill", stage: "Screening", gwp: 85, business: "A made-up program administrator for small commercial auto fleets." };
+const sparse = build(SPARSE);
+ok("sparse deal: one tile, name without a target line, only filled rows", [...sparse.html.matchAll(/class="tile"/g)].length === 1 && [...sparse.html.matchAll(/class="lab"[^>]*>([^<]*)</g)].map((m) => m[1]).join("|") === "Target|Business|Stage" && !sparse.html.includes("Northwind"), [...sparse.html.matchAll(/class="lab"[^>]*>([^<]*)</g)].map((m) => m[1]));
+ok("sparse deal: text in the owner's format", sparse.text === "New Acquisition Opportunity Alert: Project Quill\nTarget: Project Quill\nBusiness: A made-up program administrator for small commercial auto fleets.\nKey Financials: GWP $85M\nStage: Screening\n" + core.CLOSING + "\nhttps://tracker.example.test/#deal/d1\n", sparse.text);
+await Deno.writeTextFile(new URL("../out/dealalert_sparse.html", import.meta.url), sparse.html);
+const nolink = build(FULL, { site: "" });
+await Deno.writeTextFile(new URL("../out/dealalert_nolink.html", import.meta.url), nolink.html);
+
+// ---- 2. Every combination of lines left out
+const GROUPS: [string, string[]][] = [
+  ["Website", ["website"]], ["Business", ["business"]], ["Key Financials", ["gwp", "equity", "cor", "netIncome"]], ["Seller / Ownership", ["ownership"]],
+  ["Opportunity", ["opportunity"]], ["Process", ["process"]], ["Advisor / Bank", ["sellsideAdvisor"]], ["Stage", ["stage"]],
+  ["Key Dates", ["ndaDate", "ioiDate", "loiDate", "bidDeadline"]],
+];
+const ORDER = ["Target", ...GROUPS.map((g) => g[0])];
+let combos = 0, comboFails: unknown[] = [];
+for (let mask = 0; mask < 1 << GROUPS.length; mask++) {
+  const d: Record<string, unknown> = { ...FULL };
+  const gone = GROUPS.filter((_, i) => mask & (1 << i));
+  for (const [, ks] of gone) for (const k of ks) d[k] = mask % 3 === 0 ? "" : mask % 3 === 1 ? undefined : null;
+  const a = build(d); combos++;
+  const want = ORDER.filter((l) => !gone.some((g) => g[0] === l));
+  const got = labelsOf(a.text).slice(0, -2);
+  const htmlLabels = [...a.html.matchAll(/class="lab"[^>]*>([^<]*)</g)].map((m) => m[1]);
+  const tilesShown = [...a.html.matchAll(/class="tile"/g)].length;
+  const fine = JSON.stringify(got) === JSON.stringify(want) && JSON.stringify(htmlLabels) === JSON.stringify(want.filter((l) => l !== "Key Financials"))
+    && tilesShown === (gone.some((g) => g[0] === "Key Financials") ? 0 : 4) && (a.html.includes("Stage: LOI</td>") === !gone.some((g) => g[0] === "Stage"))
+    && !/n\/d|: $|: \n|undefined|null|NaN/m.test(a.text) && !/n\/d|undefined|null|NaN|"val"[^>]*><\/td>/.test(a.html)
+    && linesOf(a.text)[0] === a.subject && linesOf(a.text).at(-2) === core.CLOSING;
+  if (!fine && comboFails.length < 3) comboFails.push({ mask, got, want, htmlLabels });
+}
+ok(`all ${combos} combinations: only the filled lines, in the owner's order, never blank or n/d`, comboFails.length === 0 && combos === 512, comboFails);
+{ const a = build({ codename: "Project Quill" });
+  ok("codename only: Target falls back to the codename; just Target, closing and link", a.text === "New Acquisition Opportunity Alert: Project Quill\nTarget: Project Quill\n" + core.CLOSING + "\nhttps://tracker.example.test/#deal/d1\n", a.text);
+  ok("codename only: empty list names every field, in email order", a.empty.map((e: any) => e.field).join(",") === "target,website,business,gwp,equity,cor,netIncome,ownership,opportunity,process,sellsideAdvisor,stage,ndaDate,ioiDate,loiDate,bidDeadline", a.empty.map((e: any) => e.field)); }
+ok("empty list labels are plain", build({ codename: "X", target: "Y" }).empty.map((e: any) => e.label).slice(0, 3).join("|") === "Website|Business|GWP", build({ codename: "X", target: "Y" }).empty);
+
+// ---- 3. Key Financials and Key Dates: some and none; ROE derived and withheld
+const kf = (o: Record<string, unknown>) => (build({ codename: "K", ...o }).text.match(/^Key Financials: (.*)$/m) || [])[1] ?? null;
+ok("KF: GWP only", kf({ gwp: 1250 }) === "GWP $1,250M");
+ok("KF: book value only", kf({ equity: 430 }) === "Book value $430M");
+ok("KF: COR only, one decimal", kf({ cor: 101 }) === "COR 101.0%" && kf({ cor: "97.25" }) === "COR 97.3%", kf({ cor: "97.25" }));
+ok("KF: small figures keep a decimal, zero is a figure", kf({ gwp: 6.5, equity: 0 }) === "GWP $6.5M | Book value $0M", kf({ gwp: 6.5, equity: 0 }));
+ok("KF: none -> line left out", kf({}) === null && kf({ gwp: "", equity: null, cor: "n/d", netIncome: "abc" }) === null);
+ok("ROE: net income / equity, marked derived", kf({ equity: 200, netIncome: 30 }) === "Book value $200M | ROE 15.0% (derived)", kf({ equity: 200, netIncome: 30 }));
+ok("ROE: negative net income shown", kf({ equity: 200, netIncome: -9 }) === "Book value $200M | ROE -4.5% (derived)", kf({ equity: 200, netIncome: -9 }));
+ok("ROE withheld: no equity", kf({ netIncome: 30 }) === null);
+ok("ROE withheld: equity zero", kf({ equity: 0, netIncome: 30 }) === "Book value $0M");
+ok("ROE withheld: equity negative", kf({ equity: -50, netIncome: 30 }) === "Book value -$50M");
+ok("ROE withheld: no net income", kf({ equity: 430 }) === "Book value $430M");
+ok("ROE empty note says why", build({ codename: "K", equity: 0, netIncome: 3 }).empty.some((e: any) => /ROE \(needs equity above zero\)/.test(e.label)));
+const kd = (o: Record<string, unknown>) => (build({ codename: "K", ...o }).text.match(/^Key Dates: (.*)$/m) || [])[1] ?? null;
+ok("KD: only the filled dates, in order", kd({ loiDate: "2026-12-09", ndaDate: "2026-11-05" }) === "NDA 5 Nov | LOI 9 Dec", kd({ loiDate: "2026-12-09", ndaDate: "2026-11-05" }));
+ok("KD: year shown when not this year", kd({ bidDeadline: "2027-01-15", ioiDate: "2025-10-02" }) === "IOI 2 Oct 2025 | Bid deadline 15 Jan 2027", kd({ bidDeadline: "2027-01-15", ioiDate: "2025-10-02" }));
+ok("KD: none, or not dates -> line left out", kd({}) === null && kd({ ndaDate: "soon", bidDeadline: "2026-13-45" }) === null, kd({ ndaDate: "soon", bidDeadline: "2026-13-45" }));
+ok("Stage uses the tracker's names (IOI reads as LOI)", /^Stage: LOI$/m.test(build({ codename: "K", stage: "IOI" }).text) && /^Stage: Closed$/m.test(build({ codename: "K", stage: "Signed" }).text));
+ok("Process outside the list is left out", !/^Process:/m.test(build({ codename: "K", process: "Whatever <b>" }).text) && build({ codename: "K", process: "x" }).empty.some((e: any) => e.field === "process"));
+
+// ---- 4. Codename or target
+ok("name: codename when there is one", build({ codename: "Project Osprey", target: "Fable & Finch Re" }).subject === "New Acquisition Opportunity Alert: Project Osprey");
+ok("name: target when no codename", build({ codename: "  ", target: "Fable & Finch Re" }).subject === "New Acquisition Opportunity Alert: Fable & Finch Re");
+{ const r = build({ codename: "", target: " \n " });
+  ok("no codename and no target: can't be alerted, says so", "error" in r && /no target or codename/.test(r.error), r); }
+
+// ---- 5. Hostile values
+const HOST = `<img src=x onerror="alert(1)">&"'`;
+{ const a = build({ codename: "Project <b>Bold</b>\r\nBcc: spy@example.test", target: HOST, business: "<script>alert(1)</script>", ownership: "Line one\nLine two\u2028three", website: "javascript:alert(1)", sellsideAdvisor: "\u0007Bell" });
+  ok("subject: line breaks and control characters stripped", a.subject === "New Acquisition Opportunity Alert: Project <b>Bold</b> Bcc: spy@example.test" && !/[\r\n\u0000-\u001f]/.test(a.subject), a.subject);
+  ok("HTML: every value escaped", a.html.includes("Project &lt;b&gt;Bold&lt;/b&gt;") && a.html.includes("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;&amp;&quot;&#39;") && a.html.includes("&lt;script&gt;") && !a.html.includes("<script") && !a.html.includes("<img"), a.html);
+  ok("javascript: website shown as text, never as a link", !/href="javascript/i.test(a.html) && a.html.includes(">javascript:alert(1)</td>") && /^Website: javascript:alert\(1\)$/m.test(a.text) && !a.empty.some((e: any) => e.field === "website"), a.html.match(/Website<\/td>[\s\S]{0,300}/)?.[0]);
+  ok("hostile name escaped in title, headline and preheader", a.html.includes("<title>New Acquisition Opportunity Alert: Project &lt;b&gt;Bold&lt;/b&gt; Bcc: spy@example.test</title>") && a.html.includes(">Project &lt;b&gt;Bold&lt;/b&gt; Bcc: spy@example.test</div>") && !/<b>Bold/.test(a.html));
+  ok("no tag from a value survives", ![...a.html.matchAll(/<([a-z]+)/gi)].some((m) => !["html","head","meta","title","style","body","div","table","tr","td","a","br"].includes(m[1].toLowerCase())), [...new Set([...a.html.matchAll(/<([a-z]+)/gi)].map((m) => m[1]))]);
+  ok("line breaks inside a value stay on one line", /^Seller \/ Ownership: Line one Line two three$/m.test(a.text) && /^Advisor \/ Bank: Bell$/m.test(a.text), a.text);
+  ok("only the portal links when the website isn't a web address", [...a.html.matchAll(/href="([^"]*)"/g)].map((m) => m[1]).join(",") === "https://tracker.example.test/#deal/d1,https://tracker.example.test/#deal/d1"); }
+{ const a = build({ codename: "K", target: "T", business: "First line <i>x</i>\r\nSecond & third\n\n\n\nLast\u0007", opportunity: "One\u2028Two" });
+  ok("long text: line breaks become <br> after escaping", a.html.includes(">First line &lt;i&gt;x&lt;/i&gt;<br>Second &amp; third<br><br>Last</td>") && a.html.includes(">One<br>Two</td>") && /^Business: First line <i>x<\/i> Second & third Last$/m.test(a.text), a.html.match(/Business<\/td>[\s\S]{0,400}/)?.[0]); }
+for (const w of ["data:text/html,hi", "ftp://x.example.test/", "https://user:pw@x.example.test/", "northwind", "https://a b.example.test/"]) { const a = build({ codename: "K", website: w });
+  ok("website not a plain http(s) address: text, not a link: " + w, !a.html.includes(`href="${w}`) && a.html.includes(`>${w}</td>`) && [...a.html.matchAll(/href="([^"]*)"/g)].every((m) => m[1] === "https://tracker.example.test/#deal/d1"), a.html.match(/Website<\/td>[\s\S]{0,300}/)?.[0]); }
+ok("http website allowed and kept as text", /^Website: http:\/\/old\.example\.test\/$/m.test(build({ codename: "K", website: "http://old.example.test/" }).text));
+{ const long = "Long ".repeat(400), a = build({ codename: "C".repeat(300), target: "T", business: long, opportunity: long, ownership: long });
+  ok("very long: subject cut at 150 characters", a.subject.length === 150 && a.subject.startsWith("New Acquisition Opportunity Alert: CCC"), a.subject.length);
+  ok("very long: business and opportunity cut at 600, others at 200", (a.text.match(/^Business: (.*)$/m)![1]).length <= 600 && (a.text.match(/^Opportunity: (.*)$/m)![1]).length <= 600 && (a.text.match(/^Seller \/ Ownership: (.*)$/m)![1]).length <= 200);
+  ok("very long: text stays small", a.text.length < 2200 && a.html.length < 20_000, [a.text.length, a.html.length]); }
+ok("subject cut counts characters, not bytes", Array.from(build({ codename: "東".repeat(200) }).subject).length === 150);
+ok("deal id is encoded in the link", build(FULL, { id: "d 1/#x" }).link === "https://tracker.example.test/#deal/d%201%2F%23x");
+
+// ---- 6. No SITE_URL (or a bad one)
+for (const s of ["", "not a site", "javascript:alert(1)"]) {
+  const a = build(FULL, { site: s });
+  ok(`SITE_URL "${s}": sentence without a link`, a.linkMissing && a.link === "" && a.text.trimEnd().endsWith(core.CLOSING) && a.html.includes(`>${core.CLOSING}</td>`) && !a.html.includes("Open the Active Deals Portal") && !/href="(?!https:\/\/northwind)/.test(a.html), a.text.slice(-120));
+}
+ok("SITE_URL with path, query and hash: base kept, the rest dropped", build(FULL, { site: "https://tracker.example.test/desk/?x=1#ceo" }).link === "https://tracker.example.test/desk/#deal/d1");
+
+// ---- 7. Recipient list and address checks
+const LIST = cleanRecipients({ recipients: [
+  { name: "Ann Example", email: "ann@example.test" }, { name: "Bo <Test>", email: "BO@Example.test" }, { name: "Dup", email: "ann@example.test" },
+  { name: "Bad", email: "not-an-email" }, { name: "Bad2", email: "a@b" }, { name: "Cy", email: "cy@example.test" }, { email: "dee@example.test" },
+  { name: "Inj", email: "evil@example.test\r\nBcc: x@example.test" }, { name: "Two", email: "a@example.test, b@example.test" } ] });
+ok("saved list cleaned: valid, lower case, no duplicates, names safe", JSON.stringify(LIST) === JSON.stringify([{ name: "Ann Example", email: "ann@example.test" }, { name: "Bo Test", email: "bo@example.test" }, { name: "Cy", email: "cy@example.test" }, { name: "", email: "dee@example.test" }]), LIST);
+ok("saved list: 50 at most", cleanRecipients({ recipients: Array.from({ length: 70 }, (_, i) => ({ email: `p${i}@example.test` })) }).length === 50);
+ok("saved list: junk doc gives none", cleanRecipients(null).length === 0 && cleanRecipients({ recipients: "x" }).length === 0);
+ok("to: subset ok, case-insensitive", JSON.stringify(checkTo(["Ann@Example.test", "cy@example.test"], LIST)) === JSON.stringify({ to: ["ann@example.test", "cy@example.test"] }));
+ok("to: none refused", "error" in checkTo([], LIST) && "error" in checkTo(undefined, LIST) && "error" in checkTo("ann@example.test", LIST));
+ok("to: not on the list refused", /saved recipient list/.test((checkTo(["ann@example.test", "zed@example.test"], LIST) as any).error));
+ok("to: duplicates refused", /twice/.test((checkTo(["ann@example.test", "ANN@example.test"], LIST) as any).error));
+ok("to: more than 50 refused", /50 people/.test((checkTo(Array.from({ length: 51 }, (_, i) => `p${i}@example.test`), LIST) as any).error));
+ok("to: non-strings refused", "error" in checkTo([{ email: "ann@example.test" }], LIST));
+
+// ---- 8. The handler: a stand-in database and Resend
+type Row = { id: string; doc: any; created_at: string };
+function fakeDb(o: { deals?: Row[]; notes?: Row[]; settings?: Row[] | "missing"; failInsert?: boolean; failNotes?: boolean } = {}) {
+  const t: Record<string, Row[]> = { deals: o.deals ?? [], notes: o.notes ?? [], settings: o.settings === "missing" ? [] : (o.settings ?? []) };
+  const writes: any[] = [], reads: string[] = [];
+  const get = (r: Row, c: string) => c.startsWith("doc->>") ? (r.doc?.[c.slice(6)] == null ? null : String(r.doc[c.slice(6)])) : (r as any)[c];
+  const db = { writes, reads, t, from(table: string) {
+    const st: any = { eqs: [], gtes: [], single: false, ins: null, ord: null, lim: null };
+    const q: any = {
+      select() { return q; }, eq(c: string, v: string) { st.eqs.push([c, v]); return q; }, gte(c: string, v: string) { st.gtes.push([c, v]); return q; },
+      order(c: string, x: any) { st.ord = [c, x?.ascending !== false]; return q; }, limit(n: number) { st.lim = n; return q; }, maybeSingle() { st.single = true; return q; },
+      insert(row: any) { st.ins = row; return q; },
+      update() { throw new Error("no updates expected"); }, delete() { throw new Error("no deletes expected"); }, upsert() { throw new Error("no upserts expected"); },
+      then(res: any) {
+        reads.push(table);
+        if (table === "settings" && o.settings === "missing") return res({ data: null, error: { code: "PGRST205", message: "Could not find the table 'public.settings' in the schema cache" } });
+        if (st.ins) { if (o.failInsert) return res({ data: null, error: { message: "insert failed" } }); writes.push({ table, row: st.ins }); t[table].push({ ...st.ins, created_at: new Date(clock).toISOString() }); return res({ data: null, error: null }); }
+        if (table === "notes" && o.failNotes) return res({ data: null, error: { message: "boom" } });
+        let rows = (t[table] ?? []).filter((r) => st.eqs.every(([c, v]: [string, string]) => String(get(r, c)) === String(v)) && st.gtes.every(([c, v]: [string, string]) => String(get(r, c)) >= v));
+        if (st.ord) rows = [...rows].sort((a, b) => (String(get(a, st.ord[0])) < String(get(b, st.ord[0])) ? -1 : 1) * (st.ord[1] ? 1 : -1));
+        if (st.lim) rows = rows.slice(0, st.lim);
+        return res({ data: st.single ? (rows[0] ? JSON.parse(JSON.stringify(rows[0])) : null) : JSON.parse(JSON.stringify(rows)), error: null });
+      } };
+    return q;
+  } };
+  return db;
+}
+let clock = NOW;
+const SECRETS = { RESEND_API_KEY: "test-resend-key-not-real", ALERT_FROM: "Deal desk <alerts@example.test>", SITE_URL: SITE, SUPABASE_SERVICE_ROLE_KEY: "service-role-test-secret" };
+const envOf = (extra: Record<string, string | undefined> = {}) => (k: string) => ({ ...SECRETS, ...extra } as Record<string, string | undefined>)[k];
+const CD = async () => ({ id: "u1", role: "corpdev", name: "Corp Dev 2" }), CEO = async () => ({ id: "u9", role: "ceo", name: "The CEO" }), NOBODY = async () => null;
+const recRow = (list: any[]) => ({ id: "alerts", doc: { recipients: list }, created_at: new Date(NOW - DAY).toISOString() });
+const PEOPLE = Array.from({ length: 8 }, (_, i) => ({ name: `Person ${i + 1}`, email: `p${i + 1}@example.test` }));
+const dealRow = (id: string, doc: any) => ({ id, doc, created_at: new Date(NOW - 30 * DAY).toISOString() });
+const alertNote = (dealId: string, at: number, n = 3, by = "Corp Dev 1") => ({ id: "na" + at + dealId, doc: { kind: "Alert", dealId, text: `New opportunity alert sent to ${n} people`, to: PEOPLE.slice(0, n).map((p) => p.email), count: n, createdAt: at, authorName: by }, created_at: new Date(at).toISOString() });
+let mails: any[] = [], logs: string[] = [];
+const resendOk = (async (url: string, init: any) => { mails.push({ url, init, body: JSON.parse(init.body) }); return new Response('{"id":"em_1"}', { status: 200 }); }) as any;
+const resendFail = (status: number, body: string) => (async (url: string, init: any) => { mails.push({ url, init, body: JSON.parse(init.body), failed: true }); return new Response(body, { status }); }) as any;
+const call = async (body: unknown, o: { db?: any; who?: any; fetch?: any; env?: any; method?: string } = {}) => {
+  const r = await handle(new Request("https://x.example.test/functions/v1/deal-alert", { method: o.method ?? "POST", headers: { Authorization: "Bearer t", apikey: "k" }, body: o.method === "GET" ? undefined : typeof body === "string" ? body : JSON.stringify(body) }),
+    { env: o.env ?? envOf(), fetch: o.fetch ?? resendOk, now: () => clock, whoIs: o.who ?? CD, db: o.db, log: (l: string) => logs.push(l) });
+  const text = await r.text(); let json: any = null; try { json = JSON.parse(text); } catch { /* */ }
+  return { status: r.status, json, text };
+};
+const baseDb = (extra: any = {}) => fakeDb({ deals: [dealRow("d1", FULL), dealRow("d2", { codename: "Project Quill", stage: "Screening" }), dealRow("dx", { stage: "LOI", target: "" })], settings: [recRow(PEOPLE)], ...extra });
+
+// who may call
+{ const db = baseDb();
+  ok("no login refused", (await call({ action: "preview", dealId: "d1" }, { db, who: NOBODY })).status === 401);
+  const c = await call({ action: "preview", dealId: "d1" }, { db, who: CEO });
+  ok("CEO login refused, nothing read", c.status === 403 && /Corp Dev/.test(c.json.message) && db.reads.length === 0, c);
+  const s = await call({ action: "send", dealId: "d1", to: ["p1@example.test"] }, { db, who: CEO });
+  ok("CEO send refused, nothing sent", s.status === 403 && mails.length === 0 && db.writes.length === 0);
+  ok("GET refused", (await call(null, { db, method: "GET" })).status === 405);
+  ok("bad JSON / action / id refused", (await call("{", { db })).status === 400 && (await call({ action: "blast", dealId: "d1" }, { db })).status === 400 && (await call({ action: "preview" }, { db })).status === 400 && (await call({ action: "preview", dealId: "x".repeat(65) }, { db })).status === 400);
+  ok("unknown deal: 404", (await call({ action: "preview", dealId: "nope" }, { db })).status === 404);
+  const nn = await call({ action: "preview", dealId: "dx" }, { db });
+  ok("deal with no target or codename: 422 with the reason", nn.status === 422 && /no target or codename/.test(nn.json.message), nn.json); }
+
+// preview
+{ const db = baseDb({ notes: [alertNote("d2", NOW - 3 * DAY)] });
+  const p = await call({ action: "preview", dealId: "d1" }, { db });
+  ok("preview: 200 with subject, text, html as built", p.status === 200 && p.json.subject === full.subject && p.json.text === FULL_TEXT && p.json.html === FULL_HTML, p.json);
+  ok("preview: recipients, set up, never sent, today's count", JSON.stringify(p.json.recipients) === JSON.stringify(PEOPLE) && p.json.setup.ready === true && p.json.setup.missing.length === 0 && p.json.sent === null && p.json.limits.perDay === PER_DAY && p.json.limits.sentToday === 0 && p.json.linkMissing === false, p.json);
+  ok("preview: sends nothing, writes nothing", mails.length === 0 && db.writes.length === 0);
+  ok("preview: no secret in the answer", !/test-resend-key|service-role-test|alerts@example\.test|RESEND_API_KEY=re/.test(p.text), p.text.slice(0, 300));
+  const p2 = await call({ action: "preview", dealId: "d2" }, { db });
+  ok("preview: sent before, when and to how many", p2.json.sent && p2.json.sent.at === NOW - 3 * DAY && p2.json.sent.count === 3 && p2.json.sent.by === "Corp Dev 1" && p2.json.sent.times === 1, p2.json.sent);
+  ok("preview: empty fields listed", p2.json.empty.some((e: any) => e.field === "website") && p2.json.empty.some((e: any) => e.field === "bidDeadline"));
+  const p3 = await call({ action: "preview", dealId: "d1" }, { db, env: envOf({ SITE_URL: undefined }) });
+  ok("preview without SITE_URL: link missing, says how to set it", p3.json.linkMissing === true && /supabase secrets set SITE_URL=/.test(p3.json.linkHelp) && p3.json.setup.ready === true, p3.json.linkHelp);
+  const p4 = await call({ action: "preview", dealId: "d1" }, { db, env: envOf({ RESEND_API_KEY: undefined, ALERT_FROM: undefined }) });
+  ok("preview: not set up names the key and the sender", p4.json.setup.ready === false && p4.json.setup.missing.map((m: any) => m.key).join(",") === "resend_key,sender", p4.json.setup);
+  const p5 = await call({ action: "preview", dealId: "d1" }, { db, env: envOf({ ALERT_FROM: undefined, DIGEST_FROM: "Digest <digest@example.test>" }) });
+  ok("preview: DIGEST_FROM stands in for ALERT_FROM", p5.json.setup.ready === true);
+  const p6 = await call({ action: "preview", dealId: "d1" }, { db: baseDb({ settings: [] }) });
+  ok("preview: no recipients yet", p6.json.setup.ready === false && p6.json.setup.missing[0].key === "recipients" && /Alert recipients/.test(p6.json.setup.missing[0].message), p6.json.setup);
+  const p7 = await call({ action: "preview", dealId: "d1" }, { db: baseDb({ settings: "missing" }) });
+  ok("preview: settings table missing", p7.status === 200 && p7.json.setup.missing.some((m: any) => m.key === "settings_table" && /0004_settings\.sql/.test(m.message)), p7.json.setup); }
+
+// send
+mails = []; logs = [];
+{ const db = baseDb();
+  const r = await call({ action: "send", dealId: "d1", to: ["p2@example.test", "P5@example.test", "p7@example.test"] }, { db });
+  ok("send to a subset: 200", r.status === 200 && r.json.sent === true && r.json.count === 3 && r.json.noted === true, r.json);
+  const m = mails[0];
+  ok("one message through Resend", mails.length === 1 && m.url === "https://api.resend.com/emails" && m.init.method === "POST" && m.init.headers.Authorization === "Bearer test-resend-key-not-real");
+  ok("Resend body: sender, chosen addresses only, subject, both parts from the saved deal", m.body.from === "Deal desk <alerts@example.test>" && JSON.stringify(m.body.to) === '["p2@example.test","p5@example.test","p7@example.test"]' && m.body.subject === full.subject && m.body.text === FULL_TEXT && m.body.html === FULL_HTML && !("reply_to" in m.body) && !("bcc" in m.body) && !("cc" in m.body), m.body);
+  ok("idempotency key per deal and two-minute window", m.init.headers["Idempotency-Key"] === `deal-alert/d1/${Math.floor(NOW / 120000)}`);
+  const w = db.writes;
+  ok("note recorded on the deal", w.length === 1 && w[0].table === "notes" && w[0].row.doc.kind === "Alert" && w[0].row.doc.dealId === "d1" && w[0].row.doc.text === "New opportunity alert sent to 3 people" && JSON.stringify(w[0].row.doc.to) === '["p2@example.test","p5@example.test","p7@example.test"]' && w[0].row.doc.authorId === "u1" && w[0].row.doc.authorName === "Corp Dev 2" && w[0].row.doc.createdAt === NOW && /^n[0-9a-f]{16}$/.test(w[0].row.id), w);
+  ok("answer holds no secret", !/test-resend-key|service-role/.test(r.text));
+  ok("log: one line, deal id, count, outcome; no names, addresses or deal text", logs.length === 1 && JSON.stringify(JSON.parse(logs[0])) === JSON.stringify({ fn: "deal-alert", deal: "d1", count: 3, outcome: "sent" }) && !/example\.test|Lumen|Northwind|Corp Dev|re_/.test(logs[0]), logs);
+
+  // the page's text is ignored: the email always comes from the saved deal
+  clock = NOW + 3 * MIN; mails = [];
+  db.t.deals[0].doc = { ...FULL, business: "Saved just now." };
+  const r2 = await call({ action: "send", dealId: "d1", to: ["p1@example.test"], again: true, subject: "Hacked", text: "Hacked", html: "<b>hacked</b>", deal: { codename: "Hacked" } }, { db });
+  ok("text sent by the page is ignored; the deal as saved now is used", r2.status === 200 && mails[0].body.subject === full.subject && /^Business: Saved just now\.$/m.test(mails[0].body.text) && !/hacked/i.test(JSON.stringify(mails[0].body)), mails[0]?.body?.text);
+  ok("one recipient: 'person'", db.writes.at(-1).row.doc.text === "New opportunity alert sent to 1 person");
+  clock = NOW; }
+
+// recipients refused
+mails = []; logs = [];
+{ const db = baseDb();
+  for (const [name, to, re] of [["not on the list", ["p1@example.test", "zed@example.test"], /saved recipient list/], ["none", [], /at least one/], ["duplicates", ["p1@example.test", "p1@example.test"], /twice/],
+    ["too many", Array.from({ length: 51 }, (_, i) => `p${i}@example.test`), /50 people/], ["not a list", "p1@example.test", /at least one/], ["a display name", ["Person 1 <p1@example.test>"], /saved recipient list/]] as [string, unknown, RegExp][]) {
+    const r = await call({ action: "send", dealId: "d1", to }, { db });
+    ok("refused: " + name, r.status === 400 && re.test(r.json.message), r.json);
+  }
+  ok("refusals send nothing and record nothing", mails.length === 0 && db.writes.length === 0);
+  ok("refusals logged without addresses", logs.length === 6 && logs.every((l) => JSON.parse(l).outcome === "bad_recipients" && !/@/.test(l)), logs); }
+
+// sent before: refused, then allowed with again
+mails = [];
+{ const db = baseDb({ notes: [alertNote("d1", NOW - 2 * DAY, 6)] });
+  const r = await call({ action: "send", dealId: "d1", to: ["p1@example.test"] }, { db });
+  ok("sent before: refused without again", r.status === 409 && r.json.error === "sent_before" && r.json.sentAt === NOW - 2 * DAY && r.json.count === 6 && mails.length === 0 && db.writes.length === 0, r.json);
+  const r2 = await call({ action: "send", dealId: "d1", to: ["p1@example.test"], again: "yes" }, { db });
+  ok("again must be true exactly", r2.status === 409);
+  const r3 = await call({ action: "send", dealId: "d1", to: ["p1@example.test"], again: true }, { db });
+  ok("sent before: allowed with again", r3.status === 200 && mails.length === 1 && db.writes.length === 1, r3.json);
+  const p = await call({ action: "preview", dealId: "d1" }, { db });
+  ok("preview after: latest send and two sends in all", p.json.sent.at === NOW && p.json.sent.count === 1 && p.json.sent.by === "Corp Dev 2" && p.json.sent.times === 2, p.json.sent); }
+
+// two minutes, double click, daily ceiling
+mails = []; logs = [];
+{ const db = baseDb({ notes: [alertNote("d1", NOW - 90_000)] });
+  const r = await call({ action: "send", dealId: "d1", to: ["p1@example.test"], again: true }, { db });
+  ok("within two minutes: refused, even with again", r.status === 429 && r.json.error === "too_soon" && /two minutes/.test(r.json.message) && mails.length === 0, r.json);
+  clock = NOW + 31_000;
+  const r2 = await call({ action: "send", dealId: "d1", to: ["p1@example.test"], again: true }, { db });
+  ok("after two minutes: sent", r2.status === 200 && mails.length === 1, r2.json);
+  clock = NOW; }
+mails = [];
+{ const db = baseDb();
+  let release: () => void = () => {}; const gate = new Promise<void>((r) => { release = r; });
+  const slow = (async (url: string, init: any) => { mails.push({ url, body: JSON.parse(init.body) }); await gate; return new Response('{"id":"em"}', { status: 200 }); }) as any;
+  const a = call({ action: "send", dealId: "d1", to: ["p1@example.test"] }, { db, fetch: slow });
+  await new Promise((r) => setTimeout(r, 20));
+  const b = await call({ action: "send", dealId: "d1", to: ["p1@example.test"] }, { db, fetch: slow });
+  release(); const ra = await a;
+  const c = await call({ action: "send", dealId: "d1", to: ["p1@example.test"] }, { db, fetch: slow });
+  ok("double click: the second is refused while the first sends; then too soon", ra.status === 200 && b.status === 429 && b.json.error === "too_soon" && c.status === 429 && mails.length === 1 && db.writes.length === 1, [ra.status, b.json, c.json, mails.length]); }
+mails = [];
+{ const today = Array.from({ length: PER_DAY }, (_, i) => alertNote("dz" + i, NOW - (i + 1) * 48 * MIN));   // the oldest exactly 24 hours ago
+  const db = baseDb({ notes: today });
+  const r = await call({ action: "send", dealId: "d1", to: ["p1@example.test"] }, { db });
+  ok(`daily ceiling: ${PER_DAY} in 24 hours refused, said plainly`, r.status === 429 && r.json.error === "daily_limit" && /30 alerts in the last 24 hours/.test(r.json.message) && mails.length === 0, r.json);
+  const p = await call({ action: "preview", dealId: "d1" }, { db });
+  ok("preview shows today's count", p.json.limits.sentToday === PER_DAY);
+  clock = NOW + 1000;   // the oldest of the 30 is now just over 24 hours old
+  const r2 = await call({ action: "send", dealId: "d1", to: ["p1@example.test"] }, { db });
+  ok("daily ceiling is a rolling 24 hours", r2.status === 200 && mails.length === 1, r2.json);
+  clock = NOW; }
+
+// not set up
+mails = [];
+for (const [name, env, db, key] of [["no Resend key", envOf({ RESEND_API_KEY: "" }), baseDb(), "resend_key"], ["no sender", envOf({ ALERT_FROM: "" }), baseDb(), "sender"], ["no recipients", envOf(), baseDb({ settings: [recRow([])] }), "recipients"], ["no settings table", envOf(), baseDb({ settings: "missing" }), "settings_table"]] as [string, any, any, string][]) {
+  const r = await call({ action: "send", dealId: "d1", to: ["p1@example.test"] }, { db, env });
+  ok("send, not set up: " + name, r.status === 503 && r.json.missing.some((m: any) => m.key === key) && mails.length === 0 && db.writes.length === 0, r.json);
+}
+{ const r = await call({ action: "send", dealId: "d1", to: ["p1@example.test"] }, { db: baseDb(), env: envOf({ SITE_URL: undefined, ALERT_REPLY_TO: "corpdev@example.test" }) });
+  ok("send without SITE_URL still sends, sentence without a link; reply-to used", r.status === 200 && !mails[0].body.html.includes("#deal/") && mails[0].body.text.trimEnd().endsWith(core.CLOSING) && mails[0].body.reply_to === "corpdev@example.test", mails[0]?.body); }
+
+// Resend errors in plain words; nothing recorded
+for (const [status, body, re] of [[403, '{"statusCode":403,"message":"The example.test domain is not verified.","name":"validation_error"}', /sending domain isn't verified/], [401, '{"message":"API key is invalid"}', /check RESEND_API_KEY/],
+  [422, '{"message":"Invalid `from` field."}', /sender address/], [429, '{"message":"Too many requests"}', /sending limit/], [500, "<html>oops</html>", /Resend had a problem/]] as [number, string, RegExp][]) {
+  mails = []; logs = [];
+  const db = baseDb();
+  const r = await call({ action: "send", dealId: "d1", to: ["p1@example.test"] }, { db, fetch: resendFail(status, body) });
+  ok(`Resend ${status}: plain words, Resend's reason, nothing recorded`, r.status === 502 && re.test(r.json.message) && r.json.message.includes(`status ${status}`) && db.writes.length === 0 && logs.length === 1 && JSON.parse(logs[0]).outcome === `resend_${status}`, r.json);
+}
+{ const db = baseDb(); const r = await call({ action: "send", dealId: "d1", to: ["p1@example.test"] }, { db, fetch: resendFail(400, '{"message":"bad key re_abcdef123 here"}') });
+  ok("a key-like string in Resend's answer is hidden", !r.text.includes("re_abcdef123") && r.text.includes("[hidden]"), r.json); }
+{ const db = baseDb(); const r = await call({ action: "send", dealId: "d1", to: ["p1@example.test"] }, { db, fetch: (async () => { throw new TypeError("network down"); }) as any });
+  ok("Resend unreachable: says so, nothing recorded", r.status === 502 && /Couldn't reach Resend/.test(r.json.message) && db.writes.length === 0, r.json); }
+{ const db = fakeDb({ deals: [dealRow("d1", FULL)], settings: [recRow(PEOPLE)], failInsert: true }); mails = [];
+  const r = await call({ action: "send", dealId: "d1", to: ["p1@example.test"] }, { db });
+  ok("sent but the note couldn't be saved: says so", r.status === 200 && r.json.sent === true && r.json.noted === false && /couldn't be saved/.test(r.json.message) && mails.length === 1, r.json); }
+{ const db = fakeDb({ deals: [dealRow("d1", FULL)], settings: [recRow(PEOPLE)], failNotes: true }); mails = [];
+  const r = await call({ action: "send", dealId: "d1", to: ["p1@example.test"] }, { db });
+  ok("notes unreadable: nothing sent (can't check limits)", r.status === 500 && mails.length === 0, r.json); }
+{ const r = await call({ action: "preview", dealId: "d1" }, { db: { from() { throw new Error("SUPABASE_SERVICE_ROLE_KEY=service-role-test-secret exploded"); } } });
+  ok("unexpected failure: plain message, no internals", r.status === 500 && !/service-role|exploded/.test(r.text), r.text); }
+ok("CORS preflight", (await handle(new Request("https://x.example.test/", { method: "OPTIONS" }), { env: envOf(), fetch: resendOk })).status === 200);
+
+// pure helpers
+ok("resendReason without a body", resendReason(503, "") === "Resend had a problem. Try again in a few minutes. (status 503)", resendReason(503, ""));
+ok("oneLine trims and cuts", oneLine("  a\tb\r\nc  ", 3) === "a b" && oneLine(null) === "");
+
+console.log(`${pass} passed, ${fail} failed`); if (fail) Deno.exit(1);

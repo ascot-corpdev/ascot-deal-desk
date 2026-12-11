@@ -1,6 +1,6 @@
 # Tests
 
-About 880 checks across the site and the Supabase functions. They run on every pull request (GitHub > Actions > **Tests**); a red check means something broke, and the run's **test-output** download has screenshots from the failing suite.
+About 1,200 checks across the site and the Supabase functions. They run on every pull request (GitHub > Actions > **Tests**); a red check means something broke, and the run's **test-output** download has screenshots from the failing suite.
 
 ## Run them yourself
 
@@ -21,6 +21,8 @@ npm test
 | `web/qa.test.cjs` | CEO questions, Add to calendar files, the board pack's per-deal slides. |
 | `functions/comps_test.ts` | The comps function's maths on W. R. Berkley's reported figures, and its handling of Kensho answers and errors. |
 | `functions/digest_test.ts` | The weekly email digest. |
+| `functions/dealalert_test.ts` | The opportunity alert function: the exact email for a full deal (the HTML part is kept in `fixtures/dealalert_full.html`; set `DEALALERT_UPDATE=1` to accept a deliberate design change), every combination of empty lines, hostile values, recipients, limits, Resend errors, logins. |
+| `web/dealalert.test.cjs` | The alert fields, recipients list, prompt and preview panel on the page; saves screenshots of the email at 600 and 360 pixels wide. |
 | `functions/valuation_test.ts` | The valuation function: book and tangible book, consensus estimates, exchange rates, P/TBV history, and its handling of Kensho and Frankfurter answers. |
 | `web/valuation.test.cjs` | The Valuation tab's exhibits, settings and slides, and that Ascot's figures never leave the browser tab. |
 | `fixtures/` | Test data. **Every person, email and deal codename in it is made up**; firm names are real (the import tests check firm matching and logos). |
