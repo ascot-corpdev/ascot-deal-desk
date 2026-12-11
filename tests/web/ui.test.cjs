@@ -37,7 +37,7 @@ const dIn=n=>{ const x=new Date(); x.setDate(x.getDate()+n); return new Date(x.g
  ok("stage list", opts==="Screening,NDA signed,LOI,Diligence,Closed,On hold,Dead", opts);
  ok("IOI deal opens with LOI selected", await p.inputValue("#f_stage")==="LOI");
  const heads=await p.$$eval("#dealForm h3.sec",h=>h.map(x=>x.textContent).join("|"));
- ok("form grouped", heads.startsWith("Basics|Economics|Next step|Outcome|Summary for the CEO"), heads);
+ ok("form grouped", heads.startsWith("Basics|Economics|Peer context: P/BV against return on book value+|Next step|Outcome|Summary for the CEO"), heads);
  ok("last saved line", /Last saved .* by /.test(await p.textContent(".lastsaved")));
  await p.fill("#f_nextStep","x"); await p.click('.drawer-f button[data-act="save-deal"]'); await p.waitForTimeout(150);
  ok("save on an IOI deal without touching stage: no conflict", !(await p.isVisible("#dealForm")));

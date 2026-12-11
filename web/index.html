@@ -260,6 +260,30 @@ th[aria-sort="none"] .sorth:is(:hover,:focus-visible) .ar::before{content:"↕";
 .vapp .lv1{padding-left:40px;text-indent:-14px}.vapp .lv1::before{content:"○ "}
 .vapp .lv2{padding-left:66px;text-indent:-14px}.vapp .lv2::before{content:"– "}
 @media print{.vin{display:none}}
+/* Peer context: P/BV against return on book value (inline SVG; shapes, hollow markers and a dashed line read in grey print) */
+.pcwrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,280px);gap:16px;align-items:start}
+.drawer .pcwrap,.pcwrap.one{grid-template-columns:minmax(0,1fr)}
+@media (max-width:900px){.pcwrap{grid-template-columns:minmax(0,1fr)}}
+.pcmain,.pcside{min-width:0}.pcside p{margin:0 0 8px}
+.pcchart svg{display:block;width:100%;max-width:760px;height:auto}
+.pcchart svg:focus-visible{outline:2px solid var(--magenta)}
+.pcchart .pcg{stroke:var(--grid);stroke-width:1}.pcchart .pcg.base{stroke:var(--muted)}
+.pcchart text{font-family:var(--font)}
+.pcchart .pct{font-size:12px;fill:var(--muted)}.pcchart .pcax{font-size:12px;font-weight:bold;fill:var(--ink)}
+.pcchart .pclab{font-size:11px;fill:var(--ink)}.pcchart .pcdl{font-size:12px;font-weight:bold;fill:var(--ink)}
+.pcchart .pcll{font-size:11px;font-style:italic;fill:var(--ink)}
+.pcline{stroke:var(--ink);stroke-width:2;stroke-dasharray:6 4;fill:none}
+.pcm{stroke-width:1.5}.pcm.hollow{fill:var(--surface);stroke-width:2}.pcm.deal{fill:var(--magenta);stroke:var(--ink);stroke-width:1.5}
+.pcpt{cursor:pointer}.pcpt .pchit{fill:transparent;stroke:none}
+.pcpt.on .pcm{stroke:var(--ink)!important;stroke-width:3}
+.pclegend{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;font-size:12px;margin-top:6px}
+.pclegend span{display:inline-flex;align-items:center;gap:6px}.pclegend svg{flex:none}
+.pcread{margin-top:8px;border-left:3px solid var(--magenta);background:var(--alt);padding:6px 10px;font-size:13px;min-height:2.2em;overflow-wrap:anywhere}
+.pcsay{font-weight:bold}.pcmiss{color:var(--magenta);font-weight:bold}.pcnot{font-size:12px;color:var(--muted)}
+.pctbl{margin-top:10px;max-width:760px}.pctbl td .t1,.pctbl td .t2{overflow-wrap:anywhere}.pctbl tr.pcdeal td{background:var(--tile);font-weight:bold}.pctbl tr.excl td{color:var(--muted)}
+.pcleft{font-size:12px;margin-top:8px}.pcleft p{margin:0}.pcleft ul{margin:4px 0 0;padding-left:18px;color:var(--muted)}
+.pcpick{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:end;margin-bottom:10px}.pcpick .f{max-width:360px}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .benchrow{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px}
 @media (max-width:900px){.benchrow{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .linkbtn{text-decoration:none}
@@ -951,7 +975,7 @@ function ceoDrill(){ const k=S.ceoDrill; if(!k) return null;
 /* Phones: dashboard sections fold away under their headings (tiles and the next 90 days stay open), so the
    headline numbers come first. Wider screens and print show everything. */
 const PHONE_MQ = window.matchMedia("(max-width:700px)");
-PHONE_MQ.addEventListener("change", ()=>{ if(S.session && S.view==="ceo") render(); });
+PHONE_MQ.addEventListener("change", ()=>{ if(S.session && S.view==="ceo") render(); if(S.session) pcRefresh(); });
 const CEO_FOLD_OPEN = {next:true};
 function ceoSec(key, title, body){
   if(!PHONE_MQ.matches) return `<h3 class="sec">${esc(title)}</h3>${body}`;
@@ -1666,7 +1690,7 @@ async function loadValuation(force){
   if(S.valForce){ force=true; S.valForce=false; }
   if(!list.length) return;
   if(!await loadSaved("valuation", "valuation:latest", list, {tickers:list, asOf:cfg.asOf, fy:cfg.fy, years:VAL_YEARS}, force)) return;
-  if(S.view==="valuation") render();
+  if(S.view==="valuation") render(); else pcRefresh();
 }
 /* The saved fetch is out of date when the peer list, as-at date or forward year has changed since */
 function valStale(c,cfg){ const d=c&&c.data; return !!d && (c.stale || (d.asOfAsked||"")!==cfg.asOf || d.fy!==cfg.fy); }
@@ -1762,7 +1786,7 @@ function valInputsHTML(fy){
 }
 function valOutHTML(){
   const cfg=valCfg(), d=S.valuation&&S.valuation.data;
-  return [valCompsHTML(d,cfg), valChartSectionHTML(d,cfg), valPrecedentsHTML(cfg), valApproachHTML(d,cfg), valSummaryHTML()].join("");
+  return [valCompsHTML(d,cfg), pcValSectionHTML(), valChartSectionHTML(d,cfg), valPrecedentsHTML(cfg), valApproachHTML(d,cfg), valSummaryHTML()].join("");
 }
 /* Exhibit 1: trading comparables */
 function valCompsHTML(d,cfg){
@@ -2084,6 +2108,218 @@ async function exportValuationPack(){
 
   await pptx.writeFile({fileName:`Ascot-valuation-exhibits-${TODAY()}.pptx`});
   toast("Slides downloaded");
+}
+
+/* ---------- Peer context: P/BV against return on book value, with a deal marked ----------
+   A scatter of the Valuation tab's listed peers (saved result "valuation:latest" in kensho_store, or the copy the
+   Valuation tab already holds in memory): P/BV and forward return on BV, exactly as that tab's trading comparables
+   show them. Drawn in the browser only. It never calls a function (it only reads the saved row, as loadSaved does
+   before asking Kensho), so the marked deal never leaves the page, and nothing is stored: the open section and the
+   Valuation tab's marked deal live in S.pc and S.drawer only. Ascot's own figures (S.valIn) are not used. */
+const PC_MIN_PEERS=5, PC_MIN_SPREAD=2, PC_MIN_R2=0.1;   // the line: 5+ included peers, returns spread 2+ points, R² 0.1+
+const PC_SHAPES=["circle","square","triangle","diamond"];
+const PC_GEOM={desk:{W:600,H:360,L:52,R:20,T:16,B:48}, phone:{W:360,H:300,L:44,R:12,T:14,B:44}};
+function pcState(){ return S.pc || (S.pc={saved:null, loading:false, done:false, charts:{}, mark:""}); }
+/* The saved valuation fetch: the Valuation tab's copy in memory first, else the saved row (read once, never a call) */
+function pcSource(){
+  const ok=x=>x&&x.data&&Array.isArray(x.data.companies)&&x.data.companies.length;
+  if(S.valuation&&S.valuation.id==="valuation:latest"&&ok(S.valuation)) return {body:S.valuation.data, at:S.valuation.at};
+  const c=S.valuationCache&&S.valuationCache["valuation:latest"]; if(ok(c)) return {body:c.data, at:c.at};
+  const s=pcState().saved; return s&&Array.isArray(s.body.companies)&&s.body.companies.length ? s : null;
+}
+async function pcLoad(){
+  const st=pcState(); if(st.loading||st.done||!S.sb||!S.session) return;
+  if(pcSource()){ st.done=true; return; }
+  st.loading=true; const r=await readKenshoStore("valuation:latest");
+  if(S.pc!==st) return;            // signed out meanwhile
+  st.saved=r; st.loading=false; st.done=true; pcRefresh();
+}
+/* Peers from the fetch, grouped and flagged as in the Valuation settings. Plotted peers have P/BV and return on BV
+   above zero (book value above zero); the rest are listed with the reason, never drawn at zero. */
+function pcPeers(src){
+  const d=src.body, fy=d.fy, cfg=valCfg(), byT={};
+  cfg.groups.forEach((g,gi)=>g.companies.forEach(c=>{ if(!byT[c.ticker]) byT[c.ticker]={g,gi,c}; }));
+  const plotted=[], left=[], seen=new Set();
+  for(const r of d.companies||[]){
+    seen.add(r.ticker); const m=byT[r.ticker];
+    const p={ticker:r.ticker, name:r.name||(m&&m.c.label)||r.ticker, group:m?groupShort(m.g):"Other peers", gi:m?m.gi:cfg.groups.length, excluded:!!(m&&m.c.exclude), note:(m&&m.c.note)||""};
+    let why="";
+    if(r.bv==null) why="no book value in the saved figures";
+    else if(!(r.bv>0)) why="book value is zero or negative";
+    else if(r.pbv==null||!(r.pbv>0)) why="no P/BV (no market cap at the as-at date)";
+    else if(r.robv==null) why=`no ${fy} consensus net income, so no forward return on BV`;
+    else if(r.robv<0) why=`a ${fy} consensus loss, so the return on BV is negative`;
+    if(why) left.push({...p, why}); else plotted.push({...p, roe:+r.robv, pbv:+r.pbv});
+  }
+  for(const g of cfg.groups) for(const c of g.companies) if(!seen.has(c.ticker)){ seen.add(c.ticker);
+    left.push({ticker:c.ticker, name:c.label||c.ticker, group:groupShort(g), why:(d.errors||{})[c.ticker]||"not in the saved figures; refresh the Valuation tab"}); }
+  return {plotted, left};
+}
+/* Ordinary least squares of P/BV on return, through the included peers only. Withheld (with the reason) below five
+   peers, when returns hardly vary, or when P/BV barely follows them. */
+function pcFit(pts){
+  const n=pts.length;
+  if(n<PC_MIN_PEERS) return {n, why:`Only ${n} peer${n===1?"":"s"} can go into the peers' line, which needs at least ${PC_MIN_PEERS}, so none is drawn.`};
+  const lo=Math.min(...pts.map(p=>p.roe)), hi=Math.max(...pts.map(p=>p.roe));
+  if(hi-lo<PC_MIN_SPREAD) return {n, lo, hi, why:`The peers' returns hardly vary (${fmtP(lo)} to ${fmtP(hi)}), so a line through them would mean nothing; none is drawn.`};
+  const mx=meanOf(pts.map(p=>p.roe)), my=meanOf(pts.map(p=>p.pbv)); let sxx=0, sxy=0, syy=0;
+  for(const p of pts){ const dx=p.roe-mx, dy=p.pbv-my; sxx+=dx*dx; sxy+=dx*dy; syy+=dy*dy; }
+  const slope=sxy/sxx, icpt=my-slope*mx, r2=syy>0 ? (sxy*sxy)/(sxx*syy) : 0;
+  if(r2<PC_MIN_R2) return {n, lo, hi, slope, icpt, r2, why:`P/BV barely follows the return on BV across these ${n} peers (R² ${r2.toFixed(2)}), so no line is drawn.`};
+  return {n, lo, hi, slope, icpt, r2, ok:true, words: r2>=0.7?"fits closely":r2>=0.4?"fits fairly well":"fits loosely"};
+}
+/* The deal: P/BV = valuation / equity (as in the drawer), ROE = net income / equity, from the tracker's own figures */
+function pcDealFig(d){
+  const has=v=>v!==""&&v!=null&&!isNaN(+v), miss=[["ev","Valuation"],["equity","Equity"],["netIncome","Net income"]].filter(([k])=>!has(d[k])).map(([,l])=>l);
+  const name=d.codename||d.target||"This deal";
+  if(miss.length) return {name, miss, why:`${miss.length>1?miss.slice(0,-1).join(", ")+" and "+miss[miss.length-1]:miss[0]} ${miss.length>1?"are":"is"} missing, so the deal isn't marked. Fill ${miss.length>1?"them":"it"} in under Economics in the deal editor.`};
+  if(!(+d.equity>0)) return {name, why:"Equity must be above zero to work out the deal's P/BV and ROE, so the deal isn't marked."};
+  if(!(+d.ev>0)) return {name, why:"Valuation must be above zero to work out the deal's P/BV, so the deal isn't marked."};
+  const roe=+d.netIncome / +d.equity * 100, pbv=dealPB(d);
+  if(roe<0) return {name, roe, pbv, why:`This deal made a loss (ROE ${fmtP(roe)}, derived), so it isn't placed beside the peers.`};
+  return {name, roe, pbv, ok:true};
+}
+const pcR1 = v => Math.round(v*10)/10;
+function pcSentence(deal, fit){
+  const at=`This deal is at ${pcR1(deal.pbv).toFixed(1)}x book (derived) with an ROE of ${fmtP(deal.roe)} (derived)`;
+  if(!fit.ok) return `${at}. With no peers' line, compare it with the peers' dots.`;
+  if(deal.roe<fit.lo||deal.roe>fit.hi) return `${at}, outside the range the peers' line covers (${fmtP(fit.lo)} to ${fmtP(fit.hi)}), so the line isn't read there.`;
+  const L=pcR1(fit.icpt+fit.slope*deal.roe), D=pcR1(deal.pbv), diff=pcR1(D-L);
+  return `At an ROE of ${fmtP(deal.roe)} (derived), the peers' line gives about ${L.toFixed(1)}x book (derived). This deal is at ${D.toFixed(1)}x (derived): ${diff===0?"about level with the line (derived)":`about ${Math.abs(diff).toFixed(1)}x ${diff>0?"above":"below"} (derived)`}.`;
+}
+/* Axis: nice steps, from zero when the lowest value is under half the highest; otherwise it says where it starts */
+function pcAxis(lo, hi, n){
+  if(hi-lo<1e-9){ lo=Math.max(0,lo-1); hi=hi+1; }
+  const zero = lo>=0 && lo<=hi/2, a0=zero?0:lo, raw=(hi-a0)/n;
+  const step=[0.1,0.2,0.25,0.5,1,2,2.5,5,10,20,25,50,100].find(s=>s>=raw)||100;
+  let a=zero?0:Math.floor(lo/step+1e-9)*step, b=Math.ceil(hi/step-1e-9)*step;
+  if(!zero && a>=lo-1e-9) a-=step; if(b<=hi+1e-9) b+=step;
+  if(a<0 && lo>=0) a=0;
+  const ticks=[]; for(let v=a; v<=b+1e-9; v+=step) ticks.push(+v.toFixed(6));
+  return {a, b, step, ticks, zero:a===0};
+}
+const pcTickX = (v,s) => (s<1?v.toFixed(1):String(Math.round(v)))+"%";
+const pcTickY = (v,s) => v.toFixed(s<0.5?2:1)+"x";
+function pcMarker(shape, r){
+  if(shape==="square") return `<rect x="${-r*0.9}" y="${-r*0.9}" width="${r*1.8}" height="${r*1.8}"/>`;
+  if(shape==="triangle") return `<path d="M0,${-r*1.2}L${r*1.1},${r*0.8}L${-r*1.1},${r*0.8}Z"/>`;
+  if(shape==="diamond") return `<path d="M0,${-r*1.3}L${r*1.3},0L0,${r*1.3}L${-r*1.3},0Z"/>`;
+  if(shape==="star"){ let d=""; for(let i=0;i<10;i++){ const a=Math.PI/5*i-Math.PI/2, q=i%2?r*0.45:r; d+=(i?"L":"M")+(q*Math.cos(a)).toFixed(2)+","+(q*Math.sin(a)).toFixed(2); } return `<path d="${d}Z"/>`; }
+  return `<circle r="${r}"/>`;
+}
+const pcColor = gi => VAL_COLORS[gi%VAL_COLORS.length];
+const pcShape = gi => PC_SHAPES[gi%PC_SHAPES.length];
+/* The chart for one place (cid): peers, the line and optionally the deal. Points are kept for the readout. */
+function pcChartSVG(cid, peers, fit, deal){
+  const G=PHONE_MQ.matches?PC_GEOM.phone:PC_GEOM.desk, {W,H,L,R,T,B}=G;
+  const xs=[...peers.map(p=>p.roe), ...(deal?[deal.roe]:[])], ys=[...peers.map(p=>p.pbv), ...(deal?[deal.pbv]:[])];
+  if(fit.ok) ys.push(fit.icpt+fit.slope*fit.lo, fit.icpt+fit.slope*fit.hi);
+  const ax=pcAxis(Math.min(...xs), Math.max(...xs), PHONE_MQ.matches?4:6), ay=pcAxis(Math.min(...ys), Math.max(...ys), 6);
+  const X=v=>L+(v-ax.a)/(ax.b-ax.a)*(W-L-R), Y=v=>T+(1-(v-ay.a)/(ay.b-ay.a))*(H-T-B), f=v=>+v.toFixed(2);
+  const grid=ay.ticks.map(v=>`<line class="pcg${v===ay.a?" base":""}" x1="${L}" x2="${W-R}" y1="${f(Y(v))}" y2="${f(Y(v))}"/><text class="pct" x="${L-6}" y="${f(Y(v)+4)}" text-anchor="end">${pcTickY(v,ay.step)}</text>`).join("")
+    + ax.ticks.map(v=>`<line class="pcg${v===ax.a?" base":""}" x1="${f(X(v))}" x2="${f(X(v))}" y1="${T}" y2="${H-B}"/><text class="pct" x="${f(X(v))}" y="${H-B+16}" text-anchor="middle">${pcTickX(v,ax.step)}</text>`).join("");
+  const xt=`Return on book value (%)${ax.zero?"":`, axis starts at ${pcTickX(ax.a,ax.step)}`}`, yt=`P/BV (x)${ay.zero?"":`, axis starts at ${pcTickY(ay.a,ay.step)}`}`;
+  const titles=`<text class="pcax" x="${f((L+W-R)/2)}" y="${H-8}" text-anchor="middle">${esc(xt)}</text><text class="pcax" transform="translate(12,${f((T+H-B)/2)}) rotate(-90)" text-anchor="middle">${esc(yt)}</text>`;
+  const line = fit.ok ? `<line class="pcline" id="${cid}Line" data-slope="${fit.slope}" data-icpt="${fit.icpt}" data-r2="${fit.r2}" x1="${f(X(fit.lo))}" y1="${f(Y(fit.icpt+fit.slope*fit.lo))}" x2="${f(X(fit.hi))}" y2="${f(Y(fit.icpt+fit.slope*fit.hi))}"/>` : "";
+  // points in order of return (the deal among them), for the arrow keys
+  const pts=[...peers.map(p=>({...p, kind:"peer"})), ...(deal?[{...deal, kind:"deal"}]:[])].sort((a,b)=>a.roe-b.roe||a.pbv-b.pbv);
+  pcState().charts[cid]={pts, idx:null};
+  // labels: the deal first, then each ticker where it doesn't overlap one already placed
+  const boxes=[], place=(x,y,w,first)=>{ const c=[[x+9,y+4,"start"],[x-9,y+4,"end"],[x,y-10,"middle"],[x,y+18,"middle"]];
+    for(const [lx,ly,an] of c){ const x0=an==="start"?lx:an==="end"?lx-w:lx-w/2, bx=[x0,ly-10,x0+w,ly+2];
+      if(bx[0]<L||bx[2]>W-R+2||bx[1]<0||bx[3]>H-B) continue;
+      if(!boxes.some(o=>bx[0]<o[2]&&bx[2]>o[0]&&bx[1]<o[3]&&bx[3]>o[1])){ boxes.push(bx); return [lx,ly,an]; } }
+    if(first){ boxes.push([x+9,y-6,x+9+w,y+6]); } return first?c[0]:null; };
+  let lineLbl="";
+  if(fit.ok){ const lx=Math.min(X(fit.hi),W-R)-4, ly=Math.max(T+10,Y(fit.icpt+fit.slope*fit.hi)-8), w=128;   // above and left of its end, clear of a rising line
+    boxes.push([lx-w,ly-10,lx,ly+2]); lineLbl=`<text class="pcll" x="${f(lx)}" y="${f(ly)}" text-anchor="end">Peers' line (derived)</text>`; }
+  const order=[...pts.keys()].sort((a,b)=>(pts[b].kind==="deal")-(pts[a].kind==="deal"));
+  const lab={}; for(const i of order){ const p=pts[i], txt=p.kind==="deal"?p.name:p.ticker, w=txt.length*(p.kind==="deal"?7:6.2)+2; const at=place(X(p.roe),Y(p.pbv),w,true); lab[i]=at&&{txt,at}; }
+  const marks=pts.map((p,i)=>{ const x=f(X(p.roe)), y=f(Y(p.pbv)), l=lab[i];
+    const shape=p.kind==="deal"?pcMarker("star",10):pcMarker(pcShape(p.gi),5.5);
+    const cls=p.kind==="deal"?"pcm deal":p.excluded?"pcm hollow":"pcm";
+    const style=p.kind==="deal"?"":p.excluded?` style="stroke:${pcColor(p.gi)}"`:` style="fill:${pcColor(p.gi)};stroke:${pcColor(p.gi)}"`;
+    const t=l?`<text class="${p.kind==="deal"?"pcdl":"pclab"}" x="${f(l.at[0]-X(p.roe))}" y="${f(l.at[1]-Y(p.pbv))}" text-anchor="${l.at[2]}">${esc(l.txt)}</text>`:"";
+    return `<g class="pcpt${p.kind==="deal"?" isdeal":""}" data-i="${i}" data-t="${esc(p.kind==="deal"?"deal":p.ticker)}" data-roe="${p.roe}" data-pbv="${p.pbv}" transform="translate(${x},${y})"><circle class="pchit" r="13"/><g class="${cls}"${style}>${shape}</g>${t}</g>`; }).join("");
+  const nIn=peers.filter(p=>!p.excluded).length;
+  const title=`P/BV against return on book value for ${peers.length} listed peer${peers.length===1?"":"s"}${deal?`, with ${deal.name} marked`:""}`;
+  const desc=`${fit.ok?`Peers' line (derived) through ${fit.n} peers ${fit.words}: R² ${fit.r2.toFixed(2)}.`:fit.why} ${nIn<peers.length?`${peers.length-nIn} excluded peer${peers.length-nIn===1?" is":"s are"} drawn hollow and left out of the line. `:""}${deal?pcSentence(deal,fit)+" ":""}Use the arrow keys to read each point; the table below lists the same figures.`;
+  return `<svg class="pcsvg" id="${cid}Svg" data-pc="${cid}" viewBox="0 0 ${W} ${H}" role="img" aria-labelledby="${cid}T ${cid}D" tabindex="0"><title id="${cid}T">${esc(title)}</title><desc id="${cid}D">${esc(desc)}</desc>${grid}${titles}${line}${lineLbl}${marks}</svg>`;
+}
+/* Readout for hover, tap and the arrow keys: written as text, never as HTML */
+function pcShow(cid, i){
+  const ch=pcState().charts[cid], root=document.getElementById(cid+"Svg"), out=document.getElementById(cid+"Read"); if(!ch||!root||!out) return;
+  root.querySelectorAll(".pcpt.on").forEach(g=>g.classList.remove("on"));
+  if(i==null){ ch.idx=null; out.textContent="Hover over, tap or use the arrow keys on a point to read it."; return; }
+  i=Math.max(0,Math.min(ch.pts.length-1,i)); ch.idx=i; const p=ch.pts[i];
+  root.querySelector(`.pcpt[data-i="${i}"]`)?.classList.add("on");
+  out.textContent = p.kind==="deal" ? `${p.name} (this deal): ROE ${fmtP(p.roe)} (net income / equity, derived), P/BV ${fmtX(p.pbv)} (valuation / equity, derived)`
+    : `${p.name} (${p.ticker}), ${p.group}: return on BV ${fmtP(p.roe)}, P/BV ${fmtX(p.pbv)}${p.excluded?`. Excluded from the peers' line${p.note?`: ${p.note}`:""}`:""}`;
+}
+function pcLegendHTML(peers, deal, fit){
+  const gs=[...new Map(peers.map(p=>[p.gi,p])).values()].sort((a,b)=>a.gi-b.gi);
+  const ic=(inner,style,cls)=>`<svg width="16" height="16" viewBox="-8 -8 16 16" aria-hidden="true"><g class="${cls||"pcm"}"${style?` style="${style}"`:""}>${inner}</g></svg>`;
+  return `<div class="pclegend">${gs.map(p=>`<span>${ic(pcMarker(pcShape(p.gi),5),`fill:${pcColor(p.gi)};stroke:${pcColor(p.gi)}`)}${esc(p.group)}</span>`).join("")}
+    ${peers.some(p=>p.excluded)?`<span>${ic(pcMarker("circle",5),"stroke:var(--muted)","pcm hollow")}Hollow: excluded in the Valuation settings, left out of the line</span>`:""}
+    ${fit.ok?`<span><svg width="22" height="10" aria-hidden="true"><line class="pcline" x1="1" x2="21" y1="5" y2="5"/></svg>Peers' line (derived)</span>`:""}
+    ${deal?`<span>${ic(pcMarker("star",7),"","pcm deal")}This deal</span>`:""}</div>`;
+}
+/* The whole block: chart, readout, the sentence, the table and what was left out. deal: a pcDealFig() result or null. */
+function pcBlockHTML(cid, deal){
+  const src=pcSource(), st=pcState();
+  if(!src){
+    if(st.loading||!st.done) return `<p class="t2">Reading the saved peer figures…</p>`;
+    return `<p class="t2 pcnone">${demoMode()||S.dbMissing?"The peers come from the live tracker's saved Valuation figures (S&amp;P Global via Kensho), and none are saved yet. ":"No Valuation figures are saved yet. "}Open <a href="#valuation">Valuation</a> and click <b>Refresh from Kensho</b>; this section only reads the saved figures and never asks Kensho itself.</p>${deal&&!deal.ok?`<p class="t2 pcmiss">${esc(deal.why)}</p>`:""}`;
+  }
+  const d=src.body, fy=d.fy, {plotted,left}=pcPeers(src), fit=pcFit(plotted.filter(p=>!p.excluded)), dk=deal&&deal.ok?deal:null;
+  const notes=[];
+  if(deal && !deal.ok) notes.push(`<p class="pcmiss">${esc(deal.why)}</p>`);
+  notes.push(`<p class="pcfit">${fit.ok?`Peers' line (derived) through ${fit.n} peers: ${fit.words}: R² ${fit.r2.toFixed(2)}. Slope ${fit.slope.toFixed(3)}x of P/BV per point of return, intercept ${fit.icpt.toFixed(2)}x.`:esc(fit.why)}</p>`);
+  if(dk) notes.push(`<p class="pcsay">${esc(pcSentence(dk,fit))}</p>`);
+  notes.push(`<p class="pcnot">A comparison with listed peers, not a valuation. Not like for like: peers, forward return on book value (${fy} consensus); this deal, net income over equity as entered in the tracker (trailing).</p>`);
+  const chart = plotted.length||dk ? `<div class="pcchart">${pcChartSVG(cid, plotted, fit, dk)}</div>${pcLegendHTML(plotted, dk, fit)}<div class="pcread" id="${cid}Read" aria-live="polite">Hover over, tap or use the arrow keys on a point to read it.</div>`
+    : `<p class="t2">None of the saved peers has both a P/BV and a forward return on book value, so there is nothing to plot.</p>`;
+  const rows=[...(dk?[{...dk, kind:"deal"}]:[]), ...[...plotted].sort((a,b)=>b.roe-a.roe)];
+  const table = rows.length ? `<div class="tbl-wrap pctbl"><table><caption class="vh">The figures in the chart</caption><thead><tr><th>Company</th><th class="num">Return on BV</th><th class="num">P/BV</th></tr></thead><tbody>${rows.map(p=>p.kind==="deal"
+      ? `<tr class="pcdeal"><td><div class="t1">${esc(p.name)}</div><div class="t2">This deal: ROE = net income / equity; P/BV = valuation / equity (derived)</div></td><td class="num">${fmtP(p.roe)}</td><td class="num">${fmtX(p.pbv)}</td></tr>`
+      : `<tr${p.excluded?' class="excl"':""}><td><div class="t1">${esc(p.name)}</div><div class="t2">${esc(p.ticker)} · ${esc(p.group)}${p.excluded?` · excluded from the line${p.note?`: ${esc(p.note)}`:""}`:""}</div></td><td class="num">${fmtP(p.roe)}</td><td class="num">${fmtX(p.pbv)}</td></tr>`).join("")}</tbody></table></div>` : "";
+  const leftHTML = left.length ? `<div class="pcleft"><p class="t2">Left out of the chart:</p><ul>${left.map(p=>`<li><b>${esc(p.name)}</b> (${esc(p.ticker)}): ${esc(p.why)}</li>`).join("")}</ul></div>` : "";
+  const src1=`Source: S&amp;P Global Capital IQ via Kensho, the Valuation tab's saved figures as at ${esc(fmtLong(d.asOf))}${src.at?` (fetched ${esc(fmtWhen(src.at))})`:""}. Peers: P/BV = market cap / book value (common equity) of the latest balance sheet, both in US$ (London market caps at that day's ECB rate); return on BV ${fy}F = ${fy} consensus net income (Capital IQ) / the same book value, a forward, consensus figure (derived). This deal: ROE = net income / equity and P/BV = valuation / equity, from the tracker's figures as entered (derived). Peers' line: ordinary least squares of P/BV on return on BV through the included peers, drawn across the returns they cover, only with ${PC_MIN_PEERS} or more peers whose returns differ by ${PC_MIN_SPREAD} points or more and an R² of ${PC_MIN_R2} or more. Drawn in your browser; nothing about the deal is sent or saved.`;
+  return `<div class="pcwrap"><div class="pcmain">${chart}</div><div class="pcside">${notes.join("")}</div></div>${table}${leftHTML}<p class="source">${src1}</p>`;
+}
+/* Deal drawer (read view and editor, every login): folded shut until opened; the editor uses the figures as typed */
+function pcDealNow(){
+  const dr=S.drawer; if(!dr||!dr.id) return null;
+  if(dr.kind==="deal"){ const o=dr.orig||{}, has=id=>!!document.getElementById(id);
+    return has("f_ev") ? {codename:val("f_codename")||o.codename, target:val("f_target")||o.target, ev:val("f_ev"), equity:val("f_equity"), netIncome:val("f_netIncome")} : o; }
+  return D().deals.find(x=>x.id===dr.id)||null;
+}
+function pcDealSectionHTML(){
+  const open=!!(S.drawer&&S.drawer.pcOpen); if(open) pcLoad();
+  return `<div class="pcsec" id="pcDeal"><h3 class="sec foldh"><button type="button" data-act="pc-fold" aria-expanded="${open}" aria-controls="pcDealBody">Peer context: P/BV against return on book value<span aria-hidden="true">${open?"−":"+"}</span></button></h3>
+    <div id="pcDealBody"${open?"":" hidden"}>${open?pcDealBodyHTML():""}</div></div>`;
+}
+function pcDealBodyHTML(){ const d=pcDealNow(); return d ? pcBlockHTML("pcD", pcDealFig(d)) : ""; }
+function pcToggle(btn){
+  const dr=S.drawer; if(!dr) return; dr.pcOpen=!dr.pcOpen;
+  btn.setAttribute("aria-expanded", String(dr.pcOpen)); btn.querySelector("span").textContent=dr.pcOpen?"−":"+";
+  const body=document.getElementById("pcDealBody"); if(body){ body.hidden=!dr.pcOpen; body.innerHTML=dr.pcOpen?pcDealBodyHTML():""; }
+  if(dr.pcOpen) pcLoad();
+}
+/* Valuation tab: the peers, with a "Mark a deal" picker (active deals with valuation, equity and net income) */
+function pcMarkable(){ return D().deals.filter(d=>isActive(d) && ["ev","equity","netIncome"].every(k=>d[k]!==""&&d[k]!=null&&!isNaN(+d[k])) && +d.equity>0); }
+function pcValSectionHTML(){
+  pcLoad(); const list=pcMarkable(), st=pcState();
+  if(st.mark && !list.some(d=>d.id===st.mark)) st.mark="";
+  return `<section aria-labelledby="vxpc" id="pcValSec"><h3 class="sec" id="vxpc">Peer context: P/BV against return on book value</h3>
+    <div class="pcpick"><label class="f">Mark a deal <em>(kept on this page only; never sent anywhere)</em><select id="pc_mark"><option value="">No deal</option>${list.map(d=>`<option value="${esc(d.id)}"${d.id===st.mark?" selected":""}>${esc(d.codename||d.target||"Untitled deal")}</option>`).join("")}</select></label>
+      ${list.length?"":`<span class="t2">No active deal has valuation, equity and net income filled in yet.</span>`}</div>
+    <div id="pcVal">${pcValBodyHTML()}</div></section>`;
+}
+function pcValBodyHTML(){ const st=pcState(), d=st.mark?pcMarkable().find(x=>x.id===st.mark):null; return pcBlockHTML("pcV", d?pcDealFig(d):null); }
+function pcRefresh(){
+  const b=document.getElementById("pcDealBody"); if(b && !b.hidden) b.innerHTML=pcDealBodyHTML();
+  const v=document.getElementById("pcVal"); if(v) v.innerHTML=pcValBodyHTML();
 }
 
 /* ---------- team: who is working on which deal ----------
@@ -2540,6 +2776,7 @@ function viewDealHTML(id){
     <div class="stagerow">${trackPill(d)}${stagePill(d.stage)}${ageHTML(d).replace('class="t2 age"','class="t2"')}</div>
     <div class="tiles dealtiles">${[[money(d.ev),"Valuation"+(stakeNote(d)?` <em>(100%; ${esc(stakeNote(d))})</em>`:"")],[money(d.gwp),"GWP"],[money(d.equity),"Equity"],[money(d.netIncome),"Net income <em>(LTM)</em>"],
       [multS(dealPB(d),2),"P/BV <em>(calculated)</em>"],[multS(dealPE(d),1),"P/E <em>(calculated)</em>"]].map(([v,l])=>`<div class="tile"><b style="font-size:22px">${esc(v)}</b><span>${l}</span></div>`).join("")}</div>
+    ${pcDealSectionHTML()}
     <div><h3 class="sec">Summary</h3><p class="prose">${esc(d.ceoSummary||"No summary yet.")}</p></div>
     ${d.keyRisks?`<div><h3 class="sec">Key risks</h3><p class="prose">${esc(d.keyRisks)}</p></div>`:""}
     ${d.business?`<div><h3 class="sec">Business</h3><p class="prose">${esc(d.business)}</p></div>`:""}
@@ -2615,6 +2852,7 @@ function dealFormHTML(dr){
       <label class="f">Stake <em>(%)</em><input type="number" step="1" min="0" max="100" id="f_stake" value="${esc(d.stake??"")}"></label>
       <p class="f full t2" id="f_multiples" aria-live="polite">${multiplesLine(d)}</p>
     </div></div>
+    ${isNew?"":pcDealSectionHTML()}
     <div><h3 class="sec">Next step</h3><div class="fgrid">
       <label class="f full">Next step<input type="text" id="f_nextStep" value="${esc(d.nextStep||"")}" placeholder="What happens next, and who owns it"></label>
       <label class="f">Due date<input type="date" id="f_nextStepDate" value="${esc(d.nextStepDate||"")}"></label>
@@ -3920,6 +4158,7 @@ document.addEventListener("click", async e=>{
     case "val-defaults": { const a=document.getElementById("vs_groups"), b=document.getElementById("vs_prec"); if(a) a.value=groupsText(VAL_DEFAULT_GROUPS); if(b) b.value=precText(VAL_DEFAULT_PRECEDENTS); break; }
     case "val-pptx": t.disabled=true; try{ await exportValuationPack(); }catch(err){ toast("Couldn't build the slides: "+((err&&err.message)||"unknown error")); } if(t.isConnected) t.disabled=false; break;
     case "val-csv": valCSV(); break;
+    case "pc-fold": pcToggle(t); break;
     case "vi-save": valInSave(); break;
     case "vi-open": document.getElementById("vi_file")?.click(); break;
     case "vi-clear": S.valIn={}; render(); toast("Ascot figures cleared from this tab"); break;
@@ -3970,6 +4209,18 @@ document.addEventListener("click", async e=>{
 /* Valuation chart: crosshair and one tooltip for every group, by pointer or arrow keys */
 document.addEventListener("pointermove", e=>{ const c=e.target.closest&&e.target.closest("#valChart"); if(c) valHover(valIdxAt(e.clientX)); else if(S.valIdx!=null) valHover(null); });
 document.addEventListener("focusout", e=>{ if(e.target.closest&&e.target.closest("#valChart")) valHover(null); });
+/* Peer context chart: hover or tap a point to read it; focus the chart and use the arrow keys */
+const pcPointAt = e => { const g=e.target.closest&&e.target.closest(".pcpt"), s=g&&g.closest("svg[data-pc]"); return g&&s ? [s.dataset.pc, +g.dataset.i] : null; };
+document.addEventListener("pointerover", e=>{ const h=pcPointAt(e); if(h) pcShow(h[0],h[1]); });
+document.addEventListener("pointerdown", e=>{ const h=pcPointAt(e); if(h) pcShow(h[0],h[1]); });
+document.addEventListener("keydown", e=>{
+  const s=e.target.closest&&e.target.closest("svg[data-pc]");
+  if(s && ["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Home","End","Escape"].includes(e.key)){
+    const ch=pcState().charts[s.dataset.pc]; if(!ch) return; e.preventDefault(); e.stopPropagation(); const n=ch.pts.length;
+    if(e.key==="Escape") pcShow(s.dataset.pc,null);
+    else pcShow(s.dataset.pc, e.key==="Home"?0:e.key==="End"?n-1:ch.idx==null?(/Left|Up/.test(e.key)?n-1:0):ch.idx+(/Left|Up/.test(e.key)?-1:1));
+  }
+}, true);
 document.addEventListener("keydown", e=>{
   if(e.target.closest && e.target.closest("#valChart") && ["ArrowLeft","ArrowRight","Home","End","Escape"].includes(e.key)){ e.preventDefault();
     const n=((S.valuation&&S.valuation.data&&S.valuation.data.history.dates)||[]).length;
@@ -3999,7 +4250,7 @@ document.addEventListener("submit", e=>{ e.preventDefault();
   if(e.target.id==="cpForm") cpSubmit(); });
 document.addEventListener("input", e=>{
   if(e.target.dataset && e.target.dataset.vi){ S.valIn=S.valIn||{}; S.valIn[e.target.dataset.vi]=e.target.value.slice(0,60); const o=document.getElementById("valOut"); if(o) o.innerHTML=valOutHTML(); return; }
-  if(["f_ev","f_equity","f_netIncome"].includes(e.target.id)){ const el=document.getElementById("f_multiples"); if(el) el.textContent=multiplesLine({ev:val("f_ev"),equity:val("f_equity"),netIncome:val("f_netIncome")}); }
+  if(["f_ev","f_equity","f_netIncome"].includes(e.target.id)){ const el=document.getElementById("f_multiples"); if(el) el.textContent=multiplesLine({ev:val("f_ev"),equity:val("f_equity"),netIncome:val("f_netIncome")}); pcRefresh(); }
   if(e.target.id==="b_email"){ const el=document.getElementById("mailTo"); const v=e.target.value.trim(); if(el) el.innerHTML = isEmail(v) ? `To: <a href="mailto:${esc(v)}">${esc(v)}</a>` : `<span class="t2">No email address yet. Add it under Contact above, then write here.</span>`; }
   if(e.target.id==="q"){ S.q=e.target.value; const pos=e.target.selectionStart; render(); const n=document.getElementById("q"); n.focus(); n.setSelectionRange(pos,pos); }
   if(e.target.id==="bq"){ S.bq=e.target.value; const pos=e.target.selectionStart; render(); const n=document.getElementById("bq"); n.value=S.bq; n.focus(); n.setSelectionRange(pos,pos); }
@@ -4007,6 +4258,7 @@ document.addEventListener("input", e=>{
 document.addEventListener("change", e=>{
   if(e.target.id==="im_file"){ importFile(e.target); return; }
   if(e.target.id==="vi_file"){ valInOpen(e.target); return; }
+  if(e.target.id==="pc_mark"){ pcState().mark=e.target.value; pcRefresh(); return; }
   if(e.target.id==="cpWeb"){ S.cp.web=e.target.checked; return; }
   if(e.target.name==="alrcpt"){ alertTick(e.target); return; }
   if(e.target.matches && e.target.matches("input[data-imi]")){ const p=S.drawer&&S.drawer.im&&S.drawer.im.people[+e.target.dataset.imi]; if(p){ p.take=e.target.checked; renderImportPreview(); } return; }
@@ -4115,7 +4367,7 @@ async function doLogin(){
 async function signOut(){
   try{ await S.sb.auth.signOut(); }catch{}
   stopData(); S.session=null; S.drawer=null; S.ai.open=false; S.ai.msgs=[]; S.ai.api=[]; S.sample=null;
-  if(S.cp.ctrl) S.cp.ctrl.abort(); if(S.cp.cancelSignIn) S.cp.cancelSignIn(); S.cp=cpFresh(); S.tc=tcFresh(); if(S.cc&&S.cc.ctrl) S.cc.ctrl.abort(); S.cc=null; S.league=null; S.leagueCache=null; S.leagueDefault=null; S.lgEdit=false; S.lgOpen=null; S.comps=null; S.compsCache=null; S.storeMissing=false; S.valIn={}; S.valuation=null; S.valuationCache=null; S.valIdx=null;
+  if(S.cp.ctrl) S.cp.ctrl.abort(); if(S.cp.cancelSignIn) S.cp.cancelSignIn(); S.cp=cpFresh(); S.tc=tcFresh(); if(S.cc&&S.cc.ctrl) S.cc.ctrl.abort(); S.cc=null; S.league=null; S.leagueCache=null; S.leagueDefault=null; S.lgEdit=false; S.lgOpen=null; S.comps=null; S.compsCache=null; S.storeMissing=false; S.valIn={}; S.valuation=null; S.valuationCache=null; S.valIdx=null; S.pc=null;
   document.getElementById("whoDot").hidden=true; history.replaceState(null,"",location.pathname); render();
 }
 function loginHTML(){

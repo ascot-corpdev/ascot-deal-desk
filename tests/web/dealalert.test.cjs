@@ -75,7 +75,7 @@ const calls=[];
   let p=await pg();
   await openEdit(p,"dB");
   const heads=await p.$$eval("#dealForm h3.sec",h=>h.map(x=>x.textContent).join("|"));
-  ok("editor: groups unchanged at the top, then Process and key dates, then the alert", heads.startsWith("Basics|Economics|Next step|Outcome|Summary for the CEO|Process and key dates|Opportunity alert|Profile"), heads);
+  ok("editor: groups unchanged at the top, then Process and key dates, then the alert", heads.startsWith("Basics|Economics|Peer context: P/BV against return on book value+|Next step|Outcome|Summary for the CEO|Process and key dates|Opportunity alert|Profile"), heads);
   ok("editor: every new field, empty on an older deal", (await p.$$eval("#f_website,#f_business,#f_cor,#f_opportunity,#f_process,#f_ndaDate,#f_ioiDate,#f_loiDate,#f_bidDeadline",x=>x.map(e=>e.value).join("|")))==="||||||||");
   ok("editor: process choices", (await p.$$eval("#f_process option",o=>o.map(x=>x.value).join(",")))===",Bank-led auction,Bilateral,Proprietary,Other");
   ok("editor: text boxes limited to 600 characters", (await p.getAttribute("#f_business","maxlength"))==="600" && (await p.getAttribute("#f_opportunity","maxlength"))==="600");
