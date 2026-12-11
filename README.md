@@ -43,7 +43,7 @@ For Copilot (and other coding assistants): how the code works and the rules for 
 | `worker/index.js`, `wrangler.toml` | Cloudflare Workers | Optional (section 4a): serves `web/` behind Cloudflare Access, the same sign-in as the SNL lookup site. Serves nothing without a valid Access sign-in for this site; writes `config.js` from its settings; passes the sign-in to `signin`. |
 | `supabase/functions/signin` | Supabase Edge Function | Optional (section 4a): checks the Cloudflare sign-in again, decides the role from two lists, links people to their existing logins, and returns a short Supabase session (no refresh token). Called only by the Worker. |
 | `.github/workflows/pages.yml` | GitHub Actions | Writes `web/config.js` from repository variables and publishes `web/` to Pages. |
-| `tests/`, `.github/workflows/tests.yml` | GitHub Actions | About 1,830 automated checks of the site and the functions, run on every pull request (`npm test` locally). See `tests/README.md`. |
+| `tests/`, `.github/workflows/tests.yml` | GitHub Actions | About 1,880 automated checks of the site and the functions, run on every pull request (`npm test` locally). See `tests/README.md`. |
 
 Passwords are checked by Supabase Auth on the server, and the database refuses reads and writes that a login's role does not allow, so the public URL shows nothing without a valid login. With Cloudflare sign-on (section 4a), Cloudflare Access signs people in instead, and the same row-level security applies.
 
@@ -124,15 +124,16 @@ Usernames become `username@deal-desk.local` behind the scenes; no email is ever 
 
 ### 4a. Cloudflare sign-on (optional, recommended: one sign-in for the deal desk and the lookup site)
 
-The site is served by a Cloudflare Worker at `https://deal-desk.YOUR_SUBDOMAIN.workers.dev`, behind Cloudflare Access, in the **same Cloudflare team as the SNL lookup site**. Someone already signed in to one opens the other without signing in again. People sign in with a one-time code Cloudflare emails them, or with their Cloudflare account. Nobody needs a deal desk username or password.
+The site is served by a Cloudflare Worker at `https://deal-desk.YOUR_SUBDOMAIN.workers.dev`, behind Cloudflare Access, in the **same Cloudflare team as the SNL lookup site**. Someone already signed in to one opens the other without signing in again. People sign in with a one-time code Cloudflare emails them, or with their Cloudflare account. Nobody needs a deal desk username or password on this route.
 
 How it works:
 
 - **Cloudflare decides who comes in.** This site has its own Access application and policy, listing only the CEO and Corp Dev. The Worker checks Cloudflare's signed sign-in on every request (signature, issuer, this application's audience, expiry) and serves nothing without it: not the page, not `config.js`, including when Access is switched off or a setting is missing. A sign-in for the lookup site doesn't open this one.
 - **The database is tied to the same sign-in.** A sign-in page in front of a static site protects nothing behind it, because the page talks straight to Supabase. So the page asks the Worker for a session, the Worker passes the Cloudflare sign-in to the `signin` function, and `signin` checks it again against Cloudflare's own keys before it gives out a Supabase token. Row-level security is unchanged: it still decides what each login can read and write, and the CEO login is still read only there.
-- **Two roles and nobody else.** `DEALDESK_CORPDEV_EMAILS` and `DEALDESK_CEO_EMAILS` decide the role at every sign-in, up and down. An address on both is Corp Dev. Someone Cloudflare lets in who is on neither list sees "You're signed in to Cloudflare, but you don't have a deal desk login. Ask Corp Dev." and nothing else.
-- **People keep who they are.** Deals, notes, history and "last updated by" point at the existing logins (`corpdev1`, "Corp Dev 1"). `DEALDESK_LINKS` links a Cloudflare address to an existing username, so that person signs in AS that login: same id, same name, same past work. A link to a username that doesn't exist, or to a login whose role the lists contradict, is refused with a message that says which. An address without a link gets a new login named from the address (`jane@yourco.example` becomes `jane`, "Jane").
-- **The token lasts about an hour and cannot renew itself.** No refresh token ever leaves Supabase. The page comes back through Cloudflare for a new one before the old one ends, and when the tab wakes from sleep, without losing what's typed in an open form or the live updates. If Cloudflare's own sign-in has ended, the page says so and offers **Sign in again**, which opens Cloudflare's sign-in in a new tab and leaves the page as it is.
+- **What else can still get a session, and when that stops.** Logins `signin` makes can only be reached through Cloudflare: Supabase holds them under an address no mailbox receives (`cf-` and a hash of the person's address, at the logins' domain), with a password nobody knows, so nobody can get a session for them from Supabase directly with a one-time code, a magic link or a password reset. The person's real address is kept only in data the service key alone can write. Until you retire passwords (step 9), the existing username-and-password logins still sign in on the GitHub Pages copy, as before, and so does anyone who knows one of those passwords. If `USERNAME_DOMAIN` is a real company domain whose mail server accepts any address (a catch-all), a `cf-` address there could receive mail: keep the default `deal-desk.local`, or a domain that doesn't.
+- **Two roles and nobody else.** `DEALDESK_CORPDEV_EMAILS` and `DEALDESK_CEO_EMAILS` decide the role at every sign-in, up and down. An address on both lists is refused with a message saying so, until one list is fixed. Someone Cloudflare lets in who is on neither list sees "You're signed in to Cloudflare, but you don't have a deal desk login. Ask Corp Dev." and nothing else, and a login that has signed in through Cloudflare with their address (their own, or a linked one, whatever `DEALDESK_LINKS` says now) loses its access at that moment (its profile is removed, so row-level security refuses it everything, and it is banned in Supabase). Put back on a list, the same login returns, with the same name. Addresses with characters outside plain ASCII are refused.
+- **People keep who they are.** Deals, notes, history and "last updated by" point at the existing logins (`corpdev1`, "Corp Dev 1"). `DEALDESK_LINKS` links a Cloudflare address to an existing username, so that person signs in AS that login: same id, same name, same past work. A link to a username that doesn't exist, or to a login whose role the lists contradict, is refused with a message that says which. One login is one person: a username linked from two addresses stops every linked sign-in until it's fixed, and the first address to sign in as a linked login is recorded, so a different address is refused later (`npm run logins -- unlink USERNAME` clears it, for example when someone's address changes). An address without a link gets a new login named from the address (`jane@yourco.example` becomes `jane`, "Jane"); it never takes over an existing login, even one whose sign-in address happens to match.
+- **The token lasts as long as the Supabase project's JWT expiry setting (Authentication settings; an hour by default) and cannot renew itself.** No refresh token ever leaves Supabase. The page comes back through Cloudflare for a new one before the old one ends, and when the tab wakes from sleep, without losing what's typed in an open form or the live updates. If Cloudflare's own sign-in has ended, the page says so and offers **Sign in again**, which opens Cloudflare's sign-in in a new tab and leaves the page as it is.
 
 **What protects what.** Cloudflare Access decides who can open the site at all, and the Worker and `signin` each check Cloudflare's sign-in themselves and fail closed. Supabase row-level security (`supabase/migrations/0001_deal_desk.sql` and later) decides what a signed-in login can read and write, whichever route they came in by. Neither replaces the other.
 
@@ -204,7 +205,13 @@ supabase secrets set DEALDESK_CEO_EMAILS=...
 supabase secrets set DEALDESK_LINKS=...
 ```
 
-For example, `DEALDESK_LINKS` might be `ceo@yourco.example=ceo,first.person@yourco.example=corpdev1,second.person@yourco.example=corpdev2`. A linked login must already have the role the lists give that address; `npm run logins -- list` shows each login's role.
+For example, `DEALDESK_LINKS` might be `ceo@yourco.example=ceo,first.person@yourco.example=corpdev1,second.person@yourco.example=corpdev2`. A linked login must already have the role the lists give that address; `npm run logins -- list` shows each login's role. Each username may appear once. Put each address on one list only.
+
+If you changed `USERNAME_DOMAIN` for the logins script (section 3), give the function the same value, so the logins it makes use the same domain:
+
+```bash
+supabase secrets set USERNAME_DOMAIN=...
+```
 
 **6. Deploy `signin`.** Authentication > Sign In / Providers > Email must stay on (the session is made through a sign-in link that is never sent). "Allow new users to sign up" stays off: the function creates new logins with the service key Supabase gives it.
 
@@ -244,7 +251,7 @@ supabase functions deploy signin --no-verify-jwt
 
 - **Bookmarks.** Tell the team the new address. Links into the tracker (`#deal/...`, `#deals` and so on) work the same on it.
 
-**9. Retire the passwords**, once everyone has signed in through Cloudflare. The first command only lists: the logins that have signed in through Cloudflare (their password sign-in will be removed) and those that haven't yet (left as they are). The second gives each of the first a new password nobody knows; their id, name, role and past work are unchanged.
+**9. Retire the passwords**, once everyone has signed in through Cloudflare. The first command only lists: the logins that have signed in through Cloudflare under their recorded address (their password sign-in will be removed) and those that haven't yet (left as they are). The second gives each of the first a new password nobody knows; their id, name, role and past work are unchanged.
 
 ```bash
 npm run logins -- retire-passwords
@@ -258,7 +265,22 @@ Then run `delete from auth.sessions;` once in the SQL editor: it ends any passwo
 
 **Adding a person:** add their address to the Access policy and to `DEALDESK_CORPDEV_EMAILS` or `DEALDESK_CEO_EMAILS`. Their login is made at their first sign-in (or add a link first, if they should sign in as an existing login).
 
-**Removing a person:** remove their address from the Access policy and from the lists, then Zero Trust > Team & Resources > Users > select them > Revoke. The token already in their browser lasts until it ends, about an hour. For an immediate cut-off, also run `npm run logins -- remove THEIR_USERNAME` (this deletes the login; their past changes keep their id).
+**Removing a person** (required, in this order):
+
+1. Take their address off `DEALDESK_CORPDEV_EMAILS` / `DEALDESK_CEO_EMAILS` (and `DEALDESK_LINKS`) with `supabase secrets set`, and off the Access policy; then Zero Trust > Team & Resources > Users > select them > Revoke.
+2. Run `npm run logins -- remove THEIR_USERNAME` (`npm run logins -- list` shows it).
+
+The second step matters: `signin` takes a login's access away only when that person comes back through Cloudflare, and only from a login that has signed in through Cloudflare with their address (a link that was never used, or a login linked from several addresses, is left alone). Someone who never comes back, or whose login was never used that way, is not touched by it, and the token already in their browser (until the JWT expiry), a password still set on a linked login, or a Supabase session they already hold would keep the login's rights. Removing the login deletes it, which ends all of that at once; their past changes keep its id and show without a name.
+
+**Changing a linked person's address:** update `DEALDESK_LINKS`, then clear the address the login recorded at its first Cloudflare sign-in. The first command shows it; the second clears it:
+
+```bash
+npm run logins -- unlink THEIR_USERNAME
+```
+
+```bash
+npm run logins -- unlink THEIR_USERNAME --apply
+```
 
 **Deploying the site** on this route is `npx wrangler deploy` again after a `git pull`. A merge to `main` deploys only the GitHub Pages copy.
 

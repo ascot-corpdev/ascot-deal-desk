@@ -13,6 +13,9 @@
 //                                                         a new password nobody is told, so only Cloudflare sign-in
 //                                                         works for them. Logins that haven't signed in through
 //                                                         Cloudflare yet are listed and left as they are.
+//   node scripts/logins.mjs unlink <username> [--apply]   shows which Cloudflare address a linked login is tied to;
+//                                                         with --apply, clears it, so another address linked to that
+//                                                         username in DEALDESK_LINKS can sign in as it
 //
 // Needs: SUPABASE_URL and SUPABASE_SECRET_KEY (the sb_secret_... key; the legacy SUPABASE_SERVICE_ROLE_KEY also works). Optional: USERNAME_DOMAIN (must match web/config.js).
 // Passwords are printed once and never stored in plain text.
@@ -97,7 +100,23 @@ async function allUsers() {
   }
   return out;
 }
-const viaCloudflare = (u) => u?.app_metadata?.dealdesk_signon === "cloudflare";
+// Marked by the signin function only when the login actually came through Cloudflare, with the address it came with.
+const viaCloudflare = (u) => u?.app_metadata?.dealdesk_signon === "cloudflare" && typeof u?.app_metadata?.dealdesk_email === "string" && !!u.app_metadata.dealdesk_email;
+
+async function unlink(username, apply) {
+  checkUsername(username);
+  const p = await profileOf(username);
+  if (!p) throw new Error(`No login called "${username}".`);
+  const { data, error } = await sb.auth.admin.getUserById(p.id);
+  if (error) throw error;
+  const meta = data?.user?.app_metadata || {};
+  if (!meta.dealdesk_email) { console.log(`${username} isn't tied to a Cloudflare address. Nothing to clear.`); return; }
+  console.log(`${username} (${p.display_name}) signs in through Cloudflare as ${meta.dealdesk_email}${meta.dealdesk_signon_first ? `, since ${String(meta.dealdesk_signon_first).slice(0, 10)}` : ""}.`);
+  if (!apply) { console.log("Nothing changed. Run again with --apply to clear it, so the address DEALDESK_LINKS now links to this username can sign in as it."); return; }
+  const { error: e } = await sb.auth.admin.updateUserById(p.id, { app_metadata: { dealdesk_email: null, dealdesk_signon: null, dealdesk_signon_first: null } });
+  if (e) throw e;
+  console.log(`Cleared. The next Cloudflare sign-in by the address DEALDESK_LINKS links to ${username} is recorded instead. Until then, ${username} isn't counted by retire-passwords.`);
+}
 
 async function retirePasswords(apply) {
   const { data: profiles, error } = await sb.from("profiles").select("id,username,display_name,role");
@@ -143,8 +162,10 @@ try {
     console.table(data.map((p) => ({ username: p.username, name: p.display_name, role: p.role, created: p.created_at.slice(0, 10) })));
   } else if (cmd === "retire-passwords") {
     await retirePasswords(args.includes("--apply"));
+  } else if (cmd === "unlink") {
+    await unlink(args.find((a) => a !== "--apply"), args.includes("--apply"));
   } else {
-    console.log("Usage: node scripts/logins.mjs seed | add <username> <ceo|corpdev> \"<Name>\" | reset <username> | remove <username> | list | retire-passwords [--apply]");
+    console.log("Usage: node scripts/logins.mjs seed | add <username> <ceo|corpdev> \"<Name>\" | reset <username> | remove <username> | list | retire-passwords [--apply] | unlink <username> [--apply]");
     process.exit(cmd ? 1 : 0);
   }
 } catch (e) {
