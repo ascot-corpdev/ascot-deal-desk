@@ -15,7 +15,7 @@ const NAMES={
   dHash:"Tailspin #2 Syndicate",
   dQ:`Quayside "Harbour" Assurance's Fund`,
   dNL:"Ébène Mutuelle 架空保険 Ωmega",
-  dAll:`A&B / C #1 "Q" 'S' 東京 ü?x=1&y=%20`
+  dAll:`A&B / C #1 "Q" 'S' 東京 ü?x=1&y=%20 + plus+sign`
 };
 const HOSTILE=`<img src=x onerror="window.__xss=1">&"'`;
 const CODES={dSp:"Project Lumen",dAmp:"Project Kestrel",dSl:"Project Juniper",dHash:"Project Marlin",dQ:"Project Osprey",dNL:"Project Quill",dAll:"Project Tundra"};
@@ -69,6 +69,7 @@ const lookupReqs=[];
   await closeDr(p); await go(p,"#deals");
   ok("Corp Dev: SNL lookup link button in the Deals tools", await p.isVisible('.toolbar button[data-act="lookup-settings"]') && (await txt(p,'.toolbar button[data-act="lookup-settings"]'))==="SNL lookup link");
   await p.click('.toolbar button[data-act="lookup-settings"]'); await p.waitForSelector("#lookupForm");
+  await p.waitForTimeout(300); await p.screenshot({path:OUTDIR+"/lookuplinks-form-desk.png"});
   ok("form: empty address, heading, the note on what a link shares", (await p.inputValue("#lk_url"))==="" && (await txt(p,"#drTitle"))==="SNL lookup link" && (await txt(p,"#lookupForm .lknote"))===NOTE, await txt(p,"#lookupForm .lknote"));
   const bad=[
     ["http://lookup.example.test/","must start with https://"],
@@ -125,6 +126,8 @@ const lookupReqs=[];
     ok("view "+id+": no codename, stage or figures in the link", ls.every(l=>!l.href.includes(encodeURIComponent(CODES[id])) && !/LOI|Project|d[A-Z]/.test(l.href.slice(LK.length).replace(encodeURIComponent(name),""))), ls.map(l=>l.href));
     ok("view "+id+": new tab, noopener noreferrer", ls.every(relOk), ls);
   }
+  { await openView(p,"dAll"); const pl=await dealLinks(p);
+    ok("a plus sign goes as %2B, never a bare + (the lookup site decodes a bare + as a plus too, but %2B is unambiguous)", pl.length===3 && pl.every(l=>{ const f=l.href.slice(l.href.indexOf("?find=")+6); return f.includes("%2B") && !f.includes("+") && !f.includes(" "); }), pl.map(l=>l.href)); }
   ok("label reads Open in SNL lookup, in the drawer heading", (await txt(p,"#drawerRoot .drawer-h #lkDeal .lkh"))==="Open in SNL lookup");
   await p.screenshot({path:OUTDIR+"/lookuplinks-drawer.png"});
   for(const id of ["dNone","dBlank"]){ await openView(p,id);
@@ -213,11 +216,11 @@ const lookupReqs=[];
   ok("Corp Dev phone, Deals: no sideways scroll, form button shown", (await p.evaluate(()=>document.documentElement.scrollWidth))<=390 && await p.isVisible('button[data-act="lookup-settings"]'));
   await p.click('tr[data-id="dAll"]'); await p.waitForSelector("#dealForm");
   ok("Corp Dev phone, editor: three links, no sideways scroll", (await dealLinks(p)).length===3 && (await p.evaluate(()=>document.documentElement.scrollWidth))<=390);
-  await p.screenshot({path:OUTDIR+"/lookuplinks-phone-editor.png"});
+  await p.waitForTimeout(300); await p.screenshot({path:OUTDIR+"/lookuplinks-phone-editor.png"});
   await closeDr(p); await go(p,"#deals");
   await p.click('button[data-act="lookup-settings"]'); await p.waitForSelector("#lookupForm");
   ok("Corp Dev phone, form: no sideways scroll", (await p.evaluate(()=>document.documentElement.scrollWidth))<=390);
-  await p.screenshot({path:OUTDIR+"/lookuplinks-phone-form.png"});
+  await p.waitForTimeout(300); await p.screenshot({path:OUTDIR+"/lookuplinks-phone-form.png"});
   await p.close();
 
   // ---- 9. Stored addresses that aren't acceptable (written another way) give no links; odd ones stay text
