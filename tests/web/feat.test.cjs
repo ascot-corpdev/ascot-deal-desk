@@ -116,7 +116,7 @@ const seed=[
 
   // ---- 9. optional columns when docked / narrow
   ok("Lead column shown normally", await p.isVisible('th:has(button[data-k="lead"])'));
-  ok("Ask Copilot shown, no Claude panel button", await p.isVisible("#copilotBtn") && !(await p.$("#aiBtn")));
+  ok("No Ask Copilot button (switched off for now), no Claude panel button", !(await p.isVisible("#copilotBtn")) && !(await p.$("#aiBtn")));
   await p.setViewportSize({width:1000,height:800}); await p.waitForTimeout(150);
   ok("hidden on a 1000px window", !(await p.isVisible('th:has(button[data-k="lead"])')) && (await p.evaluate(()=>document.documentElement.scrollWidth))<=1000);
   await p.close();

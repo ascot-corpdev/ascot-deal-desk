@@ -1,4 +1,6 @@
 // Email from the banker drawer: mailto draft, logging, Claude draft, email-all at a firm.
+// The Microsoft panels are switched off in the page for now (MS_PANELS); this suite serves the page with them on,
+// so they keep working for when they are turned back on. mspanels.test.cjs covers the page as published.
 const OUTDIR=require("path").join(__dirname,"../out"); require("fs").mkdirSync(OUTDIR,{recursive:true});
 const { chromium } = require("playwright"); const fs=require("fs");
 const WEB=require("path").join(__dirname,"../../web"); const MOCK=fs.readFileSync(__dirname+"/mock-supabase.js","utf8"); const BASE="http://localhost:8123/";
@@ -10,7 +12,7 @@ const seed=[["bankers","b1",{name:"Ann Lee",firm:"Marsh",title:"MD",email:"ann.t
 (async()=>{
   const b=await chromium.launch(); const errs=[];
   const p=await b.newPage({viewport:{width:1440,height:900}}); p.on("pageerror",e=>errs.push(String(e)));
-  await p.route("**/*",r=>{const u=r.request().url(); if(/supabase\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:MOCK}); if(/config\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:'window.DEALDESK_CONFIG={supabaseUrl:"https://a.supabase.co",supabaseAnonKey:"k"};'}); if(u.startsWith(BASE)) return r.fulfill({contentType:"text/html",body:fs.readFileSync(WEB+"/index.html","utf8")}); return r.fulfill({status:404,body:"{}"});});
+  await p.route("**/*",r=>{const u=r.request().url(); if(/supabase\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:MOCK}); if(/config\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:'window.DEALDESK_CONFIG={supabaseUrl:"https://a.supabase.co",supabaseAnonKey:"k"};'}); if(u.startsWith(BASE)) return r.fulfill({contentType:"text/html",body:fs.readFileSync(WEB+"/index.html","utf8").replace("const MS_PANELS=false;","const MS_PANELS=true;")}); return r.fulfill({status:404,body:"{}"});});
   await p.addInitScript(s=>{window.__seed=s;},seed); await p.goto(BASE+"#bankers"); await p.waitForTimeout(400);
   const T=()=>p.evaluate(()=>TODAY());
   // open Ann, write, send

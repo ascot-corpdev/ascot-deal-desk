@@ -3907,9 +3907,9 @@ function mailBoxHTML(b){
   return `<div><h3 class="sec">Email</h3><div class="mailbox">
     <div class="to" id="mailTo">${isEmail(b.email)?`To: <a href="mailto:${esc(String(b.email).trim())}">${esc(String(b.email).trim())}</a>`:`<span class="t2">No email address yet. Add it under Contact above, then write here.</span>`}</div>
     <label class="f">Subject<input type="text" id="m_subject" placeholder="Following up on our call"></label>
-    <label class="f">Message<textarea id="m_body" rows="4" placeholder="Write it here, or draft it with Copilot"></textarea></label>
+    <label class="f">Message<textarea id="m_body" rows="4" placeholder="${MS_PANELS?"Write it here, or draft it with Copilot":"Write it here"}"></textarea></label>
     <label class="chk"><input type="checkbox" id="m_log" checked> Log it as an email interaction (updates last contact)</label>
-    <div class="acts"><button type="button" class="btn primary sm" data-act="mail-send">Open in email app</button><button type="button" class="btn sm" data-act="mail-copilot" title="Copies a drafting prompt and opens Microsoft 365 Copilot">Draft with Copilot</button></div>
+    <div class="acts"><button type="button" class="btn primary sm" data-act="mail-send">Open in email app</button>${MS_PANELS?`<button type="button" class="btn sm" data-act="mail-copilot" title="Copies a drafting prompt and opens Microsoft 365 Copilot">Draft with Copilot</button>`:""}</div>
   </div></div>`;
 }
 /* The one mailto: builder (mailtoHref, in the opportunity alert section): addresses and subject encoded, joined by commas */
@@ -4106,6 +4106,11 @@ async function exportCSV(){
   const url=URL.createObjectURL(new Blob(["\ufeff"+lines.join("\r\n")],{type:"text/csv;charset=utf-8"}));
   const a=document.createElement("a"); a.href=url; a.download=`deal-tracker-${TODAY()}.csv`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),2000);
 }
+
+/* The Microsoft panels are switched off for now (MS_PANELS): the Ask Copilot button and its chat panel, Draft with
+   Copilot on a banker's email form, and the Teams chat link and card. Nothing of them shows, whatever config.js
+   holds, and nothing is asked of Microsoft. Their code stays so they can be turned back on by setting this to true. */
+const MS_PANELS=false;
 
 /* ---------- Microsoft 365 Copilot ----------
    Without the Copilot chat panel (below), Copilot can't read this site, so the button copies a plain-text brief
@@ -4343,7 +4348,7 @@ function tcChatId(){
   let id=v; if(m){ try{ id=decodeURIComponent(m[1]); }catch{ id=""; } }
   return /^19:[^\s/?#]+@thread\.(v2|skype)$/.test(id) ? id : "";
 }
-function tcEnabled(){ return !!tcChatId() && canEditNow() && !demoMode() && !S.dbMissing; }
+function tcEnabled(){ return MS_PANELS && !!tcChatId() && canEditNow() && !demoMode() && !S.dbMissing; }
 function tcLive(){ return tcEnabled() && !!msClientId(); }   // messages in the page, not just the Teams link
 function tcLink(){ const t=String(CFG.msTenantId||CFG.copilotTenantId||"").trim(); return "https://teams.microsoft.com/l/chat/"+encodeURIComponent(tcChatId())+"/0"+(GUID_RE.test(t)?"?tenantId="+t:""); }
 async function tcGet(path){
@@ -4499,14 +4504,14 @@ const SUGGEST = [
   "Summarize what changed in the tracker this week",
   "Which bankers have gone cold, and who should we reconnect with?"
 ];
-/* The in-page Claude panel is switched off in favour of Microsoft 365 Copilot (AI_PANEL); its code and the
-   claude function stay so it can be turned back on. */
+/* The in-page Claude panel is switched off (AI_PANEL); its code and the claude function stay so it can be turned
+   back on. */
 const AI_PANEL=false;
 function renderAI(){
   const root=document.getElementById("aiRoot"); const btn=document.getElementById("aiBtn");
   // Team chat link: Corp Dev logins only, when TEAMS_CHAT_ID is set
-  const tb=document.getElementById("teamsBtn"); if(tb){ const show=!!(S.session && S.session.role==="corpdev" && tcChatId()); tb.hidden=!show; if(show) tb.href=tcLink(); }
-  const cb=document.getElementById("copilotBtn"); if(cb){ cb.hidden=!S.session; cb.title=cpEnabled()?"Chat with Microsoft 365 Copilot about the tracker":"Copies a summary of the tracker and opens Microsoft 365 Copilot"; }
+  const tb=document.getElementById("teamsBtn"); if(tb){ const show=!!(MS_PANELS && S.session && S.session.role==="corpdev" && tcChatId()); tb.hidden=!show; if(show) tb.href=tcLink(); }
+  const cb=document.getElementById("copilotBtn"); if(cb){ cb.hidden=!MS_PANELS || !S.session; cb.title=cpEnabled()?"Chat with Microsoft 365 Copilot about the tracker":"Copies a summary of the tracker and opens Microsoft 365 Copilot"; }
   if(!btn){ document.body.classList.remove("ai-docked"); if(root.innerHTML) root.innerHTML=""; return; }
   const available = AI_PANEL && !!S.sample && !!S.session && !isCEO();
   btn.hidden = !available || S.ai.open;
@@ -4611,8 +4616,8 @@ document.addEventListener("click", async e=>{
     case "new-banker": if(!canEditNow()) return; S.drawer={kind:"banker",id:null,seed:t.dataset.firm?{firm:t.dataset.firm}:undefined}; renderDrawer(); break;
     case "mail-send": t.disabled=true; await mailSend(); t.disabled=false; break;
     case "mail-ai": mailDraftWithClaude(); break;
-    case "mail-copilot": mailDraftWithCopilot(); break;
-    case "copilot": S.lastFocusEl=t;
+    case "mail-copilot": if(MS_PANELS) mailDraftWithCopilot(); break;
+    case "copilot": if(!MS_PANELS) break; S.lastFocusEl=t;
       if(cpEnabled()){ S.cp.open=true; renderCP(); document.getElementById(cpSigned()?"cpInput":"cpSignIn")?.focus(); }
       else openCopilot(copilotBrief(), "Tracker summary");
       break;

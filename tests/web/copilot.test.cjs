@@ -1,4 +1,6 @@
 // Ask Copilot: copies a tracker brief and opens Microsoft 365 Copilot; fallback drawer when copying fails.
+// The Microsoft panels are switched off in the page for now (MS_PANELS); this suite serves the page with them on,
+// so they keep working for when they are turned back on. mspanels.test.cjs covers the page as published.
 const OUTDIR=require("path").join(__dirname,"../out"); require("fs").mkdirSync(OUTDIR,{recursive:true});
 const { chromium } = require("playwright"); const fs=require("fs");
 const WEB=require("path").join(__dirname,"../../web"); const MOCK=fs.readFileSync(__dirname+"/mock-supabase.js","utf8"); const BASE="http://localhost:8123/";
@@ -15,7 +17,7 @@ const seed=[
   async function pg(opts={}){ const ctx=await b.newContext({viewport:opts.vp||{width:1440,height:900}}); const p=await ctx.newPage(); p.on("pageerror",e=>errs.push(String(e)));
     await p.route("**/*",r=>{const u=r.request().url();
       if(u.includes("/functions/v1/")) return r.fulfill({status:404,body:"{}"});
-      if(/supabase\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:MOCK}); if(/config\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:'window.DEALDESK_CONFIG={supabaseUrl:"https://a.supabase.co",supabaseAnonKey:"sb_publishable_k"};'}); if(u.startsWith(BASE)) return r.fulfill({contentType:"text/html",body:fs.readFileSync(WEB+"/index.html","utf8")}); return r.fulfill({status:404,body:""});});
+      if(/supabase\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:MOCK}); if(/config\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:'window.DEALDESK_CONFIG={supabaseUrl:"https://a.supabase.co",supabaseAnonKey:"sb_publishable_k"};'}); if(u.startsWith(BASE)) return r.fulfill({contentType:"text/html",body:fs.readFileSync(WEB+"/index.html","utf8").replace("const MS_PANELS=false;","const MS_PANELS=true;")}); return r.fulfill({status:404,body:""});});
     await p.addInitScript(([s,deny])=>{ window.__seed=s; window.__copied=null; window.__opened=[];
       Object.defineProperty(navigator,"clipboard",{value:{writeText:async t=>{ if(deny) throw new Error("denied"); window.__copied=t; }}});
       if(deny) document.execCommand=()=>false;

@@ -26,7 +26,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
   const b=await chromium.launch(); const errs=[];
   /* One context per scenario. t.session(n) decides the nth answer of /auth/session (from 1): {status, body} |
      "abort" | "redirect"; by default a fresh token "tok-n" for an hour with t.profile. */
-  async function open({config=CF, viewport={width:1440,height:900}, real=false, session=null, install=false, hash="#deals", profile=JANE, csp=false}={}){
+  async function open({config=CF, viewport={width:1440,height:900}, real=false, session=null, install=false, hash="#deals", profile=JANE, csp=false, ms=false}={}){   // ms: serve the page with the Microsoft panels on (they are off as published)
     const ctx=await b.newContext({viewport, timezoneId:"UTC"}); const p=await ctx.newPage(); p.on("pageerror",e=>errs.push(String(e)));
     if(install) await p.clock.install({time:new Date("2026-12-11T12:00:00Z")});
     const t={p, ctx, calls:[], sessions:[], rest:[], logouts:[], signouts:0, backs:0, fnAuth401:new Set(), restAuth401:new Set(), profile, ws:[], wsIn:[], violations:[]};
@@ -56,7 +56,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
       if(/supabase\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:real?REAL_SB:MOCK});
       if(/config\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:config});
       if(u.startsWith(BASE+"auth.html")) return r.fulfill({contentType:"text/html",body:fs.readFileSync(WEB+"/auth.html","utf8")});
-      if(u===BASE || u.startsWith(BASE+"#") || u.startsWith(BASE+"index.html")) return r.fulfill({contentType:"text/html",headers:csp?{"content-security-policy":contentSecurityPolicy({SUPABASE_URL:SB})}:{},body:fs.readFileSync(WEB+"/index.html","utf8")});
+      if(u===BASE || u.startsWith(BASE+"#") || u.startsWith(BASE+"index.html")) return r.fulfill({contentType:"text/html",headers:csp?{"content-security-policy":contentSecurityPolicy({SUPABASE_URL:SB})}:{},body:ms?fs.readFileSync(WEB+"/index.html","utf8").replace("const MS_PANELS=false;","const MS_PANELS=true;"):fs.readFileSync(WEB+"/index.html","utf8")});
       return r.fulfill({status:404,body:""});});
     if(real){
       // A stand-in for Supabase Realtime (Phoenix protocol, JSON arrays): joins are answered, tokens recorded.
@@ -244,7 +244,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
 
   // ===== 9. the Microsoft panels at an address the Microsoft app doesn't list yet =====
   const MS={copilotClientId:"00000000-0000-4000-8000-00000000000a", copilotTenantId:"00000000-0000-4000-8000-00000000000b", teamsChatId:"19:made-up@thread.v2"};
-  t=await open({config:cfg(MS)}); p=t.p;
+  t=await open({config:cfg(MS), ms:true}); p=t.p;
   await p.click("#copilotBtn"); await p.waitForTimeout(200);
   ok("Copilot panel at an unlisted address: a plain message naming the address to add, no Microsoft sign-in button", (await t.txt("#cpRoot")).includes("Microsoft sign-in isn't set up for this address yet. Ask IT to add "+BASE+"auth.html as a redirect URI") && !(await p.$("#cpSignIn")) && await p.isVisible('[data-act="cp-paste"]'), await t.txt("#cpRoot"));
   await p.evaluate(()=>cpSignIn()); await p.waitForTimeout(100);
@@ -255,7 +255,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
   ok("the message fits a phone", await t.noScroll());
   await p.screenshot({path:OUTDIR+"/signon-msredirect-390.png"});
   await t.ctx.close();
-  t=await open({config:cfg({...MS, msRedirectAdded:true})}); p=t.p;
+  t=await open({config:cfg({...MS, msRedirectAdded:true}), ms:true}); p=t.p;
   await p.click("#copilotBtn"); await p.waitForTimeout(200);
   ok("once MS_REDIRECT_ADDED is set: the usual Sign in with Microsoft", await p.isVisible("#cpSignIn") && !(await t.txt("#cpRoot")).includes("isn't set up for this address"));
   await t.ctx.close();
@@ -272,11 +272,11 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
   await p.click('.drawer-f [data-act="close"]'); await p.waitForTimeout(100);
   await p.evaluate(()=>{ __mock.signedOut=false; return callKensho("league",{tickers:[]}); }); await wait(200);
   ok("Pages route: function calls carry the Supabase session's token as before", t.calls.some(c=>c.fn==="league" && c.auth==="Bearer t"));
-  await p.click("#copilotBtn").catch(()=>{});
+  await p.click("#copilotBtn",{timeout:500}).catch(()=>{});
   await p.click("#signoutBtn"); await p.waitForTimeout(300);
   ok("Pages route: sign out returns to the form, not to Cloudflare", await p.isVisible("#loginForm") && t.signouts===0 && t.logouts.length===0);
   await t.ctx.close();
-  t=await open({config:'window.DEALDESK_CONFIG={supabaseUrl:"'+SB+'",supabaseAnonKey:"sb_publishable_made_up",copilotClientId:"00000000-0000-4000-8000-00000000000a"};'}); p=t.p;
+  t=await open({config:'window.DEALDESK_CONFIG={supabaseUrl:"'+SB+'",supabaseAnonKey:"sb_publishable_made_up",copilotClientId:"00000000-0000-4000-8000-00000000000a"};', ms:true}); p=t.p;
   await p.click("#copilotBtn"); await p.waitForTimeout(200);
   ok("Pages route: the Copilot panel offers Microsoft sign-in as before", await p.isVisible("#cpSignIn"));
   await t.ctx.close();
@@ -314,7 +314,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
   ok("real supabase-js: a 401 on a table read renews the token once and reads again", read.error===null && tried.length===2 && tried[0].auth==="Bearer tok-2" && tried[1].auth==="Bearer tok-3" && t.sessions.length===s0+1, {read, tried});
   ok("real supabase-js: after three renewals, still no token in localStorage or sessionStorage", await p.evaluate(()=>{ const all=[localStorage, sessionStorage].flatMap(st=>Array.from({length:st.length},(_, i)=>st.key(i)+"="+st.getItem(st.key(i)))).join("\n"); return !all.includes("tok-"); }));
   await p.click('button[data-act="edit-deal"][data-id="d1"]'); await p.waitForSelector("#dealForm"); await p.click('[data-act="close"]').catch(()=>{});
-  await p.click("#copilotBtn").catch(()=>{}); await wait(200);
+  await p.click("#copilotBtn",{timeout:500}).catch(()=>{}); await wait(200);
   ok("under the Worker's Content-Security-Policy: no violation (scripts, Supabase, its socket, functions, /auth/session)", JSON.stringify(await p.evaluate(()=>window.__csp||[]))==="[]", await p.evaluate(()=>window.__csp));
   await t.ctx.close();
 
