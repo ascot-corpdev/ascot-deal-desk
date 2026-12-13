@@ -36,7 +36,7 @@ const users = [
 const db = startDb();
 const work = mkdtempSync(join(tmpdir(), "dd-fake-vs-db-"));
 try {
-  db.applyMigrations();
+  db.applyMigrations({ upTo: 9 });   // the stand-in is a project without 0010_restore_provenance.sql
   seedProject(db, { users, tables });
   const bridge = await startBridge(db, { key: KEY });
   const fake = fakeProject({ users, tables, key: KEY });
@@ -98,14 +98,14 @@ try {
     && Date.parse(dbRow("deals", "d5").updated_at) >= t0 && Date.parse(fakeRow("deals", "d5").updated_at) >= t0 && dbRow("deals", "d5").updated_by === null && fakeRow("deals", "d5").updated_by === null);
   ok("agrees: the history logs the insert with the doc and no person", histAgree() && dbHist().length === 1, { fake: fakeHist(), db: dbHist() });
   r = await both("POST", `/rest/v1/deals?on_conflict=id&${cols("id", "doc", "created_at")}`, { ...UPSERT, body: [{ id: "d5", doc: { codename: "Project Cedar", teamIds: [A.cd1], stage: "LOI", updatedAt: 5 }, created_at: T }] });
-  ok("agrees: an upsert that changes a row logs the changed fields only (bookkeeping ignored)", r.fake.status === 201 && r.db.status === 201 && histAgree() && canon(dbHist()[1].changes) === canon({ stage: { from: null, to: "LOI" } }), { fake: fakeHist(), db: dbHist() });
+  ok("agrees (fixed in the stand-in): an upsert that only updates answers 200, not 201, and logs the changed fields only (bookkeeping ignored)", r.fake.status === 200 && r.db.status === 200 && histAgree() && canon(dbHist()[1].changes) === canon({ stage: { from: null, to: "LOI" } }), { fake: fakeHist(), db: dbHist() });
   r = await both("POST", `/rest/v1/deals?on_conflict=id&${cols("id", "doc", "created_at")}`, { ...UPSERT, body: [{ id: "d5", doc: { codename: "Project Cedar", teamIds: [A.cd1], stage: "LOI", updatedAt: 5 }, created_at: T }] });
   ok("agrees: an upsert that changes nothing logs nothing", histAgree() && dbHist().length === 2);
   await both("POST", `/rest/v1/deals?on_conflict=id&${cols("id", "doc", "created_at")}`, { ...UPSERT, body: [{ id: "d6", doc: { codename: "Project Pine", terms: { a: 1, b: 2 } }, created_at: T }] });
   await both("POST", `/rest/v1/deals?on_conflict=id&${cols("id", "doc", "created_at")}`, { ...UPSERT, body: [{ id: "d6", doc: { terms: { b: 2, a: 1 }, codename: "Project Pine" }, created_at: T }] });
   ok("agrees (fixed in the stand-in): the same document with its keys in another order is no change (jsonb compares values)", histAgree() && dbHist().length === 3, { fake: fakeHist(), db: dbHist() });
   r = await both("POST", `/rest/v1/deals?${cols("id", "doc", "created_at")}`, { ...UPSERT, body: [{ id: "d6", doc: { codename: "Project Pine", stage: "NDA signed" }, created_at: T }] });
-  ok("agrees (fixed in the stand-in): an upsert without on_conflict uses the primary key", r.fake.status === 201 && r.db.status === 201 && dbRow("deals", "d6").doc.stage === "NDA signed" && fakeRow("deals", "d6").doc.stage === "NDA signed", show(r));
+  ok("agrees (fixed in the stand-in): an upsert without on_conflict uses the primary key (here an update: 200)", r.fake.status === 200 && r.db.status === 200 && dbRow("deals", "d6").doc.stage === "NDA signed" && fakeRow("deals", "d6").doc.stage === "NDA signed", show(r));
   r = await both("POST", `/rest/v1/settings?on_conflict=id`, { ...UPSERT, body: { id: "restore_log", doc: { entries: [] } } });
   ok("agrees: a single-object upsert (the restore_log entry): 201, created_at from the default", r.fake.status === 201 && r.db.status === 201 && !!dbRow("settings", "restore_log").created_at && !!fakeRow("settings", "restore_log").created_at, show(r));
 
@@ -164,7 +164,7 @@ try {
   const shapes = (log) => [...new Set(log.map((l) => shapeOf(l.method, l.path + l.query, l.prefer)))].sort();
   const sf = shapes(fake.state.log.slice(f0)), sd = shapes(bridge.log.slice(d0));
   ok("agrees: the scripts make the same kinds of request of both (method, path, query keys and filter operators, Prefer)", canon(sf) === canon(sd), { fake: sf, db: sd });
-  ok("the bridge answered every one of them (nothing it doesn't implement)", bridge.log.slice(d0).every((l) => l.status < 400), bridge.log.slice(d0).filter((l) => l.status >= 400));
+  ok("the bridge answered every one of them (nothing it doesn't implement; restore_runs is missing before 0010, as in the stand-in, and the scripts skip it)", bridge.log.slice(d0).every((l) => l.status < 400 || (l.table === "restore_runs" && l.status === 404)), bridge.log.slice(d0).filter((l) => l.status >= 400 && l.table !== "restore_runs"));
   await fake.close(); await bridge.close();
 } finally {
   db.close();

@@ -11,6 +11,9 @@
 //     Prefer: resolution=merge-duplicates updating only the columns sent, `columns=` making missing keys null.
 //   - the migrations' checks: doc a JSON object under its size limit, ids 1 to 64 characters, profiles' role and
 //     username rules; and PostgREST's cap of 1,000 rows a request.
+//   - it is a project WITHOUT migration 0010 (no restore_runs table, no restore functions), so the scripts take the
+//     path they take there; the 0010 path is tested against the database in tests/db/restore_provenance.test.mjs;
+//   - an upsert that only updated answers 200, one that inserted 201, as PostgREST does.
 // It is not kinder than the real thing on purpose; where it is simpler, the comment says so. tests/db/
 // fake_vs_db.test.mjs sends the same requests to this and to the disposable database (through tests/db/rest-bridge.mjs)
 // and lists every difference that remains.
@@ -74,6 +77,7 @@ export function fakeProject({ users = [], tables = {}, key = "sb_secret_test", c
     if (t === "history" || t === "kensho_store") return err(403, "42501", `permission denied for table ${t}`);   // simpler: the scripts never write these
     for (const c of cols) if (!COLUMNS[t].includes(c)) return err(400, "PGRST204", `Could not find the '${c}' column of '${t}' in the schema cache`);
     const next = clone(db[t]), logs = [], ts = now();
+    let inserted = 0;   // PostgREST: 201 when a POST inserted a row, 200 when an upsert only updated
     for (const raw of rows) {
       const r = {}; for (const c of cols) r[c] = raw[c] === undefined ? null : raw[c];
       if (r.id == null) return err(400, "23502", `null value in column "id" of relation "${t}" violates not-null constraint`);
@@ -98,13 +102,13 @@ export function fakeProject({ users = [], tables = {}, key = "sb_secret_test", c
         const row = {}; for (const c of COLUMNS[t]) row[c] = c in r ? r[c] : null;
         if (row.created_at === null && COLUMNS[t].includes("created_at")) row.created_at = ts;
         if (STAMPED.includes(t)) { row.updated_at = ts; row.updated_by = null; }
-        next.push(row);
+        next.push(row); inserted++;
         logs.push([t, r.id, "insert", { doc: row.doc }]);
       }
     }
     db[t] = next;
     for (const l of logs) history(...l);
-    return { status: 201, body: "" };
+    return { status: inserted || !rows.length ? 201 : 200, body: "" };
   }
 
   function del(t, ids) {
