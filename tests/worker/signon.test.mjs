@@ -164,9 +164,9 @@ ok("without the static files attached: a plain page, not a crash", noAssets.stat
 
 // ---- /config.js: every key the Pages workflow writes, plus the flag
 const run = (src) => { const w = {}; new Function("window", src)(w); return w.DEALDESK_CONFIG; };
-const yml = readFileSync(join(here, "../../.github/workflows/pages.yml"), "utf8");
-const pagesKeys = [...(yml.match(/const c=\{(.*?)\};require/) || ["", ""])[1].matchAll(/(\w+):/g)].map((m) => m[1]);
-ok("(the Pages workflow's keys are read from pages.yml)", pagesKeys.length === 9 && pagesKeys[0] === "supabaseUrl", pagesKeys);
+const { PAGE_KEYS, pagesConfig } = await import("../../scripts/pages-config.mjs");
+const pagesKeys = Object.keys(pagesConfig({ SUPABASE_URL: SB, SUPABASE_PUBLISHABLE_KEY: "sb_publishable_x" }).config).filter((k) => k !== "build");
+ok("(the Pages workflow's keys are read from scripts/pages-config.mjs, which it runs)", pagesKeys.length === 9 && pagesKeys[0] === "supabaseUrl" && JSON.stringify(pagesKeys) === JSON.stringify(PAGE_KEYS), pagesKeys);
 assetCalls.length = 0;
 const cfg = await go("/config.js", { tok: good });
 const want = { supabaseUrl: SB, supabaseAnonKey: "sb_publishable_made_up", usernameDomain: "logins.example.test", copilotClientId: PAGE_VARS.COPILOT_CLIENT_ID, copilotTenantId: PAGE_VARS.COPILOT_TENANT_ID, teamsChatId: "19:made-up@thread.v2", teamsChatName: "Made-up chat", msClientId: PAGE_VARS.MS_CLIENT_ID, msTenantId: PAGE_VARS.MS_TENANT_ID, signOn: "cloudflare", msRedirectAdded: false };

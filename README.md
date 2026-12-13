@@ -55,8 +55,8 @@ For Copilot (and other coding assistants): how the code works and the rules for 
 | `web/auth.html` | GitHub Pages (static) | Return page for "Sign in with Microsoft" in the Ask Copilot panel. Hands the sign-in back to the tracker tab and closes. |
 | `worker/index.js`, `wrangler.toml` | Cloudflare Workers | Optional (section 4a): serves `web/` behind Cloudflare Access, the same sign-in as the SNL lookup site. Serves nothing without a valid Access sign-in for this site; writes `config.js` from its settings; passes the sign-in to `signin`. |
 | `supabase/functions/signin` | Supabase Edge Function | Optional (section 4a): checks the Cloudflare sign-in again, decides the role from two lists, links people to their existing logins, and returns a short Supabase session (no refresh token). Called only by the Worker. |
-| `.github/workflows/pages.yml` | GitHub Actions | Writes `web/config.js` from repository variables and publishes `web/` to Pages. |
-| `tests/`, `.github/workflows/tests.yml` | GitHub Actions | About 1,880 automated checks of the site and the functions, run on every pull request (`npm test` locally). See `tests/README.md`. |
+| `tests/`, `.github/workflows/tests.yml` | GitHub Actions | About 1,880 automated checks of the site and the functions, run on every pull request (`npm test` locally). See `tests/README.md`. On `main`, once every check passes, the same run publishes that exact commit to GitHub Pages (section 4). |
+| `scripts/release-gate.mjs`, `scripts/pages-config.mjs` | GitHub Actions | The publish step's two helpers: whether this run may publish (passed tests, the newest commit on main), and `web/config.js` from repository variables with the version line's commit and date. |
 
 Passwords are checked by Supabase Auth on the server, and the database refuses reads and writes that a login's role does not allow, so the public URL shows nothing without a valid login. With Cloudflare sign-on (section 4a), Cloudflare Access signs people in instead, and the same row-level security applies.
 
@@ -133,7 +133,18 @@ Usernames become `username@deal-desk.local` behind the scenes; no email is ever 
 
 1. **Settings > Pages > Build and deployment > Source:** GitHub Actions. (Pages on a private repository needs a paid GitHub plan; on a free plan, make the repository public. The code holds no secrets.)
 2. **Settings > Secrets and variables > Actions > Variables:** add `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` (and `USERNAME_DOMAIN` if you changed it). Use the publishable key, never the secret key.
-3. Push to `main`, or run the "Deploy site to GitHub Pages" workflow. The site appears at `https://YOUR_GITHUB_USER.github.io/REPO_NAME/`.
+3. Push to `main` (or merge a pull request). The **Tests** workflow tests it and, if every test passes, publishes it. The site appears at `https://YOUR_GITHUB_USER.github.io/REPO_NAME/`.
+4. Recommended: **Settings > Environments > github-pages > Deployment branches and tags:** allow `main` only, so nothing else can ever be published.
+
+**What happens when you merge to `main`.** The tests run first, then the site is published, in the same run (GitHub > Actions > **Tests**). It takes a few minutes longer than before, because the tests come first (each run page shows how long they took). The run shows three steps: **test**, **release-check** and **publish**. When the publish step is green, the new version is live; the account menu (your initials) then shows its version, for example "Version abc1234, built 13 Dec 2026 · GitHub Pages copy".
+
+- **If a test fails** (or the run is cancelled), nothing is published: the site stays exactly as it was. The run shows a red cross on **test**, and **release-check** and **publish** are greyed out (skipped). Click the run, then **test**, to see which check failed; the **test-output** download at the bottom of the run has screenshots. Fix the problem and merge again.
+- **If two merges land close together**, the older run is cancelled and only the newer one publishes. An older run can never replace a newer version: **release-check** checks that its commit is still the newest on `main`, and if not it says so ("main has moved on") and publishes nothing. That is also what happens if someone clicks **Re-run** on an old run.
+- **Pull requests** are tested the same way but never published.
+
+**Publishing by hand.** GitHub > Actions > **Tests** > **Run workflow**, branch `main`, leave the boxes empty, **Run workflow**. It tests the newest commit on `main` and publishes it. **To go back to an earlier version** (if a release turns out to be bad): find the earlier commit's full id (GitHub > the repository > Commits > the copy button beside it), then **Run workflow** with that id in "Commit to test and publish" and **Rollback** ticked. It is tested first like any release. Without the tick, an older commit is refused, and a commit that isn't on `main` is always refused. The next merge to `main` publishes the newest version again.
+
+**Two copies.** A merge to `main` publishes only this GitHub Pages copy. The Cloudflare copy (section 4a) changes only when you run `npx wrangler deploy` from your own computer, and nothing here ever deploys it. Each copy's account menu says which copy it is and which version it is running, so you can open both and compare.
 
 ### 4a. Cloudflare sign-on (optional, recommended: one sign-in for the deal desk and the lookup site)
 
@@ -484,7 +495,7 @@ Steps (Entra admin):
 2. **API permissions > Add a permission > Microsoft Graph > Delegated:** `Sites.Read.All`, `Mail.Read`, `People.Read.All`, `OnlineMeetingTranscript.Read.All`, `Chat.Read`, `ChannelMessage.Read.All`, `ExternalItem.Read.All`. Then **Grant admin consent for Ascot**.
 3. Optional: **Enterprise applications > Ascot deal desk > Properties:** set **Assignment required** to Yes, then add the CEO and Corp Dev people under **Users and groups**.
 4. Copy the **Application (client) ID** and **Directory (tenant) ID** from the app's Overview. Neither is a secret, and the app needs no client secret.
-5. **GitHub > Settings > Secrets and variables > Actions > Variables:** add `COPILOT_CLIENT_ID` and `COPILOT_TENANT_ID`, then rerun the "Deploy site to GitHub Pages" workflow. With Cloudflare sign-on, set the same two on the Worker too (`npx wrangler secret put COPILOT_CLIENT_ID`, section 4a, step 4).
+5. **GitHub > Settings > Secrets and variables > Actions > Variables:** add `COPILOT_CLIENT_ID` and `COPILOT_TENANT_ID`, then publish again (**Actions > Tests > Run workflow** on `main`, section 4). With Cloudflare sign-on, set the same two on the Worker too (`npx wrangler secret put COPILOT_CLIENT_ID`, section 4a, step 4).
 
 To test locally, put the same two IDs in `web/config.js` as `copilotClientId` and `copilotTenantId`. Remove both variables to switch back to copy-and-open.
 
@@ -494,13 +505,13 @@ To test locally, put the same two IDs in `web/config.js` as `copilotClientId` an
 
 The card appears only in production: on the Deals tab, for a Corp Dev login that can edit live data. It never appears on the CEO view, for the CEO login, in view-only mode or with example data. It doesn't need the Copilot setup in step 8.
 
-**Link only (no IT needed).** In Teams, right-click the group chat and choose **Copy link**. In **GitHub > Settings > Secrets and variables > Actions > Variables**, add `TEAMS_CHAT_ID` and paste either the link or the chat ID inside it (`19:...@thread.v2`). You can also add `TEAMS_CHAT_NAME` for the heading, for example `The Strategizers`. Then rerun the deploy workflow. The card shows an **Open in Teams** button. Corp Dev logins also get a **Team chat** button in the header, next to Ask Copilot, that opens the chat in Teams ("Teams" on phones); the CEO login doesn't.
+**Link only (no IT needed).** In Teams, right-click the group chat and choose **Copy link**. In **GitHub > Settings > Secrets and variables > Actions > Variables**, add `TEAMS_CHAT_ID` and paste either the link or the chat ID inside it (`19:...@thread.v2`). You can also add `TEAMS_CHAT_NAME` for the heading, for example `The Strategizers`. Then publish again (**Actions > Tests > Run workflow** on `main`, section 4). The card shows an **Open in Teams** button. Corp Dev logins also get a **Team chat** button in the header, next to Ask Copilot, that opens the chat in Teams ("Teams" on phones); the CEO login doesn't.
 
 **Messages in the page (needs a Microsoft app).** To show the latest messages in the card:
 
 1. **Entra admin center > App registrations > New registration.** Name it "Ascot deal desk", choose **Accounts in this organizational directory only**, and set the redirect URI platform to **Single-page application (SPA)** with `https://YOUR_GITHUB_USER.github.io/REPO_NAME/auth.html`.
 2. **API permissions:** add Microsoft Graph > Delegated > `Chat.Read`. It's the only permission the card uses. Depending on Ascot's Entra settings, people may be able to approve it for themselves the first time they sign in, or IT may need to **Grant admin consent**.
-3. Add the app's **Application (client) ID** as `MS_CLIENT_ID` and its **Directory (tenant) ID** as `MS_TENANT_ID` (repository variables), then rerun the deploy workflow.
+3. Add the app's **Application (client) ID** as `MS_CLIENT_ID` and its **Directory (tenant) ID** as `MS_TENANT_ID` (repository variables), then publish again (**Actions > Tests > Run workflow** on `main`, section 4).
 
 People then click **Sign in with Microsoft** on the card. It shows the 10 latest messages, with up to 30 behind **Show more**. Shared files appear as links, and images as "[image]". It refreshes every 30 seconds while the Deals tab is open in a visible tab. It's read only, so replies happen in Teams. People who aren't in the chat see a message saying they can't read it. Nothing from the chat is stored in Supabase or in the browser.
 

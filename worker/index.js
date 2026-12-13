@@ -23,7 +23,7 @@
 //   POLICY_AUD                this site's Access application's Audience (AUD) tag; several may be comma-separated
 //   SUPABASE_URL              https://<project>.supabase.co
 //   SUPABASE_PUBLISHABLE_KEY  sb_publishable_... (never the secret key: a secret key is refused, not served)
-// Optional, the same as the GitHub Pages workflow's repository variables (.github/workflows/pages.yml):
+// Optional, the same as the GitHub Pages copy's repository variables (scripts/pages-config.mjs, run by .github/workflows/tests.yml):
 //   USERNAME_DOMAIN, COPILOT_CLIENT_ID, COPILOT_TENANT_ID, TEAMS_CHAT_ID, TEAMS_CHAT_NAME, MS_CLIENT_ID, MS_TENANT_ID
 // Optional, this address only:
 //   MS_REDIRECT_ADDED         "yes" once https://<this address>/auth.html is a redirect URI of the Microsoft app
