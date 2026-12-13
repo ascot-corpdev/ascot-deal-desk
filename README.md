@@ -357,6 +357,29 @@ Until 0012 is run, the new page keeps **Delete** (for good) and says so; nothing
 
 **Deleting from the trash for good is not built.** Records stay in the trash until restored. Deciding how long to keep them (and so whether anything is ever purged) is the owner's call; nothing purges them meanwhile.
 
+### 5d. Decision requests for the CEO (recommended)
+
+Take a backup first (section 10). Then, in the **SQL editor**, run `supabase/migrations/0014_decisions.sql` once (it is safe to run again; it needs only 0001, and with 0012's trash in place it carries decisions to the trash and back with their deal: if you run 0012 later, run 0014 again after it). From then on:
+
+- **Corp Dev** asks the CEO for a decision from a deal (Decisions in the deal's drawer, **New decision request**): the decision needed, Corp Dev's recommendation, an owner, a deadline and supporting material (text and links). Corp Dev then records what was decided (**Record decision**: Approve, Decline or Discuss; who decided, as a name, since they need no login; the day; why; the next action), and can **Reopen**, **Replace** (a new request linked to the old one) or **Withdraw** a request. Open requests are listed above the Deals table.
+- **The CEO** sees **Decisions needed** near the top of the dashboard: what is waiting, overdue first, then the nearest deadline, each with Corp Dev's recommendation, the owner, the deadline and a link to the deal. Decided requests leave the list and stay on the deal, with the full timeline.
+- **The timeline only grows.** Each step is recorded with who did it and when, by the database; nobody can change or delete an earlier step, the owner included. Reopening or replacing a request keeps every earlier outcome.
+- **Two people at once:** if someone changed a request after you opened it, nothing is saved, the page says who did what, and shows it.
+- **A decision changes nothing else.** It never moves a deal's stage, sends an email, calls the alert function or authorizes anything. It is not in the weekly digest or the board pack.
+
+To check it worked, run the query under "HOW TO CHECK IT WORKED" at the top of the file and expect `true, true, true, false, true`. The file's header has the rollback (it removes every decision request and its timeline, so take a backup first; it leaves 0012 exactly as it was). Until 0014 is run, Corp Dev sees one line saying decision requests aren't set up yet, and the CEO sees nothing.
+
+**The CEO responding in the tracker is built but switched off, twice.** The page has Approve, Decline and Discuss for the CEO behind `CEO_DECISIONS` in `web/index.html` (false), and the database refuses the CEO's response while its own switch is off (it is). Who may approve, and whether a response recorded here is advisory or binding, are the owner's decisions. **Do not run either statement below until the owner has decided.**
+
+```sql
+-- DO NOT RUN until the owner has decided who may approve. Lets the CEO login respond (recorded as "CEO response: approve"; the request stays waiting for Corp Dev to record the decision):
+update deal_desk_private.decision_switches set ceo_may_respond = true, changed_at = now();
+-- DO NOT RUN until the owner has decided a response is binding. With the one above, a CEO response also records the decision:
+update deal_desk_private.decision_switches set ceo_response_binding = true, changed_at = now();
+```
+
+Then set `CEO_DECISIONS=true` in `web/index.html` and publish. To switch it off again: `update deal_desk_private.decision_switches set ceo_may_respond = false, ceo_response_binding = false, changed_at = now();`
+
 ### 6. Weekly email digest (optional)
 
 Every Monday morning the CEO and Corp Dev get an email with overdue next steps, stalled deals (no deal update or team note in 30 days; an opportunity alert or a CEO question doesn't count, an answer does), next steps due that week, bankers not contacted in 90 days and, with the change history on, what changed. Each item links to the record on the site.
@@ -710,6 +733,8 @@ Each login has a Supabase Auth user id. A replacement project gives the same use
 | `archived_history.changed_by` | Who made each change to a record now in the trash | Kept in the file only. |
 | `archives.archived_by`, `archives.restored_by` | Who moved a record to the trash, and who restored it | Mapped; gone empties it. |
 | The trash's records (`archived_deals`, `archived_bankers`, `archived_notes`) | The same fields as the live tables | Mapped as for the live tables. |
+| `decisions.created_by`, `decisions.updated_by`, `decision_events.created_by` (and the trash's copies) | Who made a decision request, who last changed it, and who added each step of its timeline | Mapped; gone empties it (the name stored beside it is kept). |
+| Decision request `owner`, decision maker, timeline names (`byName`) | The owner, who decided, and the names shown on the timeline | Names only (a decision maker may have no login): kept as written. |
 | Deal `teamIds` | The deal team | Mapped; someone mapped to gone leaves the team. |
 | Deal `createdBy` | Who created the deal | Mapped; gone empties it. |
 | `updatedBy` and `updatedByName` on deals, bankers and settings rows | "Last saved by" | Mapped; gone empties the id and keeps the name. |
