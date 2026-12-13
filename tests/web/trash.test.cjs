@@ -273,6 +273,32 @@ function seed(){
     ok("missing functions found at the call: nothing deleted; the confirmation comes back with the delete-for-good wording", !!(await store(p,"deals","d3")) && /for good\? This can't be undone until/.test(await txt(p,".drawer-f")) && /isn't set up yet/.test(await toastTxt(p)), await txt(p,".drawer-f"));
     await p.close(); }
 
+  // ---------- the activity clock and banker last contact (the main line's rules) ----------
+  for(const role of ["corpdev","ceo"]){
+    const p=await pg({ceo:role==="ceo", hash:role==="ceo"?"#ceo":"#deals"});
+    const act=()=>p.evaluate(()=>{ const m=actNotesByDeal(D().notes); return D().deals.filter(d=>["d1","d2"].includes(d.id)).map(d=>[d.id, dealActivityAt(d, m.get(d.id)), isStalled(d)]); });
+    const before=await act();
+    await p.evaluate(()=>{ const ce=window.__mock.store.profiles.u1.role; window.__mock.store.profiles.u1.role="corpdev"; window.__tid=window.__mock.otherArchive("deal","d1"); window.__mock.otherRestore(window.__tid); window.__mock.store.profiles.u1.role=ce; });
+    await p.waitForTimeout(1200);
+    const after=await act();
+    ok(`activity (${role}): moving a deal to the trash and back isn't activity: dealActivityAt and stalled are exactly as before`, JSON.stringify(before)===JSON.stringify(after) && before.length===2, {before, after});
+    await p.close(); }
+  { const p=await pg({hash:"#bankers"});
+    await p.evaluate(()=>window.__mock.log.length=0);
+    await p.click('#view tr[data-id="b1"]'); await p.waitForSelector("#bankerForm"); await p.waitForTimeout(100);
+    await trashIt(p,"banker");
+    ok("archiving a banker writes no deal (actStampWrite sees nothing): only the trash call", (await p.evaluate(()=>window.__mock.log.filter(l=>l.table==="deals"&&l.op!=="select").length))===0 && (await p.evaluate(()=>window.__mock.rpcs.map(r=>r.fn).join()))==="archive_banker");
+    await p.close(); }
+  { const p=await pg({hash:"#bankers"});
+    await p.click('#view tr[data-id="b1"]'); await p.waitForSelector("#bankerForm"); await p.waitForTimeout(100);
+    // someone else moves A. Chen to the trash while this page's Realtime is down, so the drawer doesn't know yet
+    await p.evaluate(()=>{ window.__mock.rtDown=true; window.__mock.otherArchive("banker","b1"); window.__mock.log.length=0; });
+    await p.selectOption("#n_kind","Call"); await p.fill("#n_text","Called about Lumen");
+    await p.click('[data-act="add-note"]'); await p.waitForTimeout(400);
+    const w=await p.evaluate(()=>window.__mock.log.filter(l=>l.op!=="select"));
+    ok("a contact note on a banker just moved to the trash: refused with the trash message, nothing half-saved (no note, no last contact)", /This banker is in the trash, so nothing was added\./.test(await toastTxt(p)) && !w.some(l=>l.table==="bankers" || (l.table==="notes" && l.op!=="select")) && (await p.inputValue("#n_text"))==="Called about Lumen", {toast:await toastTxt(p), w});
+    await p.close(); }
+
   ok("no page errors", errs.length===0, errs);
   ok("nothing requested outside the page and the stand-ins", stray.length===0, stray);
   await b.close();

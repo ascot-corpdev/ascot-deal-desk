@@ -233,8 +233,8 @@
     if(!trashOn() || !["deals","bankers","notes"].includes(table)) return null;
     if(list.some(r=>store["archived_"+table][r.id])) return {data:null, error:pgErr("DD006", "This record is in the trash. Restore it from the trash instead."), status:400};
     if(table==="notes") for(const r of list){ const d=r.doc||{};
-      if(d.dealId!=null && !store.deals[d.dealId] && store.archived_deals[d.dealId]) return {data:null, error:pgErr("DD005", "This deal is no longer in the tracker, so the note wasn't added."), status:400};
-      if(d.bankerId!=null && !store.bankers[d.bankerId] && store.archived_bankers[d.bankerId]) return {data:null, error:pgErr("DD005", "This banker is no longer in the tracker, so the note wasn't added."), status:400}; }
+      if(d.dealId!=null && !store.deals[d.dealId] && store.archived_deals[d.dealId]) return {data:null, error:pgErr("DD005", "This deal is no longer in the tracker, so nothing was added."), status:400};
+      if(d.bankerId!=null && !store.bankers[d.bankerId] && store.archived_bankers[d.bankerId]) return {data:null, error:pgErr("DD005", "This banker is no longer in the tracker, so nothing was added."), status:400}; }
     return null;
   }
   // a trash entry's time as PostgREST writes a timestamptz (the page reads it as a date): now, to the microsecond
