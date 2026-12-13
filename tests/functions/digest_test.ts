@@ -16,8 +16,8 @@ const deals = [
   { id: "d6", doc: { codename: "Cove", stage: "Signed", nextStepDate: iso(now - 30 * DAY), updatedAt: now - 90 * DAY } },  // Signed = Closed: not active
 ];
 const bankers = [
-  { id: "b1", doc: { name: "Ann Lee", firm: "Marsh", lastContact: iso(now - 120 * DAY) } },
-  { id: "b2", doc: { name: "Lou Medway", firm: "Aon", lastContact: iso(now - 10 * DAY) } },
+  { id: "b1", doc: { name: "Ann Lee", firm: "Ashgrove", lastContact: iso(now - 120 * DAY) } },
+  { id: "b2", doc: { name: "Lou Medway", firm: "Acorn", lastContact: iso(now - 10 * DAY) } },
   { id: "b3", doc: { name: "Cy <Dee>", firm: "", lastContact: "" } },
 ];
 const notes = [{ id: "n1", doc: { dealId: "d4", text: "QoE call", createdAt: now - 3 * DAY } }];

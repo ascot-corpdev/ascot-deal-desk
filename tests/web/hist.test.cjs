@@ -6,7 +6,7 @@ const WEB=require("path").join(__dirname,"../../web"); const MOCK=fs.readFileSyn
 let pass=0, fail=0; const ok=(n,c,x)=>{ if(c) pass++; else { fail++; console.log("FAIL "+n+"  "+JSON.stringify(x)); } };
 const DAY=86400000, now=Date.now(), iso=ms=>new Date(ms).toISOString().slice(0,10);
 const seed=[
-  ["bankers","b1",{name:"Ann Lee",firm:"Marsh",relationship:"Strong",lastContact:iso(now-5*DAY),title:"MD"}],
+  ["bankers","b1",{name:"Ann Lee",firm:"Ashgrove",relationship:"Strong",lastContact:iso(now-5*DAY),title:"MD"}],
   ["deals","dA",{codename:"Alpha",target:"T-A",stage:"LOI",stageSince:now-10*DAY,createdAt:now-90*DAY,updatedAt:now-2*DAY,ev:100,lead:"Lead A",bankerIds:["b1"],links:[]}],
   ["deals","dB",{codename:"Bravo",target:"T-B",stage:"Screening",createdAt:now-3*DAY,updatedAt:now-3*DAY,ev:20,lead:"Lead B",bankerIds:[]}]
 ];
