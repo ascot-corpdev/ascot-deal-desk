@@ -143,7 +143,7 @@ try {
   const before = new Date(Date.now() - 1000).toISOString(), nWrites0 = writes(bridgeB.log).length;
   r = await cli(bridgeB, "restore.mjs", [file, "--map", mapFile, "--apply", "--yes", "--operator", "Drill operator"]);
   ok("apply: finishes and checks itself", r.code === 0 && r.so.includes("Check: read back, every restored record matches the backup."), [r.so.slice(-600), r.se]);
-  ok("apply: the requests were the log entry, bankers, deals, notes in three batches of up to 500, settings, then the log entry finished", canon(writes(bridgeB.log).slice(nWrites0).map((l) => [l.method, l.table, l.status])) === canon([["GET", "settings", 200]].slice(1).concat([["POST", "settings", 201], ["POST", "bankers", 201], ["POST", "deals", 201], ["POST", "notes", 201], ["POST", "notes", 201], ["POST", "notes", 201], ["POST", "settings", 201], ["POST", "settings", 201]])), writes(bridgeB.log).slice(nWrites0).map((l) => [l.method, l.table, l.status]));
+  ok("apply: the requests were the log entry, bankers, deals, notes in three batches of up to 500, settings, then the log entry finished (an upsert that only updates: 200)", canon(writes(bridgeB.log).slice(nWrites0).map((l) => [l.method, l.table, l.status])) === canon([["GET", "settings", 200]].slice(1).concat([["POST", "settings", 201], ["POST", "bankers", 201], ["POST", "deals", 201], ["POST", "notes", 201], ["POST", "notes", 201], ["POST", "notes", 201], ["POST", "settings", 201], ["POST", "settings", 200]])), writes(bridgeB.log).slice(nWrites0).map((l) => [l.method, l.table, l.status]));
 
   // ---- record counts per table equal the preview's promise (here + to add), read as the database holds them
   const countB = (t) => dbB.rows(`select count(*)::int as n from public.${t} where id <> '${LOG_ID}'`)[0].n;
