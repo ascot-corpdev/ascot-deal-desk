@@ -1,5 +1,6 @@
 // Backup and restore scripts: encryption, where files may go, reading and writing tables (against a fake Supabase).
-import { encrypt, decrypt, checkOutDir, dump, restore, counts, REPO_ROOT, DEFAULT_DIR, TABLES, RESTORE_TABLES } from "../../scripts/backup-lib.mjs";
+import { encrypt, decrypt, checkOutDir, dump, counts, REPO_ROOT, DEFAULT_DIR, TABLES, RESTORE_TABLES, COVERAGE } from "../../scripts/backup-lib.mjs";
+import { fakeProject } from "./fake-supabase.mjs";
 import { spawnSync, spawn } from "node:child_process";
 import { join } from "node:path";
 import { homedir, tmpdir } from "node:os";
@@ -49,13 +50,11 @@ ok("counts", JSON.stringify(counts(d.tables)) === '{"profiles":1,"deals":1,"bank
 let err = null; try { await dump(fakeSb({}, { failOn: "deals" })); } catch (e) { err = e.message; }
 ok("dump: a real error stops the backup", err === "Couldn't read deals: permission denied", err);
 
-sb = fakeSb({});
-const r = await restore(sb, { ...d.tables, history: [{ id: 1 }], settings: [{ id: "benchmark" }] });
-ok("restore: upserts by id in 500s, profiles first", JSON.stringify(sb.log.filter((l) => l[0] === "upsert").map((l) => l[1] + ":" + l[2])) === JSON.stringify(["profiles:1", "deals:1", "bankers:1", "notes:500", "notes:500", "notes:500", "notes:500", "notes:500", "settings:1"]) && sb.log.every((l) => l[0] !== "upsert" || l[3] === "id"));
-ok("restore: history kept in the file, not written back", !sb.log.some((l) => l[1] === "history") && !RESTORE_TABLES.includes("history") && TABLES.includes("history"));
-ok("restore: counts", r.done.notes === 2500 && Object.keys(r.errors).length === 0);
-const r2 = await restore(fakeSb({}, { upsertFail: "profiles" }), d.tables);
-ok("restore: a table error is reported, others still run", r2.errors.profiles === "violates foreign key" && r2.done.deals === 1);
+// What a restore writes back (the restore itself is checked in restore_replacement.test.mjs). Changed on purpose:
+// profiles are no longer written (a restore never creates or changes a login or role), bankers come before the deals
+// that name them, and a failed write stops the restore instead of carrying on with the next table.
+ok("restore writes bankers, deals, notes, settings in that order; never profiles or history", JSON.stringify(RESTORE_TABLES) === '["bankers","deals","notes","settings"]' && TABLES.includes("history") && TABLES.includes("profiles"));
+ok("coverage: every backed-up table says what a restore does with it, every excluded one why", Object.entries(COVERAGE).every(([, c]) => c.why && (c.backup ? ["rows", "identities", "kept"].includes(c.restore) : !c.restore)) && !TABLES.includes("kensho_store"));
 
 // ---- the commands themselves (no network: they stop before connecting)
 const run = (script, args, env) => spawnSync(process.execPath, [join(REPO_ROOT, "scripts", script), ...args], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env }, input: "" });
@@ -68,27 +67,14 @@ ok("restore without a file shows usage", o.status === 1 && o.stderr.includes("Us
 o = run("restore.mjs", [join(tmpdir(), "no-such-backup.enc")], { SUPABASE_URL: "https://x.supabase.co", SUPABASE_SECRET_KEY: "sb_secret_x" });
 ok("restore of a missing file explains", o.status === 1 && o.stderr.includes("Can't read"));
 
-// ---- end to end: npm run backup, then npm run restore, against a local stand-in for Supabase's REST API
-import http from "node:http";
+// ---- end to end: npm run backup, then npm run restore, against a local stand-in for a Supabase project
 import { mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
-const store = { profiles: [{ id: "u1", username: "ceo", role: "ceo" }], deals: [{ id: "d1", doc: { codename: "Project Example" } }], bankers: [], notes: [{ id: "n1", doc: { text: "hello" } }], settings: [{ id: "benchmark", doc: { peers: ["WRB"] } }] };
-const writes = [];
-const server = http.createServer((req, res) => {
-  const u = new URL(req.url, "http://x"), t = u.pathname.replace("/rest/v1/", "");
-  let body = ""; req.on("data", (c) => body += c); req.on("end", () => {
-    res.setHeader("Content-Type", "application/json");
-    if (req.headers.apikey !== "sb_secret_test") { res.statusCode = 401; return res.end('{"message":"bad key"}'); }
-    if (req.method === "GET") {
-      if (!(t in store)) { res.statusCode = 404; return res.end(JSON.stringify({ code: "PGRST205", message: `Could not find the table 'public.${t}' in the schema cache` })); }
-      const off = +(u.searchParams.get("offset") || 0), lim = +(u.searchParams.get("limit") || 1000);
-      return res.end(JSON.stringify(store[t].slice(off, off + lim)));
-    }
-    if (req.method === "POST") { writes.push({ t, rows: JSON.parse(body), conflict: u.searchParams.get("on_conflict"), prefer: req.headers.prefer }); res.statusCode = 201; return res.end("[]"); }
-    res.statusCode = 405; res.end("{}");
-  });
-});
-await new Promise((r) => server.listen(0, "127.0.0.1", r));
-const URLX = `http://127.0.0.1:${server.address().port}`, out = mkdtempSync(join(tmpdir(), "dd-backup-"));
+const U1 = "11111111-1111-4111-8111-111111111111";
+const proj = fakeProject({ users: [{ id: U1, email: "ceo@deal-desk.local" }], tables: { profiles: [{ id: U1, username: "ceo", display_name: "CEO", role: "ceo", created_at: "2026-11-01T00:00:00Z" }],
+  deals: [{ id: "d1", doc: { codename: "Project Example" }, created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z", updated_by: null }], bankers: [],
+  notes: [{ id: "n1", doc: { text: "hello" }, created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z", updated_by: null }],
+  settings: [{ id: "benchmark", doc: { peers: ["WRB"] }, created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z", updated_by: null }] } });
+const URLX = await proj.start(), out = mkdtempSync(join(tmpdir(), "dd-backup-"));
 const runAsync = (script, args, input) => new Promise((res) => {
   const p = spawn(process.execPath, [join(REPO_ROOT, "scripts", script), ...args], { env: { PATH: process.env.PATH, HOME: process.env.HOME, SUPABASE_URL: URLX, SUPABASE_SECRET_KEY: "sb_secret_test" } });
   let so = "", se = ""; p.stdout.on("data", (c) => so += c); p.stderr.on("data", (c) => se += c);
@@ -105,13 +91,18 @@ e2e = await runAsync("backup.mjs", ["--out", out], ["short", "short"]);
 ok("backup: short passphrase refused", e2e.code === 1 && e2e.se.includes("at least 12 characters"));
 e2e = await runAsync("backup.mjs", ["--out", out], ["a long passphrase", "a different one!!"]);
 ok("backup: mismatched passphrase refused", e2e.code === 1 && e2e.se.includes("didn't match") && readdirSync(out).length === 1);
-e2e = await runAsync("restore.mjs", [join(out, files[0])], ["a long passphrase", "no"]);
-ok("restore: shows counts, writes nothing without 'restore'", e2e.code === 0 && e2e.so.includes("deals: 1") && e2e.so.includes("Nothing was changed.") && writes.length === 0, e2e.so);
+// The data is lost after the backup; restore puts it back. Preview first (writes nothing), then --apply.
+proj.db.deals.length = 0; proj.db.notes.length = 0;
+e2e = await runAsync("restore.mjs", [join(out, files[0])], ["a long passphrase"]);
+ok("restore: shows counts, writes nothing without --apply", e2e.code === 0 && /deals\s+1\s+0\s+1/.test(e2e.so) && e2e.so.includes("Nothing was written (this was a preview)") && proj.writeLog().length === 0, e2e.so);
 e2e = await runAsync("restore.mjs", [join(out, files[0])], ["wrong passphrase", ""]);
 ok("restore: wrong passphrase refused", e2e.code === 1 && e2e.se.includes("Wrong passphrase"));
-e2e = await runAsync("restore.mjs", [join(out, files[0])], ["a long passphrase", "restore"]);
-ok("restore: upserts each table by id", e2e.code === 0 && JSON.stringify(writes.map((w) => w.t + ":" + w.rows.length + ":" + w.conflict)) === JSON.stringify(["profiles:1:id", "deals:1:id", "notes:1:id", "settings:1:id"]) && writes.every((w) => (w.prefer || "").includes("merge-duplicates")), [e2e.se, writes.map((w) => [w.t, w.conflict, w.prefer])]);
-server.close();
+e2e = await runAsync("restore.mjs", [join(out, files[0]), "--apply"], ["a long passphrase", "no"]);
+ok("restore --apply: writes nothing unless you type restore", e2e.code === 0 && e2e.so.includes("Nothing was written.") && proj.writeLog().length === 0, e2e.so);
+e2e = await runAsync("restore.mjs", [join(out, files[0]), "--apply"], ["a long passphrase", "restore"]);
+const w = proj.writeLog().filter((l) => l.table !== "settings" || l.ids?.[0] !== "restore_log");
+ok("restore --apply: upserts only what's missing, by id, and it's back", e2e.code === 0 && JSON.stringify(w.map((l) => l.table + ":" + l.rows)) === JSON.stringify(["deals:1", "notes:1"]) && w.every((l) => l.query.includes("on_conflict=id") && l.prefer.includes("merge-duplicates")) && proj.db.deals[0].doc.codename === "Project Example" && proj.db.notes.length === 1, [e2e.so, e2e.se, w]);
+await proj.close();
 
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

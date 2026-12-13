@@ -47,7 +47,8 @@ For Copilot (and other coding assistants): how the code works and the rules for 
 | `supabase/functions/league` | Supabase Edge Function | Optional league table on the Banker CRM: which banks advised on M&A involving the companies we track (a list Corp Dev keeps), from S&P Global via Kensho. Any login; each result is saved to `kensho_store`. See sections 7b and 7c. |
 | `supabase/functions/claude` | Supabase Edge Function | Not used by the site at present (the Claude panel is switched off with `AI_PANEL` in `web/index.html`). Kept so it can be turned back on. |
 | `scripts/logins.mjs` | Your machine | Creates, resets and removes logins with the Supabase service role key. |
-| `scripts/backup.mjs`, `scripts/restore.mjs` | Your machine | Encrypted backup of the tracker to `~/Documents/ascot-deal-desk-backups/`, and restore from it (`npm run backup`, `npm run restore`). See section 10. |
+| `scripts/backup.mjs`, `scripts/restore.mjs` | Your machine | Encrypted backup of the tracker to `~/Documents/ascot-deal-desk-backups/` (`npm run backup`, `npm run backup -- status`), and a restore that previews first and maps logins into a replacement project (`npm run restore`). See section 10. |
+| `.github/workflows/backup.yml` | GitHub Actions | Optional encrypted backup, run by hand or weekly. Off as committed: the schedule is commented out, and it does nothing until you add two secrets. Read section 10 first: the repository is public. |
 | `supabase/migrations/0007_kensho_store.sql` | Supabase Postgres | The last Kensho results for the league table (and, with 0008, the Valuation tab), so pages open at once and Kensho is asked only on Refresh. Written by the functions, read by any login. See section 7c. |
 | `supabase/migrations/0006_keepalive.sql`, `.github/workflows/keepalive.yml` | Supabase, GitHub Actions | A daily call that keeps the free-tier project from pausing. Reads no data. See section 10. |
 | `web/auth.html` | GitHub Pages (static) | Return page for "Sign in with Microsoft" in the Ask Copilot panel. Hands the sign-in back to the tracker tab and closes. |
@@ -468,25 +469,242 @@ People then click **Sign in with Microsoft** on the card. It shows the 10 latest
 
 If step 8's Copilot app is set up instead, the card uses that app and no `MS_` variables are needed.
 
-### 10. Keep Supabase awake, and back up to your computer (recommended)
+### 10. Keep Supabase awake, and back up (recommended)
 
 **Keep awake.** The Supabase free tier pauses a project after about a week with no activity. Run `supabase/migrations/0006_keepalive.sql` once in the **SQL editor**. The **Keep Supabase awake** workflow (`.github/workflows/keepalive.yml`) then calls it every day at 06:41 UTC with the publishable key the site already uses. It reads and stores no tracker data. A red run means Supabase didn't answer: open the Supabase dashboard and restore the project if it paused. You can also run it by hand from **Actions > Keep Supabase awake > Run workflow**. GitHub turns scheduled workflows off after 60 days without any commit to the repository; if that happens, it says so on the Actions tab with a button to turn it back on.
 
-**Back up.** The free tier keeps no backups, so make your own, weekly is a good habit. Backups stay on your computer; never put them in this folder or on GitHub (`.gitignore` blocks `backups/` and `*.enc` as a guard, and the script refuses to write inside the repository folder). With the same two variables as the logins script:
+**Back up.** The free tier keeps no backups, so make your own; weekly is a good habit. A backup is one encrypted file (AES-256-GCM, key from your passphrase by scrypt). It stays on your computer: never put it in this folder or on GitHub (`.gitignore` blocks `backups/` and `*.enc` as a guard, and the script refuses to write inside the repository folder).
+
+**What the backup includes and leaves out.** The list lives in one place, `COVERAGE` in `scripts/backup-lib.mjs`; a test fails if a migration adds a table that isn't on it.
+
+| Table or data | In the backup? | What a restore does with it |
+| --- | --- | --- |
+| `deals` | Yes | Written back (user ids mapped). |
+| `bankers` | Yes | Written back (user ids mapped). |
+| `notes` (notes, CEO questions and answers, records of sent alerts) | Yes | Written back (user ids mapped). |
+| `settings` (site links, league companies, Valuation settings, alert recipients, Tidy up dismissals, the Watchlist) | Yes | Written back (user ids mapped), except row `restore_log`, which each project keeps for itself. |
+| `profiles` (each login's username, name and role) | Yes | Read to match people. Never written: a restore never creates, changes or removes a login or a role. |
+| `history` (the change history) | Yes | Kept in the file for reference; not written back, because only the database's own trigger writes it. |
+| Logins in Supabase Auth | Only each login's id, whether its access was removed and, if so, the username, name and role saved then | Used to name removed logins in the preview. Passwords, sessions and email addresses are never backed up. |
+| `kensho_store` (saved S&P Global results) | No | Fetched again with Refresh; Ascot's Kensho / S&P licence may not allow keeping copies. |
+| Function code, function and Worker secrets (Resend, Kensho, Cloudflare) | No | The code is in this repository; keep the secrets in your password manager. |
+| Files | Nothing to back up | Documents are SharePoint links, backed up as links. |
+
+**Where to keep the passphrase and the secret key.** In your password manager, apart from the backups: anyone with a backup file and its passphrase can read every deal. Never type either on a command line (it stays in your shell history), in a file in this folder, or in a chat. The commands below ask for them without showing them, or read them from your computer's own keychain.
+
+#### Make a backup by hand
 
 ```bash
-SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co SUPABASE_SECRET_KEY=sb_secret_YOUR_KEY npm run backup
+export SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
 ```
-
-It asks for a passphrase (12+ characters, typed twice, not shown) and writes one encrypted file (AES-256-GCM, key from your passphrase by scrypt) to `~/Documents/ascot-deal-desk-backups/`, with profiles, deals, bankers, notes, the change history and settings. Use `npm run backup -- --out <folder>` to choose another folder. **Keep the passphrase safe**: without it the file can't be opened. Logins' passwords aren't included (Supabase keeps them separately).
-
-To restore:
 
 ```bash
-SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co SUPABASE_SECRET_KEY=sb_secret_YOUR_KEY npm run restore -- ~/Documents/ascot-deal-desk-backups/ascot-deal-desk-YYYY-MM-DD-HHMM.enc
+read -rs SUPABASE_SECRET_KEY && export SUPABASE_SECRET_KEY
 ```
 
-It asks for the passphrase, shows how many rows of each table the file holds, and writes only after you type `restore`. Rows are upserted by id: records in the backup replace those with the same id, and anything added since is left alone (nothing is deleted). The change history stays in the file for reference but isn't written back, because it's the audit log. Restoring into a new project: create the logins first with `npm run logins`, then restore.
+(Paste the `sb_secret_...` key and press Enter; nothing is shown. On Windows PowerShell: `$env:SUPABASE_URL="https://..."` and `$env:SUPABASE_SECRET_KEY = [Net.NetworkCredential]::new('', (Read-Host -AsSecureString)).Password` instead.)
+
+```bash
+npm run backup
+```
+
+It asks for a passphrase (12+ characters, typed twice, not shown), writes `~/Documents/ascot-deal-desk-backups/ascot-deal-desk-YYYY-MM-DD-HHMM.enc`, opens it again to check every row is there, and prints counts only. `npm run backup -- --out <folder>` chooses another folder.
+
+#### Check the last backup
+
+```bash
+npm run backup -- status
+```
+
+It says how old the newest whole backup in the folder is, and fails (exit code 1) when there's none or it's more than 8 days old (`--max-age-days 14` to change). It needs no key or passphrase, so it can run as a reminder or a check.
+
+#### Back up on a schedule (optional; pick one)
+
+Nothing is scheduled until you set it up.
+
+**A. From your own computer (recommended).** The file never leaves your computer. The key and passphrase sit in your computer's keychain, read only when the backup runs. The computer must be on (a Mac runs a missed backup when it wakes).
+
+On a Mac, store both once (each asks for the value, not shown):
+
+```bash
+security add-generic-password -a "$USER" -s ascot-deal-desk-key -w
+```
+
+```bash
+security add-generic-password -a "$USER" -s ascot-deal-desk-passphrase -w
+```
+
+Save this as `~/bin/deal-desk-backup.sh` (your project URL and the folder where this repository is), then `chmod +x ~/bin/deal-desk-backup.sh`:
+
+```bash
+#!/bin/bash
+set -e
+export SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
+export SUPABASE_SECRET_KEY="$(security find-generic-password -s ascot-deal-desk-key -w)"
+export BACKUP_PASSPHRASE="$(security find-generic-password -s ascot-deal-desk-passphrase -w)"
+cd "$HOME/ascot-deal-desk"
+node scripts/backup.mjs
+```
+
+Then save this as `~/Library/LaunchAgents/com.ascot.deal-desk-backup.plist` (Mondays at 12:23; change `YOUR_MAC_USER`):
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.ascot.deal-desk-backup</string>
+  <key>ProgramArguments</key><array><string>/Users/YOUR_MAC_USER/bin/deal-desk-backup.sh</string></array>
+  <key>StartCalendarInterval</key><dict><key>Weekday</key><integer>1</integer><key>Hour</key><integer>12</integer><key>Minute</key><integer>23</integer></dict>
+  <key>StandardOutPath</key><string>/Users/YOUR_MAC_USER/Library/Logs/deal-desk-backup.log</string>
+  <key>StandardErrorPath</key><string>/Users/YOUR_MAC_USER/Library/Logs/deal-desk-backup.log</string>
+</dict></plist>
+```
+
+```bash
+launchctl load ~/Library/LaunchAgents/com.ascot.deal-desk-backup.plist
+```
+
+The first run may ask to allow access to the keychain items (choose Always Allow). If a backup fails, it's in `~/Library/Logs/deal-desk-backup.log`, and `npm run backup -- status` fails once the newest backup is over 8 days old. To stop: `launchctl unload` the same file.
+
+On Windows, store both once, encrypted so only your Windows login on this computer can read them (PowerShell; each asks for the value, not shown):
+
+```powershell
+Read-Host "Secret key" -AsSecureString | ConvertFrom-SecureString | Set-Content "$env:USERPROFILE\.deal-desk-key"
+```
+
+```powershell
+Read-Host "Backup passphrase" -AsSecureString | ConvertFrom-SecureString | Set-Content "$env:USERPROFILE\.deal-desk-passphrase"
+```
+
+Save this as `%USERPROFILE%\deal-desk-backup.ps1` (your project URL and the folder where this repository is):
+
+```powershell
+$read = { param($f) [Net.NetworkCredential]::new('', (Get-Content $f | ConvertTo-SecureString)).Password }
+$env:SUPABASE_URL = "https://YOUR_PROJECT_REF.supabase.co"
+$env:SUPABASE_SECRET_KEY = & $read "$env:USERPROFILE\.deal-desk-key"
+$env:BACKUP_PASSPHRASE = & $read "$env:USERPROFILE\.deal-desk-passphrase"
+Set-Location "$env:USERPROFILE\ascot-deal-desk"
+node scripts/backup.mjs *>> "$env:USERPROFILE\deal-desk-backup.log"
+exit $LASTEXITCODE
+```
+
+```powershell
+schtasks /Create /TN "Deal desk backup" /SC WEEKLY /D MON /ST 12:23 /TR "powershell -NoProfile -ExecutionPolicy Bypass -File %USERPROFILE%\deal-desk-backup.ps1"
+```
+
+Task Scheduler shows each run's result (0 is success); failures are in `deal-desk-backup.log`. To stop: `schtasks /Delete /TN "Deal desk backup"`.
+
+**B. On GitHub (only if you're comfortable with what follows).** `.github/workflows/backup.yml` has two switches, both off as committed. First, its weekly schedule (Sundays) is commented out, so it runs only when you click **Run workflow** on its page; to make it weekly, remove the `#` from the two `schedule` lines in that file and merge the change. Second, even when it runs it does nothing (and shows green) until you add two repository secrets, **Settings > Secrets and variables > Actions > New repository secret**: `BACKUP_SUPABASE_SECRET_KEY` (the `sb_secret_...` key) and `BACKUP_PASSPHRASE` (12+ characters). It uses the `SUPABASE_URL` variable you already have. Each run keeps the encrypted file as the run's artifact for 35 days (**Actions > Encrypted backup > a run > Artifacts**). **Because this repository is public, anyone signed in to GitHub can download those artifacts** (GitHub lets anyone with read access download them, and a public repository gives everyone read access). The file is useless without the passphrase, which lives only in the repository's secrets and your password manager, but it does mean the encrypted tracker is downloadable by strangers and your Supabase secret key sits in GitHub. If either isn't acceptable, use route A. A failed backup turns the run red and GitHub emails whoever last changed the workflow's schedule. To switch it off, delete either secret. GitHub also turns off scheduled workflows after 60 days without a commit; the Actions tab then has a button to turn it back on.
+
+#### Restore
+
+A restore never deletes anything, never touches logins or roles, and writes nothing until you say so. Two kinds:
+
+- **In-place restore:** back into the same project, with the same logins (for example after records were deleted or overwritten by mistake). Everyone stays who they are.
+- **Recovery into a replacement project:** into a new Supabase project, after the old one was lost. The logins there are new, so their user ids differ even if the usernames are the same, and every user id in the backup has to be mapped to a login there.
+
+1. Preview (the default: writes nothing). With `SUPABASE_URL` and `SUPABASE_SECRET_KEY` set for the project to restore **into**, as above:
+
+   ```bash
+   npm run restore -- ~/Documents/ascot-deal-desk-backups/ascot-deal-desk-YYYY-MM-DD-HHMM.enc
+   ```
+
+   It asks for the backup's passphrase and prints, without any deal content: one sentence saying which kind of restore this looks like; the file (name, when taken, format, the project it came from); the project you're restoring into (its address only); per table, how many records are in the file and here, to add, to change, unchanged, and only here; conflicts (records saved here after the backup was taken that differ from it); who each login in the backup becomes here; user ids that belong to no login in the backup (people removed earlier); and anything that stops the restore.
+
+2. For a replacement project, make the logins first (same usernames and roles, and the same names so deal leads keep matching): `npm run logins -- add <username> <ceo|corpdev> "<Name>"` for each. People who sign in through Cloudflare (section 4a) get their logins at their first sign-in there, or link them to these usernames with `DEALDESK_LINKS`. Then ask for a proposed mapping:
+
+   ```bash
+   npm run restore -- ~/Documents/ascot-deal-desk-backups/ascot-deal-desk-YYYY-MM-DD-HHMM.enc --draft-map ~/Documents/ascot-deal-desk-backups/map.json
+   ```
+
+   Open `map.json`. Each line maps a user id in the backup (`old`, with its username and role) to the same person's id here (`new`), matched by username, or to `"gone"` for someone with no login here (their name stays on what they wrote; nothing points at anyone else). Check every line, then change `"status": "proposal"` to `"status": "confirmed"`. The restore refuses a mapping that leaves anyone out, maps someone twice, points at a login that doesn't exist here, maps two people to one login (unless both lines say `"merge": true`), or gives someone a different role (unless their line says `"acceptRoleChange": true`).
+
+3. Preview again with the mapping, then restore:
+
+   ```bash
+   npm run restore -- ~/Documents/ascot-deal-desk-backups/ascot-deal-desk-YYYY-MM-DD-HHMM.enc --map ~/Documents/ascot-deal-desk-backups/map.json
+   ```
+
+   ```bash
+   npm run restore -- ~/Documents/ascot-deal-desk-backups/ascot-deal-desk-YYYY-MM-DD-HHMM.enc --map ~/Documents/ascot-deal-desk-backups/map.json --apply --operator "Your Name"
+   ```
+
+   It asks you to type `restore`, writes only what differs (bankers, then deals, then notes, then settings), reads the project back to check, and records the restore (who, when, which backup, and whether it finished) in settings row `restore_log`. An in-place restore needs no mapping: leave out `--map`.
+
+- **Conflicts:** if records were saved here after the backup and differ from it, the restore stops until you add `--keep-newer` (leave them) or `--overwrite-newer` (use the backup's).
+- **Records only here** are left alone. `--remove-extra` removes deals, bankers and notes that aren't in the backup, after everything else is written.
+- **If it stops part way** (a dropped connection, a closed laptop), it says what it had written and where it stopped. Run the same command again: what's already restored shows as unchanged and the rest is written. Records that other records point at are always written first, so a half-finished restore never leaves a note without its deal.
+- **What the history shows:** the restored records keep their own "last saved by" name and time, and each person's work stays theirs. The database's change history logs the restore's writes with no person (shown as "Someone", today's date); `restore_log` says what that was. The backup's own history stays in the file.
+- A wrong passphrase, a damaged or cut-short file, or a bad mapping each stop with one plain sentence before anything is written.
+
+#### Where user ids are stored
+
+Each login has a Supabase Auth user id. A replacement project gives the same usernames new ids, so a restore maps every place an id is kept (`USER_ID_PLACES` in `scripts/restore-lib.mjs`; a test fails if the page starts keeping one elsewhere):
+
+| Where | What it is | What a restore does |
+| --- | --- | --- |
+| `profiles.id` | Each login | Read to match people; never written. |
+| `updated_by` column on deals, bankers, notes, settings | Who last saved the row (set by the database) | The database sets it again on every write (empty for the restore). The person's id and name inside the record are kept. |
+| `history.changed_by` | Who made each change | Kept in the file only. |
+| Deal `teamIds` | The deal team | Mapped; someone mapped to gone leaves the team. |
+| Deal `createdBy` | Who created the deal | Mapped; gone empties it. |
+| `updatedBy` and `updatedByName` on deals, bankers and settings rows | "Last saved by" | Mapped; gone empties the id and keeps the name. |
+| Note `authorId` and `authorName` (notes, CEO questions, answers, alert records) | Who wrote it | Mapped; gone empties the id and keeps the name. |
+| Watchlist `fol` (in settings row `watchlist`, current and recently removed entries) | Who follows a company | Mapped; gone stops following. |
+| Watchlist `by`, note `by`, `rm.by` | Names, not ids | Kept as written. |
+| Deal `lead` | Free text, matched to a login's name or username on the Team page and the Mine filter | Kept as written. If the logins here have other names, those deals show under other people until the names match; the preview counts them. |
+| Cloudflare sign-on's marks in Auth (`dealdesk_signon`, `dealdesk_email`, a removed login's `dealdesk_profile`) | Which address a login signs in with | Not restored (they hold addresses). People are marked again at their next Cloudflare sign-in; a removed login's saved name is used only to name it in the preview. |
+
+#### Recovery drill (twice a year, about 45 minutes the first time, 20 after)
+
+Proves a backup can be brought back on a new project, without touching the live one.
+
+1. Take a backup of the live project (above), and note its counts.
+
+   ```bash
+   npm run backup
+   ```
+
+2. In Supabase, create a new project named `deal-desk-drill` (free tier). Note its Project URL and secret key.
+3. In its **SQL editor**, run every file in `supabase/migrations/` in number order (0002 is optional).
+4. Point the commands at the drill project, not the live one:
+
+   ```bash
+   export SUPABASE_URL=https://DRILL_PROJECT_REF.supabase.co
+   ```
+
+   ```bash
+   read -rs SUPABASE_SECRET_KEY && export SUPABASE_SECRET_KEY
+   ```
+
+5. Create the logins with the live project's usernames, roles and names (`npm run logins -- list` against the live project shows them), one command each:
+
+   ```bash
+   npm run logins -- add corpdev1 corpdev "..."
+   ```
+
+6. Preview and draft the mapping:
+
+   ```bash
+   npm run restore -- ~/Documents/ascot-deal-desk-backups/ascot-deal-desk-YYYY-MM-DD-HHMM.enc --draft-map ~/Documents/ascot-deal-desk-backups/drill-map.json
+   ```
+
+   The first line should say "a recovery into a replacement project". Check `drill-map.json` and set `"status": "confirmed"`.
+
+7. Restore:
+
+   ```bash
+   npm run restore -- ~/Documents/ascot-deal-desk-backups/ascot-deal-desk-YYYY-MM-DD-HHMM.enc --map ~/Documents/ascot-deal-desk-backups/drill-map.json --apply --operator "Drill"
+   ```
+
+8. Compare counts: preview again; every table's "unchanged" should equal its "in file", with nothing to add or change, and match the counts from step 1.
+
+   ```bash
+   npm run restore -- ~/Documents/ascot-deal-desk-backups/ascot-deal-desk-YYYY-MM-DD-HHMM.enc --map ~/Documents/ascot-deal-desk-backups/drill-map.json
+   ```
+
+9. Sign in as each role: put the drill project's URL and publishable key in `web/config.js` (don't commit it), run `npm run serve`, and sign in with each login (`npm run logins -- reset <username>` gives a password). A Corp Dev login sees every deal with its team, notes and "Last saved by", and can edit; the CEO login sees the CEO view, can ask a question and can't edit. Then put `web/config.js` back (`git checkout web/config.js`).
+10. Delete the drill project: **Project settings > General > Delete project**. Delete `drill-map.json`.
 
 ### 11. SNL lookup links (optional)
 
