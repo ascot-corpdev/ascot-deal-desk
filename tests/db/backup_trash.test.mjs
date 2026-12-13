@@ -8,7 +8,7 @@
 import { startDb, skipWithoutPostgres, checker, LOGINS, lit } from "./harness.mjs";
 import { restClient } from "./postgrest.mjs";
 import { TABLES, dump } from "../../scripts/backup-lib.mjs";
-import { plan, apply, readDestination, draftMap } from "../../scripts/restore-lib.mjs";
+import { plan, apply, recheck, readDestination, draftMap } from "../../scripts/restore-lib.mjs";
 
 skipWithoutPostgres("db/backup_trash");
 const { ok, done } = checker();
@@ -137,7 +137,19 @@ try {
     ok("F1 Alder restored after the live tables were read and before the trash was: read again, and Alder and its notes are in the file (live), not lost",
       back && d2.attempts === 2 && d2.tables.deals.some((x) => x.id === "alder") && d2.tables.notes.length === 1300 && d2.tables.archived_deals.length === 0, { attempts: d2.attempts, notes: d2.tables.notes.length });
     const d3 = await dump(restClient(G, "service"), TABLES);
-    ok("F1 nothing moving: read once", d3.attempts === 1 && d3.tables.notes.length === 1300); }
+    ok("F1 nothing moving: read once", d3.attempts === 1 && d3.tables.notes.length === 1300);
+
+    // ---------- F2: a save between the preview and the confirmation stops the restore before it writes ----------
+    const bG = { createdAt: new Date().toISOString(), contents: 2, auth: [], tables: d3.tables }, sbG = restClient(G, "service");
+    must(g(`update public.deals set doc = doc || '{"stage":"LOI"}' where id = 'birch'`), "edit birch after the backup");
+    const approved = plan(bG, await readDestination(sbG, dump), { file: "g.enc" });
+    ok("(F2: the approved plan has Birch as a conflict, to overwrite)", approved.conflicts.some((c) => c.id === "birch"));
+    const again = await recheck(sbG, bG, approved, { file: "g.enc" }, {});
+    ok("F2 on the database: nothing changed since the preview, the check passes", !!again && again.conflicts.length === approved.conflicts.length);
+    must(g(`update public.deals set doc = doc || '{"nextStep":"Typed after the preview"}' where id = 'birch'`), "edit birch after the preview");
+    const before = G.dataDump();
+    let stop = null; try { await recheck(sbG, bG, approved, { file: "g.enc" }, {}); } catch (e) { stop = e.message; }
+    ok("F2 on the database: Corp Dev saves Birch after the preview: the restore stops before writing, names it, and nothing changes", /^Nothing was written: 1 record changed here after the preview/.test(stop || "") && /deals birch \(saved here again since the preview\)/.test(stop) && G.dataDump() === before, stop); }
 
   // ---------- into a project without the trash ----------
   const D = project({ skip0012: true }); dbs.push(D);

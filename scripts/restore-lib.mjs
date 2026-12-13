@@ -4,10 +4,11 @@
 //   checkMap()   validates a mapping: every id once, every new id a login here with the same role, no silent merges;
 //   plan()       read only: what a restore would add, change, leave alone and never touch, and what stops it;
 //   preview()    the plan in words: counts and ids only, never deal content;
+//   recheck()    after the operator confirms: reads the project again and stops if anything changed since the preview;
 //   apply()      writes the plan in a safe order, and says where it stopped if it didn't finish.
 
 import { randomUUID } from "node:crypto";
-import { COVERAGE, RESTORE_TABLES, TRASH_TABLES, hostOf } from "./backup-lib.mjs";
+import { COVERAGE, RESTORE_TABLES, TRASH_TABLES, hostOf, dump } from "./backup-lib.mjs";
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const GONE = "gone";
@@ -241,7 +242,7 @@ export function plan(backup, dest, { map = null, file = "", destHost = "" } = {}
   if (leftovers.length) errors.push(`${leftovers.length} user id${leftovers.length === 1 ? " is" : "s are"} stored where the restore doesn't know to map ${leftovers.length === 1 ? "it" : "them"} (${leftovers.slice(0, 5).map((l) => `${l.table} ${l.row} ${l.path}`).join("; ")}). Nothing can be restored until the restore knows that field.`);
 
   // Per table: add, change, unchanged, conflict (changed and newer here), only here.
-  const rows = {}, conflicts = [];
+  const rows = {}, conflicts = [], hereAt = {};
   const inTrashHere = trashIds(dest.tables), heldBack = [];   // a record in the trash here is never written back live
   // a record the backup holds in its trash and that is live here (restored since) is never "only here": --remove-extra
   // would otherwise delete for good a record the backup still has
@@ -249,6 +250,7 @@ export function plan(backup, dest, { map = null, file = "", destHost = "" } = {}
   for (const t of RESTORE_TABLES) {
     const fileRows = (tables[t] || []).filter((r) => !(t === "settings" && r.id === LOG_ID)).filter((r) => !(inTrashHere[t] && inTrashHere[t].has(r.id) && heldBack.push({ table: t, id: r.id })));
     const here = new Map((dest.tables[t] || []).map((r) => [r.id, r]));
+    hereAt[t] = new Map([...here].map(([id, r]) => [id, r.updated_at ?? null]));
     const add = [], change = [], same = [], conflict = [];
     for (const r of fileRows) {
       const h = here.get(r.id);
@@ -296,7 +298,7 @@ export function plan(backup, dest, { map = null, file = "", destHost = "" } = {}
   const trashHist = prov.keep ? trashHistoryAdd(tables, dest.tables, trash, source) : [];
 
   return { mode: m, source: { file, takenAt: backup.createdAt || "", contents: backup.contents || 1, host: backup.projectHost || hostOf(backup.project) }, provenance: { ...prov, source }, historyAdd, trashHist,
-    destHost, rows, conflicts, users, unresolved, unknown, leftovers, leadsLost, errors, warnings, tables, resolve, trash, heldBack, trashedThen,
+    destHost, rows, conflicts, hereAt, users, unresolved, unknown, leftovers, leadsLost, errors, warnings, tables, resolve, trash, heldBack, trashedThen,
     profiles: { inFile: (backup.tables.profiles || []).length, here: dest.profiles.length },
     history: { inFile: (backup.tables.history || []).length, here: dest.tables.history ? dest.tables.history.length : null } };
 }
@@ -434,6 +436,60 @@ export async function apply(sb, p, { keepNewer = false, overwriteNewer = false, 
 function summary(done, removed) {
   const w = Object.entries(done).map(([t, n]) => `${t} ${n}`).join(", ");
   return w ? `Already written: ${w}${Object.keys(removed).length ? `; removed: ${Object.entries(removed).map(([t, n]) => `${t} ${n}`).join(", ")}` : ""}.` : "Nothing had been written yet.";
+}
+
+/**
+ * What changed here between two plans of the same backup (the one the operator approved and one made just now), as
+ * far as it changes what the restore would write or delete: [{table, id, why}]. A record counts when the plan would
+ * now treat it differently (added, now newer than the backup, gone) or when a record the restore writes was saved
+ * again here since. With removeExtra, a record that appeared or went among those only here counts too (it would be
+ * removed unseen, or not at all). The trash: an entry that would now be written back, or not, counts.
+ */
+export function planChanges(was, now, { removeExtra = false } = {}) {
+  const out = [];
+  const classes = (p, t) => {
+    const m = new Map(), r = p.rows[t];
+    for (const k of ["add", "change", "same", "conflict", ...(removeExtra ? ["onlyHere"] : [])]) for (const x of r[k]) m.set(x.id, k);
+    return m;
+  };
+  for (const t of RESTORE_TABLES) {
+    const a = classes(was, t), b = classes(now, t);
+    for (const id of new Set([...a.keys(), ...b.keys()])) {
+      const x = a.get(id), y = b.get(id), atWas = was.hereAt?.[t]?.get(id), atNow = now.hereAt?.[t]?.get(id);
+      let why = null;
+      if (x === y) { if (x !== "same" && (atWas ?? null) !== (atNow ?? null)) why = "saved here again since the preview"; }
+      else if (y === undefined) why = "removed here since the preview";
+      else if (x === "add" || x === undefined) why = y === "onlyHere" ? "added here since the preview, not in the backup" : "added here since the preview";
+      else if (y === "add") why = "removed here since the preview";
+      else if (y === "conflict") why = "saved here since the preview, now newer than the backup";
+      else why = "saved here since the preview";
+      if (why) out.push({ table: t, id, why });
+    }
+  }
+  const entries = (p) => new Set((p.trash?.add || []).map((e) => e.id));
+  const ta = entries(was), tb = entries(now);
+  for (const id of new Set([...ta, ...tb])) if (ta.has(id) !== tb.has(id)) out.push({ table: "trash", id, why: tb.has(id) ? "now to be written back into the trash" : "no longer written back into the trash (it moved here since the preview)" });
+  const held = (p) => new Set((p.heldBack || []).map((h) => `${h.table} ${h.id}`));
+  const ha = held(was), hb = held(now);
+  for (const k of new Set([...ha, ...hb])) if (ha.has(k) !== hb.has(k)) { const [table, id] = k.split(" "); out.push({ table, id, why: hb.has(k) ? "moved to the trash here since the preview" : "restored from the trash here since the preview" }); }
+  return out;
+}
+
+/**
+ * Just before writing, after the operator confirmed: read the project again and plan again. If anything changed here
+ * since the preview in a way that changes what the restore would write or delete (planChanges), stop without writing
+ * anything and say which records. Otherwise return the fresh plan, to apply at once. A save made in the seconds
+ * between this read and the writes can still be overwritten (README, section 10).
+ */
+export async function recheck(sb, backup, approved, planOpts = {}, { removeExtra = false } = {}) {
+  const dest = await readDestination(sb, dump);
+  const now = plan(backup, dest, planOpts);
+  const changed = planChanges(approved, now, { removeExtra });
+  if (changed.length) {
+    const n = changed.length;
+    throw new RestoreStopped(`Nothing was written: ${n} record${n === 1 ? "" : "s"} changed here after the preview, so the plan you approved no longer holds: ${changed.slice(0, 20).map((c) => `${c.table} ${c.id} (${c.why})`).join(", ")}${n > 20 ? `, and ${n - 20} more` : ""}. Run the same command again to see the new preview.`);
+  }
+  return now;
 }
 
 /** Reads what a preview needs from the destination: logins and every table (read only). */

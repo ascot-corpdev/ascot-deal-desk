@@ -13,7 +13,7 @@ import { createClient } from "@supabase/supabase-js";
 import { fakeProject } from "./fake-supabase.mjs";
 import { A, B, projectA, projectBLogins } from "./synthetic-project.mjs";
 import { decrypt, dump } from "../../scripts/backup-lib.mjs";
-import { plan, apply, draftMap, checkMap, readDestination, preview, GONE, LOG_ID, RestoreStopped } from "../../scripts/restore-lib.mjs";
+import { plan, apply, recheck, draftMap, checkMap, readDestination, preview, GONE, LOG_ID, RestoreStopped } from "../../scripts/restore-lib.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
 let pass = 0, fail = 0;
@@ -198,6 +198,38 @@ ok("in place: only what differs is written (unchanged rows aren't stamped as upd
 r = await cli("restore.mjs", srcUrl, [file, "--apply", "--yes", "--overwrite-newer"], [PASS]);
 ok("in place --overwrite-newer: the backup's version wins", r.code === 0 && S("d1").doc.stage === "Diligence" && !!S("d4"), r.se);
 await src.close();
+
+// ---- F2 (review): a save here between the preview and the confirmation stops the restore before it writes anything
+{ const fresh = () => fakeProject({ users: [authUser(A.ceo, "ceo"), authUser(A.cd1, "corpdev1"), authUser(A.cd2, "corpdev2")], tables: JSON.parse(JSON.stringify(saved.tables)) });
+  const opts = { file: "same.enc" };
+  // the backup, then three changes here after it: a deal saved (a conflict), a note deleted (to add back), a new deal
+  const proj = fresh(); proj.url = await proj.start(); const sb = sbFor(proj.url);
+  const d1 = proj.db.deals.find((d) => d.id === "d1"); d1.doc = { ...d1.doc, stage: "Closed" }; d1.updated_at = "2026-12-13T09:00:00.000Z";
+  proj.db.notes = proj.db.notes.filter((n) => n.id !== "n1");
+  const approved = plan(saved, await readDestination(sb, dump), opts);
+  ok("(F2: the approved plan: d1 a conflict, n1 to add)", approved.conflicts.some((c) => c.id === "d1") && approved.rows.notes.add.some((n) => n.id === "n1"), approved.conflicts);
+  // nothing changed since the preview: the check passes and the restore runs on the fresh read
+  let p2 = await recheck(sb, saved, approved, opts, { keepNewer: true });
+  ok("F2: nothing changed since the preview: the check passes, with the plan read again", p2 && p2 !== approved && p2.rows.notes.add.some((n) => n.id === "n1"));
+  // someone saves d2 (unchanged in the plan) and adds n1 back with other words after the preview
+  const d2 = proj.db.deals.find((d) => d.id === "d2"); d2.doc = { ...d2.doc, nextStep: "Typed after the preview" }; d2.updated_at = "2026-12-13T10:00:00.000Z";
+  proj.db.notes.push({ ...saved.tables.notes.find((n) => n.id === "n1"), doc: { ...saved.tables.notes.find((n) => n.id === "n1").doc, text: "Rewritten here" }, updated_at: "2026-12-13T10:00:00.000Z" });
+  // and saves d1 again (still a conflict, but a newer version than the one the operator approved overwriting)
+  d1.updated_at = "2026-12-13T10:30:00.000Z";
+  const w0 = proj.state.writes;
+  let e = null; try { await recheck(sb, saved, approved, opts, { overwriteNewer: true }); } catch (x) { e = x; }
+  ok("F2: records saved here after the preview: it stops, writes nothing, and names each in plain words", e instanceof RestoreStopped && proj.state.writes === w0
+    && /^Nothing was written: 3 records changed here after the preview, so the plan you approved no longer holds: /.test(e.message)
+    && /deals d1 \(saved here again since the preview\)/.test(e.message) && /deals d2 \(saved here since the preview, now newer than the backup\)/.test(e.message) && /notes n1 \(added here since the preview\)/.test(e.message)
+    && /Run the same command again to see the new preview\./.test(e.message) && !/—/.test(e.message) && !/Typed after|Rewritten/.test(e.message), e?.message);
+  // with --remove-extra, a record added here after the preview would be removed: that changes the plan too
+  const proj2 = fresh(); proj2.url = await proj2.start(); const sb2 = sbFor(proj2.url);
+  const ap2 = plan(saved, await readDestination(sb2, dump), opts);
+  proj2.db.deals.push({ id: "dnew", doc: { codename: "Project Larch" }, created_at: "2026-12-13T10:00:00.000Z", updated_at: "2026-12-13T10:00:00.000Z", updated_by: A.cd1 });
+  e = null; try { await recheck(sb2, saved, ap2, opts, { removeExtra: true }); } catch (x) { e = x; }
+  ok("F2: with --remove-extra, a record added here after the preview stops it (it would be removed unseen)", e instanceof RestoreStopped && /deals dnew \(added here since the preview, not in the backup\)/.test(e.message), e?.message);
+  ok("F2: without --remove-extra the same new record changes nothing the restore writes, so it goes ahead", !!(await recheck(sb2, saved, ap2, opts, {})));
+  await proj.close(); await proj2.close(); }
 
 // ---- a backup in the first format (pinned fixture) restores into a replacement project too
 const v1 = decrypt(readFileSync(join(ROOT, "tests/fixtures/backup-format-v1.json"), "utf8"), "throwaway fixture passphrase");

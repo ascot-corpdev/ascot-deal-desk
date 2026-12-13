@@ -20,7 +20,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { userInfo } from "node:os";
 import { decrypt, dump, checkOutDir, cleanUrl, hostOf, passphraseFromEnv } from "./backup-lib.mjs";
-import { plan, preview, apply, draftMap, readDestination, RestoreStopped } from "./restore-lib.mjs";
+import { plan, preview, apply, recheck, draftMap, readDestination, RestoreStopped } from "./restore-lib.mjs";
 import { ask, askHidden } from "./prompt.mjs";
 
 const args = process.argv.slice(2), VALUED = ["--map", "--draft-map", "--operator"];
@@ -65,9 +65,14 @@ if (p.conflicts.length && !flag("--keep-newer") && !flag("--overwrite-newer")) f
 if (!flag("--yes") && (await ask(`\nType "restore" to write to ${destHost}: `)).trim() !== "restore") { console.log("Nothing was written."); process.exit(0); }
 
 const operator = value("--operator") || (() => { try { return userInfo().username; } catch { return ""; } })();
+// Read the project again now, just before writing: if anything was saved here since the preview in a way that changes
+// what this restore would write or delete, stop without writing anything (restore-lib.mjs, recheck()).
+let fresh;
+try { fresh = await recheck(sb, b, p, { map, file: name, destHost }, { removeExtra: flag("--remove-extra") }); }
+catch (e) { fail(e instanceof RestoreStopped ? e.message : `Couldn't read the project again before writing: ${e.message}. Nothing was written.`); }
 console.log("Restoring…");
 try {
-  const { done, removed } = await apply(sb, p, { keepNewer: flag("--keep-newer"), overwriteNewer: flag("--overwrite-newer"), removeExtra: flag("--remove-extra"), operator, say: (s) => console.log(s) });
+  const { done, removed } = await apply(sb, fresh, { keepNewer: flag("--keep-newer"), overwriteNewer: flag("--overwrite-newer"), removeExtra: flag("--remove-extra"), operator, say: (s) => console.log(s) });
   console.log("Restored: " + (Object.entries(done).map(([t, n]) => `${t} ${n}`).join(", ") || "nothing needed writing") + (Object.keys(removed).length ? `; removed: ${Object.entries(removed).map(([t, n]) => `${t} ${n}`).join(", ")}` : "") + ".");
 } catch (e) { fail(e instanceof RestoreStopped ? e.message : `Stopped: ${e.message}. Run the same command again to finish; rows already restored will show as unchanged.`); }
 
