@@ -6,7 +6,7 @@
 const OUTDIR=require("path").join(__dirname,"../out"); require("fs").mkdirSync(OUTDIR,{recursive:true});
 const { chromium } = require("playwright"); const fs=require("fs"), path=require("path");
 const WEB=path.join(__dirname,"../../web"); const MOCK=fs.readFileSync(__dirname+"/mock-supabase.js","utf8"); const BASE="http://localhost:8123/";
-const SHOTS="/tmp/claude-0/-workspace/53a3716b-de6d-55ad-8392-70c70b8d61ed/scratchpad/shots/new";
+const SHOTS=require("path").join(__dirname,"../out/shots");
 let pass=0, fail=0; const ok=(n,c,x)=>{ if(c) pass++; else { fail++; console.log("FAIL "+n+"  "+JSON.stringify(x)); } };
 
 const now=Date.now(), DAY=86400e3, iso=ms=>new Date(ms).toISOString().slice(0,10);
@@ -19,8 +19,8 @@ const SEED=[
   ["bankers","b2",{name:"Old Banker"}],
   ["notes","n1",{dealId:"d1",kind:"Call",text:"Spoke to the seller.",createdAt:now-DAY}],
 ];
-const CORP=["Quick find","Diligence workstreams","Pipeline insights","Tidy up","Compare deals","Key dates","Board view","Follow-ups","One-pager and call sheet","Watchlist"];
-const CEO=["Quick find","Diligence workstreams","Compare deals","Key dates","Look again on parked deals","One-pager for a deal"];
+const CORP=["Every note counts","Quick find","Diligence workstreams","Pipeline insights","Tidy up","Compare deals","Key dates","Board view","Follow-ups","One-pager and call sheet","Watchlist"];
+const CEO=["Every note counts","Quick find","Diligence workstreams","Compare deals","Key dates","Look again on parked deals","One-pager for a deal"];
 
 (async()=>{
   fs.mkdirSync(SHOTS,{recursive:true});

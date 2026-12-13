@@ -17,12 +17,14 @@ npm test
 | Path | What it covers |
 | --- | --- |
 | `web/*.test.cjs` | The site (`web/index.html`) in Chromium, against an in-memory stand-in for Supabase (`web/mock-supabase.js`). Nothing touches the live database, Kensho or Microsoft. |
+| `web/mock-supabase.js` | The in-memory stand-in for Supabase the browser suites use. Like Supabase, it returns at most 1,000 rows a request (also with `limit()` and `range()`), orders on several columns with ties in no particular order, filters (`eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `in`, `or`, jsonb paths such as `doc->>dealId`), returns written rows only when `select()` asks, and sends Realtime payloads for every write, the page's own included. Hooks: `__mock.onRead` (fail or hold a read), `__mock.reads`, `__mock.rtDown` and `__mock.reconnect()`, and seed rows sharing one time. `web/mocksupabase.test.cjs` checks the stand-in itself, under Node. |
+| `web/notespaging.test.cjs` | Every note counts: one old unanswered CEO question behind 1,100 newer notes (the owner's finding), then 2,308 notes with 1,200 sharing one time, a question thread split across three pages, an answer followed by a new question; counts, needs attention, Questions, Quick find, search, the CSV filter, Tidy up, stalled deals; one small request per later change, full reads again after a reconnect or a long sleep; a failed second page (first load and later), overlapping and mid-read changes; nothing drawn before the first complete load; load times for 500 deals with 5,000 and 20,000 notes (printed as `PERF` lines); the history readers (Insights through 1,500 rows sharing one time, the board pack's What changed through a busy week). |
 | `web/concurrency.test.cjs` | Two people editing the same record: field-level saves, the conflict panel, deleted-while-open, presence. |
 | `web/qa.test.cjs` | CEO questions, Add to calendar files, the board pack's per-deal slides (and that it has no peers slide). |
 | `functions/kensho_test.ts` | The Kensho code the valuation and league functions share (`supabase/functions/comps/`): sign-in with a refresh token or key pair, retries, ticker lookup, saving to `kensho_store`, the statement helpers on W. R. Berkley's reported figures, and both functions' CORS handling. |
 | `web/benchlink.test.cjs` | The Performance Benchmarking link that replaced the Comps tab: the Site links drawer (good and bad addresses), the tab link and CEO view line, old `#comps` addresses, the AGL financials link, the league table keeping its companies, and the CEO view without What changed or Outcomes; desktop and phone. |
 | `web/saved.test.cjs` | Saved Kensho results (`kensho_store`), through the league table: open from the last fetch, Refresh, out-of-date and unsaved notes. |
-| `functions/digest_test.ts` | The weekly email digest. |
+| `functions/digest_test.ts` | The weekly email digest, including every row past Supabase's 1,000-row cap (notes, bankers, a week of history) against a stand-in that caps and shuffles ties, and no email when any page fails. |
 | `functions/dealalert_test.ts` | The opportunity alert function: the exact email for a full deal (the HTML part is kept in `fixtures/dealalert_full.html`; set `DEALALERT_UPDATE=1` to accept a deliberate design change), every combination of empty lines, hostile values, recipients, limits, Resend errors, logins. Also loads the page's copy of the email builder from `web/index.html` and checks it builds exactly the same email, byte for byte, for the same deals (change both builders together), and checks the version for pasting. |
 | `web/dealalert.test.cjs` | The alert fields, recipients list, prompt and preview panel on the page, and sending through the site when it's set up; saves screenshots of the email at 600 and 360 pixels wide. |
 | `web/dealalert_outlook.test.cjs` | Sending the alert from your own email app with no function: the panel with no function, with one but no Resend, and with both; the preview built in the browser; Copy formatted email (read back from the clipboard), clipboard refused, the `mailto:` link, Copy recipients, the plain-text link, Mark as sent; example data, the CEO login, phone widths. |
@@ -56,6 +58,10 @@ npm test
 | `scripts/backup_status.test.mjs` | Scheduled backups: `BACKUP_PASSPHRASE`, whole-or-nothing files, failures, and `npm run backup -- status`. |
 | `scripts/backup_coverage.test.mjs` | Fails when a migration adds a table the backup doesn't list, or the page or a function keeps a user id where a restore doesn't map it. |
 | `scripts/backup_workflow.test.mjs` | `.github/workflows/backup.yml`: off and green without its two secrets, secrets only where needed, only the encrypted file kept. |
+| `db/restore_drill.test.mjs` | The recovery drill against real databases: the real `npm run backup` of a synthetic project A (with 1,200 extra notes, so reads take two 1,000-row pages and writes three 500-row batches), then the real `npm run restore` preview, draft and confirmed mapping and `--apply` into a project B with the same usernames, new ids and one login missing; record counts against the preview's promise, every user reference, the gone logins' names, the backup author's five points (stamping, history, the upsert columns, `restore_log` under row-level security, the CEO's question and Alert notes), the whole permission matrix on B afterwards, B's history; in-place restores with `--keep-newer`, `--overwrite-newer` and `--remove-extra`; what the database does today with `updated_at`, `updated_by` and the history; and a restore cut after every one of its requests (before the request, and after a write but before its answer), never worse than none and finished by running it again. Through `db/rest-bridge.mjs`. |
+| `db/restore_provenance.test.mjs` | Migration 0010 (`supabase/migrations/0010_restore_provenance.sql`): applied twice, its header's rollback block run as written and every function, trigger and grant compared with before; that Corp Dev, the CEO, a login with no profile and anon can't reach the restore functions directly or through PostgREST's RPC, can't use the restore mark, and get nothing from setting a setting or a crafted insert, and that even the service key gets the exception only through the functions; the drill with 0010 (original stamps, mapped people, the history back once and marked, `restore_runs`, ids, permissions, Realtime's change stream); what `loadChanges`, the digest, Insights and `loadHistory` read afterwards; compare-and-set against a page opened before a restore; in place (stamped now, as before); and a restore cut after every request. |
+| `db/bridge_vs_postgrest.test.mjs` | Needs `POSTGREST_BIN` (a PostgREST 12 binary; skipped with one line without it, nothing is downloaded). The same requests to a real PostgREST and to `db/rest-bridge.mjs`, each in front of its own database: status, body bytes, Content-Range, rows and history afterwards, the restore functions through RPC (and a Corp Dev or anon token refused by the real PostgREST); then the real backup and restore scripts through the real PostgREST (the bridge answering only Auth) and through the bridge, which must leave the same project. |
+| `db/fake_vs_db.test.mjs` | The same requests to `scripts/fake-supabase.mjs` and, through `db/rest-bridge.mjs`, to the database: status, body and side effects, every request shape the scripts make, and the differences that remain (listed below). |
 | `fixtures/` | Test data. **Every person, email and deal codename in it is made up**; firm names are real (the import tests check firm matching and logos). |
 | `out/` | Screenshots, board packs and calendar files from the last run. Not committed. |
 
@@ -109,7 +115,8 @@ Supabase). The migrations then run as `postgres`, which, as on Supabase, is not 
 | `vault.create_secret`, `vault.update_secret`, `vault.decrypted_secrets` (Vault) | Secrets kept as plain text (it's a throwaway database); a second secret with the same name is refused, as in Vault (fairly sure, not certain; `digest_schedule.sql` works either way, and a test checks both). |
 
 Not stood in for, because nothing in `supabase/` uses them: storage, realtime's own schema and authorisation, Supabase
-Auth's other tables, per-role statement timeouts, PostgREST's row cap. `digest_schedule.sql` is applied with its two
+Auth's other tables, per-role statement timeouts. PostgREST's 1,000-row cap is applied by `db/rest-bridge.mjs` (and by
+`db/postgrest.mjs` when asked, `restClient(db, who, { maxRows: 1000 })`). `digest_schedule.sql` is applied with its two
 `create extension` lines left out, since the stand-ins take their place.
 
 ### Acting as a login
@@ -158,9 +165,45 @@ where the mock is kinder than the database:
   be an object, the CEO question rules;
 - a login's update to `profiles` is answered with the row, as if it worked (its reads match the database: a login with no
   profile of its own reads none, as after 0011);
-- (not testable here, it's PostgREST's) Supabase returns at most 1,000 rows per select by default, with no error; the
-  mock returns every row.
 
-And where it's different rather than kinder: an update or delete without `.select()` returns the matched ids
-(PostgREST returns nothing), and a direct write to `history` throws instead of answering with an error.
+Two differences are closed: Supabase returns at most 1,000 rows per select by default, with no error, and the mock now
+cuts reads the same way (`web/mocksupabase.test.cjs`); and an update or delete without `.select()` returns no data in
+both. Still different rather than kinder: a direct write to `history` throws instead of answering with an error.
+
+**The real PostgREST (optional).** `db/postgrest_paging.test.mjs` runs the page's paged reader (`readPaged`, cut from
+`web/index.html` so it can't drift) through a real PostgREST in front of the throwaway database: the same server
+software Supabase puts in front of Postgres. It proves the request the page actually sends (the `or(...)` filter on
+`(updated_at, id)`, its quoting, the two-column order, the 1,000-row cap) is accepted and returns every row once, for
+Corp Dev and the CEO. It needs a PostgREST binary and downloads nothing: set `POSTGREST_BIN` to the path of a static
+release from the PostgREST project's releases page (12.2.3 was used when this was written); without it the suite
+prints one "skipped" line and passes.
+
+### The backup and restore scripts against the database
+
+`db/rest-bridge.mjs` is a small HTTP server, for tests only, that answers the requests `scripts/backup.mjs` and
+`scripts/restore.mjs` make through supabase-js (PostgREST selects with `order`, `offset`/`limit` and `eq`/`in`
+filters, capped at 1,000 rows; upserts with `columns`, `on_conflict` and `Prefer: resolution=merge-duplicates`;
+deletes with `in`; Auth's admin user list) from a harness database, as the service role, with PostgREST's statuses
+and error shapes (409 for a foreign key, 400 for a check, 404 `PGRST205` for a missing table, 400 `PGRST204` for a
+missing column, 400 `21000` for a delete with no filter as Supabase's pg-safeupdate gives). Anything else gets a loud
+400, so a new kind of request fails a test. It listens on 127.0.0.1 only, answers only its own made-up key, and the
+scripts get its address only in their own child process's environment (`bridge.childEnv()`): the test process never
+sets `SUPABASE_URL`, so the harness's refusal to start while it is set stays true. `{ killAfter: n }` drops the
+connection and stops listening after n requests (or, with `killMode: "after"`, after running request n but before
+answering it), for the interrupted-restore checks.
+
+`db/fake_vs_db.test.mjs` compares `scripts/fake-supabase.mjs` (the faster stand-in the script suites use) with the
+database. Fixed in the stand-in where it was kinder: the 1,000-row cap, the doc size limits (approximated by the JSON
+text's size), 1 to 64 character ids, profiles' username rule and uniqueness, `select=` columns, key order in a
+document (jsonb compares values), an upsert without `on_conflict` (the primary key), quoted ids in `in.(...)`.
+`db/bridge_vs_postgrest.test.mjs` checks the bridge itself against a real PostgREST 12.2 when `POSTGREST_BIN` is set.
+It found, and the bridge and the stand-in now copy, that an upsert which only updates answers 200 (201 only when a row
+was inserted) and that an RPC with the wrong arguments is 404. Two differences remain: PostgREST 12.2 answers a
+missing table with 404 `42P01` where newer PostgREST (13) and the bridge say 404 `PGRST205` (the backup accepts both),
+and plain PostgREST deletes every row on a DELETE with no filter where Supabase (pg-safeupdate) and the bridge refuse.
+The bridge leaves PostgreSQL's `details` text out of errors.
+
+Differences that remain between the stand-in and the database, both harmless to the scripts: timestamps come back as stored (`...000Z`) rather than as
+PostgreSQL writes them (`+00:00`), and the stand-in refuses the service key writing `history`, which the database
+allows.
 

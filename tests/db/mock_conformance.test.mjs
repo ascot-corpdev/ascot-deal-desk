@@ -129,10 +129,11 @@ try {
   r = await both((c) => c.from("profiles").update({ role: "ceo" }).eq("id", c === mock.client ? "u1" : LOGINS.corpdev.id).select("id"));
   ok("KINDER: a login changing its own profile (here its role): the database changes nothing and returns no rows; the mock treats it as a read and returns the row, which looks like success", JSON.stringify(r.db.data) === "[]" && r.mock.data?.length === 1 && mock.M.store.profiles.u1.role === "corpdev", show(r));
   r = await both((c) => c.from("bankers").update({ doc: {} }).eq("id", "b1"));
-  ok("DIFFERENT: an update or delete without .select(): the database (PostgREST) returns data null, the mock returns the matched ids", r.db.data === null && Array.isArray(r.mock.data), show(r));
+  ok("agrees: an update or delete without .select() returns no data in both (the mock used to return the matched ids)", r.db.data === null && r.mock.data === null && !r.db.error && !r.mock.error, show(r));
 } finally {
   db.close();
 }
-// Not testable against the database here (PostgREST, not Postgres, does it): Supabase caps a select at its "max rows"
-// setting (1000 by default) with no error; the mock returns every row. refetch() loads deals and bankers with no limit.
+// Not testable against Postgres alone (PostgREST does it): Supabase caps a select at its "max rows" setting (1000 by
+// default) with no error. The mock now applies the same cap (tests/web/mocksupabase.test.cjs), the page reads in pages
+// (readPaged), and db/postgrest_paging.test.mjs runs that reader through a real PostgREST when POSTGREST_BIN is set.
 done();

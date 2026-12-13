@@ -4,6 +4,7 @@
 // .github/copilot-instructions.md says; they describe the database as it is, and are reported, not fixed.
 // Checks named "CLOSED" were findings until 0011_permission_hardening.sql; they now check the gap stays closed.
 import { startDb, skipWithoutPostgres, checker, LOGINS, lit } from "./harness.mjs";
+import { cellOf, EXPECT, ROW, checkName } from "./permission-matrix.mjs";
 
 skipWithoutPostgres("db/permissions");
 const { ok, done } = checker();
@@ -20,55 +21,26 @@ try {
     `insert into public.settings (id, doc) values ('links', '{"snl":"https://lookup.example.test"}'), ('alerts', '{"recipients":[{"name":"Ann Lee","email":"ann.lee@example.test"}]}')`,
     `insert into public.kensho_store (id, doc) values ('league:3', '{"rows":[]}')`,
   ];
+
   for (const s of seed) ok("seeded as the service role: " + s.slice(12, 40), service.count(s).n > 0);
+  const run0 = service(`select public.restore_begin('00000000-0000-4000-8000-0000000000f1', '{"mode":"in-place","operator":"Drill"}')`);
+  ok("seeded as the service role: a restore_runs row, through restore_begin (0010)", run0.ok, run0.error);
   ok("the seeds wrote history rows (deals and bankers)", db.rows(`select count(*)::int as n from public.history`)[0].n === 3);
 
   // ---------- the matrix: every table, every login, select / insert / update / delete ----------
-  // Each write is tried and rolled back, so the cells don't affect each other.
-  const ROW = {
-    deals: `insert into public.deals (id, doc) values ('new1', '{"codename":"Summit"}')`,
-    bankers: `insert into public.bankers (id, doc) values ('new1', '{"name":"Ann Lee"}')`,
-    notes: `insert into public.notes (id, doc) values ('new1', '{"kind":"Update","text":"x","dealId":"harbor"}')`,
-    settings: `insert into public.settings (id, doc) values ('new1', '{}')`,
-    profiles: (who) => `insert into public.profiles (id, username, display_name, role) values (${lit(LOGINS[who]?.id || LOGINS.noprofile.id)}, 'newlogin', 'New Login', 'corpdev')`,
-    history: `insert into public.history (tbl, record_id, op, changes) values ('deals', 'harbor', 'update', '{}')`,
-    kensho_store: `insert into public.kensho_store (id, doc) values ('league:9', '{}')`,
-  };
-  const SET = { profiles: "display_name = display_name", history: "changes = changes", kensho_store: "doc = doc" };
-  const outcome = (r, write) => r.error ? (r.error.code === "42501" ? (/row-level security/.test(r.error.message) ? "refused by policy" : "no grant") : r.error.code) : write ? (r.n > 0 ? "yes" : "0 rows") : (r.rows.length ? "rows" : "0 rows");
-  function cell(who, table) {
-    const q = db.q(who, { rollback: true });
-    const ins = typeof ROW[table] === "function" ? ROW[table](who) : ROW[table];
-    return {
-      select: outcome(q.rows(`select * from public.${table}`), false),
-      insert: outcome(q.count(ins), true),
-      update: outcome(q.count(`update public.${table} set ${SET[table] || "doc = doc"}`), true),
-      delete: outcome(q.count(`delete from public.${table}`), true),
-    };
-  }
-  const R = "rows", Y = "yes", Z = "0 rows", P = "refused by policy", G = "no grant";
-  const anon = { select: G, insert: G, update: G, delete: G };
-  // What the README, the migration headers and .github/copilot-instructions.md describe.
-  const EXPECT = {
-    deals:    { corpdev: { select: R, insert: Y, update: Y, delete: Y }, ceo: { select: R, insert: P, update: Z, delete: Z }, noprofile: { select: Z, insert: P, update: Z, delete: Z }, anon },
-    bankers:  { corpdev: { select: R, insert: Y, update: Y, delete: Y }, ceo: { select: R, insert: P, update: Z, delete: Z }, noprofile: { select: Z, insert: P, update: Z, delete: Z }, anon },
-    notes:    { corpdev: { select: R, insert: Y, update: Y, delete: Y }, ceo: { select: R, insert: P, update: Z, delete: Z }, noprofile: { select: Z, insert: P, update: Z, delete: Z }, anon },
-    settings: { corpdev: { select: R, insert: Y, update: Y, delete: Z }, ceo: { select: R, insert: P, update: Z, delete: Z }, noprofile: { select: Z, insert: P, update: Z, delete: Z }, anon },
-    profiles: { corpdev: { select: R, insert: P, update: Z, delete: Z }, ceo: { select: R, insert: P, update: Z, delete: Z }, noprofile: { select: Z, insert: P, update: Z, delete: Z }, anon },
-    history:  { corpdev: { select: R, insert: P, update: Z, delete: Z }, ceo: { select: R, insert: P, update: Z, delete: Z }, noprofile: { select: Z, insert: P, update: Z, delete: Z }, anon },
-    kensho_store: { corpdev: { select: R, insert: G, update: G, delete: G }, ceo: { select: R, insert: G, update: G, delete: G }, noprofile: { select: Z, insert: G, update: G, delete: G }, anon },
-  };
+  const cell = (who, table) => cellOf(db, who, table);
   const tables = db.rows(`select tablename from pg_tables where schemaname = 'public' order by 1`).map((r) => r.tablename);
   ok("the matrix covers every table the migrations create", JSON.stringify([...tables].sort()) === JSON.stringify(Object.keys(EXPECT).sort()), tables);
   for (const table of Object.keys(EXPECT)) for (const who of ["corpdev", "ceo", "noprofile", "anon"]) {
     const got = cell(who, table), want = EXPECT[table][who];
     for (const op of ["select", "insert", "update", "delete"]) {
-      const finding = table === "profiles" && who === "noprofile" && op === "select" ? "CLOSED (0011): " : "";
-      ok(`${finding}${table}, ${who}: ${op} -> ${want[op]}`, got[op] === want[op], got);
+      ok(checkName(table, who, op), got[op] === want[op], got);
     }
   }
-  const svc = Object.fromEntries(Object.keys(EXPECT).filter((t) => t !== "profiles").map((t) => [t, cell("service", t)]));
-  ok("the service role (functions, logins script) may do everything on every table, history and kensho_store included", Object.values(svc).every((c) => c.select === R && c.insert === Y && c.update === Y && c.delete === Y), svc);
+  const svc = Object.fromEntries(Object.keys(EXPECT).filter((t) => t !== "profiles" && t !== "restore_runs").map((t) => [t, cell("service", t)]));
+  ok("the service role (functions, logins script) may do everything on every table, history and kensho_store included", Object.values(svc).every((c) => c.select === "rows" && c.insert === "yes" && c.update === "yes" && c.delete === "yes"), svc);
+  const runs = cell("service", "restore_runs");
+  ok("restore_runs (0010): the service key reads it but can't write it directly (only through the restore functions)", runs.select === "rows" && runs.insert === "no grant" && runs.update === "no grant" && runs.delete === "no grant", runs);
   ok("the service role adds and removes profiles (as scripts/logins.mjs and the signin function do)", (() => { const c = db.q("service", { rollback: true }); return c.count(`insert into public.profiles (id, username, display_name, role) values (${lit(LOGINS.noprofile.id)}, 'former', 'Former', 'ceo')`).n === 1 && c.count(`delete from public.profiles where username = 'ceo'`).n === 1; })());
 
   // ---------- reads that depend on the row ----------
@@ -231,6 +203,21 @@ try {
   ok("CLOSED (0011): authenticated holds TRUNCATE on no table (Supabase's default privileges granted it; row-level security does not cover TRUNCATE)", trunc === null, trunc);
   ok("CLOSED (0011): a Corp Dev login's TRUNCATE is refused", db.q("corpdev", { rollback: true })(`truncate public.notes`).error?.code === "42501");
   ok("the service role keeps TRUNCATE (unchanged; the functions and scripts never use it)", db.q("service", { rollback: true })(`truncate public.notes`).ok);
+
+  // ---------- 0010 and 0011 together: nothing 0010 added reopens what 0011 closed ----------
+  // Every table in every schema the migrations make (public and 0010's deal_desk_private), and every function.
+  const rel = db.rows(`select n.nspname || '.' || c.relname as t, has_table_privilege('authenticated', c.oid, 'truncate') as at, has_table_privilege('anon', c.oid, 'truncate') as nt from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.relkind = 'r' and n.nspname in ('public', 'deal_desk_private') order by 1`);
+  ok("TRUNCATE: neither authenticated nor anon holds it on any table, 0010's restore_runs and deal_desk_private.restoring included (0010 revokes on its own tables; 0011 on the six before it)", rel.length >= 9 && rel.every((r) => !r.at && !r.nt), rel.filter((r) => r.at || r.nt));
+  const fns = db.rows(`select p.proname as f, p.prorettype = 'trigger'::regtype as trig, has_function_privilege('anon', p.oid, 'execute') as anon, has_function_privilege('authenticated', p.oid, 'execute') as auth from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'deal_desk_private') order by 1`);
+  const callable = (k) => fns.filter((x) => x[k] && !x.trig).map((x) => x.f).join(",");
+  ok("functions: anon can call keepalive() only (besides trigger functions, which nobody can call directly)", callable("anon") === "keepalive", fns);
+  ok("functions: a signed-in login can call app_role() and keepalive() only: none of 0010's restore functions", callable("auth") === "app_role,keepalive", fns);
+  ok("functions: a trigger function the default grants left callable (0010's stamp_update is security definer) refuses a direct call", ["stamp_update", "log_change"].every((f) => /trigger/.test(db.q("anon")(`select public.${f}()`).error?.message || "")));
+  for (const who of ["corpdev", "ceo", "noprofile", "anon"]) {
+    const r = db.q(who, { rollback: true })(`select public.restore_begin('00000000-0000-4000-8000-0000000000f8', '{"mode":"replacement"}')`);
+    ok(`functions: ${who} cannot start a restore (restore_begin refused, 42501)`, r.error?.code === "42501", r);
+  }
+  ok("deal_desk_private: no login, anon or the service key can even look inside", ["corpdev", "ceo", "noprofile", "anon", "service"].every((w) => db.q(w)(`select * from deal_desk_private.restoring`).error?.code === "42501"));
 } finally {
   db.close();
 }

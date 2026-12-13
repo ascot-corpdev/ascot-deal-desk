@@ -124,8 +124,12 @@ async function replay(db, who, rec, { shift = 0 } = {}) {
   // A compare-and-set update names the row's updated_at as the page read it: use the database's.
   const id = chain.find(([m, a]) => m === "eq" && a[0] === "id")?.[1][1];
   for (const step of chain) if (step[0] === "eq" && step[1][0] === "updated_at") step[1][1] = db.rows(`select updated_at from public.${rec.table} where id = '${id}'`)[0]?.updated_at;
+  // A later page of the page's paged reader (readPaged) adds or(<time>.gt.<cursor>,...) with the stand-in's own
+  // timestamps and ids, which mean nothing here. It is the same read as the first page, narrowed: replayed without the
+  // cursor, as the same login. (db/postgrest_paging.test.mjs runs the cursor itself through a real PostgREST.)
+  const steps = chain.filter(([m]) => m !== "or");
   let b = restClient(db, who).from(rec.table);
-  for (const [m, a] of chain) b = b[m](...a);
+  for (const [m, a] of steps) { if (typeof b[m] !== "function") throw new Error(`replay: the stand-in client has no ${m}() (${rec.table}: ${JSON.stringify(rec.chain)})`); b = b[m](...a); }
   return b;
 }
 function fresh({ without = [] } = {}) {

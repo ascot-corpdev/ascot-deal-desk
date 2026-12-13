@@ -42,10 +42,10 @@ function fakeSb(rowsByTable, { missing = [], failOn = null, upsertFail = null } 
     return q; } };
 }
 const many = Array.from({ length: 2500 }, (_, i) => ({ id: "n" + i }));
-let sb = fakeSb({ deals: [{ id: "d1" }], bankers: [{ id: "b1" }], notes: many, profiles: [{ id: "u1" }] }, { missing: ["history", "settings"] });
+let sb = fakeSb({ deals: [{ id: "d1" }], bankers: [{ id: "b1" }], notes: many, profiles: [{ id: "u1" }] }, { missing: ["history", "settings", "restore_runs"] });
 const d = await dump(sb);
 ok("dump: every table, paged 1,000 at a time", d.tables.notes.length === 2500 && sb.log.filter((l) => l[1] === "notes").length === 3 && d.tables.deals.length === 1);
-ok("dump: tables not set up yet are skipped and named", JSON.stringify(d.skipped) === '["history","settings"]' && !("history" in d.tables));
+ok("dump: tables not set up yet are skipped and named", JSON.stringify(d.skipped) === '["history","settings","restore_runs"]' && !("history" in d.tables));
 ok("counts", JSON.stringify(counts(d.tables)) === '{"profiles":1,"deals":1,"bankers":1,"notes":2500}');
 let err = null; try { await dump(fakeSb({}, { failOn: "deals" })); } catch (e) { err = e.message; }
 ok("dump: a real error stops the backup", err === "Couldn't read deals: permission denied", err);

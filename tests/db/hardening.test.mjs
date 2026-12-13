@@ -46,6 +46,21 @@ try {
   const r2 = db.applyFile(FILE);
   ok("0011 run a second time: applies, and changes nothing (schema and rows)", r2.ok && db.schemaDump() === s1 && db.dataDump() === d1, r2.error);
 
+  // A restore writes with the service key, which row-level security doesn't apply to: a CEO question 0011 would refuse
+  // from a login (closed by Corp Dev before the backup, weeks old, by a login that is gone) is written all the same,
+  // through 0010's restore_rows (a replacement project) and by a plain upsert (in place).
+  const oldQ = { kind: "Question", dealId: "harbor", text: "Is the broker fee agreed?", createdAt: 1795000000000, closedAt: 1795000100000, authorId: "", authorName: "J. Lee" };
+  const svc = db.q("service");
+  const run = "00000000-0000-4000-8000-0000000000e1";
+  const rr = [svc(`select public.restore_begin('${run}', '{"mode":"replacement","operator":"Drill operator"}')`),
+    svc.rows(`select public.restore_rows('${run}', 'notes', ${lit(JSON.stringify([{ id: "qrest", doc: oldQ, created_at: "2026-11-20T15:30:00Z", updated_at: "2026-12-01T10:16:00Z", updated_by: null }]))}) as n`),
+    svc(`select public.restore_finish('${run}', '{}')`)];
+  const got = db.rows(`select doc, updated_at, updated_by from public.notes where id = 'qrest'`)[0];
+  ok("with 0011: restore_rows (service key) writes a closed, weeks-old question by a gone login, with its original stamps", rr.every((x) => !x.error) && !!got && Object.entries(oldQ).every(([k, v]) => got.doc[k] === v) && Date.parse(got.updated_at) === Date.parse("2026-12-01T10:16:00Z") && got.updated_by === null, { rr: rr.map((x) => x.error), got });
+  const up = svc.count(`insert into public.notes (id, doc, created_at) values ('qplace', ${lit(JSON.stringify(oldQ))}, '2026-11-20T15:30:00Z') on conflict (id) do update set doc = excluded.doc, created_at = excluded.created_at`);
+  ok("with 0011: an in-place restore's upsert (service key) of the same question is written", up.n === 1 && db.rows(`select doc->>'closedAt' as c from public.notes where id = 'qplace'`)[0]?.c === String(oldQ.closedAt), up);
+  ok("with 0011: the same question from the CEO's login is refused", db.q("ceo", { rollback: true }).count(`insert into public.notes (id, doc) values ('qceo', ${lit(JSON.stringify({ ...oldQ, authorId: LOGINS.ceo.id, authorName: "CEO" }))})`).error?.code === "42501");
+
   const rb = db.psql(ROLLBACK, { user: "postgres", single: true });
   ok("roll back: the header's statements run as written", rb.ok, rb.error);
   // Granting app_role() back to anon puts it last in the function's privilege list, so pg_dump lists the same grants
@@ -59,11 +74,11 @@ try {
   db.close();
 }
 
-// A project that skipped the optional history (0003) and the questions (0005): 0011 still applies, and does not
+// A project that skipped the optional history (0003), the questions (0005) and so 0010 (which needs 0003): 0011 still applies, and does not
 // switch questions on by itself (that is 0005's decision).
 const db2 = startDb();
 try {
-  for (const f of db2.migrationFiles().filter((f) => !/^000[35]_/.test(basename(f)) && basename(f) < "0011")) db2.applyFile(f);
+  for (const f of db2.migrationFiles().filter((f) => !/^00(03|05|10)_/.test(basename(f)) && basename(f) < "0011")) db2.applyFile(f);
   db2.seedLogins();
   db2.q("service").count(`insert into public.deals (id, doc) values ('harbor', '{"codename":"Harbor"}')`);
   const r = db2.applyFile(FILE);
