@@ -73,6 +73,15 @@ try {
   ok("in place: the restore runs to the end (the database would refuse a trashed id half way)", !threw, threw);
   ok("in place: Lumen is still in the trash, not in the tracker; A. Chen stays in the tracker", A.rows(`select count(*)::int n from public.deals where id = 'lumen'`)[0].n === 0 && A.rows(`select count(*)::int n from public.archives where id = ${lit(eL.archive_id)} and restored_at is null`)[0].n === 1 && A.rows(`select count(*)::int n from public.bankers where id = 'b1'`)[0].n === 1);
 
+  // ---------- a record in the trash in the backup, restored here since: never removed by --remove-extra (F3) ----------
+  { must(rpc(cdA, "restore_archive", lit(eH.archive_id)), "harbor back in A");
+    const before = docs(A, "notes", "doc->>'dealId' = 'harbor'").length;
+    const rx = await restoreInto(A, b, { removeExtra: true });
+    ok("F3 in place: Harbor and its notes, in the trash in the backup and live here, are not \"only here\" and the preview says they are left alone", !rx.p.rows.deals.onlyHere.some((d) => d.id === "harbor") && !rx.p.rows.notes.onlyHere.some((n) => n.doc?.dealId === "harbor")
+      && rx.p.trashedThen.some((h) => h.table === "deals" && h.id === "harbor") && rx.p.warnings.some((w) => /in the trash in the backup and are in the tracker here \(restored since\): left as they are, and never removed by --remove-extra/.test(w)), rx.p.warnings);
+    let th = null; try { await rx.run(); } catch (e) { th = e.message; }
+    ok("F3 in place: --remove-extra leaves Harbor and all its notes in the tracker", !th && A.rows(`select count(*)::int n from public.deals where id = 'harbor'`)[0].n === 1 && docs(A, "notes", "doc->>'dealId' = 'harbor'").length === before && before === 31, { th, before }); }
+
   // ---------- an entry whose record is in the tracker here ----------
   const C = project(); dbs.push(C);
   must(C.q("corpdev")(`insert into public.deals (id, doc) values ('harbor', '{"codename":"Project Harbor (made again)"}')`), "made again");

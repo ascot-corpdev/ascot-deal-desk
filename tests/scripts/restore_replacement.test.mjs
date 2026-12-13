@@ -207,5 +207,33 @@ const v1map = { ...draftMap(v1, destB), status: "confirmed" }; v1map.users.find(
 ok("old format: an id with no login in the backup can't be pointed at someone without saying so", checkMap(v1map, v1, destB).errors.some((e) => /role can't be checked/.test(e)) && (v1map.users.find((u) => u.old === A.gone).acceptRoleChange = true, v1map.users.filter((u) => u.new === B.cd2).forEach((u) => (u.merge = true)), checkMap(v1map, v1, destB).errors.length === 0), checkMap(v1map, v1, destB).errors);
 ok("old format: a removed login with no saved name keeps the name stored on the record (here none)", p1.tables.notes.find((n) => n.id === "n4").doc.authorId === "" && p1.tables.bankers[0].doc.updatedByName === "J. Lee");
 
+// ---- a record the backup holds in its trash, restored from the trash here since (review finding F3): never "extra"
+{ const U = "00000000-0000-4000-8000-00000000d001", T1 = "2026-01-02T00:00:00Z";
+  const prof = [{ id: U, username: "corpdev1", display_name: "Corp Dev 1", role: "corpdev" }];
+  const row = (id, doc, archive_id) => ({ id, doc, created_at: "2026-01-01T00:00:00Z", updated_at: T1, updated_by: U, ...(archive_id ? { archive_id } : {}) });
+  const backup = { contents: 2, projectHost: "p.example.test", tables: { profiles: prof, deals: [], bankers: [row("bk1", { name: "R. Okafor" }, null)], notes: [], settings: [], history: [],
+    archives: [{ id: "E", kind: "deal", record_id: "X", name: "Project Alder", restored_at: null, archived_by: U }, { id: "F", kind: "banker", record_id: "bk2", name: "T. Varga", restored_at: null, archived_by: U }],
+    archived_deals: [row("X", { codename: "Project Alder" }, "E")], archived_bankers: [row("bk2", { name: "T. Varga" }, "F")],
+    archived_notes: [row("nx", { kind: "Update", text: "t", dealId: "X" }, "E"), row("ny", { kind: "Call", text: "t", bankerId: "bk2" }, "F")], archived_history: [] } };
+  // here: both restored from the trash since the backup, live again with their notes; one more deal that really is extra
+  const dest = { profiles: prof, provenance: true, tables: { profiles: prof, settings: [], history: [], restore_runs: [], archived_deals: [], archived_bankers: [], archived_notes: [], archived_history: [],
+    deals: [row("X", { codename: "Project Alder" }), row("extra1", { codename: "Project Birch" })], bankers: [row("bk1", { name: "R. Okafor" }), row("bk2", { name: "T. Varga" })],
+    notes: [row("nx", { kind: "Update", text: "t", dealId: "X" }), row("ny", { kind: "Call", text: "t", bankerId: "bk2" })],
+    archives: [{ id: "E", kind: "deal", record_id: "X", restored_at: "2026-02-01T00:00:00Z" }, { id: "F", kind: "banker", record_id: "bk2", restored_at: "2026-02-01T00:00:00Z" }] } };
+  const p3 = plan(backup, dest, { destHost: "p.example.test" });
+  ok("F3: a deal, banker and notes in the trash in the backup and live here are not \"only here\", so --remove-extra leaves them", p3.errors.length === 0
+    && JSON.stringify(p3.rows.deals.onlyHere.map((r) => r.id)) === '["extra1"]' && p3.rows.bankers.onlyHere.length === 0 && p3.rows.notes.onlyHere.length === 0, { d: p3.rows.deals.onlyHere.map((r) => r.id), b: p3.rows.bankers.onlyHere.map((r) => r.id), n: p3.rows.notes.onlyHere.map((r) => r.id) });
+  ok("F3: the plan lists them as in the trash in the backup and live here", JSON.stringify(p3.trashedThen) === JSON.stringify([{ table: "bankers", id: "bk2" }, { table: "deals", id: "X" }, { table: "notes", id: "nx" }, { table: "notes", id: "ny" }]), p3.trashedThen);
+  const pv = preview(p3);
+  ok("F3: the preview says so plainly, and that they are left alone (ids only, no content)", /4 records were in the trash in the backup and are in the tracker here \(restored since\): left as they are, and never removed by --remove-extra: bankers bk2, deals X, notes nx, notes ny\./.test(pv) && !/Alder|Okafor|Varga/.test(pv), pv);
+  // apply with removeExtra against a recording stand-in: only extra1 is deleted
+  const calls = [];
+  const fakeSb = { rpc: (fn) => { calls.push(["rpc", fn]); return Promise.resolve({ error: null }); },
+    from: (t) => ({ upsert: (rows) => { calls.push(["upsert", t, rows.map((r) => r.id)]); return Promise.resolve({ error: null }); },
+      delete: () => ({ in: (c, ids) => { calls.push(["delete", t, ids]); return Promise.resolve({ error: null }); } }),
+      select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: null, error: null }) }) }) }) };
+  const res = await apply(fakeSb, p3, { removeExtra: true });
+  ok("F3: --remove-extra deletes only the record that is really extra", JSON.stringify(calls.filter((c) => c[0] === "delete")) === JSON.stringify([["delete", "deals", ["extra1"]]]) && JSON.stringify(res.removed) === '{"deals":1}', calls); }
+
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

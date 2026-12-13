@@ -243,6 +243,9 @@ export function plan(backup, dest, { map = null, file = "", destHost = "" } = {}
   // Per table: add, change, unchanged, conflict (changed and newer here), only here.
   const rows = {}, conflicts = [];
   const inTrashHere = trashIds(dest.tables), heldBack = [];   // a record in the trash here is never written back live
+  // a record the backup holds in its trash and that is live here (restored since) is never "only here": --remove-extra
+  // would otherwise delete for good a record the backup still has
+  const inTrashThen = trashIds(tables), trashedThen = [];
   for (const t of RESTORE_TABLES) {
     const fileRows = (tables[t] || []).filter((r) => !(t === "settings" && r.id === LOG_ID)).filter((r) => !(inTrashHere[t] && inTrashHere[t].has(r.id) && heldBack.push({ table: t, id: r.id })));
     const here = new Map((dest.tables[t] || []).map((r) => [r.id, r]));
@@ -255,7 +258,8 @@ export function plan(backup, dest, { map = null, file = "", destHost = "" } = {}
       else change.push(r);
     }
     const ids = new Set(fileRows.map((r) => r.id));
-    const onlyHere = (dest.tables[t] || []).filter((r) => !ids.has(r.id) && !(t === "settings" && r.id === LOG_ID));
+    const onlyHere = (dest.tables[t] || []).filter((r) => !ids.has(r.id) && !(t === "settings" && r.id === LOG_ID)
+      && !(inTrashThen[t] && inTrashThen[t].has(r.id) && trashedThen.push({ table: t, id: r.id })));
     rows[t] = { inFile: fileRows.length, here: here.size - (here.has(LOG_ID) && t === "settings" ? 1 : 0), add, change, same, conflict, onlyHere, missing: !(t in dest.tables) };
     if (!(t in dest.tables) && fileRows.length) errors.push(`This project has no ${t} table yet: run the migrations first (README, recovery drill).`);
   }
@@ -278,6 +282,7 @@ export function plan(backup, dest, { map = null, file = "", destHost = "" } = {}
   const leadsLost = leads.filter((l) => fileNames.has(l) && !destNames.has(l)).length;
 
   if (heldBack.length) warnings.push(`${heldBack.length} record${heldBack.length === 1 ? " is" : "s are"} in the trash here, so ${heldBack.length === 1 ? "it isn't" : "they aren't"} written back into the tracker (restore ${heldBack.length === 1 ? "it" : "them"} from the trash instead): ${heldBack.slice(0, 10).map((h) => `${h.table} ${h.id}`).join(", ")}${heldBack.length > 10 ? " and more" : ""}.`);
+  if (trashedThen.length) warnings.push(`${trashedThen.length} record${trashedThen.length === 1 ? " was" : "s were"} in the trash in the backup and ${trashedThen.length === 1 ? "is" : "are"} in the tracker here (restored since): left as ${trashedThen.length === 1 ? "it is" : "they are"}, and never removed by --remove-extra: ${trashedThen.slice(0, 10).map((h) => `${h.table} ${h.id}`).join(", ")}${trashedThen.length > 10 ? " and more" : ""}.`);
   const trash = trashPlan(tables, dest.tables, rows, errors, warnings);
 
   // History to bring back (replacement project with 0010 only): each row once, by the project it was first recorded in.
@@ -291,7 +296,7 @@ export function plan(backup, dest, { map = null, file = "", destHost = "" } = {}
   const trashHist = prov.keep ? trashHistoryAdd(tables, dest.tables, trash, source) : [];
 
   return { mode: m, source: { file, takenAt: backup.createdAt || "", contents: backup.contents || 1, host: backup.projectHost || hostOf(backup.project) }, provenance: { ...prov, source }, historyAdd, trashHist,
-    destHost, rows, conflicts, users, unresolved, unknown, leftovers, leadsLost, errors, warnings, tables, resolve, trash, heldBack,
+    destHost, rows, conflicts, users, unresolved, unknown, leftovers, leadsLost, errors, warnings, tables, resolve, trash, heldBack, trashedThen,
     profiles: { inFile: (backup.tables.profiles || []).length, here: dest.profiles.length },
     history: { inFile: (backup.tables.history || []).length, here: dest.tables.history ? dest.tables.history.length : null } };
 }
