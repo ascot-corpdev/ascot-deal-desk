@@ -184,10 +184,11 @@ export function startDb({ standIns = true } = {}) {
     migrationFiles() {
       return readdirSync(MIGRATIONS_DIR).filter((f) => /^\d+_.*\.sql$/.test(f)).sort((a, b) => parseInt(a, 10) - parseInt(b, 10) || a.localeCompare(b)).map((f) => join(MIGRATIONS_DIR, f));
     },
-    /** Every migration in numeric order; stops at the first that fails. Returns [{file, ok, error}]. */
-    applyMigrations() {
+    /** Every migration in numeric order (or only those numbered upTo and below); stops at the first that fails.
+     *  Returns [{file, ok, error}]. */
+    applyMigrations({ upTo = Infinity } = {}) {
       const out = [];
-      for (const f of db.migrationFiles()) { const r = db.applyFile(f); out.push({ file: f.slice(MIGRATIONS_DIR.length + 1), ok: r.ok, error: r.error }); if (!r.ok) break; }
+      for (const f of db.migrationFiles().filter((x) => parseInt(x.slice(MIGRATIONS_DIR.length + 1), 10) <= upTo)) { const r = db.applyFile(f); out.push({ file: f.slice(MIGRATIONS_DIR.length + 1), ok: r.ok, error: r.error }); if (!r.ok) break; }
       return out;
     },
     /** The three logins scripts/logins.mjs seeds, and one auth user with no profile. Auth users are written as
