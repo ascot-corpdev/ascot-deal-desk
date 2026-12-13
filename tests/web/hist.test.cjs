@@ -63,7 +63,7 @@ const seed=[
   ok("what changed: new doc", w.includes("New doc on Alpha: IC memo"), w);
   ok("what changed: summary", w.includes("CEO summary updated for Alpha"), w);
   ok("what changed: new deal", w.includes("New deal: Zulu"), w);
-  ok("what changed: deleted deal named", w.includes("Bravo deleted"), w);
+  ok("what changed: a deal moved to the trash isn't listed at all (its history went to the trash with it; 0012)", !w.includes("Bravo"), w);
   ok("what changed: old EV change outside 7 days hidden", !w.includes("EV $80M"), w);
   const w30=await items(30); await p.evaluate(()=>{ S.chgDays=7; S.changes=null; });
   ok("30 days includes the older EV change", w30.includes("Alpha EV $80M → $100M"), w30);
