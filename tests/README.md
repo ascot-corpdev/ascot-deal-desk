@@ -148,9 +148,16 @@ reported, not fixed here. Checks named **KINDER** pin where the mock is kinder t
 - the database's checks don't exist: the 64 KB settings row, the 256 KB doc, 1 to 64 character ids, a doc that must
   be an object, the CEO question rules;
 - a login's update to `profiles` is answered with the row, as if it worked;
-- (not testable here, it's PostgREST's) Supabase returns at most 1,000 rows per select by default, with no error; the
-  mock returns every row.
 
-And where it's different rather than kinder: an update or delete without `.select()` returns the matched ids
-(PostgREST returns nothing), and a direct write to `history` throws instead of answering with an error.
+Two differences are closed: Supabase returns at most 1,000 rows per select by default, with no error, and the mock now
+cuts reads the same way (`web/mocksupabase.test.cjs`); and an update or delete without `.select()` returns no data in
+both. Still different rather than kinder: a direct write to `history` throws instead of answering with an error.
+
+**The real PostgREST (optional).** `db/postgrest_paging.test.mjs` runs the page's paged reader (`readPaged`, cut from
+`web/index.html` so it can't drift) through a real PostgREST in front of the throwaway database: the same server
+software Supabase puts in front of Postgres. It proves the request the page actually sends (the `or(...)` filter on
+`(updated_at, id)`, its quoting, the two-column order, the 1,000-row cap) is accepted and returns every row once, for
+Corp Dev and the CEO. It needs a PostgREST binary and downloads nothing: set `POSTGREST_BIN` to the path of a static
+release from the PostgREST project's releases page (12.2.3 was used when this was written); without it the suite
+prints one "skipped" line and passes.
 
