@@ -527,6 +527,7 @@ If step 8's Copilot app is set up instead, the card uses that app and no `MS_` v
 | `deal_desk_private.trash_restoring` (migration 0012) | No | Always empty: it marks a restore from the trash while it runs. |
 | `archives`, `archived_deals`, `archived_bankers`, `archived_notes` (the trash, section 5c) | Yes | Written back into the trash (user ids mapped), never into the live tracker. A trash entry is left out, and the preview says why, when its record is in the tracker or the trash here already; a record in the trash here is never written back into the tracker. A project without the trash can't take a backup with records in the trash: run 0012 first. |
 | `archived_history` (the change history of records in the trash) | Yes | Kept in the file, as for `history`. |
+| `snapshots` (weekly pipeline snapshots and meeting baselines, migration 0013) | Yes | Only snapshots the project doesn't have are added, each with its own date and who captured it (mapped). A snapshot already there is never changed (the preview says if it differs). A project without 0013 can't take a backup that has snapshots: run 0013 first. |
 | Logins in Supabase Auth | Only each login's id, whether its access was removed and, if so, the username, name and role saved then | Used to name removed logins in the preview. Passwords, sessions and email addresses are never backed up. |
 | `kensho_store` (saved S&P Global results) | No | Fetched again with Refresh; Ascot's Kensho / S&P licence may not allow keeping copies. |
 | Function code, function and Worker secrets (Resend, Kensho, Cloudflare) | No | The code is in this repository; keep the secrets in your password manager. |
@@ -692,6 +693,7 @@ Each login has a Supabase Auth user id. A replacement project gives the same use
 | `history.changed_by`, and people named inside a change (deal team, creator, author, last saver) | Who made each change | Replacement project with 0010: mapped (gone empties it, or takes them off the team). Otherwise kept in the file only. |
 | `archived_history.changed_by` | Who made each change to a record now in the trash | Kept in the file only. |
 | `archives.archived_by`, `archives.restored_by` | Who moved a record to the trash, and who restored it | Mapped; gone empties it. |
+| `snapshots.created_by` | Who captured a weekly snapshot or baseline (the snapshot itself keeps only their name) | Mapped; gone empties it. |
 | The trash's records (`archived_deals`, `archived_bankers`, `archived_notes`) | The same fields as the live tables | Mapped as for the live tables. |
 | Deal `teamIds` | The deal team | Mapped; someone mapped to gone leaves the team. |
 | Deal `createdBy` | Who created the deal | Mapped; gone empties it. |
