@@ -292,6 +292,14 @@ const NEVER_ON_SLIDE=["jamie@example.test","555 0100","Jamie Example","Bid lette
   await p.click('#drawerRoot [data-act="cs-open"]'); await p.waitForTimeout(100);
   await p.click('#csRoot .cs-bar [data-act="cs-close"]'); await p.waitForTimeout(100);
   ok("Close closes it", !(await p.$("#csRoot .cs")) && !(await p.evaluate(()=>document.body.classList.contains("cs-on"))));
+  // the follow-up date (the follow-ups feature), only when one is set
+  const fuM=await p.evaluate(()=>{ const b=D().bankers.find(x=>x.id==="b1"), keep=[b.followUpDate,b.followUpNote];
+    const none=csModel("b1").facts.map(f=>f[0]).join("|");
+    b.followUpDate=iso(new Date(Date.now()+7*DAY_MS)); b.followUpNote="Lunch after their pitch; cc other@example.test";
+    const M=csModel("b1"), row=M.facts.find(f=>f[0]==="Follow up on"), text=csText(M), order=M.facts.map(f=>f[0]).join("|");
+    [b.followUpDate,b.followUpNote]=keep; return {none, order, row:row&&row[1], inText:text.includes("Follow up on: "+(row&&row[1]))}; });
+  ok("call sheet: no follow-up line when none is set", fuM.none==="Coverage|Relationship|Last contact|Email|Phone", fuM.none);
+  ok("call sheet: the follow-up date, how far away and what about, after Last contact, in the text too; other people's addresses left out", fuM.order==="Coverage|Relationship|Last contact|Follow up on|Email|Phone" && /\(in 7 days\): Lunch after their pitch; cc /.test(fuM.row) && !fuM.row.includes("other@example.test") && fuM.inText, fuM);
   // someone else's edits while it's open
   await p.click('#drawerRoot [data-act="cs-open"]'); await p.waitForTimeout(100);
   await p.evaluate(()=>{ window.__mock.otherSave("bankers","b1",{relationship:"Strong",lastContact:"2026-11-30"}); window.__mock.seed("notes","n10",{bankerId:"b1",kind:"Call",text:"Called back about the Q1 processes.",createdAt:Date.now(),authorId:"u2"}); window.__mock.ping("notes"); });

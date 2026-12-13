@@ -6226,7 +6226,9 @@ function csModel(id){
   const sp=b.firm ? leagueSpot(b.firm) : null;
   const league = sp ? `${sp.f.name}: #${sp.f.rank} of ${sp.of} banks, on ${insPl(sp.f.deals.length,"deal")} involving the companies we track since ${monthYear(sp.since)}. Not a market-wide ranking: it covers those companies' deals only.` : "";
   const last = wsDate(b.lastContact) ? `${fmtDate(b.lastContact)} (${kdRel(b.lastContact)})` : "n/d";
-  const facts=[["Coverage",b.coverage],["Relationship",b.relationship],["Last contact",last],["Email",b.email],["Phone",b.phone]].map(([k,v])=>[k,String(v??"").trim()||"n/d"]);
+  // The follow-up date (section "follow-ups"), only when one is set: the date, how far away, and what it is about
+  const fu = wsDate(b.followUpDate) ? [["Follow up on", `${fmtDate(b.followUpDate)} (${kdRel(b.followUpDate)})${String(b.followUpNote||"").trim()?": "+csScrub(String(b.followUpNote).trim(),b):""}`]] : [];
+  const facts=[["Coverage",b.coverage],["Relationship",b.relationship],["Last contact",last],...fu,["Email",b.email],["Phone",b.phone]].map(([k,v])=>[k,String(v??"").trim()||"n/d"]);
   return {b, name:b.name||"Unnamed banker", sub:[b.title,b.firm].map(x=>String(x||"").trim()).filter(Boolean).join(", "), facts, ds, tally, ns, league, context:csScrub(String(b.context||"").trim(),b),
     asOf:new Date().toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"})};
 }
