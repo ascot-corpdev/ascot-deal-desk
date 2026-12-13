@@ -34,6 +34,8 @@ export const COVERAGE = {
   archived_bankers: { backup: true, restore: "trash", why: "Bankers in the trash. Written back into the trash, never into the live tracker." },
   archived_notes: { backup: true, restore: "trash", why: "Notes, questions and alert records that went to the trash with a deal or banker. Written back into the trash." },
   archived_history: { backup: true, restore: "kept", why: "The change history of records in the trash. Into a replacement project with 0010: written back into the trash with the restore's marks (restore_trash_history); otherwise kept in the file, as for history." },
+  // Weekly pipeline snapshots (migration 0013): immutable, so a restore only adds those missing (restore-lib.mjs, snapshotPlan()).
+  snapshots: { backup: true, restore: "insert-only", why: "Weekly pipeline snapshots and meeting baselines: the figures each weekly review was based on. Never changed once saved, so a restore adds only the ones a project doesn't have." },
   "deal_desk_private.trash_restoring": { backup: false, why: "Migration 0012's mark that a transaction is putting a record back from the trash: always empty outside that transaction." },
 };
 /** Not tables, but worth saying in the same place. */
