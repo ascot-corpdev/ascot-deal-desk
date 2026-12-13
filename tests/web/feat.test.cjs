@@ -5,10 +5,10 @@ const WEB=require("path").join(__dirname,"../../web"); const MOCK=fs.readFileSyn
 let pass=0, fail=0; const ok=(n,c,x)=>{ if(c) pass++; else { fail++; console.log("FAIL "+n+"  "+JSON.stringify(x)); } };
 const DAY=86400000, now=Date.now(), iso=ms=>new Date(ms).toISOString().slice(0,10);
 const seed=[
-  ["bankers","b1",{name:"Ann Lee",firm:"Marsh",relationship:"Strong",lastContact:iso(now-75*DAY),coverage:"Specialty"}],
-  ["bankers","b2",{name:"Lou Medway",firm:"Aon",relationship:"Active",lastContact:iso(now-5*DAY),coverage:"Re"}],
-  ["bankers","b3",{name:"Cy Dee",firm:"KBW",relationship:"Dormant",lastContact:iso(now-200*DAY),coverage:"Banks"}],
-  ["bankers","b4",{name:"Di Eve",firm:"Evercore",relationship:"Developing",lastContact:"",coverage:"MGAs"}],
+  ["bankers","b1",{name:"Ann Lee",firm:"Ashgrove",relationship:"Strong",lastContact:iso(now-75*DAY),coverage:"Specialty"}],
+  ["bankers","b2",{name:"Lou Medway",firm:"Acorn",relationship:"Active",lastContact:iso(now-5*DAY),coverage:"Re"}],
+  ["bankers","b3",{name:"Cy Dee",firm:"Wexley",relationship:"Dormant",lastContact:iso(now-200*DAY),coverage:"Banks"}],
+  ["bankers","b4",{name:"Di Eve",firm:"Tarrow Securities",relationship:"Developing",lastContact:"",coverage:"MGAs"}],
   ["deals","dA",{codename:"Alpha",target:"T-A",stage:"LOI",stageSince:now-10*DAY,createdAt:now-90*DAY,updatedAt:now-2*DAY,ev:100,lead:"Lead A",bankerIds:["b1"],nextStep:"Call",nextStepDate:iso(now+5*DAY)}],
   ["deals","dB",{codename:"Bravo",target:"T-B",stage:"Screening",createdAt:now-40*DAY,updatedAt:now-40*DAY,ev:20,lead:"Lead B",bankerIds:["b2"]}],
   ["deals","dC",{codename:"Charlie",target:"T-C",stage:"Diligence",createdAt:now-60*DAY,updatedAt:now-45*DAY,stageSince:now-45*DAY,ev:50,lead:"Lead C",bankerIds:[]}],

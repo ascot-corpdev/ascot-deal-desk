@@ -8,9 +8,9 @@ let pass=0, fail=0; const ok=(n,c,x)=>{ if(c) pass++; else { fail++; console.log
 const DAY=86400000, now=Date.now(), iso=ms=>new Date(ms).toISOString().slice(0,10);
 const sum="Specialty E&S casualty MGA with ten years of underwriting profit; seller wants a signed SPA by year end. Pricing discipline and reserve adequacy are the main diligence points; actuarial review under way.";
 const seed=[
-  ["bankers","b1",{name:"Ann Lee",firm:"Marsh",relationship:"Strong",lastContact:iso(now-75*DAY)}],
-  ["bankers","b2",{name:"Lou Medway",firm:"Aon",relationship:"Active",lastContact:iso(now-5*DAY)}],
-  ["bankers","b3",{name:"Cy Dee",firm:"KBW",relationship:"Dormant",lastContact:iso(now-200*DAY)}]
+  ["bankers","b1",{name:"Ann Lee",firm:"Ashgrove",relationship:"Strong",lastContact:iso(now-75*DAY)}],
+  ["bankers","b2",{name:"Lou Medway",firm:"Acorn",relationship:"Active",lastContact:iso(now-5*DAY)}],
+  ["bankers","b3",{name:"Cy Dee",firm:"Wexley",relationship:"Dormant",lastContact:iso(now-200*DAY)}]
 ];
 const names=["Harbor","Quay","Pier","Jetty","Wharf","Dock","Mole"], stages=["Screening","NDA signed","LOI","Diligence","LOI","Diligence","Screening"];
 names.forEach((n,i)=>seed.push(["deals","d"+i,{codename:"Project "+n,target:"US specialty MGA "+(i+1),stage:stages[i],stageSince:now-(i*7+3)*DAY,createdAt:now-90*DAY,updatedAt:now-(i===6?40:2)*DAY,ev:[6.5,120,45,800,15.2,300,9][i],

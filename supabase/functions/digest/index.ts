@@ -5,7 +5,7 @@
 // Secrets (supabase secrets set ...):
 //   DIGEST_SECRET   long random string; the cron job sends it as x-digest-secret
 //   RESEND_API_KEY  from resend.com
-//   DIGEST_FROM     sender on a domain verified in Resend, e.g. "Deal desk <dealdesk@yourco.com>"
+//   DIGEST_FROM     sender on a domain verified in Resend, e.g. "Deal desk <dealdesk@yourco.example>"
 //   DIGEST_TO       comma-separated recipients
 //   SITE_URL        optional, the GitHub Pages address, for links in the email
 // SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are provided by Supabase automatically.

@@ -337,7 +337,7 @@ Every Monday morning the CEO and Corp Dev get an email with overdue next steps, 
 2. Set the function's secrets. `DIGEST_SECRET` is any long random string (at least 24 characters); keep a copy for step 4.
 
    ```bash
-   supabase secrets set DIGEST_SECRET=CHOOSE_A_LONG_RANDOM_STRING RESEND_API_KEY=re_... DIGEST_FROM="Deal desk <dealdesk@yourco.com>" DIGEST_TO="ceo@yourco.com,corpdev1@yourco.com,corpdev2@yourco.com" SITE_URL=https://YOUR_GITHUB_USER.github.io/REPO_NAME/
+   supabase secrets set DIGEST_SECRET=CHOOSE_A_LONG_RANDOM_STRING RESEND_API_KEY=re_... DIGEST_FROM="Deal desk <dealdesk@yourco.example>" DIGEST_TO="ceo@yourco.example,corpdev1@yourco.example,corpdev2@yourco.example" SITE_URL=https://YOUR_GITHUB_USER.github.io/REPO_NAME/
    ```
 
 3. Deploy it. `--no-verify-jwt` is safe: the function refuses any call without the secret.

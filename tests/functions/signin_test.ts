@@ -62,7 +62,7 @@ ok("Corp Dev list: Corp Dev, in any letter case and with spaces", R("jane@exampl
 ok("CEO list: CEO", R("boss@example.test") === "ceo");
 ok("on both lists: 'both' (refused below), never Corp Dev by default", R("both@example.test") === "both");
 ok("on neither list: no role", R("stranger@example.test") === null && roleFor("jane@example.test", env({})) === null);
-ok("part of an address doesn't count", R("ane@example.test") === null && R("jane@example.test.evil") === null && R("boss@example") === null);
+ok("part of an address doesn't count", R("ane@example.test") === null && R("jane@example.test.invalid") === null && R("boss@example") === null);
 ok("non-ASCII: a list entry with one never matches, and an address with one gets no role, before any lower-casing", roleFor("jane@example.test", env({ DEALDESK_CORPDEV_EMAILS: "jane@examplе.test" })) === null && roleFor("jane@examplе.test", env({ DEALDESK_CORPDEV_EMAILS: "jane@examplе.test,jane@example.test" })) === null && roleFor("Kate@example.test", env({ DEALDESK_CORPDEV_EMAILS: "kate@example.test" })) === null && emailList("a@example.test, bé@example.test").size === 1);
 const L = parseLinks(ENV.DEALDESK_LINKS);
 ok("links: address=username pairs, addresses and usernames lower-cased", JSON.stringify(L.get("linked.cd@example.test")) === '{"username":"corpdev1"}' && JSON.stringify(L.get("linked.ceo@example.test")) === '{"username":"ceo"}');
