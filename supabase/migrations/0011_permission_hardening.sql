@@ -61,6 +61,9 @@
 -- The policies keep the names 0001 and 0005 gave them, as 0009 did: 0001 and 0005 create those names only when they
 -- are missing, so running either again on its own leaves these narrower versions in place.
 
+-- One transaction: the whole file applies, or none of it does (with the commit at the end).
+begin;
+
 -- ---------- 1. profiles: readable only by a login that has one ----------
 -- app_role() reads profiles as its owner (security definer; the owner isn't subject to row-level security), so this
 -- policy does not call itself. A login with no profile now reads no profile at all, its own included (it has none).
@@ -138,3 +141,5 @@ begin
     revoke execute on function public.log_change() from public, anon, authenticated;
   end if;
 end $$;
+
+commit;

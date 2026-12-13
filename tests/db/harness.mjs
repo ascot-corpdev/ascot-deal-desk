@@ -165,7 +165,7 @@ export function startDb({ standIns = true } = {}) {
     if (single) args.push("-1");
     args.push("-f", file || "-");
     const r = spawnSync(psqlBin, args, { input: file ? undefined : text, encoding: "utf8", env: cleanEnv(), timeout: 120_000, maxBuffer: 256 * 1024 * 1024 });
-    return r.status === 0 ? { ok: true, out: r.stdout, error: null } : { ok: false, out: r.stdout, error: parseErr(r.stderr), stderr: r.stderr };
+    return r.status === 0 ? { ok: true, out: r.stdout, error: null, stderr: r.stderr } : { ok: false, out: r.stdout, error: parseErr(r.stderr), stderr: r.stderr };
   }
   const must = (r, what) => { if (!r.ok) throw new Error(`${what}: ${r.error.code} ${r.error.message}\n${r.stderr || ""}`); return r; };
   /** Rows of a row-returning statement (a select, or insert/update/delete ... returning) as JSON objects. */
@@ -179,16 +179,23 @@ export function startDb({ standIns = true } = {}) {
     sql(text, dbUser = "postgres") { return must(psql(text, { user: dbUser }), "SQL failed").out; },
     /** Rows of one row-returning statement as a database role (default the superuser). Throws on an error. */
     rows(sql, dbUser = "supabase_admin") { const r = parseRows(psql(rowsSql(sql), { user: dbUser })); if (r.error) throw new Error(`${r.error.code} ${r.error.message}`); return r.rows; },
-    /** Applies one SQL file as postgres in a single transaction, as the SQL editor and `supabase db push` do. */
-    applyFile(path, dbUser = "postgres") { return psql(null, { user: dbUser, file: path, single: true }); },
+    /** Applies one SQL file as postgres, as pasted into the SQL editor: a file with its own begin and commit around
+     *  its body (0010 onwards) as it is, statement by statement, so its own transaction decides what applies (a stray
+     *  begin or commit shows as a warning); any other file in one transaction, as the editor runs a paste without them.
+     *  Returns {ok, error, ownTransaction, warnings: the server's WARNING lines}. */
+    applyFile(path, dbUser = "postgres") {
+      const own = ownTransaction(readFileSync(path, "utf8"));
+      const r = psql(null, { user: dbUser, file: path, single: !own });
+      return { ...r, ownTransaction: own, warnings: (r.stderr || "").split("\n").filter((l) => /WARNING/.test(l)) };
+    },
     migrationFiles() {
       return readdirSync(MIGRATIONS_DIR).filter((f) => /^\d+_.*\.sql$/.test(f)).sort((a, b) => parseInt(a, 10) - parseInt(b, 10) || a.localeCompare(b)).map((f) => join(MIGRATIONS_DIR, f));
     },
     /** Every migration in numeric order (or only those numbered upTo and below); stops at the first that fails.
-     *  Returns [{file, ok, error}]. */
+     *  Returns [{file, ok, error, ownTransaction, warnings}]. */
     applyMigrations({ upTo = Infinity } = {}) {
       const out = [];
-      for (const f of db.migrationFiles().filter((x) => parseInt(x.slice(MIGRATIONS_DIR.length + 1), 10) <= upTo)) { const r = db.applyFile(f); out.push({ file: f.slice(MIGRATIONS_DIR.length + 1), ok: r.ok, error: r.error }); if (!r.ok) break; }
+      for (const f of db.migrationFiles().filter((x) => parseInt(x.slice(MIGRATIONS_DIR.length + 1), 10) <= upTo)) { const r = db.applyFile(f); out.push({ file: f.slice(MIGRATIONS_DIR.length + 1), ok: r.ok, error: r.error, ownTransaction: r.ownTransaction, warnings: r.warnings }); if (!r.ok) break; }
       return out;
     },
     /** The three logins scripts/logins.mjs seeds, and one auth user with no profile. Auth users are written as
@@ -249,6 +256,12 @@ export function startDb({ standIns = true } = {}) {
   if (real(dir) !== real(data) || listen !== "") { stop("immediate"); throw new Error(`Connected to an unexpected server (${where}); refusing to continue.`); }
   if (standIns) must(psql(null, { file: STAND_INS, single: true }), "applying the Supabase stand-ins");
   return db;
+}
+
+/** True when a SQL file's first statement is begin and its last commit (comments aside): it is its own transaction. */
+export function ownTransaction(text) {
+  const st = String(text).replace(/\/\*[\s\S]*?\*\//g, "").split("\n").filter((l) => l.trim() && !/^\s*--/.test(l)).map((l) => l.trim());
+  return st[0] === "begin;" && st[st.length - 1] === "commit;";
 }
 
 /** True when the database tests must run (REQUIRE_DB_TESTS=1, set by the GitHub workflow, which installs PostgreSQL):

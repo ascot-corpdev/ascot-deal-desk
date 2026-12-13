@@ -76,12 +76,13 @@
 --          (select count(*) from public.archives where restored_at is null) as in_trash;
 --   Expect: true, true, true, 0 (until someone moves something to the trash).
 --
--- HOW TO ROLL IT BACK (SQL editor, as one script). Records in the trash at that moment are put back into the tracker
--- first (there would be nowhere else for them); if one can't be put back cleanly, the whole rollback stops and changes
+-- HOW TO ROLL IT BACK (SQL editor, as one paste: it is wrapped in begin and commit, so it applies whole or not at
+-- all). Records in the trash at that moment are put back into the tracker first (there would be nowhere else for them); if one can't be put back cleanly, the whole rollback stops and changes
 -- nothing, with the reason. History lines "moved to the trash" / "restored" stay, as ordinary 'update' lines
 -- ("In the trash: no -> yes"). Then everything this file added is removed and stamp_update(), log_change() and
 -- history_restored_guard() are put back exactly as 0010 made them: the project is as it was after 0011.
 /*
+begin;
 do $rb$ declare e record; begin
   for e in select id from public.archives where restored_at is null order by archived_at loop
     perform public.trash_restore(e.id, null);
@@ -175,10 +176,14 @@ drop function if exists public.restore_trash_history(uuid, text, jsonb);
 update public.history set op = 'update' where op in ('archive', 'restore');
 alter table public.history drop constraint if exists history_op_check;
 alter table public.history add constraint history_op_check check (op in ('insert', 'update', 'delete'));
+commit;
 */
 -- WHAT THE PAGE DOES BEFORE THIS IS RUN: it notices the functions are missing and keeps "Delete" (permanent), with its
 -- confirmation saying it can't be undone until this file is run; it deletes the notes first and the record last, finds
 -- the notes in the database, and checks nobody saved the record since it was opened.
+
+-- One transaction: the whole file applies, or none of it does (with the commit at the end).
+begin;
 
 -- ---------- 0010 first ----------
 do $req$ begin
@@ -721,3 +726,5 @@ drop trigger if exists keep_id_bankers on public.bankers;
 create trigger keep_id_bankers before update on public.bankers for each row when (new.id is distinct from old.id) execute function public.refuse_id_change();
 drop trigger if exists keep_id_notes on public.notes;
 create trigger keep_id_notes before update on public.notes for each row when (new.id is distinct from old.id) execute function public.refuse_id_change();
+
+commit;

@@ -107,8 +107,8 @@ try {
   svcM(`select public.restore_history('00000000-0000-4000-8000-0000000000a1', 'a.example.test', '[{"tbl":"deals","record_id":"harbor","op":"insert","changes":{},"changed_at":"2026-11-02T09:00:00Z","source_id":7}]')`);
   const header = readFileSync(MIG, "utf8"), block = header.slice(header.indexOf("-- ROLLBACK BEGIN\n") + 18, header.indexOf("-- ROLLBACK END"));
   const rollback = block.split("\n").map((l) => l.replace(/^-- ?/, "")).join("\n");
-  const rb = dbM.psql(`begin; set role postgres;\n${rollback}\ncommit;`);
-  ok("1: the rollback block in the header runs as written (as postgres, as the SQL editor does)", rb.ok && block.split("\n").filter(Boolean).every((l) => l.startsWith("-- ")), rb.error);
+  const rb = dbM.psql(`set role postgres;\n${rollback}`);   // the block has its own begin and commit
+  ok("1: the rollback block in the header runs as written (as postgres, as the SQL editor does), between its own begin and commit, with no warning", rb.ok && block.split("\n").filter(Boolean).every((l) => l.startsWith("-- ")) && /^begin;/.test(rollback.trim()) && /commit;$/.test(rollback.trim()) && !/WARNING/.test(rb.stderr || ""), rb.error);
   ok("1: after the rollback every function, trigger, grant and schema is exactly as before 0010", fnState(dbM) === before0010, (() => { const x = JSON.parse(fnState(dbM)), y = JSON.parse(before0010); return { fns: x.fns.filter((f) => !y.fns.some((g) => canon(g) === canon(f))).map((f) => f.proname), triggers: x.triggers.length - y.triggers.length, schemas: x.schemas.join() }; })());
   ok("1: the rollback keeps restored data and its marks (restore_runs and the three history columns)", dbM.rows(`select count(*)::int as n from public.history where restored_source = 'a.example.test' and restored_id = 7`)[0].n === 1 && dbM.rows(`select count(*)::int as n from public.restore_runs`)[0].n === 1);
   dbM.q("corpdev").count(`update public.deals set doc = '{"codename":"Harbor","stage":"LOI"}' where id = 'harbor'`);
