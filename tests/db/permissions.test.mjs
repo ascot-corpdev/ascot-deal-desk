@@ -31,6 +31,8 @@ try {
   service.count(`insert into public.notes (id, doc) values ('nt', '{"kind":"Update","text":"Old note","dealId":"trashme"}')`);
   service.count(`insert into public.bankers (id, doc) values ('trashb', '{"name":"Ann Lee"}')`);
   const trashed = db.q("corpdev").rows(`select public.archive_deal('trashme', (select updated_at from public.deals where id = 'trashme')) as r, public.archive_banker('trashb', (select updated_at from public.bankers where id = 'trashb')) as b`);
+  const snapSeed = db.q("corpdev").rows(`select public.snapshot_save('bl-permseed01', ${lit(JSON.stringify({ v: 1, kind: "manual", label: "Seed", reportDate: "2026-12-01", tz: "UTC", cutoff: new Date().toISOString(), capturedAt: new Date().toISOString(), currency: "USD", unit: "$M", rules: {}, deals: [], totals: {} }))}::jsonb) as r`);
+  ok("seeded a snapshot through snapshot_save (0013)", !snapSeed.error && snapSeed.rows[0].r.status === "saved", snapSeed.error);
   ok("seeded a deal and a banker in the trash (0012)", !trashed.error && db.rows(`select count(*)::int as n from public.archived_history`)[0].n === 4, trashed.error);
 
   // ---------- the matrix: every table, every login, select / insert / update / delete ----------
@@ -43,7 +45,9 @@ try {
       ok(checkName(table, who, op), matches(got[op], want[op]), got);
     }
   }
-  const svc = Object.fromEntries(Object.keys(EXPECT).filter((t) => t !== "profiles" && t !== "restore_runs").map((t) => [t, cell("service", t)]));
+  const svc = Object.fromEntries(Object.keys(EXPECT).filter((t) => t !== "profiles" && t !== "restore_runs" && t !== "snapshots").map((t) => [t, cell("service", t)]));
+  const svcSnap = cell("service", "snapshots");
+  ok("snapshots (0013): the service key reads them and inserts (a restore adds missing ones) but can't change or remove one", svcSnap.select === "rows" && svcSnap.insert === "yes" && svcSnap.update === "no grant" && svcSnap.delete === "no grant", svcSnap);
   ok("the service role (functions, logins script) may do everything on every table, history and kensho_store included", Object.entries(svc).every(([t, c]) => c.select === "rows" && c.insert === "yes" && c.update === "yes" && (c.delete === "yes" || t === "archives")), svc);
   ok("0012: Corp Dev reads the seeded trash entries; the CEO and a login with no profile read none", db.q("corpdev").rows(`select id from public.archives`).rows.length === 2 && db.q("ceo").rows(`select id from public.archives`).rows.length === 0 && db.q("noprofile").rows(`select id from public.archives`).rows.length === 0);
   ok("the service role can't delete a trash entry that still holds records (foreign key from the archived rows): nothing in the trash is lost by deleting its entry", svc.archives.delete === "23503", svc.archives);
@@ -224,7 +228,7 @@ try {
   const fns = db.rows(`select p.proname as f, p.prorettype = 'trigger'::regtype as trig, has_function_privilege('anon', p.oid, 'execute') as anon, has_function_privilege('authenticated', p.oid, 'execute') as auth from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'deal_desk_private') order by 1`);
   const callable = (k) => fns.filter((x) => x[k] && !x.trig).map((x) => x.f).join(",");
   ok("functions: anon can call keepalive() only (besides trigger functions, which nobody can call directly)", callable("anon") === "keepalive", fns);
-  ok("functions: a signed-in login can call app_role(), keepalive() and 0012's three trash calls only (which refuse anyone but Corp Dev): none of 0010's restore functions, nor 0012's inner ones", callable("auth") === "app_role,archive_banker,archive_deal,keepalive,restore_archive", fns);
+  ok("functions: a signed-in login can call app_role(), keepalive(), 0012's three trash calls and 0013's snapshot_save only (each refuses anyone but Corp Dev): none of 0010's restore functions, nor 0012's inner ones", callable("auth") === "app_role,archive_banker,archive_deal,keepalive,restore_archive,snapshot_save", fns);
   for (const who of ["ceo", "noprofile"]) for (const call of ["archive_deal('harbor', now())", "archive_banker('b1', now())", "restore_archive('x')"]) {
     const r = db.q(who, { rollback: true })(`select public.${call}`);
     ok(`functions (0012): ${who} calling ${call.split("(")[0]} is refused inside (42501)`, r.error?.code === "42501" && /Only Corp Dev/.test(r.error.message), r.error);

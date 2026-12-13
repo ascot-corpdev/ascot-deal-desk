@@ -176,6 +176,32 @@ try {
   const viaM = Object.values(mock.M.store.archives).find((a) => a.record_id === "cove" && !a.restored_at), viaD = db.rows(`select via from public.archives where record_id = 'cove' and restored_at is null`)[0];
   ok("agrees: a Corp Dev delete of a deal (an old page) answers like a delete and moves it to the trash", JSON.stringify(r.mock.data) === '[{"id":"cove"}]' && JSON.stringify(r.db.data) === '[{"id":"cove"}]' && viaM?.via === "delete" && viaD?.via === "delete", { r: show(r), viaM, viaD });
 
+  // ---------- weekly snapshots (0013): snapshot_save, as the page calls it ----------
+  mock.ctx.__snapshots = true;
+  const NOW = Date.now(), CUT = Math.floor((NOW - 2 * 86400000) / 60000) * 60000, day = (ms) => new Date(ms).toISOString().slice(0, 10);
+  const sdoc = (over = {}) => ({ v: 1, kind: "weekly", label: "", reportDate: day(CUT), tz: "UTC", cutoff: new Date(CUT).toISOString(), capturedAt: new Date(NOW).toISOString(), capturedByName: "A. Chen", currency: "USD", unit: "$M", rules: { pipelineStages: ["LOI"] }, deals: [{ id: "harbor", name: "Harbor", stage: "LOI", ev: 1 }, { id: "lumen", ev: null }], totals: { pipelineEv: 1 }, ...over });
+  const WK = "wk-" + day(CUT);
+  r = await both((c) => c.rpc("snapshot_save", { snapshot_id: WK, snapshot_doc: sdoc() }));
+  ok("agrees: snapshot_save saves a weekly snapshot (status saved, same keys)", r.mock.data?.status === "saved" && r.db.data?.status === "saved" && canon(Object.keys(r.mock.data).sort()) === canon(Object.keys(r.db.data).sort()), show(r));
+  r = await both((c) => c.rpc("snapshot_save", { snapshot_id: WK, snapshot_doc: sdoc({ capturedByName: "Someone else" }) }));
+  ok("agrees: the same id again: status exists, the stored doc returned unchanged", r.mock.data?.status === "exists" && r.db.data?.status === "exists" && r.mock.data.doc.capturedByName === "A. Chen" && canon(r.mock.data.doc) === canon(r.db.data.doc) && canon(Object.keys(r.mock.data).sort()) === canon(Object.keys(r.db.data).sort()), show(r));
+  r = await both((c) => c.from("snapshots").select("id,doc"));
+  ok("agrees: Corp Dev reads the snapshot, doc as saved", ids(r.mock).join() === WK && ids(r.db).join() === WK && canon(r.mock.data[0].doc) === canon(r.db.data[0].doc), show(r));
+  r = await asCeo((c) => c.rpc("snapshot_save", { snapshot_id: "bl-ceotrying0001", snapshot_doc: sdoc({ kind: "manual", label: "x" }) }));
+  ok("agrees: the CEO can't save: 42501, same message", sameErr(r, "42501"), show(r));
+  r = await asCeo((c) => c.from("snapshots").select("id"));
+  ok("agrees: the CEO reads the snapshot", ids(r.mock).join() === WK && ids(r.db).join() === WK, show(r));
+  for (const [what, id, d, code] of [["a key the page doesn't write", "bl-extrakey00001", sdoc({ kind: "manual", label: "x", secret: 1 }), "DD010"], ["a deal with an odd key", "bl-extrakey00002", sdoc({ kind: "manual", label: "x", deals: [{ id: "a", notes: "x" }] }), "DD010"],
+    ["a baseline with no label", "bl-nolabel000001", sdoc({ kind: "manual", label: " " }), "DD010"], ["a weekly id that isn't its cutoff's date", "wk-2000-01-01", sdoc(), "DD010"], ["an id the page doesn't make", "x", sdoc(), "DD010"],
+    ["a capture time a week off", "bl-badclock00001", sdoc({ kind: "manual", label: "x", capturedAt: new Date(NOW - 7 * 86400000).toISOString() }), "DD010"], ["too big", "bl-toobig0000001", sdoc({ kind: "manual", label: "x", deals: [{ id: "a", name: "x".repeat(1000001) }] }), "DD011"]]) {
+    r = await both((c) => c.rpc("snapshot_save", { snapshot_id: id, snapshot_doc: d }));
+    ok(`agrees: snapshot_save refuses ${what}: ${code}, same message`, sameErr(r, code), show(r));
+  }
+  r = await both((c) => c.from("snapshots").insert({ id: "bl-directinsert1", doc: {} }));
+  ok("agrees: a direct insert is refused (42501, no grant), same message", sameErr(r, "42501"), show(r));
+  r = await both((c) => c.from("snapshots").update({ doc: {} }).eq("id", WK));
+  ok("agrees: an update is refused (42501), same message", sameErr(r, "42501"), show(r));
+
   r = await both((c) => c.from("bankers").update({ doc: {} }).eq("id", "b1"));
   ok("agrees: an update or delete without .select() returns no data in both (the mock used to return the matched ids)", r.db.data === null && r.mock.data === null && !r.db.error && !r.mock.error, show(r));
 } finally {
