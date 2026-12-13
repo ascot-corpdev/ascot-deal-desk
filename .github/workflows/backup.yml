@@ -1,8 +1,12 @@
 name: Encrypted backup (off until set up)
 
-# Opt-in weekly backup of the tracker (README, section 10). OFF until the owner adds BOTH repository secrets
-# BACKUP_SUPABASE_SECRET_KEY and BACKUP_PASSPHRASE: without them each run does nothing and finishes green.
-# With them it runs `npm run backup` and keeps the encrypted file as this run's artifact for 35 days.
+# Opt-in backup of the tracker (README, section 10). Two switches, both off as committed:
+#   1. The weekly schedule below is commented out, so nothing runs by itself. To switch it on, remove the "#" from
+#      the two schedule lines and merge that change. Until then the workflow runs only when someone clicks
+#      "Run workflow" on its page.
+#   2. Even when run, it does nothing and finishes green until BOTH repository secrets
+#      BACKUP_SUPABASE_SECRET_KEY and BACKUP_PASSPHRASE are set.
+# With both on it runs `npm run backup` and keeps the encrypted file as that run's artifact for 35 days.
 #
 # The repository is public. GitHub lets anyone with read access download a run's artifacts, and in a public
 # repository that is anyone signed in to GitHub. So the file's only protection is its encryption, with a
@@ -11,8 +15,8 @@ name: Encrypted backup (off until set up)
 # The output is counts only: never deal content, the key or the passphrase. A failed backup turns the run red, and
 # GitHub emails whoever last changed this file's schedule.
 on:
-  schedule:
-    - cron: "23 4 * * 0"   # Sundays 04:23 UTC
+  # schedule:
+  #   - cron: "23 4 * * 0"   # Sundays 04:23 UTC
   workflow_dispatch:
 
 permissions:
