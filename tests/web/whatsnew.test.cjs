@@ -19,8 +19,8 @@ const SEED=[
   ["bankers","b2",{name:"Old Banker"}],
   ["notes","n1",{dealId:"d1",kind:"Call",text:"Spoke to the seller.",createdAt:now-DAY}],
 ];
-const CORP=["Which version you're using","Trash","Stalled means no real activity","Last contact follows real contact","Every note counts","Quick find","Diligence workstreams","Pipeline insights","Tidy up","Compare deals","Key dates","Board view","Follow-ups","One-pager and call sheet","Watchlist"];
-const CEO=["Which version you're using","Stalled means no real activity","Every note counts","Quick find","Diligence workstreams","Compare deals","Key dates","Look again on parked deals","One-pager for a deal"];
+const CORP=["Decision requests for the CEO","Which version you're using","Trash","Stalled means no real activity","Last contact follows real contact","Every note counts","Quick find","Diligence workstreams","Pipeline insights","Tidy up","Compare deals","Key dates","Board view","Follow-ups","One-pager and call sheet","Watchlist"];
+const CEO=["Decisions needed","Which version you're using","Stalled means no real activity","Every note counts","Quick find","Diligence workstreams","Compare deals","Key dates","Look again on parked deals","One-pager for a deal"];
 
 (async()=>{
   fs.mkdirSync(SHOTS,{recursive:true});
@@ -141,7 +141,7 @@ const CEO=["Which version you're using","Stalled means no real activity","Every 
   ok("CEO: menu opens the panel", await isOpen(p) && !(await p.isVisible("#whoMenu")));
   ok("CEO sees only what the CEO login has", JSON.stringify(await titles(p))===JSON.stringify(CEO), await titles(p));
   const ceoShow=await p.$$eval('#wnBody [data-act="wn-show"]',x=>x.map(e=>e.closest("li").querySelector("h4").textContent.trim()+":"+e.dataset.k));
-  ok("CEO Show me: find, deal summaries, next 90 days", ceoShow.join("|")==="Quick find:find|Diligence workstreams:ceo-deals|Compare deals:ceo-deals|Key dates:ceo-next", ceoShow);
+  ok("CEO Show me: decisions needed, find, deal summaries, next 90 days", ceoShow.join("|")==="Decisions needed:ceo-decisions|Quick find:find|Diligence workstreams:ceo-deals|Compare deals:ceo-deals|Key dates:ceo-next", ceoShow);
   const ceoText=await txt(p,"#wnBody");
   ok("CEO list never mentions Corp Dev-only places", !/Insights tab|Tidy up|Watchlist|Board|Banker CRM|All key dates|Call sheet|Deals tab|deal editor/.test(ceoText), ceoText);
   await p.waitForTimeout(500); await p.screenshot({path:OUTDIR+"/whatsnew-ceo-desk.png"}); fs.copyFileSync(OUTDIR+"/whatsnew-ceo-desk.png",SHOTS+"/whatsnew-ceo-desk.png");
