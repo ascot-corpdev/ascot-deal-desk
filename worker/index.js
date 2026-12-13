@@ -8,7 +8,8 @@
 // token for another application (the lookup site's included), or the settings below missing, it answers 403 and
 // serves nothing.
 //
-//   GET  /config.js     the page's settings, written from this Worker's settings (the uploaded web/config.js is never served)
+//   GET  /config.js     the page's settings, written from this Worker's settings (the uploaded web/config.js is never served),
+//                       with the version stamp written before the deploy (web/worker-build.json; scripts/worker-stamp.mjs)
 //   POST /auth/session  passes the Access token on to the Supabase function signin, which checks it again itself
 //                       and returns a short Supabase session (the access token only) and the person's profile
 //   GET  /auth/signout  sends the browser to Access's own logout address
@@ -78,10 +79,28 @@ export function supabaseOrigin(v) {
 }
 const yes = (v) => /^(yes|true|1|on)$/i.test(String(v ?? "").trim());
 
-/** The page's settings: every key the GitHub Pages workflow writes to web/config.js, from the Worker's settings of the
-    same names, plus signOn "cloudflare" (the page then uses Cloudflare sign-on, not passwords) and msRedirectAdded.
-    The key is passed on only when it isn't a secret key (a secret key is never served, even if set by mistake). */
-export function pageSettings(env) {
+/** Which commit this copy runs and when it was deployed, for the page's version line ("Version abc1234, deployed
+    13 Dec 2026 · Cloudflare copy"), from web/worker-build.json, which scripts/worker-stamp.mjs writes before every
+    `npx wrangler deploy` (wrangler.toml, [build]). Only what checks out is passed on: a full commit id, a real time,
+    the branch when it isn't main, and whether the checkout had uncommitted changes. Without a usable stamp, the commit
+    and date are blank and the page says "Version unknown"; nothing is guessed. */
+export function buildInfo(stamp) {
+  const s = stamp && typeof stamp === "object" ? stamp : {};
+  const commit = typeof s.commit === "string" && /^[0-9a-f]{40}$/.test(s.commit) ? s.commit : "";
+  const t = typeof s.stampedAt === "string" ? Date.parse(s.stampedAt) : NaN;
+  const branch = commit && typeof s.branch === "string" ? s.branch.trim().slice(0, 100) : "";
+  return {
+    host: "cloudflare", commit, date: Number.isFinite(t) ? new Date(t).toISOString() : "",
+    ...(commit && s.localChanges === true ? { localChanges: true } : {}),
+    ...(branch && branch !== "main" ? { branch } : {}),
+  };
+}
+
+/** The page's settings: every key the GitHub Pages copy's config.js has (scripts/pages-config.mjs), from the Worker's
+    settings of the same names, plus signOn "cloudflare" (the page then uses Cloudflare sign-on, not passwords),
+    msRedirectAdded and build (buildInfo). The key is passed on only when it isn't a secret key (a secret key is never
+    served, even if set by mistake). */
+export function pageSettings(env, stamp) {
   const key = text(env.SUPABASE_PUBLISHABLE_KEY || env.SUPABASE_ANON_KEY);
   const secret = isSecretKey(key);
   return {
@@ -96,14 +115,15 @@ export function pageSettings(env) {
     msTenantId: text(env.MS_TENANT_ID, 200),
     signOn: "cloudflare",
     msRedirectAdded: yes(env.MS_REDIRECT_ADDED),
+    build: buildInfo(stamp),
     ...(secret ? { configProblem: "secret_key" } : {}),
   };
 }
 
 /** The page's settings as a script. JSON with <, >, &, and the two line separators escaped, so no value can end
     the script or start markup, whatever it holds. */
-export function configScript(env) {
-  const json = JSON.stringify(pageSettings(env)).replace(/[<>&\u2028\u2029]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+export function configScript(env, stamp) {
+  const json = JSON.stringify(pageSettings(env, stamp)).replace(/[<>&\u2028\u2029]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
   return `window.DEALDESK_CONFIG = ${json};\n`;
 }
 
@@ -159,6 +179,19 @@ export const TEXT = {
 /** A Worker with its own fetch and clock, so tests can run it under Node with stand-ins. */
 export function createWorker({ fetch: fetchFn, now = () => Date.now() } = {}) {
   let keys = null, keysAt = 0, keysTeam = "";
+  let stamp;   // web/worker-build.json, read once: the files can't change without a new deploy (a new Worker instance)
+
+  /** The deploy's version stamp from the uploaded files, or null (missing, unreadable, not JSON). */
+  async function readStamp(env, origin) {
+    if (stamp !== undefined) return stamp;
+    let v = null;
+    try {
+      const r = await env.ASSETS.fetch(new Request(origin + "/worker-build.json"));
+      if (r.ok) { const j = await r.json(); if (j && typeof j === "object" && !Array.isArray(j)) v = j; }
+    } catch { v = null; }
+    if (v) stamp = v;   // a failed read is tried again next time
+    return v;
+  }
 
   async function loadKeys(team) {
     try {
@@ -242,7 +275,8 @@ export function createWorker({ fetch: fetchFn, now = () => Date.now() } = {}) {
       if (/config\.js$/i.test(path) && !/^\/config\.js$/i.test(path)) return json(404, { error: "not_found", message: "Not found." });
       if (/^\/config\.js$/i.test(path)) {
         if (req.method !== "GET" && req.method !== "HEAD") return json(405, { error: "method", message: "Use GET." });
-        return new Response(req.method === "HEAD" ? null : configScript(env), { headers: { "Content-Type": "application/javascript; charset=utf-8", "Cache-Control": NO_STORE, ...SECURITY } });
+        const st = env.ASSETS ? await readStamp(env, url.origin) : null;
+        return new Response(req.method === "HEAD" ? null : configScript(env, st), { headers: { "Content-Type": "application/javascript; charset=utf-8", "Cache-Control": NO_STORE, ...SECURITY } });
       }
       if (path === "/auth/session") {
         if (req.method !== "POST") return json(405, { error: "method", message: "Use POST." });

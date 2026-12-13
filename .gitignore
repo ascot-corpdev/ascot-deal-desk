@@ -16,3 +16,6 @@ deno.lock
 # Backups never go in the repository (npm run backup writes to ~/Documents/ascot-deal-desk-backups)
 backups/
 *.enc
+
+# Written before each `npx wrangler deploy` (scripts/worker-stamp.mjs): which commit the Cloudflare copy runs
+web/worker-build.json
