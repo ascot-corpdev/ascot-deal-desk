@@ -52,6 +52,8 @@ npm test
 | `scripts/backup_status.test.mjs` | Scheduled backups: `BACKUP_PASSPHRASE`, whole-or-nothing files, failures, and `npm run backup -- status`. |
 | `scripts/backup_coverage.test.mjs` | Fails when a migration adds a table the backup doesn't list, or the page or a function keeps a user id where a restore doesn't map it. |
 | `scripts/backup_workflow.test.mjs` | `.github/workflows/backup.yml`: off and green without its two secrets, secrets only where needed, only the encrypted file kept. |
+| `db/restore_drill.test.mjs` | The recovery drill against real databases: the real `npm run backup` of a synthetic project A (with 1,200 extra notes, so reads take two 1,000-row pages and writes three 500-row batches), then the real `npm run restore` preview, draft and confirmed mapping and `--apply` into a project B with the same usernames, new ids and one login missing; record counts against the preview's promise, every user reference, the gone logins' names, the backup author's five points (stamping, history, the upsert columns, `restore_log` under row-level security, the CEO's question and Alert notes), the whole permission matrix on B afterwards, B's history; in-place restores with `--keep-newer`, `--overwrite-newer` and `--remove-extra`; what the database does today with `updated_at`, `updated_by` and the history; and a restore cut after every one of its requests (before the request, and after a write but before its answer), never worse than none and finished by running it again. Through `db/rest-bridge.mjs`. |
+| `db/fake_vs_db.test.mjs` | The same requests to `scripts/fake-supabase.mjs` and, through `db/rest-bridge.mjs`, to the database: status, body and side effects, every request shape the scripts make, and the differences that remain (listed below). |
 | `fixtures/` | Test data. **Every person, email and deal codename in it is made up**; firm names are real (the import tests check firm matching and logos). |
 | `out/` | Screenshots, board packs and calendar files from the last run. Not committed. |
 
@@ -104,7 +106,8 @@ Supabase). The migrations then run as `postgres`, which, as on Supabase, is not 
 | `vault.create_secret`, `vault.decrypted_secrets` (Vault) | Secrets kept as plain text (it's a throwaway database); a second secret with the same name is refused, as in Vault (fairly sure, not certain). |
 
 Not stood in for, because nothing in `supabase/` uses them: storage, realtime's own schema and authorisation, Supabase
-Auth's other tables, per-role statement timeouts, PostgREST's row cap. `digest_schedule.sql` is applied with its two
+Auth's other tables, per-role statement timeouts. PostgREST's 1,000-row cap is applied by `db/rest-bridge.mjs` (and by
+`db/postgrest.mjs` when asked, `restClient(db, who, { maxRows: 1000 })`). `digest_schedule.sql` is applied with its two
 `create extension` lines left out, since the stand-ins take their place.
 
 ### Acting as a login
@@ -151,4 +154,26 @@ reported, not fixed here. Checks named **KINDER** pin where the mock is kinder t
 
 And where it's different rather than kinder: an update or delete without `.select()` returns the matched ids
 (PostgREST returns nothing), and a direct write to `history` throws instead of answering with an error.
+
+### The backup and restore scripts against the database
+
+`db/rest-bridge.mjs` is a small HTTP server, for tests only, that answers the requests `scripts/backup.mjs` and
+`scripts/restore.mjs` make through supabase-js (PostgREST selects with `order`, `offset`/`limit` and `eq`/`in`
+filters, capped at 1,000 rows; upserts with `columns`, `on_conflict` and `Prefer: resolution=merge-duplicates`;
+deletes with `in`; Auth's admin user list) from a harness database, as the service role, with PostgREST's statuses
+and error shapes (409 for a foreign key, 400 for a check, 404 `PGRST205` for a missing table, 400 `PGRST204` for a
+missing column, 400 `21000` for a delete with no filter as Supabase's pg-safeupdate gives). Anything else gets a loud
+400, so a new kind of request fails a test. It listens on 127.0.0.1 only, answers only its own made-up key, and the
+scripts get its address only in their own child process's environment (`bridge.childEnv()`): the test process never
+sets `SUPABASE_URL`, so the harness's refusal to start while it is set stays true. `{ killAfter: n }` drops the
+connection and stops listening after n requests (or, with `killMode: "after"`, after running request n but before
+answering it), for the interrupted-restore checks.
+
+`db/fake_vs_db.test.mjs` compares `scripts/fake-supabase.mjs` (the faster stand-in the script suites use) with the
+database. Fixed in the stand-in where it was kinder: the 1,000-row cap, the doc size limits (approximated by the JSON
+text's size), 1 to 64 character ids, profiles' username rule and uniqueness, `select=` columns, key order in a
+document (jsonb compares values), an upsert without `on_conflict` (the primary key), quoted ids in `in.(...)`.
+Differences that remain, both harmless to the scripts: timestamps come back as stored (`...000Z`) rather than as
+PostgreSQL writes them (`+00:00`), and the stand-in refuses the service key writing `history`, which the database
+allows.
 
