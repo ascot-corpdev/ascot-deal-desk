@@ -311,6 +311,33 @@ th[aria-sort="none"] .sorth:is(:hover,:focus-visible) .ar::before{content:"↕";
 .wslist li{padding:6px 0 6px 10px;border-left:4px solid var(--grid);min-width:0;overflow-wrap:anywhere}
 .wslist .wsn{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}.wslist .odue{margin-left:0}
 .wslist p{margin:2px 0 0;font-size:13px}
+/* Key dates (deal drawer, editor, the 90-day strip): late and done are always written out, colour only adds to it */
+.kdsum{margin:-4px 0 8px}
+.kdtag{display:inline-block;margin-left:6px;padding:0 5px;font-size:10px;font-weight:bold;letter-spacing:.05em;text-transform:uppercase;border:1px solid currentColor;vertical-align:1px}
+.kdtag.kd-nx{color:var(--blue)}.kdtag.kd-dn{color:var(--teal)}
+.kdlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.kdlist li{display:grid;grid-template-columns:64px minmax(0,1fr);gap:10px;padding:7px 0 7px 8px;border-bottom:1px solid var(--grid);border-left:4px solid transparent;overflow-wrap:anywhere}
+.kdlist li.kd-next{border-left-color:var(--blue)}.kdlist li.kd-late{border-left-color:var(--magenta);background:var(--alt)}
+.kdlist li.kd-done b,.kdlist li.kd-done .d{color:var(--muted);font-weight:normal}
+.kdlist .d{font-size:12px;font-weight:bold;font-variant-numeric:tabular-nums}
+.kdlist p{margin:0}.kdlist .meta{font-size:12px;color:var(--muted)}
+#kdBox{margin-top:12px}#kdBox .kdsum{margin:0 0 6px}
+.kdrows{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.kdrow{display:grid;grid-template-columns:322px auto minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:4px 0;border-bottom:1px solid var(--grid)}
+.kdrow .kdf{display:grid;grid-template-columns:172px minmax(0,1fr);gap:8px;align-items:center;min-width:0}
+.kdrow .kdf label{min-width:0;display:block}
+.kdrow input[type=date],.kdrow input[type=text]{padding:5px 6px;font-size:13px}
+.kdck{display:inline-flex;gap:5px;align-items:center;font-size:12px;white-space:nowrap}
+.kdst{min-width:0}.kdst .odue{margin-left:0}
+.kdc{display:inline-flex;gap:6px;align-items:center;justify-content:flex-end}
+.kdsub{margin:14px 0 6px;font-size:13px;color:var(--ink)}
+@media (max-width:560px){
+  .kdrow{grid-template-columns:auto minmax(0,1fr) auto;padding:8px 0}
+  .kdrow .kdf{grid-column:1/-1;grid-template-columns:minmax(0,1fr) 150px}
+}
+.tld.kd{transform:rotate(45deg) scale(.72)}
+.tlkey i.kd,.kdi{display:inline-block;width:8px;height:8px;background:var(--muted);transform:rotate(45deg)}
+.kdi{margin:0 6px 1px 1px;vertical-align:middle}
 .tgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,560px),1fr));gap:20px}
 .tcard{border:1px solid var(--grid);padding:14px 16px;display:flex;flex-direction:column;gap:12px;min-width:0}
 .tcard .th{display:flex;gap:12px;align-items:center}
@@ -747,7 +774,7 @@ const PRIORITIES = ["High","Medium","Low"];
 const ORIGINS = ["Banker-led","Proprietary","Inbound","Auction"];
 const RELS = ["Strong","Active","Developing","Dormant"];
 const NOTE_KINDS = ["Update","Call","Email","Meeting","Diligence","Board / IC","Decision"];
-const DEAL_FIELDS = ["codename","target","type","sector","stage","priority","origin","track","ownership","hq","keyStats","vision2030","sellsideAdvisor","ev","gwp","equity","netIncome","stake","lead","nextStep","nextStepDate","ceoSummary","keyRisks","bankerIds","links","workstreams",...ALERT_FIELDS];
+const DEAL_FIELDS = ["codename","target","type","sector","stage","priority","origin","track","ownership","hq","keyStats","vision2030","sellsideAdvisor","ev","gwp","equity","netIncome","stake","lead","nextStep","nextStepDate","ceoSummary","keyRisks","bankerIds","links","workstreams",...ALERT_FIELDS,"exclusivityDate","signingDate","regulatoryDate","closingDate","datesDone","otherDates"];
 const BANKER_FIELDS = ["name","firm","title","email","phone","coverage","relationship","lastContact","context"];
 /* Diligence workstreams on a deal (d.workstreams; section "diligence workstreams" below). Here because the example data uses them. */
 const WS_STATUSES = ["Not started","On track","At risk","Blocked","Done"];
@@ -1080,23 +1107,26 @@ function ceoSec(key, title, body){
 /* Next 90 days: one column a week (13 weeks from today) with a square per deal next step, so busy weeks stand out;
    overdue steps sit in their own column on the left. The list underneath carries the detail. */
 const NEXT_DAYS=90, NEXT_WEEKS=13, NEXT_SHOW=7, NEXT_STACK=5;
+/* Key dates (section "key dates on a deal") share the columns: a diamond each, labelled with what they are. */
 function ceoTimelineHTML(active, ex){
-  const due = active.filter(d=>d.nextStepDate && daysUntil(d.nextStepDate)!=null && daysUntil(d.nextStepDate)<=NEXT_DAYS).sort((a,b)=>a.nextStepDate.localeCompare(b.nextStepDate));
+  const due = kdTimelineItems(active);
   if(!due.length) return `<p class="t2">No milestones in the next ${NEXT_DAYS} days.</p>`;
   const X = ex ? `<span class="ex">Example</span>` : "";
-  const late = due.filter(d=>daysUntil(d.nextStepDate)<0);
-  const weeks = Array.from({length:NEXT_WEEKS},()=>[]); due.forEach(d=>{ const n=daysUntil(d.nextStepDate); if(n>=0) weeks[Math.min(NEXT_WEEKS-1, Math.floor(n/7))].push(d); });
+  const late = due.filter(m=>daysUntil(m.date)<0), nKey = list => list.filter(m=>m.key).length;
+  const weeks = Array.from({length:NEXT_WEEKS},()=>[]); due.forEach(m=>{ const n=daysUntil(m.date); if(n>=0) weeks[Math.min(NEXT_WEEKS-1, Math.floor(n/7))].push(m); });
   const t0 = new Date(TODAY()+"T00:00:00"), wkStart = i => { const x=new Date(t0); x.setDate(x.getDate()+i*7); return x; };
-  const sq = (d,cls) => `<button type="button" class="tld ${cls}" data-act="view-deal" data-id="${esc(d.id)}" title="${esc(d.codename)}: ${esc(d.nextStep||"Next step not set")} (${fmtDate(d.nextStepDate)})" aria-label="${esc(d.codename)}, ${esc(d.nextStep||"next step not set")}, ${fmtDate(d.nextStepDate)}"></button>`;
-  const col = (list, cls, label, tip) => `<div class="tlc${list.length?"":" none"}" title="${esc(tip)}"><div class="tlstack">${list.slice(0,NEXT_STACK).map(d=>sq(d, cls||TRACK_CLASS[trackOf(d)])).join("")}${list.length>NEXT_STACK?`<span class="tlmore">+${list.length-NEXT_STACK}</span>`:""}</div><span class="tll">${esc(label)}</span></div>`;
+  const sq = (m,cls) => `<button type="button" class="tld ${cls}${m.key?" kd":""}" data-act="view-deal" data-id="${esc(m.d.id)}"${m.key?` data-k="${esc(m.key)}"`:""} title="${esc(m.d.codename)}: ${esc(m.label)} (${fmtDate(m.date)})" aria-label="${esc(m.d.codename)}, ${esc(m.key?m.label:(m.d.nextStep||"next step not set"))}, ${fmtDate(m.date)}"></button>`;
+  const col = (list, cls, label, tip) => `<div class="tlc${list.length?"":" none"}" title="${esc(tip)}"><div class="tlstack">${list.slice(0,NEXT_STACK).map(m=>sq(m, cls||TRACK_CLASS[trackOf(m.d)])).join("")}${list.length>NEXT_STACK?`<span class="tlmore">+${list.length-NEXT_STACK}</span>`:""}</div><span class="tll">${esc(label)}</span></div>`;
+  const count = list => { const k=nKey(list), s=list.length-k; return [s||!k?`${s} next step${s===1?"":"s"}`:"", k?`${k} key date${k===1?"":"s"}`:""].filter(Boolean).join(", "); };
   const cols = weeks.map((list,i)=>{ const a=wkStart(i), b=wkStart(i+1); b.setDate(b.getDate()-1);
     const label = i===0 ? "Now" : (a.getDate()<=7 ? a.toLocaleDateString("en-GB",{month:"short"}) : "");
-    return col(list, "", label, `Week of ${fmtDate(iso(a))}: ${list.length} next step${list.length===1?"":"s"}`); }).join("");
-  const busiest = Math.max(...weeks.map(w=>w.length));
+    return col(list, "", label, `Week of ${fmtDate(iso(a))}: ${count(list)}`); }).join("");
+  const busiest = Math.max(...weeks.map(w=>w.length)), anyKey = nKey(due)>0;
+  const lateTip = [late.length-nKey(late) ? `${late.length-nKey(late)} overdue` : "", nKey(late) ? `${nKey(late)} key date${nKey(late)===1?"":"s"} late` : ""].filter(Boolean).join(", ");
   const shown = S.nextAll ? due : due.slice(0,NEXT_SHOW);
-  return `<div class="tl" role="group" aria-label="Next steps by week, ${NEXT_DAYS} days">${late.length?col(late,"tl-late","Late",`${late.length} overdue`):""}${cols}</div>
-    <p class="t2 tlkey"><span><i class="trk-acq"></i>Acquire</span><span><i class="trk-add"></i>Add</span>${late.length?`<span><i class="tl-late"></i>Overdue</span>`:""}<span>One square per next step, by week${busiest>1?`; busiest week has ${busiest}`:""}.</span></p>
-    <ul class="mlist">${shown.map(d=>{ const n=daysUntil(d.nextStepDate); return `<li><span class="d ${n<0?"over":""}">${n<0?"Overdue":fmtDate(d.nextStepDate)}</span><div><p><b>${esc(d.codename)}</b>${X}: ${esc(d.nextStep||"Next step not set")}</p><p class="meta">${esc(d.stage)} · ${esc(d.lead||"No lead")}${n<0?` · due ${fmtDate(d.nextStepDate)}`:""}${ex?"":` · ${calBtn("ics-next",`data-id="${esc(d.id)}"`)}`}</p></div></li>`; }).join("")}</ul>
+  return `<div class="tl" role="group" aria-label="Next steps${anyKey?" and key dates":""} by week, ${NEXT_DAYS} days">${late.length?col(late,"tl-late","Late",lateTip):""}${cols}</div>
+    <p class="t2 tlkey"><span><i class="trk-acq"></i>Acquire</span><span><i class="trk-add"></i>Add</span>${late.length?`<span><i class="tl-late"></i>${late.length===nKey(late)?"Late":"Overdue"}</span>`:""}${anyKey?`<span><i class="kd"></i>Key date</span>`:""}<span>One square per next step${anyKey?", one diamond per key date":""}, by week${busiest>1?`; busiest week has ${busiest}`:""}.</span></p>
+    <ul class="mlist">${shown.map(m=>{ const d=m.d, n=daysUntil(m.date); return `<li><span class="d ${n<0?"over":""}">${n<0?(m.key?"Late":"Overdue"):fmtDate(m.date)}</span><div><p><b>${esc(d.codename)}</b>${X}: ${m.key?`<i class="kdi" aria-hidden="true"></i>`:""}${esc(m.label)}</p><p class="meta">${esc(d.stage)} · ${esc(d.lead||"No lead")}${n<0?` · due ${fmtDate(m.date)}`:""}${ex?"":` · ${m.key?calBtn("ics-kd",`data-id="${esc(d.id)}" data-k="${esc(m.key)}"`):calBtn("ics-next",`data-id="${esc(d.id)}"`)}`}</p></div></li>`; }).join("")}</ul>
     ${due.length>NEXT_SHOW?`<p class="source"><button type="button" class="btn sm ghost" data-act="ceo-next-all">${S.nextAll?"Show fewer":`Show all ${due.length}`}</button></p>`:""}`;
 }
 function renderCEO(){
@@ -1215,13 +1245,14 @@ function renderDeals(){
   <section class="toolbar">
     <div class="grow"><input type="search" id="q" placeholder="Search deals and their notes" aria-label="Search deals and their notes"></div>
     ${S.downloads?`<button class="btn" data-act="export">Export CSV</button>`:""}
+    ${edit&&S.downloads?`<button class="btn" data-act="ics-all" title="Every coming key date and next step of the active deals, for Outlook">All key dates (.ics)</button>`:""}
     ${edit?`<button class="btn" data-act="lookup-settings" title="Set the addresses of SNL lookup, Performance Benchmarking and the AGL financials">Site links</button>`:""}
     ${edit?`<button class="btn" data-act="alert-recipients" title="Who opportunity alerts go to">Alert recipients</button>`:""}
     ${edit?`<button class="btn primary" data-act="new-deal">New deal</button>`:""}
   </section>
   ${dealChipsHTML()}
   <section>
-    ${rows.length ? `<div class="tbl-wrap cardwrap"><table class="cards"><thead><tr>${sortTh("Deal","deal")}${sortTh("Stage","stage")}${sortTh("Priority","priority")}${sortTh("EV ($M)","ev","num")}${sortTh("Next step","next")}<th>Bankers</th>${sortTh("Lead","lead","opt")}${sortTh("Updated","updated","opt")}<th><span class="sr">Actions</span></th></tr></thead><tbody>
+    ${rows.length ? `<div class="tbl-wrap cardwrap"><table class="cards"><thead><tr>${sortTh("Deal","deal")}${sortTh("Stage","stage")}${sortTh("Priority","priority")}${sortTh("EV ($M)","ev","num")}${sortTh("Next step","next")}${sortTh("Next date","nextdate","opt")}<th>Bankers</th>${sortTh("Lead","lead","opt")}${sortTh("Updated","updated","opt")}<th><span class="sr">Actions</span></th></tr></thead><tbody>
     ${rows.map(d=>{ const late=isOverdue(d); const bk=(d.bankerIds||[]).map(id=>bankers.find(b=>b.id===id)).filter(Boolean);
       const meta=[moneyM(d.ev)&&("EV "+moneyM(d.ev)), stakeNote(d), d.priority&&(d.priority+" priority"), d.lead].filter(Boolean).join(" · ");
       return `<tr class="click ${TRACK_CLASS[trackOf(d)]}${late?" late":""}" data-act="${ex||!edit?"view-deal":"edit-deal"}" data-id="${esc(d.id)}" tabindex="0">
@@ -1229,6 +1260,7 @@ function renderDeals(){
       <td class="c-side">${stagePill(d.stage)}${ageHTML(d)}</td><td class="c-hide">${esc(d.priority||"")}</td>
       <td class="num c-hide">${esc(mnum(d.ev))}${stakeNote(d)?`<div class="t2">${esc(stakeNote(d))}</div>`:""}</td>
       <td class="c-full" data-label="Next step">${esc(d.nextStep||"")||'<span class="t2">None set</span>'}${d.nextStepDate?`<div class="t2${late?" over":""}">${late?"Overdue: ":""}${fmtDate(d.nextStepDate)}</div>`:""}</td>
+      <td class="c-hide opt">${kdNextCellHTML(d)}</td>
       <td class="c-full" data-label="Bankers">${bk.length?`<div class="firmchips">${bk.map(b=>`<span>${firmLogo(b,20)}${esc(b.firm||b.name)}</span>`).join("")}</div>`:'<span class="t2">None</span>'}</td>
       <td class="c-hide opt" style="white-space:nowrap">${esc(d.lead||"")}</td>
       <td class="t2 c-hide opt" style="white-space:nowrap">${d.updatedAt?`${esc(new Date(d.updatedAt).toLocaleDateString("en-GB",{day:"numeric",month:"short"}))}<br>${esc(nameOf(d.updatedBy,d.updatedByName))}`:""}</td>
@@ -2956,6 +2988,197 @@ function wsPackAdd(sl, d, L, {sec, tbl, head, cellOpts, C, F}){
   tbl(sl, rows, {x:0.52,y:4.45,w:7.6,colW:[1.72,0.98,1.1,1.72,0.98,1.1],fontSize:9,margin:[2,4,2,4]});
 }
 
+/* ---------- key dates on a deal ----------
+   The dates a deal can carry, in one block. Eight are plain date fields: the four the opportunity alert already reads
+   (ndaDate, ioiDate, loiDate, bidDeadline: stored exactly as before, the alert reads them unchanged) and four optional
+   ones added here (exclusivityDate, signingDate, regulatoryDate, closingDate). Corp Dev can add up to KD_OTHER_MAX
+   dates of their own: d.otherDates = [{id, date, done, label}] (keys in jsonb's order). "Done" never changes a date's
+   value: the eight fields' ticks are one list of field names, d.datesDone (in KD_FIXED order), and an other date
+   carries its own done. A date that has passed is also done when the stage shows the deal got there (KD_REACHED: an
+   NDA date once the NDA is signed; IOI and LOI dates at LOI or later), so live deals don't light up late by themselves.
+   All three new list-ish fields are in DEAL_FIELDS and FIELD_LABELS and save through the editor's usual path, only
+   when changed; like links, someone else's change to the same list brings up the conflict panel. Old deals have none.
+   An undone, passed date on an active deal is late: in the drawer and on the CEO view's 90-day strip only (never in
+   isOverdue, needs attention or the tiles). The Deals table's Next date column, the per-date calendar button and
+   Corp Dev's "All key dates (.ics)" use the same items. Calendar events carry the codename and the date's label only,
+   and a link back; never the target, figures or notes. Kept out of the CSV, digest, board pack, pipeline slide,
+   opportunity alert and Copilot brief. */
+const KD_FIXED=[["ndaDate","NDA","NDA date"],["ioiDate","IOI","IOI date"],["loiDate","LOI","LOI date"],["bidDeadline","Bids due","Bid deadline"],
+  ["exclusivityDate","Exclusivity ends","Exclusivity ends"],["signingDate","Signing target","Signing target"],["regulatoryDate","Regulatory approval","Regulatory approval","expected"],["closingDate","Closing target","Closing target"]];
+const KD_NEW=["exclusivityDate","signingDate","regulatoryDate","closingDate"];
+const KD_KEYS=KD_FIXED.map(f=>f[0]), KD_OTHER_MAX=6, KD_LABEL_MAX=40;
+const KD_REACHED={ndaDate:["NDA signed","LOI","Diligence","Closed"], ioiDate:["LOI","Diligence","Closed"], loiDate:["LOI","Diligence","Closed"]};
+const kdLabelOf = k => (KD_FIXED.find(f=>f[0]===k)||[])[1]||k;
+function kdDoneList(v){ return Array.isArray(v) ? KD_KEYS.filter(k=>v.includes(k)) : []; }
+function kdOClean(o){ o=o||{}; return {id:String(o.id||"o"+uid()), date:wsDate(o.date), done:o.done===true, label:wsText(o.label,KD_LABEL_MAX)}; }
+function kdOther(v){ return Array.isArray(v) ? v.filter(o=>o && typeof o==="object").map((o,i)=>kdOClean({...o, id:o.id||"o"+i})) : []; }   // a stable id even if one was stored without
+const kdImplied = (k, stage, date) => !!(KD_REACHED[k] && KD_REACHED[k].includes(stage) && daysUntil(date)<0);
+/* Every set date on a deal: {key, label, date, done, implied, other} (key is the field, or "o-"+id for an other date) */
+function kdItems(d){
+  if(!d) return []; const done=kdDoneList(d.datesDone), out=[];
+  for(const [k,label] of KD_FIXED){ const date=wsDate(d[k]); if(!date) continue; const imp=kdImplied(k,d.stage,date);
+    out.push({key:k, label, date, done:done.includes(k)||imp, implied:imp && !done.includes(k), other:false}); }
+  for(const o of kdOther(d.otherDates)) if(o.date) out.push({key:"o-"+o.id, label:o.label||"Other date", date:o.date, done:o.done, implied:false, other:true});
+  return out;
+}
+const kdLate = (it, d) => isActive(d) && !it.done && daysUntil(it.date)<0;
+function kdRel(date){ const n=daysUntil(date); if(n==null) return "";
+  return n===0 ? "today" : n===1 ? "tomorrow" : n===-1 ? "yesterday" : n>0 ? `in ${n} days` : `${-n} days ago`; }
+/* The next one first (the nearest undone date from today), then the other undone dates in date order (late ones lead),
+   then the done ones */
+function kdOrdered(d){
+  const all=kdItems(d).sort((a,b)=>a.date.localeCompare(b.date)), live=isActive(d);
+  const next=live ? all.find(it=>!it.done && daysUntil(it.date)>=0) : null;
+  return {next, list:[...(next?[next]:[]), ...all.filter(it=>it!==next && !it.done), ...all.filter(it=>it!==next && it.done)]};
+}
+function kdSummary(d){
+  const {next, list}=kdOrdered(d), late=list.filter(it=>kdLate(it,d)).length;
+  const parts=[next ? `Next: ${next.label}, ${fmtDate(next.date)} (${kdRel(next.date)})` : "", late ? `${late} late` : ""].filter(Boolean);
+  return parts.join("; ");
+}
+const kdTag = (cls, t, title) => `<span class="kdtag ${cls}"${title?` title="${esc(title)}"`:""}>${t}</span>`;
+const kdCal = (act, d, it, attrs) => it.done ? "" : calBtn(act, `data-id="${esc(d.id)}" data-k="${esc(it.key)}" aria-label="Add ${esc(it.label)} to calendar"${attrs||""}`);
+/* Read only (deal view, every login): nothing when the deal has no dates */
+function kdViewHTML(d){
+  const {next, list}=kdOrdered(d); if(!list.length) return ""; const sum=kdSummary(d);
+  return `<div id="kdView"><h3 class="sec">Key dates</h3>${sum?`<p class="t2 kdsum">${esc(sum)}</p>`:""}
+    <ul class="kdlist">${list.map(it=>{ const late=kdLate(it,d);
+      return `<li class="${late?"kd-late":it===next?"kd-next":it.done?"kd-done":""}"><span class="d${late?" over":""}">${fmtDate(it.date)}</span><div><p><b>${esc(it.label)}</b>${it===next?kdTag("kd-nx","Next"):""}${late?`<span class="odue" title="Was due ${esc(fmtDate(it.date))}, not done">Late</span>`:""}${it.done?kdTag("kd-dn","Done",it.implied?`Done: the deal is at ${d.stage}`:""):""}</p>
+        <p class="meta">${esc(kdRel(it.date))}${it.done?"":` · ${kdCal("ics-kd",d,it)}`}</p></div></li>`; }).join("")}</ul></div>`;
+}
+/* Editor (Corp Dev; the new deal form too, so Paste a deal can fill the dates). State dr.kd = {dates, done, other},
+   read from the inputs on every input and change (kdRead), so a redrawn drawer keeps what was typed. */
+function kdInit(d){ return {dates:Object.fromEntries(KD_KEYS.map(k=>[k,wsDate(d[k])])), done:kdDoneList(d.datesDone), other:kdOther(d.otherDates)}; }
+function kdEditHTML(dr, d){
+  if(!dr.kd) dr.kd=kdInit(d);
+  queueMicrotask(kdChanged);   // statuses and stage-implied ticks, once the drawer (and any restored values) is in place
+  return `<div id="kdBox"><p class="t2 kdsum" id="kdSum" aria-live="polite"></p>
+    <ul class="kdrows">${KD_FIXED.map(([k,,form,em])=>`<li class="kdrow" data-kdrow="${k}"><label class="f kdf"><span class="kdl">${form}${em?` <em>(${em})</em>`:""}</span><input type="date" id="f_${k}" value="${esc(dr.kd.dates[k]||"")}"></label>
+      <label class="kdck"><input type="checkbox" id="kd_done_${k}" data-kdk="${k}"${dr.kd.done.includes(k)?" checked":""}><span>Done<span class="vh">: ${form}</span></span></label>
+      <span class="kdst t2" id="kds_${k}"></span>${dr.id?`<span class="kdc" id="kdc_${k}">${calBtn("ics-kd-form",`data-k="${k}" aria-label="Add ${esc(kdLabelOf(k))} to calendar"`)}</span>`:""}</li>`).join("")}</ul>
+    <h4 class="kdsub">Other dates</h4><div id="kdOther">${kdOtherHTML(dr)}</div></div>`;
+}
+function kdOtherHTML(dr){
+  const L=dr.kd.other;
+  return `${L.length?`<ul class="kdrows">${L.map((o,i)=>{ const nm=o.label||`other date ${i+1}`;
+    return `<li class="kdrow kdo" data-kdrow="o-${esc(o.id)}"><div class="kdf"><label><span class="vh">Label of other date ${i+1}</span><input type="text" id="kd_o_${i}_label" data-koi="${i}" data-kof="label" value="${esc(o.label)}" maxlength="${KD_LABEL_MAX}" placeholder="What, e.g. management presentation"></label><label><span class="vh">Date of other date ${i+1}</span><input type="date" id="kd_o_${i}_date" data-koi="${i}" data-kof="date" value="${esc(o.date)}"></label></div>
+      <label class="kdck"><input type="checkbox" id="kd_o_${i}_done" data-koi="${i}" data-kof="done"${o.done?" checked":""}><span>Done<span class="vh">: ${esc(nm)}</span></span></label>
+      <span class="kdst t2" id="kds_o_${i}"></span><span class="kdc">${dr.id?`<span id="kdc_o_${i}">${calBtn("ics-kd-form",`data-k="o-${esc(o.id)}" data-i="${i}" aria-label="Add ${esc(nm)} to calendar"`)}</span>`:""}<button type="button" class="wsib" data-act="kd-rm" data-i="${i}" aria-label="Remove ${esc(nm)}" title="Remove ${esc(nm)}"><span aria-hidden="true">×</span></button></span></li>`; }).join("")}</ul>`:""}
+    <div class="wsnone"><button type="button" class="btn sm" data-act="kd-add"${L.length>=KD_OTHER_MAX?" disabled":""}>Add a date</button><span class="t2">${L.length?`Up to ${KD_OTHER_MAX}. `:"Your own, such as a management presentation or site visit; up to "+KD_OTHER_MAX+". "}Saved with the deal.</span></div>`;
+}
+function kdRead(){ const dr=S.drawer; if(!dr||!dr.kd||!document.getElementById("kdBox")) return;
+  for(const k of KD_KEYS){ const e=document.getElementById("f_"+k); if(e) dr.kd.dates[k]=e.value; }
+  dr.kd.done=KD_KEYS.filter(k=>{ const c=document.getElementById("kd_done_"+k); return c ? (c.dataset.own!=null ? c.dataset.own==="1" : c.checked) : dr.kd.done.includes(k); });
+  document.querySelectorAll("#kdOther [data-kof]").forEach(e=>{ const o=dr.kd.other[+e.dataset.koi]; if(o) o[e.dataset.kof] = e.type==="checkbox" ? e.checked : e.value; });
+}
+/* The deal as the form has it, for the statuses beside each date */
+function kdFormDeal(){ const dr=S.drawer; return {id:dr.id, stage:val("f_stage")||"Screening", ...dr.kd.dates, datesDone:dr.kd.done, otherDates:dr.kd.other.map(kdOClean)}; }
+function kdChanged(){
+  const dr=S.drawer; if(!dr||!dr.kd||!document.getElementById("kdBox")) return;
+  kdRead(); const d=kdFormDeal(), items=kdItems(d), byKey=Object.fromEntries(items.map(it=>[it.key,it]));
+  const status=(id, it)=>{ const el=document.getElementById(id); if(!el) return; const late=it&&kdLate(it,d);
+    el.innerHTML = !it ? "" : late ? `<span class="odue">Late</span> ${esc(kdRel(it.date))}` : it.implied ? esc(`Passed; the deal is at ${d.stage}`) : it.done ? "" : esc(kdRel(it.date)); };
+  for(const k of KD_KEYS){ const it=byKey[k], c=document.getElementById("kd_done_"+k);
+    if(c){ const own=dr.kd.done.includes(k);
+      if(it && it.implied){ c.dataset.own=own?"1":"0"; c.checked=true; c.disabled=true; c.title=`Done: the deal is at ${d.stage}`; }
+      else { delete c.dataset.own; c.checked=own; c.disabled=!it; c.title=it?"":"Set the date first"; } }
+    status("kds_"+k, it); const cal=document.getElementById("kdc_"+k); if(cal) cal.hidden=!it||it.done; }
+  dr.kd.other.forEach((o,i)=>{ const it=byKey["o-"+o.id]; status("kds_o_"+i, it); const cal=document.getElementById("kdc_o_"+i); if(cal) cal.hidden=!it||it.done; });
+  const s=document.getElementById("kdSum"); if(s) s.textContent = items.length ? (kdSummary(d)||"Every key date is done or past.") : "No key dates yet.";
+}
+function kdRerenderOther(focus){ const dr=S.drawer, el=document.getElementById("kdOther"); if(!el||!dr||!dr.kd) return;
+  el.innerHTML=kdOtherHTML(dr); kdChanged(); if(focus) document.querySelector(focus)?.focus(); }
+function kdAct(a, t){
+  const dr=S.drawer; if(!canEditNow() || !dr || dr.kind!=="deal" || !dr.kd) return; kdRead(); const L=dr.kd.other;
+  if(a==="kd-add"){ if(L.length>=KD_OTHER_MAX) return; L.push(kdOClean({})); kdRerenderOther(`#kd_o_${L.length-1}_label`); return; }
+  const i=+t.dataset.i; if(a==="kd-rm" && i>=0 && i<L.length){ L.splice(i,1); kdRerenderOther(L.length ? `#kd_o_${Math.min(i,L.length-1)}_label` : '#kdOther [data-act="kd-add"]'); }
+}
+/* Saved values: {} when the block isn't showing. A new deal gets no empty lists. */
+function kdFormValues(){
+  const dr=S.drawer; if(!dr||!dr.kd||!document.getElementById("kdBox")) return {}; kdRead();
+  const other=dr.kd.other.map(kdOClean).filter(o=>o.label||o.date), done=KD_KEYS.filter(k=>dr.kd.done.includes(k) && wsDate(dr.kd.dates[k]));
+  return {...Object.fromEntries(KD_NEW.map(k=>[k,val("f_"+k)])), datesDone: dr.id||done.length ? done : undefined, otherDates: dr.id||other.length ? other : undefined};
+}
+function kdCheck(){ const v=kdFormValues().otherDates; return v && v.some(o=>!o.label||!o.date) ? "Give each other date a label and a date, or remove it." : ""; }
+function kdSetField(k, v){ const dr=S.drawer; if(!dr||!dr.kd) return;
+  if(k==="datesDone") dr.kd.done=kdDoneList(v); else { dr.kd.other=kdOther(v); kdRerenderOther(); return; }
+  KD_KEYS.forEach(x=>{ const c=document.getElementById("kd_done_"+x); if(c){ delete c.dataset.own; c.checked=dr.kd.done.includes(x); } }); kdChanged(); }
+/* History and the conflict panel, in words */
+function kdShowVal(k, v){
+  if(k==="datesDone"){ const a=kdDoneList(v); return a.length ? a.map(kdLabelOf).join(", ") : "none"; }
+  const a=kdOther(v); return a.length ? a.map(o=>`${o.label||"Other date"} ${o.date?fmtDate(o.date):"n/d"}${o.done?" (done)":""}`).join(", ") : "none";
+}
+function kdHistoryLine(k, from, to){
+  if(k==="datesDone"){ const a=kdDoneList(from), b=kdDoneList(to);
+    const p=[...b.filter(x=>!a.includes(x)).map(x=>`${kdLabelOf(x)} done`), ...a.filter(x=>!b.includes(x)).map(x=>`${kdLabelOf(x)} not done`)];
+    return p.length ? `Key dates: ${p.join("; ")}` : "Key dates edited"; }
+  const a=kdOther(from), b=kdOther(to), byA=new Map(a.map(o=>[o.id,o])), ids=new Set(b.map(o=>o.id)), out=[], nm=o=>o.label||"an unnamed date";
+  for(const o of b){ const was=byA.get(o.id);
+    if(!was){ out.push(`${nm(o)} added${o.date?` (${fmtDate(o.date)})`:""}`); continue; }
+    if(was.label!==o.label) out.push(`${nm(was)} renamed ${nm(o)}`);
+    if(was.date!==o.date) out.push(o.date ? `${nm(o)} moved to ${fmtDate(o.date)}` : `${nm(o)} date removed`);
+    if(was.done!==o.done) out.push(`${nm(o)} ${o.done?"done":"not done"}`); }
+  out.push(...a.filter(o=>!ids.has(o.id)).map(o=>`${nm(o)} removed`));
+  return out.length ? `Other dates: ${out.length>6 ? out.slice(0,6).join("; ")+`; and ${out.length-6} more` : out.join("; ")}` : "Other dates edited";
+}
+/* CEO view's Next 90 days: next steps and undone key dates of the deals shown, each {d, date, label, key} (key null
+   for a next step) */
+function kdTimelineItems(active){
+  const out=[];
+  for(const d of active){
+    if(d.nextStepDate && daysUntil(d.nextStepDate)!=null && daysUntil(d.nextStepDate)<=NEXT_DAYS) out.push({d, date:d.nextStepDate, label:d.nextStep||"Next step not set", key:null});
+    for(const it of kdItems(d)) if(!it.done && daysUntil(it.date)<=NEXT_DAYS) out.push({d, date:it.date, label:it.label, key:it.key}); }
+  return out.sort((a,b)=>a.date.localeCompare(b.date));
+}
+/* Deals table: the nearest undone date of any kind (late ones first on an active deal; only coming ones otherwise) */
+function kdNext(d){
+  const live=isActive(d), c=[];
+  if(wsDate(d.nextStepDate)) c.push({date:d.nextStepDate, label:"Next step"});
+  for(const it of kdItems(d)) if(!it.done) c.push({date:it.date, label:it.label});
+  const ok=c.filter(x=>live || daysUntil(x.date)>=0).sort((a,b)=>a.date.localeCompare(b.date));
+  return ok.length ? {...ok[0], late:live && daysUntil(ok[0].date)<0} : null;
+}
+DEAL_SORTS.nextdate={cmp:(a,b)=>kdNext(a).date.localeCompare(kdNext(b).date), dir:1, blank:d=>!kdNext(d)};
+function kdNextCellHTML(d){ const n=kdNext(d); if(!n) return `<span class="t2">None</span>`;
+  return `${esc(n.label)}<div class="t2${n.late?" over":""}">${n.late?"Late: ":""}${fmtDate(n.date)}</div>`; }
+/* Calendar files: the codename and the date's label, and a link back; never the target, figures or notes */
+function kdEvent(d, key, label, date){
+  const code=String(d.codename||"").trim()||"Deal", url=recordUrl("deal",d.id);
+  return {uid:key?`kd-${d.id}-${key}`:"next-"+d.id, title:`${code}: ${label}`, date, desc:`Open in the deal desk: ${url}`, url};
+}
+function icsKeyDate(d, key){
+  const it=d && kdItems(d).find(x=>x.key===key);
+  if(!it){ toast("Set the date first."); return; }
+  icsSave(kdEvent(d, key, it.label, it.date), `${String(d.codename||"").trim()||"Deal"} ${it.label} ${it.date}`);
+}
+function icsKeyDateForm(t){ const dr=S.drawer, d=dr&&S.deals.find(x=>x.id===dr.id); if(!d||!dr.kd) return;
+  kdRead(); icsKeyDate({...kdFormDeal(), codename:val("f_codename")||d.codename}, t.dataset.k); }
+/* Every undone key date and next step, today on, of the active deals: one file to import once. Same event ids as the
+   single-date files, so importing again updates rather than duplicates. */
+function kdAllEvents(){
+  const evs=[];
+  for(const d of S.deals.filter(isActive)){
+    if(wsDate(d.nextStepDate) && daysUntil(d.nextStepDate)>=0) evs.push(kdEvent(d, null, "Next step", d.nextStepDate));
+    for(const it of kdItems(d)) if(!it.done && daysUntil(it.date)>=0) evs.push(kdEvent(d, it.key, it.label, it.date)); }
+  return evs.sort((a,b)=>a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
+}
+function icsAllKeyDates(){
+  if(!canEditNow()) return;
+  if(demoMode()||S.dbMissing){ toast("Add your first deal before downloading. Example dates aren't exported."); return; }
+  const evs=kdAllEvents(); if(!evs.length){ toast("No coming dates on active deals."); return; }
+  const one=evs.map(ev=>icsText(ev)), head=one[0].slice(0, one[0].indexOf("BEGIN:VEVENT"));
+  const text=head+one.map(t=>t.slice(t.indexOf("BEGIN:VEVENT"), t.lastIndexOf("END:VEVENT")+10)).join("\r\n")+"\r\nEND:VCALENDAR\r\n";
+  const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([text],{type:"text/calendar;charset=utf-8"}));
+  a.download=`Deal-desk-key-dates-${TODAY()}.ics`; document.body.appendChild(a); a.click();
+  setTimeout(()=>{ URL.revokeObjectURL(a.href); document.body.removeChild(a); }, 1000);
+  toast(`Calendar file downloaded: ${evs.length} date${evs.length===1?"":"s"}. Open it to add them to Outlook.`);
+}
+/* Example data: a few dates on the example deals (in memory only, like the rest of DEMO) */
+(()=>{ const t=n=>iso(new Date(Date.now()+n*DAY_MS)), x=id=>DEMO.deals.find(d=>d.id===id);
+  Object.assign(x("xd1"), {exclusivityDate:t(21), signingDate:t(45), regulatoryDate:t(80), closingDate:t(120), otherDates:[{id:"xo1", date:t(9), done:false, label:"Management presentation"}]});
+  Object.assign(x("xd2"), {loiDate:t(-6), exclusivityDate:t(30)});
+  Object.assign(x("xd5"), {ioiDate:t(-3)}); })();
+
 /* ---------- alert email: the page's copy of the deal-alert function's builder ----------
    The same subject, plain text and HTML as buildAlert in supabase/functions/deal-alert/core.ts, built in the browser
    from the deal as saved, so the alert works with no function deployed. The two copies must not drift:
@@ -3534,6 +3757,7 @@ function viewDealHTML(id){
     <div><h3 class="sec">Summary</h3><p class="prose">${esc(d.ceoSummary||"No summary yet.")}</p></div>
     ${d.keyRisks?`<div><h3 class="sec">Key risks</h3><p class="prose">${esc(d.keyRisks)}</p></div>`:""}
     ${wsViewHTML(d)}
+    ${kdViewHTML(d)}
     ${d.business?`<div><h3 class="sec">Business</h3><p class="prose">${esc(d.business)}</p></div>`:""}
     ${d.opportunity?`<div><h3 class="sec">Opportunity</h3><p class="prose">${esc(d.opportunity)}</p></div>`:""}
     ${questionsSectionHTML(d.id, "Questions")}
@@ -3629,9 +3853,7 @@ function dealFormHTML(dr){
     </div></div>
     <div><h3 class="sec">Process and key dates</h3><div class="fgrid">
       <label class="f">Process<select id="f_process"><option value=""${PROCESSES.includes(d.process)?"":" selected"}>Not set</option>${PROCESSES.map(v=>`<option${d.process===v?" selected":""}>${v}</option>`).join("")}</select></label>
-      <span class="shim" aria-hidden="true"></span>
-      ${KEY_DATES.map(([k,l])=>`<label class="f">${l==="Bid deadline"?l:l+" date"}<input type="date" id="f_${k}" value="${esc(d[k]||"")}"></label>`).join("")}
-    </div></div>
+    </div>${kdEditHTML(dr, d)}</div>
     ${isNew?"":alertBoxHTML(d.id||dr.id)}
     <div><h3 class="sec">Profile and other docs (SharePoint)</h3>
       <div id="linkRows">${linkRowsHTML(dr.links)}</div>
@@ -3718,6 +3940,8 @@ const PD_ALT={codename:["Project","Project name","Code name"], target:["Company"
   outcomeDate:["Date closed","Date dropped"], deadReason:["Why dropped"], ceoSummary:["Summary","Executive summary"],
   keyRisks:["Risks"], business:["Business description","Description"], opportunity:["Rationale","Strategic rationale"],
   ndaDate:["NDA"], ioiDate:["IOI"], loiDate:["LOI"], bidDeadline:["Bid date","Bids due"],
+  exclusivityDate:["Exclusivity","Exclusivity end date","End of exclusivity","Exclusivity expires"], signingDate:["Signing","Signing date","Expected signing","Target signing"],
+  regulatoryDate:["Regulatory approval date","Regulatory approvals","Approval date"], closingDate:["Closing","Closing date","Expected closing","Target close","Close date"],
   links:["Other docs","Links"], profile:["Profile","Company profile"]};
 /* A suggestion is shown only when exactly one choice's wording matches, and applied only when the reader clicks it. */
 const PD_SUGGEST={
@@ -4011,13 +4235,14 @@ function dealFormValues(){
     bankerIds:[...document.querySelectorAll('#drawerRoot input[name=bk]:checked')].map(e=>e.value),
     teamIds:[...document.querySelectorAll('#drawerRoot input[name=tm]:checked')].map(e=>e.value),
     links:(S.drawer.links||[]).map(l=>({label:(l.label||"").trim(), url:(l.url||"").trim(), type:isProfile(l)?"profile":"other"})).filter(l=>l.url),
-    workstreams:wsFormValue()};
+    workstreams:wsFormValue(), ...kdFormValues()};
 }
 function dealPayloadFromForm(){
   const p=dealFormValues();
   const bad = p.links.find(l=>!safeUrl(l.url)); if(bad) return {error:`"${bad.url}" is not a web address. Paste the full https:// link.`};
   if(!p.codename) return {error:"Give the deal a codename."};
   const wsErr=wsCheck(); if(wsErr) return {error:wsErr};
+  const kdErr=kdCheck(); if(kdErr) return {error:kdErr};
   const w=cleanWebsite(p.website); if(w.error) return w;
   return p;
 }
@@ -4057,7 +4282,8 @@ function whoChanged(row){ const d=row.doc||{}; return (row.updated_by && d.updat
 const FIELD_LABELS={codename:"Codename",target:"Target",type:"Deal type",sector:"Sector",stage:"Stage",priority:"Priority",track:"Add / Acquire",ownership:"Ownership",hq:"HQ",keyStats:"Key stats",vision2030:"Vision 2030 type",sellsideAdvisor:"Sell-side advisor",ev:"Valuation",gwp:"Target GWP",equity:"Equity",netIncome:"Net income",stake:"Stake",
   origin:"Origin",lead:"Deal lead",nextStep:"Next step",nextStepDate:"Next step date",ceoSummary:"CEO summary",keyRisks:"Key risks",bankerIds:"Bankers",teamIds:"Deal team",links:"Profile and other docs",workstreams:"Diligence workstreams",
   name:"Name",firm:"Firm",website:"Firm website",title:"Title",coverage:"Coverage",email:"Email",phone:"Phone",relationship:"Relationship",lastContact:"Last contact",context:"Relationship context",outcomeDate:"Outcome date",deadReason:"Reason dropped",outcomeNote:"Outcome note",
-  business:"Business",cor:"Combined ratio (COR)",opportunity:"Opportunity",process:"Process",ndaDate:"NDA date",ioiDate:"IOI date",loiDate:"LOI date",bidDeadline:"Bid deadline"};
+  business:"Business",cor:"Combined ratio (COR)",opportunity:"Opportunity",process:"Process",ndaDate:"NDA date",ioiDate:"IOI date",loiDate:"LOI date",bidDeadline:"Bid deadline",
+  exclusivityDate:"Exclusivity ends",signingDate:"Signing target",regulatoryDate:"Regulatory approval expected",closingDate:"Closing target",datesDone:"Key dates done",otherDates:"Other dates"};
 /* Deals and bankers share the labels except "website": the target's website on a deal, the firm's on a banker. */
 const DEAL_LABELS={website:"Website"};
 const labelOf = (kind,k) => (kind!=="banker" && DEAL_LABELS[k]) || FIELD_LABELS[k] || k;
@@ -4088,6 +4314,7 @@ function changeLines(kind,row){
     if(LONG_FIELDS.includes(k)) return `${L} edited`;
     if(k==="links") return linkChange(c&&c.from, c&&c.to);
     if(k==="workstreams") return wsHistoryLine(c&&c.from, c&&c.to);
+    if(k==="datesDone"||k==="otherDates") return kdHistoryLine(k, c&&c.from, c&&c.to);
     const f = k==="stage" ? (STAGE_ALIAS[c&&c.from]||c&&c.from) : c&&c.from, t = k==="stage" ? (STAGE_ALIAS[c&&c.to]||c&&c.to) : c&&c.to;
     return `${L}: ${showVal(k,f)} → ${showVal(k,t)}`; });
 }
@@ -4146,6 +4373,7 @@ function showVal(k,v){
   if(k==="teamIds"){ const a=Array.isArray(v)?v:[]; return a.map(i=>nameOf(i)).join(", ")||"none"; }
   if(k==="links"){ const a=Array.isArray(v)?v:[]; return a.map(l=>l.label||l.url).join(", ")||"none"; }
   if(k==="workstreams"){ const a=wsList({workstreams:v}); return a.length ? `${a.length} workstream${a.length===1?"":"s"}, ${wsSummary(a)}` : "none"; }
+  if(k==="datesDone"||k==="otherDates") return kdShowVal(k,v);
   v=normV(v); if(v==="") return "blank";
   if(/Date$|lastContact|bidDeadline/.test(k)) return fmtDate(v);
   if(k==="cor" && !isNaN(+v)) return (+v).toFixed(1)+"%";
@@ -4155,6 +4383,7 @@ function setFormField(k,v){
   const dr=S.drawer;
   if(k==="links"){ dr.links=(Array.isArray(v)?v:[]).map(l=>({...l})); const el=document.getElementById("linkRows"); if(el) el.innerHTML=linkRowsHTML(dr.links); return; }
   if(k==="workstreams"){ dr.ws=wsList({workstreams:v}).map(wsClean); wsRerender(); return; }
+  if(k==="datesDone"||k==="otherDates"){ kdSetField(k,v); return; }
   if(k==="bankerIds"){ const a=Array.isArray(v)?v:[]; document.querySelectorAll('#drawerRoot input[name=bk]').forEach(e=>e.checked=a.includes(e.value)); return; }
   if(k==="teamIds"){ const a=Array.isArray(v)?v:[]; document.querySelectorAll('#drawerRoot input[name=tm]').forEach(e=>e.checked=a.includes(e.value)); return; }
   const e=document.getElementById((dr.kind==="deal"?"f_":"b_")+k); if(e) e.value=normV(v);
@@ -5204,6 +5433,10 @@ document.addEventListener("click", async e=>{
     case "im-preview": importPreview(); break;
     case "im-save": t.disabled=true; await importSave(); if(t.isConnected) t.disabled=false; break;
     case "ws-add": case "ws-std": case "ws-up": case "ws-down": case "ws-rm": wsAct(a, t); break;
+    case "kd-add": case "kd-rm": kdAct(a, t); break;
+    case "ics-kd": icsKeyDate(D().deals.find(x=>x.id===id), t.dataset.k); break;
+    case "ics-kd-form": icsKeyDateForm(t); break;
+    case "ics-all": icsAllKeyDates(); break;
     case "add-link": readLinks(); S.drawer.links.push({label:"",url:"",type:"other"}); document.getElementById("linkRows").innerHTML=linkRowsHTML(S.drawer.links); break;
     case "rm-link": pdTouched(t.closest("#linkRows")?.querySelector("[data-li]")); readLinks(); S.drawer.links.splice(+t.dataset.i,1); document.getElementById("linkRows").innerHTML=linkRowsHTML(S.drawer.links); break;
     case "save-deal": t.disabled=true; await saveDeal(); t.disabled=false; break;
@@ -5285,6 +5518,7 @@ document.addEventListener("submit", e=>{ e.preventDefault();
 document.addEventListener("input", e=>{
   pdTouched(e.target);
   if(e.target.dataset && e.target.dataset.vi){ S.valIn=S.valIn||{}; S.valIn[e.target.dataset.vi]=e.target.value.slice(0,60); const o=document.getElementById("valOut"); if(o) o.innerHTML=valOutHTML(); return; }
+  if(e.target.closest && e.target.closest("#kdBox")) kdChanged();
   if(["f_ev","f_equity","f_netIncome"].includes(e.target.id)){ const el=document.getElementById("f_multiples"); if(el) el.textContent=multiplesLine({ev:val("f_ev"),equity:val("f_equity"),netIncome:val("f_netIncome")}); pcRefresh(); }
   if(e.target.id==="b_email"){ const el=document.getElementById("mailTo"); const v=e.target.value.trim(); if(el) el.innerHTML = isEmail(v) ? `To: <a href="mailto:${esc(v)}">${esc(v)}</a>` : `<span class="t2">No email address yet. Add it under Contact above, then write here.</span>`; }
   if(e.target.id==="q"){ S.q=e.target.value; const pos=e.target.selectionStart; render(); const n=document.getElementById("q"); n.focus(); n.setSelectionRange(pos,pos); }
@@ -5301,6 +5535,7 @@ document.addEventListener("change", e=>{
   if(e.target.id==="f_type"){ const t=document.getElementById("f_track"); if(t && t.dataset.auto==="1") t.value=defaultTrack(e.target.value); }
   if(e.target.id==="f_track"){ e.target.dataset.auto="0"; }
   if(e.target.dataset && e.target.dataset.wf) wsChanged();
+  if(e.target.id==="f_stage" || (e.target.closest && e.target.closest("#kdBox"))) kdChanged();
   if(e.target.id==="f_stage"){ const st=e.target.value, box=document.getElementById("outcomeBox"); if(!box) return;
     const done=["Closed","Dead"].includes(st); box.hidden=!done; document.getElementById("reasonWrap").hidden = st!=="Dead";
     const od=document.getElementById("f_outcomeDate"); if(done && od && !od.value) od.value=TODAY(); }
