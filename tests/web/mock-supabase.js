@@ -29,7 +29,7 @@
   let tokenFn = null;   // the accessToken option, when the page gives one
   const LIVE = ["deals","bankers","notes"];   // the tables in the supabase_realtime publication (0001)
   const M = window.__mock = {
-    store, log, tracked:undefined, presenceState:{}, bumpBeforeNextUpdate:null, channels:[], MAX_ROWS:1000, reads:[], onRead:null,
+    store, log, tracked:undefined, presenceState:{}, bumpBeforeNextUpdate:null, channels:[], MAX_ROWS:1000, reads:[], onRead:null, onWrite:null,
     // at: a stamp to share with other rows (a bulk import stamps every row with one time); M.stamp() makes one
     seed(table, id, doc, at){ store[table][id] = {id, doc:clone(doc), updated_at:at||stamp(), updated_by:OTHER}; },
     stamp, hist, // tests can add past history rows: hist(table,id,op,old,new,by,isoTime)
@@ -75,7 +75,8 @@
        record holds the primary key only). __mock.ping(table) still sends an empty payload, for tests that change the
        store by hand.
      Test hooks: __mock.reads (every read: table, filters, rows returned), __mock.onRead(info) => {error}|{delay}|null to
-     fail or hold a read, __mock.MAX_ROWS. */
+     fail or hold a read, __mock.onWrite(info: {table, op, id}) => {error}|null to fail a write (nothing changes),
+     __mock.MAX_ROWS. */
   let shuffleSeed = 7;
   const rnd = () => { shuffleSeed = (shuffleSeed * 1103515245 + 12345) % 2147483648; return shuffleSeed / 2147483648; };
   const colOf = (r, c) => { const m = /^(\w+)->>(\w+)$/.exec(c); if(m){ const o=r[m[1]]; const v=o&&o[m[2]]; return v==null ? null : typeof v==="object" ? JSON.stringify(v) : String(v); } return r[c]; };
@@ -140,6 +141,9 @@
       if(st.op==="select" && M.onRead){ const h=M.onRead({table, filters:st.desc.slice(), order:st.ord.map(o=>o[0]+(o[1]?".asc":".desc")), limit:st.lim});
         if(h && h.error){ if(h.delay) await new Promise(r=>setTimeout(r, h.delay)); return {data:null, error:h.error}; }
         if(h && h.delay){ const res=run(); await new Promise(r=>setTimeout(r, h.delay)); return res; } }
+      // A write that fails (a dropped connection, a timeout): nothing is stored, logged or sent to Realtime
+      if(st.op!=="select" && M.onWrite){ const h=M.onWrite({table, op:st.op, id:st.idEq!=null ? st.idEq : st.vals&&!Array.isArray(st.vals) ? st.vals.id : null});
+        if(h && h.error) return {data:null, error:h.error}; }
       return run();
     }
     function run(){

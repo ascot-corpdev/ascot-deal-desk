@@ -148,5 +148,89 @@ ok("empty tracker", empty.subject === "Deal desk weekly: 0 active deals, nothing
   ok("the same digest again (ties shuffled differently): same counts", JSON.stringify(lower.counts) === JSON.stringify(big.counts));
 }
 
+// ---- The deal activity clock (the owner's acceptance test, for the digest). Made-up deals only.
+// A deal last updated 40 days ago with an opportunity alert recorded yesterday is stalled; so is one whose only recent
+// note is a CEO question. A substantive note, or Corp Dev's answer, clears it. A deal whose last write was
+// administrative (activityAt older than updatedAt, as the page stores it) is stalled by its activityAt.
+{
+  const D40 = now - 40 * DAY;
+  const deals = [
+    { id: "a1", codename: "Lumen", stage: "LOI", updatedAt: D40 },                                 // alert yesterday
+    { id: "a2", codename: "Summit", stage: "Screening", updatedAt: D40 },                          // alert, then a call
+    { id: "a3", codename: "Cedar", stage: "Diligence", updatedAt: D40 },                           // a CEO question only
+    { id: "a4", codename: "Wren", stage: "NDA signed", updatedAt: D40 },                           // question answered
+    { id: "a5", codename: "Ibis", stage: "LOI", updatedAt: now - 1 * DAY, activityAt: D40 },       // Later on Look again, say
+    { id: "a6", codename: "Heron", stage: "LOI", updatedAt: now - 2 * DAY },                       // edited two days ago
+    { id: "a7", codename: "Osprey", stage: "Screening", updatedAt: D40, activityAt: now - 3 * DAY }, // odd but possible: activityAt wins
+  ];
+  const notes = [
+    { id: "x1", dealId: "a1", kind: "Alert", text: "New opportunity alert sent to 3 people", to: ["a@example.test"], count: 3, createdAt: now - 1 * DAY },
+    { id: "x2", dealId: "a2", kind: "Alert", text: "New opportunity alert sent to 2 people", createdAt: now - 1 * DAY },
+    { id: "x3", dealId: "a2", kind: "Call", text: "Management call", createdAt: now - 2 * DAY },
+    { id: "x4", dealId: "a3", kind: "Question", text: "Where are we on this?", createdAt: now - 1 * DAY },
+    { id: "x5", dealId: "a4", kind: "Question", text: "Any news?", createdAt: now - 3 * DAY },
+    { id: "x6", dealId: "a4", kind: "Answer", replyTo: "x5", text: "Call booked for Friday.", createdAt: now - 2 * DAY },
+    { id: "x7", dealId: "a4", kind: "Question", replyTo: "x5", text: "Thanks, and the price?", createdAt: now - 1 * DAY },
+  ];
+  const g = buildDigest({ deals, bankers: [], notes, history: [], now });
+  const quiet = (n: string) => new RegExp(`- ${n} \\([^)]*\\): quiet for \\d+ days`).test(g.text);
+  ok("activity: an alert yesterday doesn't clear a deal last updated 40 days ago (Lumen stalled, quiet for 40 days)", quiet("Lumen") && g.text.includes("- Lumen (LOI): quiet for 40 days"), g.text);
+  ok("activity: a substantive note clears it (Summit, a call two days ago)", !quiet("Summit"));
+  ok("activity: a CEO question isn't activity (Cedar stalled)", quiet("Cedar"));
+  ok("activity: Corp Dev's answer is (Wren not stalled; the CEO's follow-up after it changes nothing)", !quiet("Wren"));
+  ok("activity: an administrative write doesn't clear it (Ibis stalled by its activityAt)", quiet("Ibis") && g.text.includes("- Ibis (LOI): quiet for 40 days"));
+  ok("activity: a genuine edit does (Heron); a stored activityAt newer than updatedAt counts (Osprey)", !quiet("Heron") && !quiet("Osprey"));
+  ok("activity: counts and section title", g.counts.stalled === 3 && g.text.includes("Stalled: no deal update or team note in 30 days"), g.counts);
+  const noAlerts = buildDigest({ deals, bankers: [], notes: notes.filter((n) => n.kind !== "Alert"), history: [], now });
+  ok("activity: the same digest without the Alert notes (what the CEO login can read)", noAlerts.text === g.text && JSON.stringify(noAlerts.counts) === JSON.stringify(g.counts));
+  ok("activity: nothing about the alert's recipients reaches the digest", !g.text.includes("a@example.test") && !g.html.includes("a@example.test") && !/alert/i.test(g.text));
+
+  // the 30-day boundary, in elapsed time: either side of UTC midnight, 29, 30 and 31 days, and a millisecond either side of 30
+  for (const at of [Date.parse("2026-11-09T23:59:00Z"), Date.parse("2026-11-10T00:01:00Z"), Date.parse("2026-11-10T12:00:00Z")]) {
+    const b = (ago: number) => buildDigest({ deals: [{ id: "z", codename: "Pier", stage: "Screening", updatedAt: at - ago }], bankers: [], notes: [], history: [], now: at }).counts.stalled;
+    ok(`activity: boundary at ${new Date(at).toISOString()}: 29 days not stalled, 30 and 31 stalled, 30 days less 1 ms not`, b(29 * DAY) === 0 && b(30 * DAY) === 1 && b(31 * DAY) === 1 && b(30 * DAY - 1) === 0 && b(30 * DAY + 1) === 1);
+  }
+}
+
+// ---- The page's copy of the rule (web/index.html, between "activity-rule-begin" and "activity-rule-end") gives the
+// same answers as the digest's, on the same made-up trackers, with and without Alert notes in memory.
+{
+  const core = await import(new URL("../../supabase/functions/digest/core.ts", import.meta.url).href);
+  const PAGE_SRC = await Deno.readTextFile(new URL("../../web/index.html", import.meta.url));
+  const pb = PAGE_SRC.indexOf("// activity-rule-begin"), pe = PAGE_SRC.indexOf("// activity-rule-end");
+  ok("rule: the page marks its block", pb > 0 && pe > pb);
+  const page: any = new Function(PAGE_SRC.slice(pb, pe) + "\nreturn {noteIsActivity, actNotesByDeal, dealActivityAt, stalledAt, STALL_DAYS, DAY_MS, ACT_QUIET_KINDS};")();
+  ok("rule: the same threshold and quiet kinds", page.STALL_DAYS === 30 && page.DAY_MS === DAY && JSON.stringify(page.ACT_QUIET_KINDS) === JSON.stringify(core.ACT_QUIET_KINDS));
+  const KINDS = ["Update", "Call", "Email", "Meeting", "Diligence", "Board / IC", "Decision", "Answer", "Question", "Alert", undefined, "", "Something else"];
+  ok("rule: every note kind classified the same", KINDS.every((k) => page.noteIsActivity({ kind: k }) === core.noteIsActivity({ id: "n", kind: k })));
+  ok("rule: activity kinds", ["Update", "Call", "Email", "Meeting", "Diligence", "Board / IC", "Decision", "Answer"].every((k) => core.noteIsActivity({ id: "n", kind: k })) && !core.noteIsActivity({ id: "n", kind: "Question" }) && !core.noteIsActivity({ id: "n", kind: "Alert" }));
+  // a made-up tracker with every shape the stored rows take: old rows, odd values, notes on bankers, notes without a deal
+  let sd = 5; const rnd = () => { sd = (sd * 1103515245 + 12345) % 2147483648; return sd / 2147483648; };
+  const pick = <T,>(a: T[]) => a[Math.floor(rnd() * a.length)];
+  const STAGES = ["Screening", "NDA signed", "LOI", "IOI", "Diligence", "Closed", "Dead", "On hold"];
+  const deals: any[] = [], notes: any[] = [];
+  for (let i = 0; i < 200; i++) {
+    const d: any = { id: "t" + i, codename: "Tern " + i, stage: pick(STAGES) };
+    const r = rnd(); if (r < 0.85) d.updatedAt = now - Math.floor(rnd() * 70 * DAY);
+    if (rnd() < 0.3) d.activityAt = now - Math.floor(rnd() * 70 * DAY);
+    if (rnd() < 0.5) d.createdAt = now - Math.floor(rnd() * 90 * DAY); else if (rnd() < 0.2) d.createdAt = 1700000000;   // seconds: ignored
+    if (rnd() < 0.05) d.updatedAt = "not a time"; if (rnd() < 0.05) d.activityAt = null;
+    deals.push(d);
+    for (let j = Math.floor(rnd() * 5); j > 0; j--) notes.push({ id: `m${i}-${j}`, dealId: rnd() < 0.95 ? d.id : "", bankerId: rnd() < 0.1 ? "b1" : undefined, kind: pick(KINDS), createdAt: rnd() < 0.95 ? now - Math.floor(rnd() * 70 * DAY) : undefined });
+  }
+  const ceoNotes = notes.filter((n) => n.kind !== "Alert");
+  const pm = page.actNotesByDeal(notes), cm = core.actNotesByDeal(notes), pmC = page.actNotesByDeal(ceoNotes), cmC = core.actNotesByDeal(ceoNotes);
+  const pa = (m: Map<string, number>, d: any) => page.dealActivityAt(d, m.get(d.id) ?? 0), ca = (m: Map<string, number>, d: any) => core.dealActivityAt(d, m.get(d.id) ?? 0);
+  const diff = deals.filter((d) => pa(pm, d) !== ca(cm, d)).map((d) => d.id);
+  ok("rule: the same last activity for all 200 deals", diff.length === 0, diff);
+  ok("rule: the same with and without Alert notes (Corp Dev's page and the CEO's)", deals.every((d) => pa(pm, d) === pa(pmC, d) && ca(cm, d) === ca(cmC, d)));
+  const nows = [now, now + 12 * 3600e3, Date.parse("2026-11-10T00:00:00Z"), Date.parse("2026-11-09T23:59:59.999Z")];
+  ok("rule: the same stalled answers at four moments", nows.every((t) => deals.every((d) => page.stalledAt(pa(pm, d), t) === core.stalledAt(ca(cm, d), t))));
+  const viaDigest = buildDigest({ deals, bankers: [], notes, history: [], now }).counts.stalled;
+  const ACTIVE = ["Screening", "NDA signed", "LOI", "IOI", "Diligence"];
+  const viaPage = deals.filter((d) => ACTIVE.includes(d.stage) && page.stalledAt(pa(pm, d), now)).length;
+  ok("rule: the digest's stalled count is the page rule's", viaDigest === viaPage && viaDigest > 10, { viaDigest, viaPage });
+}
+
 await Deno.writeTextFile(new URL("../out/digest_preview.html", import.meta.url), dry.html);
 console.log(`${pass} passed, ${fail} failed`); if (fail) Deno.exit(1);

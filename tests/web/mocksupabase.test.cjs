@@ -122,6 +122,17 @@ const tick = () => new Promise(r => setTimeout(r, 5));
   r = await late; W.onRead = null;
   ok("a held read answers with the rows as they were when asked", r.data[0].doc.codename !== "Changed while the answer travels", r.data[0].doc);
 
+  // ---- write hook: a failed write changes nothing, logs nothing and sends no Realtime event
+  { const before = JSON.stringify(W.store.deals.d1), nLog = W.log.length, nEv = events.length, seen = [];
+    W.onWrite = info => { seen.push(info.table + ":" + info.op + ":" + info.id); return info.table === "deals" ? { error: { message: "Failed to fetch" } } : null; };
+    r = await ws.from("deals").update({ doc: { codename: "Never stored" } }).eq("id", "d1").select("id");
+    const r2 = await ws.from("deals").upsert({ id: "d7", doc: { codename: "Never stored" } });
+    const r3 = await ws.from("notes").upsert({ id: "w1", doc: { text: "Stored" } }); await tick();
+    W.onWrite = null;
+    ok("onWrite can fail an update and an upsert: an error, nothing stored, logged or sent", r.error && r.error.message === "Failed to fetch" && r.data === null && r2.error && JSON.stringify(W.store.deals.d1) === before && !W.store.deals.d7
+      && W.log.length === nLog + 1 && W.log[W.log.length - 1].table === "notes" && events.length === nEv + 1, { log: W.log.slice(nLog), ev: events.length - nEv });
+    ok("onWrite is told the table, the operation and the row", seen.join() === "deals:update:d1,deals:upsert:d7,notes:upsert:w1" && !!W.store.notes.w1 && !r3.error, seen); }
+
   // ---- seeds: rows given the same group name share one updated_at (a bulk import)
   const { M: G } = boot([["notes", "a", {}, "imp"], ["notes", "b", {}], ["notes", "c", {}, "imp"]]);
   ok("seed groups share a time; others get their own", G.store.notes.a.updated_at === G.store.notes.c.updated_at && G.store.notes.b.updated_at !== G.store.notes.a.updated_at);

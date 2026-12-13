@@ -64,7 +64,7 @@ const base={type:"Acquisition",priority:"Medium",origin:"Proprietary",vision2030
     await p.evaluate(t=>{ window.__mock.store.notes.na.doc.createdAt=t; window.__mock.ping("notes"); }, alertAt+3*DAY); await p.waitForTimeout(500);
     ok("S1: the Alert note's time changing changes nothing: same fingerprint, still dismissed", await p.evaluate(f=>{ const i=tdItems().find(x=>x.key==="stalled:q1"); return !!i && i.fp===f && !tdOpenItems().some(x=>x.key==="stalled:q1"); }, fp));
     await p.evaluate(t=>{ window.__mock.seed("notes","nd",{kind:"Call",dealId:"q1",text:"a newer call",authorId:"u2",createdAt:t}); window.__mock.ping("notes"); }, now-33*DAY); await p.waitForTimeout(500);
-    ok("S1: a real change (a newer call, still quiet) brings the line back", await p.evaluate(()=>tdOpenItems().some(x=>x.key==="stalled:q1")) && (await txt(p,"#tdPanel")).includes("Project Quiet: no updates or notes in 33 days"));
+    ok("S1: a real change (a newer call, still quiet) brings the line back", await p.evaluate(()=>tdOpenItems().some(x=>x.key==="stalled:q1")) && (await txt(p,"#tdPanel")).includes("Project Quiet: no deal updates or team notes in 33 days"));
     await p.close();
     // every other fingerprint: the same with and without what only Corp Dev can read (Alert notes, the alerts row)
     const rich=[["deals","r1",{...base,codename:"Project Harbor",target:"Calloway Insurance Co",stage:"LOI",lead:"",ev:"",keyRisks:"",updatedAt:now-60*DAY,createdAt:now-200*DAY}],

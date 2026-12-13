@@ -51,8 +51,8 @@ const seed=[
   await p.screenshot({path:OUTDIR+"/qa-ceo-drawer.png"});
   await p.keyboard.press("Escape"); await p.waitForTimeout(150);
   ok("CEO view table flags the deal", (await txt(p,'tr[data-id="d1"]')).includes("1 question"));
-  // a CEO question doesn't count as deal activity (stalled stays stalled)
-  ok("question isn't activity, answer is", await p.evaluate(()=>{ lastNoteAt.src=null; const a=lastNoteAt("deal","d1"); const ans=S.notes.find(n=>n.kind==="Answer"); return a===Math.max(...S.notes.filter(n=>n.dealId==="d1"&&n.kind!=="Question").map(n=>n.createdAt||0)) && a>=ans.createdAt; }));
+  // a CEO question doesn't count as deal activity (stalled stays stalled); nor does an Alert note (the activity rule)
+  ok("question isn't activity, answer is", await p.evaluate(()=>{ lastNoteAt.src=null; const a=lastNoteAt("d1"); const ans=S.notes.find(n=>n.kind==="Answer"); return a===Math.max(...S.notes.filter(n=>n.dealId==="d1"&&n.kind!=="Question"&&n.kind!=="Alert").map(n=>n.createdAt||0)) && a>=ans.createdAt; }));
 
   // ===== 2. Corp Dev sees it flagged and replies
   await asCorp(p); await p.goto(BASE+"#deals"); await p.waitForTimeout(250);
