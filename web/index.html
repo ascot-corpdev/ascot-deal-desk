@@ -62,6 +62,7 @@ footer.foot .wrap{display:flex;justify-content:space-between;gap:12px;padding-bl
 .sec{display:flex;align-items:center;gap:12px;margin:0 0 12px;font-size:14px;font-weight:bold;color:var(--ink)}
 .sec::before,.sec::after{content:"";flex:1;height:1px;background:var(--ink);opacity:.6}
 .source{font-size:11px;font-style:italic;color:var(--muted);margin:0}
+#view.dated .tiles b,#view.dated .fchip b,#view.dated .pr .pn,#view.dated .qtag{opacity:.55;text-decoration:underline dotted;text-underline-offset:3px}   /* a refresh failed: counts may be out of date */
 .banner{background:var(--tile);border-left:4px solid var(--magenta);padding:10px 14px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
 
 /* Grid */
@@ -1028,7 +1029,7 @@ if(CFG.supabaseUrl) CFG.supabaseUrl = String(CFG.supabaseUrl).trim().replace(/\/
 const CF_SIGNON = CFG.signOn === "cloudflare";
 const S = {
   view:"ceo", sb:null, db:null, meId:null, me:null, writeLocked:false,
-  deals:[], bankers:[], notes:[], loaded:{deals:false,bankers:false,notes:false}, stale:false, dbMissing:false, configMissing:false,
+  deals:[], bankers:[], notes:[], loaded:{deals:false,bankers:false,notes:false}, sync:null, stale:false, dbMissing:false, configMissing:false,
   profiles:{}, q:"", stageFilter:"active", bq:"",
   drawer:null, sample:null, toolsOk:false, downloads:true,
   ai:{open:false, msgs:[], api:[], busy:false, ctrl:null}, proposals:{}, cp:cpFresh(), tc:tcFresh(),
@@ -1167,7 +1168,7 @@ function route(){
 }
 function openRoute(r){
   const tbl = r.kind==="deal" ? "deals" : "bankers";
-  if(!S.session || !S.loaded[tbl]){ S.pendingRoute=r; return; }
+  if(!S.session || !S.loaded[tbl] || !dataReady()){ S.pendingRoute=r; return; }   // the drawer's questions and notes need the whole of notes
   S.pendingRoute=null;
   const dr=S.drawer;
   if(dr && dr.id===r.id && (r.kind==="banker" ? dr.kind==="banker" : (dr.kind==="deal"||dr.kind==="view-deal"||dr.kind==="alert"))) return;
@@ -1225,6 +1226,9 @@ function render(){
   document.querySelectorAll("nav.tabs a[data-view]").forEach(a => a.setAttribute("aria-current", a.dataset.view===(S.view==="watchlist"?"deals":S.view) ? "page" : "false"));   // the Watchlist is part of Deals
   document.getElementById("tagDeals").textContent = canEditNow() ? "production" : "view only";
   const v=document.getElementById("view");
+  // Nothing is drawn from the tables until all three have loaded once: a count from half the data would be wrong
+  if(!dataReady()){ v.classList.remove("dated"); v.innerHTML=statusBanner(); renderDrawer(); renderAI(); renderCP(); return; }
+  v.classList.toggle("dated", dataDated());   // a later refresh failed: counts may be out of date (statusBanner says so)
   const html = S.view==="ceo" ? renderCEO() : S.view==="deals" ? renderDeals() : S.view==="team" ? renderTeam() : S.view==="insights" ? renderInsights() : S.view==="watchlist" ? renderWatchlist() : S.view==="valuation" ? renderValuation() : S.view==="compare" ? renderCompare() : renderBankers();
   v.innerHTML = statusBanner() + (S.view==="valuation" ? compsMovedHTML() : "") + html;
   const sq=document.getElementById("q"); if(sq){ sq.value=S.q; } const bq=document.getElementById("bq"); if(bq){ bq.value=S.bq; }
@@ -1232,7 +1236,11 @@ function render(){
 }
 
 function statusBanner(){
-  if(!S.loaded.deals && !S.dbMissing) return S.stale ? `<div class="banner"><span>The shared tracker can't be reached yet. Check your connection; the page keeps trying.</span></div>` : `<div class="banner"><span>Loading the shared tracker…</span></div>`;
+  const failed=dataFailed();
+  if(!dataReady() && failed.length) return `<div class="banner" role="alert"><span>Couldn't load the tracker. Check your connection and try again.</span><button type="button" class="btn sm primary" data-act="data-retry">Try again</button></div>`;
+  if(dataDated()){ const at=new Date(Math.min(...failed.map(t=>S.sync[t].at))).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});
+    return `<div class="banner" id="dataStale" role="alert"><span>Couldn't refresh the tracker. Showing what was loaded at ${esc(at)}; counts may be out of date.</span><button type="button" class="btn sm" data-act="data-retry">Try again</button></div>`; }
+  if(!dataReady()) return S.stale ? `<div class="banner"><span>The shared tracker can't be reached yet. Check your connection; the page keeps trying.</span></div>` : `<div class="banner"><span>Loading the shared tracker…</span></div>`;
   if(demoMode()) return `<div class="banner"><span><b>No deals yet.</b> Rows marked <span class="ex">Example</span> show how the views fill in. They are not saved and disappear once you add your first deal or banker.</span>${canEditNow()?`<span style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary sm" data-act="new-deal">Add first deal</button><button class="btn sm" data-act="new-banker">Add a banker</button></span>`:""}</div>`;
   return "";
 }
@@ -2670,7 +2678,7 @@ async function bdMove(id, to, how, L){
   B.menu=null;
   const expect = how==="undo" ? L.to : d.stage;
   if(BD_PARKED.includes(to) && how!=="undo"){ if(d.stage!==to) bdEditor(id, to); return; }
-  if(d.stage!==expect){ await refetch("deals"); bdEditor(id, to, {theirs:d.stage, who:nameOf(d._by||d.updatedBy, d.updatedByName)}); return; }
+  if(d.stage!==expect){ await refetch("deals",[id]); bdEditor(id, to, {theirs:d.stage, who:nameOf(d._by||d.updatedBy, d.updatedByName)}); return; }
   if(to===d.stage) return;
   const name=d.codename||"The deal", prevSince=d.stageSince;
   const meta={updatedAt:Date.now(), updatedBy:S.meId||"", updatedByName:S.session?.name||""};
@@ -2691,8 +2699,8 @@ async function bdMove(id, to, how, L){
   delete B.pending[id];
   if(err){ if(S.view==="deals") render(); await guard(()=>{ throw err; }); return; }
   if(r && r.stop){
-    if(same(r.theirs, to)){ await refetch("deals"); toast(`${name} is already at ${to}: ${r.who} moved it.`); return; }
-    await refetch("deals"); bdEditor(id, to, {theirs:r.theirs, who:r.who}); return; }
+    if(same(r.theirs, to)){ await refetch("deals",[id]); toast(`${name} is already at ${to}: ${r.who} moved it.`); return; }
+    await refetch("deals",[id]); bdEditor(id, to, {theirs:r.theirs, who:r.who}); return; }
   if(S.view==="deals") render();
   if(how==="undo"){ B.last=null; bdToast(`${name} moved back to ${to}`, false); }
   else { B.last={id, from:expect, to, since, prevSince}; bdToast(`${name} moved from ${expect} to ${to}`, true); }
@@ -3871,13 +3879,14 @@ async function postQuestion(dealId, text, replyTo){
   const corp=canEditNow();
   const doc={kind:corp&&replyTo?"Answer":"Question", text, dealId, createdAt:Date.now(), authorId:S.meId||"", authorName:(S.session&&S.session.name)||""};
   if(replyTo) doc.replyTo=replyTo;
-  const {error}=await S.sb.from("notes").insert({id:"n"+uid(), doc});
+  const id="n"+uid();
+  const {error}=await S.sb.from("notes").insert({id, doc});
   if(error){
     toast(error.code==="42501" ? (corp?"Couldn't save it. Try again.":"Questions aren't switched on yet. Ask Corp Dev to run supabase/migrations/0005_ceo_questions.sql in Supabase.")
       : "Couldn't send it: "+(error.message||"try again"));
     return false;
   }
-  await refetch("notes"); return true;
+  await refetch("notes",[id]); return true;
 }
 
 /* ---------- quick find: one box for deals, bankers and notes ----------
@@ -3959,7 +3968,7 @@ function qfBodyHTML(){
   const dealItem=(d,line)=>opt({kind:"deal", id:d.id, label:d.codename||"this deal"},
     `<div class="qf-t"><b>${qfMarks(d.codename||"Untitled deal",words)}</b>${X}${trackPill(d)}${stagePill(d.stage)}</div>${d.target?`<div class="t2">${qfMarks(d.target,words)}</div>`:""}${line?`<div class="t2 qf-w">${line}</div>`:""}`);
   const group=(key,label,items,total,more)=>`<div role="group" aria-labelledby="qfg_${key}"><div class="qf-gh" id="qfg_${key}">${esc(label)}<span>${total}</span></div>${items.join("")}${more||""}</div>`;
-  const loading = !S.loaded.deals && !S.dbMissing ? `<p class="qf-none t2">The shared tracker is still loading; results fill in as it arrives.</p>` : "";
+  const loading = !dataReady() ? `<p class="qf-none t2">The shared tracker is still loading; results fill in as it arrives.</p>` : "";
   if(!words.length){
     const at=d=>d.updatedAt||(d.createdAt>1e11?d.createdAt:0);
     const recent=[...deals].sort((a,b)=>at(b)-at(a) || defaultDealOrder(a,b)).slice(0,QF_RECENT);
@@ -5372,7 +5381,7 @@ async function alertSend(again){
   dr.sending=false;
   if(r.err==="sent_before"){ dr.site.data.sent={...(dr.site.data.sent||{}), at:r.body.sentAt, count:r.body.count}; dr.confirmAgain=true; }
   else if(r.err) dr.sendErr = r.err==="not_deployed" ? NOT_DEPLOYED : r.msg;
-  else { dr.done=r.data; await refetch("notes"); }
+  else { dr.done=r.data; const id=dr.id; await refetchWhere("notes", q=>q.eq("doc->>dealId",id).eq("doc->>kind","Alert"), n=>n.dealId===id && n.kind==="Alert"); }   // the note the function wrote
   if(S.drawer===dr){ rerenderAlert(); document.getElementById(dr.done?"alDone":dr.sendErr?"alErr":"alAgain")?.focus(); }
 }
 function alertSendLabel(dr){ const n=dr.ticks.size; return dr.sending ? "Sending…" : `Send to ${people(n)}`; }
@@ -6448,11 +6457,11 @@ async function latestRow(table,id){
 async function casWrite(table,id,build){
   let last=null;
   for(let i=0;i<2;i++){
-    const row=await latestRow(table,id); if(!row){ await refetch(table); throw {code:"not_found"}; }
+    const row=await latestRow(table,id); if(!row){ await refetch(table,[id]); throw {code:"not_found"}; }
     const r=build(row); if(!r||r.stop) return r||{stop:true};
-    const {data,error}=await S.sb.from(table).update({doc:stripMeta(r.doc)}).eq("id",id).eq("updated_at",row.updated_at).select("id");
+    const {data,error}=await S.sb.from(table).update({doc:stripMeta(r.doc)}).eq("id",id).eq("updated_at",row.updated_at).select(DATA_COLS);
     if(error) throw error;
-    if(data&&data.length){ await refetch(table); return {ok:true}; }
+    if(data&&data.length){ dataPut(table, dataSeq(table), [id], data); return {ok:true}; }   // the saved row, exactly as stored: no re-read
     last=row;
   }
   const now=await latestRow(table,id);
@@ -7213,7 +7222,7 @@ async function importSave(){
       try{ await casWrite("bankers", p.target, row=>{ const fresh=updatePatch({...row.doc}, p); return Object.keys(fresh).length ? {doc:{...row.doc, ...fresh, ...meta}} : {stop:true}; }); updated++; }
       catch(e){ if(!(e&&e.code==="not_found")) throw e; }
       p.id=p.target; }
-    await refetch("bankers");
+    await refetch("bankers", rows.map(r=>r.id));   // the new rows (casWrite has the updated ones); over DATA_TARGET_MAX, the table
     const byDeal={}; [...add,...upd].forEach(p=>p.deals.forEach(d=>(byDeal[d]=byDeal[d]||[]).push(p.id)));
     for(const [dealId,ids] of Object.entries(byDeal)){ try{ await casWrite("deals", dealId, row=>({doc:{...row.doc, bankerIds:[...new Set([...(row.doc.bankerIds||[]), ...ids])], ...meta}})); }catch(e){ if(!(e&&e.code==="not_found")) throw e; } }
   }, [add.length?`Added ${add.length} banker${add.length===1?"":"s"}`:"", upd.length?`${add.length?"updated":"Updated"} ${upd.length}`:""].filter(Boolean).join(" and "));
@@ -7725,6 +7734,7 @@ document.addEventListener("click", async e=>{
     case "signout": signOut(); break;
     case "cf-signin": cfSignInAgain(); break;
     case "cf-retry": if(S.session) cfRenew(); else cfBoot(); break;
+    case "data-retry": dataRetry(); break;
     case "cf-reload": location.reload(); break;
     case "cf-leave": location.assign("/auth/signout"); break;
     case "change-pw": if(CF_SIGNON) break; S.drawer={kind:"password"}; renderDrawer(); break;
@@ -7945,30 +7955,157 @@ document.addEventListener("change", e=>{
     const od=document.getElementById("f_outcomeDate"); if(done && od && !od.value) od.value=TODAY(); }
 });
 
-/* ---------- data: Supabase tables (id text, doc jsonb) behind a small collection/doc API ---------- */
+/* ---------- data: Supabase tables (id text, doc jsonb) behind a small collection/doc API ----------
+   Loading deals, bankers and notes: complete, in order, never half a table.
+   - Supabase answers at most 1,000 rows a request (the project's "Max rows"), so a table is read in pages by
+     readPaged(): ordered by (updated_at, id), which is unique, each page asking for the rows strictly after the last
+     pair read (keyset, never an offset). updated_at alone isn't unique (one import stamps many rows with one time).
+     A row added or saved while the pages are read gets a later updated_at and so comes in a later page: it may be
+     read twice (the later copy wins), never missed. A read ends at an empty page, or at a page shorter than an earlier
+     one, so a "Max rows" setting below 1,000 still reads everything (a small table costs one extra, empty request).
+   - The rows replace what is in memory only once every page has arrived. If a page fails, the last complete rows stay
+     on screen and statusBanner() says so, with Try again (data-act "data-retry"); only then are counts marked as
+     possibly out of date (#view class "dated"). Until all three tables have loaded once (dataReady()), the views
+     aren't drawn at all, so no count shows that would be wrong, and a deal or banker address waits (openRoute).
+   - Every request takes a number from its table's counter (S.sync[table].seq). A full read is applied only if no later
+     full read has been; a row that a later request settled keeps that answer (rowSeq). So an older, slower request
+     never replaces a newer one.
+   - After the first complete load, a change costs one small request: a Realtime event names the row (new.id or
+     old.id) and refetch(table, ids) reads only those rows, dropping any that no longer come back (deleted, or not
+     readable by this login); the page's own writes take the row from the write's answer, or drop it after a delete.
+     The table is read again in full only when the page can't know what changed: an event without an id, more than
+     DATA_TARGET_MAX rows at once, Realtime joining again after reading began (a dropped socket), a targeted read
+     failing, or the tab having slept or been hidden for DATA_ASLEEP_MS.
+   - Reading waits for Realtime to join (at most DATA_RT_WAIT), so no change falls between the read and the join. */
 const TABLES = ["deals","bankers","notes"];
+const DATA_COLS="id,doc,updated_at,updated_by", DATA_PAGE=1000, DATA_TARGET_MAX=100, DATA_ASLEEP_MS=5*60000, DATA_RT_WAIT=1000;
 function makeDb(sb){
   return { collection(table){ return { doc(id){ return {
-    async set(body){ const {error}=await sb.from(table).upsert({id, doc:body}); if(error) throw error; await refetch(table); },
+    async set(body){ const {data,error}=await sb.from(table).upsert({id, doc:body}).select(DATA_COLS); if(error) throw error;
+      if(data && data.length) dataPut(table, dataSeq(table), [id], data); else await refetch(table, [id]); },
     async update(patch){ await casWrite(table, id, row=>{ const doc={...(row.doc||{}), ...patch};
       if(table==="deals" && patch.stage && patch.stage!==(row.doc||{}).stage) doc.stageSince=Date.now(); return {doc}; }); },
-    async delete(){ const {data, error}=await sb.from(table).delete().eq("id", id).select("id"); if(error) throw error; if(!data||!data.length) throw {code:"denied"}; await refetch(table); }
+    async delete(){ const {data, error}=await sb.from(table).delete().eq("id", id).select("id"); if(error) throw error; if(!data||!data.length) throw {code:"denied"}; dataPut(table, dataSeq(table), [id], []); }
   }; } }; } };
 }
-async function refetch(table){
-  let q=S.sb.from(table).select("id,doc,updated_at,updated_by");
-  if(table==="notes") q=q.order("updated_at",{ascending:false}).limit(1000);
-  const {data, error}=await q;
-  if(error){ if(!S.loaded[table]) toast("Couldn't load the tracker: "+error.message); return; }
-  S[table]=(data||[]).map(r=>({...(r.doc||{}), id:r.id, _v:r.updated_at, _by:r.updated_by}));
-  if(table==="deals") S.deals.forEach(d=>normDeal(d,true));
-  if(table==="deals"||table==="bankers"){ if(S.changes && !S.changes.loading) S.changes=null; const hk=histKey(S.drawer); if(hk) setTimeout(()=>loadHistory(hk),0); }
-  S.loaded[table]=true; if(table==="deals") clearTimeout(startData.timer);
-  if(S.drawer && S.drawer.kind==="view-deal") S.drawer.rendered=false;
-  render();
-  if(S.pendingRoute && S.loaded[S.pendingRoute.kind==="deal"?"deals":"bankers"]) openRoute(S.pendingRoute);
+/* Reads every row a query matches, a page at a time (see above). make() builds the query; tcol is the time column
+   ordered on, with the unique icol ("id") breaking ties. Throws if any page fails. {rows, partial}: partial only when
+   opt.maxPages stopped it. */
+const pgQuote = v => `"${String(v).replace(/\\/g,"\\\\").replace(/"/g,'\\"')}"`;
+async function readPaged(make, tcol, opt){
+  const icol=(opt&&opt.icol)||"id", max=(opt&&opt.maxPages)||Infinity, rows=[]; let last=null, most=0, pages=0;
+  for(;;){
+    if(pages>=max) return {rows, partial:true};
+    let q=make();
+    if(last) q=q.or(`${tcol}.gt.${pgQuote(last[0])},and(${tcol}.eq.${pgQuote(last[0])},${icol}.gt.${pgQuote(last[1])})`);
+    const {data,error}=await q.order(tcol,{ascending:true}).order(icol,{ascending:true}).limit(DATA_PAGE); pages++;
+    if(error) throw error;
+    const n=data?data.length:0; for(let i=0;i<n;i++) rows.push(data[i]);
+    if(!n || (n<DATA_PAGE && n<most)) return {rows, partial:false};
+    most=Math.max(most,n); last=[data[n-1][tcol], data[n-1][icol]];
+  }
 }
-const refetchSoon = (()=>{ const t={}; return table=>{ clearTimeout(t[table]); t[table]=setTimeout(()=>refetch(table),250); }; })();
+function dataFresh(){ const o={began:0, hiddenAt:0}; TABLES.forEach(t=>{ o[t]={seq:0, base:0, rowSeq:new Map(), at:0, err:null, busy:0}; }); return o; }
+function dataState(){ return S.sync || (S.sync=dataFresh()); }
+const dataSeq = table => ++dataState()[table].seq;
+const dataReady = () => S.dbMissing || TABLES.every(t=>S.loaded[t]);
+const dataFailed = () => S.sync ? TABLES.filter(t=>S.sync[t].err) : [];
+const dataDated = () => dataReady() && !S.dbMissing && dataFailed().length>0;
+function dataRec(table, r){ const x={...(r.doc||{}), id:r.id, _v:r.updated_at, _by:r.updated_by}; if(table==="deals") normDeal(x,true); return x; }
+const dataCmp = (a,b) => { const x=String(a._v||""), y=String(b._v||""); return x<y?-1:x>y?1:a.id<b.id?-1:a.id>b.id?1:0; };
+/* Reads a table, or (ids) only those rows. A full read before the first complete load, or for too many ids. */
+async function refetch(table, ids){
+  const Y=dataState(), T=Y[table];
+  if(ids && (ids.length>DATA_TARGET_MAX || !(S.loaded[table] || T.busy))) ids=null;
+  if(ids && !ids.length) return;
+  const s=++T.seq;
+  if(ids){
+    let rows;
+    try{ const {data,error}=await S.sb.from(table).select(DATA_COLS).in("id", ids); if(error) throw error; rows=data||[]; }
+    catch{ if(S.sync===Y) refetchSoon(table); return; }   // can't tell what changed: read the table again
+    if(S.sync===Y) dataPut(table, s, ids, rows);
+    return;
+  }
+  T.busy++; let rows=null, err=null;
+  try{ rows=(await readPaged(()=>S.sb.from(table).select(DATA_COLS), "updated_at")).rows; }catch(e){ err=e||{}; }
+  T.busy--;
+  if(S.sync!==Y) return;   // signed out meanwhile
+  if(err){ if(s>T.base){ T.err={msg:String(err.message||err.code||"error"), at:Date.now()}; render(); } return; }
+  dataFull(table, s, rows);
+}
+/* Reads the rows a filter matches (make: q=>q.eq(...)) and settles them and the rows in memory that mine(row) says
+   the filter covers: one small request when the ids aren't known (a note the alert function wrote). */
+async function refetchWhere(table, make, mine){
+  const Y=dataState(), T=Y[table];
+  if(!S.loaded[table]) return refetch(table);
+  const s=++T.seq; let rows;
+  try{ rows=(await readPaged(()=>make(S.sb.from(table).select(DATA_COLS)), "updated_at")).rows; }
+  catch{ if(S.sync===Y) refetchSoon(table); return; }
+  if(S.sync===Y) dataPut(table, s, S[table].filter(mine).map(r=>r.id), rows);
+}
+/* A complete read (request number s): the table as read, except rows a later request has settled since. */
+function dataFull(table, s, rows){
+  const T=S.sync[table]; if(s<T.base) return;   // a newer full read is already in
+  const cur=new Map(S[table].map(r=>[r.id,r])), out=new Map();
+  for(const r of rows) out.set(r.id, r);   // a row read twice (saved mid-read): the later, newer copy wins
+  for(const [id,r] of out) out.set(id, dataRec(table, r));
+  for(const [id,q] of T.rowSeq){ if(q>s){ const c=cur.get(id); if(c) out.set(id,c); else out.delete(id); } else T.rowSeq.delete(id); }
+  T.base=s; T.at=Date.now(); T.err=null;
+  // rows already in memory keep their place; new ones follow in the order read (deals and bankers don't jump on a reload)
+  const list=[]; for(const id of cur.keys()) if(out.has(id)){ list.push(out.get(id)); out.delete(id); }
+  dataSet(table, list.concat([...out.values()]), null);
+}
+/* Some rows (request number s): each id asked about is replaced by its row, added, or removed when it didn't come back,
+   unless a later request has settled it already. */
+function dataPut(table, s, ids, rows){
+  const T=dataState()[table]; if(s<T.base) return;   // a full read made after this request is already in
+  const got=new Map((rows||[]).map(r=>[r.id,r])), list=S[table].slice(), at=new Map(list.map((r,i)=>[r.id,i]));
+  let changed=false;
+  for(const id of new Set([...ids, ...got.keys()])){
+    if((T.rowSeq.get(id)||0)>s) continue;
+    T.rowSeq.set(id, s); changed=true;
+    const r=got.get(id), i=at.get(id);
+    if(r){ const x=dataRec(table, r); if(i==null){ at.set(id, list.length); list.push(x); } else list[i]=x; }
+    else if(i!=null){ list[i]=null; at.delete(id); }
+  }
+  if(changed) dataSet(table, list.filter(Boolean), ids);
+}
+/* New rows in memory: always a new array (the caches in lastNoteAt, qThreads and tdItems key on it). Deals and bankers
+   keep a steady order (an edited row stays where it was, new rows go at the end in the order read); notes are newest
+   first, as before. Then what a reload of the table always did, keeping keyboard focus on the same row or button. */
+function dataSet(table, list, ids){
+  S[table]=table==="notes" ? list.sort((a,b)=>dataCmp(b,a)) : list;
+  if(S.sync[table].base>0) S.loaded[table]=true;
+  if(dataReady()) clearTimeout(startData.timer);
+  if(table==="deals"||table==="bankers"){ if(S.changes && !S.changes.loading) S.changes=null; const hk=histKey(S.drawer); if(hk && (!ids || ids.includes(hk.slice(hk.indexOf(":")+1)))) setTimeout(()=>loadHistory(hk),0); }
+  if(S.drawer && S.drawer.kind==="view-deal") S.drawer.rendered=false;
+  const a=document.activeElement, keep=a && a!==document.body && a.dataset && a.dataset.id && document.getElementById("view").contains(a) ? [a.tagName, a.dataset.id, a.dataset.act||"", a.dataset.v||""] : null;
+  render();
+  if(keep && !document.getElementById("view").contains(document.activeElement)){
+    const el=[...document.querySelectorAll(`#view ${keep[0]}[data-id="${CSS.escape(keep[1])}"]`)].find(x=>(x.dataset.act||"")===keep[2] && (x.dataset.v||"")===keep[3]); if(el) el.focus({preventScroll:true}); }
+  if(S.pendingRoute && dataReady()) openRoute(S.pendingRoute);
+}
+/* Many changes close together make one request per table (ids), or one full read when any of them can't name its row. */
+const refetchSoon = (()=>{ const t={}, want={}; return (table, ids)=>{
+  const w=want[table]||(want[table]={all:false, ids:new Set()});
+  if(!ids) w.all=true; else ids.forEach(i=>w.ids.add(i));
+  clearTimeout(t[table]); t[table]=setTimeout(()=>{ const x=want[table]; want[table]=null; if(x) refetch(table, x.all ? null : [...x.ids]); },250);
+}; })();
+/* Supabase's postgres_changes payload: new holds the row (insert, update), old its key (update, delete). */
+function rtChange(table, p){
+  const ids=[p&&p.new&&p.new.id, p&&p.old&&p.old.id].filter(x=>typeof x==="string" && x);
+  refetchSoon(table, ids.length ? [...new Set(ids)] : null);
+}
+function dataBegin(){ const Y=dataState(); if(Y.began || !S.started) return; Y.began=Date.now(); TABLES.forEach(t=>refetch(t)); }
+/* Events may have been missed: read every table again (debounced, so a reconnect and a wake make one read). */
+function dataCatchUp(){ if(S.started && S.sync && S.sync.began) TABLES.forEach(t=>refetchSoon(t)); }
+function dataRetry(){ TABLES.forEach(t=>{ if(!S.loaded[t] || (S.sync && S.sync[t].err)) refetch(t); }); }
+/* A computer that slept (timers held up) or a tab hidden a long time may have missed events while the socket was down. */
+function dataBeat(){ const t=Date.now(), gap=t-(dataBeat.t||t); dataBeat.t=t; if(gap>DATA_ASLEEP_MS) dataCatchUp(); }
+setInterval(dataBeat, 30000);
+document.addEventListener("visibilitychange", ()=>{ const Y=S.sync; if(!Y) return;
+  if(document.visibilityState==="hidden"){ Y.hiddenAt=Date.now(); return; }
+  const h=Y.hiddenAt; Y.hiddenAt=0; if(h && Date.now()-h>=DATA_ASLEEP_MS) dataCatchUp(); });
 async function loadProfiles(){
   const {data}=await S.sb.from("profiles").select("id,display_name,username,role");
   (data||[]).forEach(p=>{ S.profiles[p.id]={name:p.display_name, username:p.username||"", role:p.role||""}; });
@@ -7999,20 +8136,28 @@ function startData(){
   startPresence();
   startData.timer=setTimeout(()=>{ S.stale=true; render(); }, 10000);
   loadProfiles().then(render); loadSettings();
-  TABLES.forEach(refetch);
-  subscribeData();
+  const Y=S.sync=dataFresh();
+  subscribeData();   // reading starts when Realtime has joined (rtStatus), or after DATA_RT_WAIT without it
+  setTimeout(()=>{ if(S.sync===Y) dataBegin(); }, DATA_RT_WAIT);
 }
 /* Live updates: one channel for the three tables. On the Cloudflare route the server closes a channel whose token has
    ended (Supabase doesn't join it again by itself), so the page renews the token, joins again and reloads the tables. */
 function subscribeData(){
   let ch=S.sb.channel("deal-desk");
-  TABLES.forEach(t=>{ ch=ch.on("postgres_changes",{event:"*",schema:"public",table:t},()=>refetchSoon(t)); });
-  S.channel = CF_SIGNON ? ch.subscribe(st=>{ if(st==="CLOSED" && S.channel===ch) cfChannelDown(); }) : ch.subscribe();
+  TABLES.forEach(t=>{ ch=ch.on("postgres_changes",{event:"*",schema:"public",table:t},p=>rtChange(t,p)); });
+  S.channel = ch.subscribe(st=>rtStatus(ch, st));
+}
+/* Joined: the first time, start reading; any later join (supabase-js joining again after the socket dropped, or a
+   channel joined late) may have missed events, so read again. */
+function rtStatus(ch, st){
+  if(S.channel!==ch) return;
+  if(st==="SUBSCRIBED"){ if(S.sync && !S.sync.began) dataBegin(); else dataCatchUp(); }
+  else if(st==="CLOSED" && CF_SIGNON) cfChannelDown();
 }
 function stopData(){
   if(S.channel){ S.sb.removeChannel(S.channel); S.channel=null; }
   stopPresence(); S.hist={}; S.changes=null;
-  S.started=false; TABLES.forEach(t=>{ S[t]=[]; S.loaded[t]=false; });
+  S.started=false; S.sync=null; TABLES.forEach(t=>{ S[t]=[]; S.loaded[t]=false; });   // requests still out are dropped (S.sync)
 }
 
 /* ---------- auth: Supabase email/password; usernames map to <username>@<usernameDomain> ---------- */

@@ -29,7 +29,7 @@
   let tokenFn = null;   // the accessToken option, when the page gives one
   const LIVE = ["deals","bankers","notes"];   // the tables in the supabase_realtime publication (0001)
   const M = window.__mock = {
-    store, log, tracked:undefined, presenceState:{}, bumpBeforeNextUpdate:null, channels:[],
+    store, log, tracked:undefined, presenceState:{}, bumpBeforeNextUpdate:null, channels:[], MAX_ROWS:1000, reads:[], onRead:null,
     // at: a stamp to share with other rows (a bulk import stamps every row with one time); M.stamp() makes one
     seed(table, id, doc, at){ store[table][id] = {id, doc:clone(doc), updated_at:at||stamp(), updated_by:OTHER}; },
     stamp, hist, // tests can add past history rows: hist(table,id,op,old,new,by,isoTime)
@@ -100,7 +100,6 @@
     return opFn(c, op, unq(raw)); }
   function opFn(c, op, v){ return r=>{ const x=colOf(r,c); if(x==null) return false; const k=cmp(x, v);
     return op==="eq"?k===0 : op==="neq"?k!==0 : op==="gt"?k>0 : op==="gte"?k>=0 : op==="lt"?k<0 : k<=0; }; }
-  M.MAX_ROWS = 1000; M.reads = []; M.onRead = null;
 
   function query(table){
     const st = {op:"select", conds:[], desc:[], ord:[], lim:null, from:0, wantRows:false, cols:null, single:false, vals:null};
@@ -136,10 +135,11 @@
       if(M.rejectTokens.includes(token)) return {data:null, error:{code:"PGRST301", message:"JWT expired"}};
       return null;
     }
+    // A held read answers late with the rows as they were when it was asked (a slow response, not a late query)
     async function go(){
       if(st.op==="select" && M.onRead){ const h=M.onRead({table, filters:st.desc.slice(), order:st.ord.map(o=>o[0]+(o[1]?".asc":".desc")), limit:st.lim});
-        if(h && h.delay) await new Promise(r=>setTimeout(r, h.delay));
-        if(h && h.error) return {data:null, error:h.error}; }
+        if(h && h.error){ if(h.delay) await new Promise(r=>setTimeout(r, h.delay)); return {data:null, error:h.error}; }
+        if(h && h.delay){ const res=run(); await new Promise(r=>setTimeout(r, h.delay)); return res; } }
       return run();
     }
     function run(){
@@ -197,7 +197,9 @@
     return b;
   }
 
-  (window.__seed||[]).forEach(([t,id,doc])=>M.seed(t,id,doc));
+  // [table, id, doc, group]: rows seeded with the same group name share one updated_at (a bulk import)
+  const groups = {};
+  (window.__seed||[]).forEach(([t,id,doc,g])=>M.seed(t,id,doc, g ? (groups[g]=groups[g]||stamp()) : undefined));
   const client = {
     from: query,
     auth: {

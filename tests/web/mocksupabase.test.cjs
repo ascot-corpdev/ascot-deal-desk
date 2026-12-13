@@ -118,5 +118,13 @@ const tick = () => new Promise(r => setTimeout(r, 5));
   W.onRead = null; W.reads.length = 0; await ws.from("deals").select("id").in("id", ["d1"]);
   ok("reads are logged with their filters and row counts", W.reads.length === 1 && W.reads[0].table === "deals" && W.reads[0].rows === 1 && W.reads[0].filters[0].startsWith("id.in"), W.reads);
 
+  W.onRead = () => ({ delay: 30 }); const late = ws.from("deals").select("id,doc").eq("id", "d1").then((x) => x); await tick(); W.otherSave("deals", "d1", { codename: "Changed while the answer travels" }, { notify: false });
+  r = await late; W.onRead = null;
+  ok("a held read answers with the rows as they were when asked", r.data[0].doc.codename !== "Changed while the answer travels", r.data[0].doc);
+
+  // ---- seeds: rows given the same group name share one updated_at (a bulk import)
+  const { M: G } = boot([["notes", "a", {}, "imp"], ["notes", "b", {}], ["notes", "c", {}, "imp"]]);
+  ok("seed groups share a time; others get their own", G.store.notes.a.updated_at === G.store.notes.c.updated_at && G.store.notes.b.updated_at !== G.store.notes.a.updated_at);
+
   console.log(`${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); console.log(`${pass} passed, ${fail + 1} failed`); process.exit(1); });
