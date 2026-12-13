@@ -276,13 +276,37 @@ th[aria-sort="none"] .sorth:is(:hover,:focus-visible) .ar::before{content:"↕";
 .wsline{overflow-wrap:anywhere}.wschip{font-weight:bold;color:var(--ink)}.wswarn{color:var(--magenta)}
 .wssum{margin:-4px 0 8px}
 .wsnone{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
-.wsrows{list-style:none;margin:0 0 10px;padding:0;display:flex;flex-direction:column;gap:10px}
-.wsrow{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.4fr) minmax(0,1fr);gap:8px 10px;padding:10px 12px;border:1px solid var(--grid);border-left:4px solid var(--grid)}
-.wsrow .wsnote{grid-column:span 2}
-.wsrow .wsrowacts{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;align-items:center}.wsrowacts .sp{flex:1}.wsrowacts .odue{margin-left:0}
+/* Editor: one line a workstream (Workstream, Owner, Status, Due date, then small buttons), the note on a light line
+   under it; column labels once above the list. Phones (700px, as PHONE_MQ): stacked, each field with its own label. */
+.wshead,.wsrow{display:grid;grid-template-columns:minmax(0,2.4fr) minmax(0,1fr) 106px 128px auto;column-gap:5px;align-items:center}
+.wshead{grid-template-areas:"name owner status due acts";padding:0 0 4px 10px;font-size:12px;font-weight:bold;border-bottom:1px solid var(--ink)}
+.wshead .wsha{width:82px}
+.wsrows{list-style:none;margin:0 0 10px;padding:0;display:flex;flex-direction:column}
+.wsrow{grid-template-areas:"name owner status due acts" "note note note note note";row-gap:2px;padding:5px 0 4px 6px;border-left:4px solid var(--grid);border-bottom:1px solid var(--grid)}
+.wsrow>label{min-width:0;display:block}
+.wsrow .wsl{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.wsrow .wa-name{grid-area:name}.wsrow .wa-owner{grid-area:owner}.wsrow .wa-status{grid-area:status}.wsrow .wa-due{grid-area:due}
+.wsrow input,.wsrow select{padding:5px 6px;font-size:13px}
+.wsrow .wsnoteline{grid-area:note;display:flex;align-items:center;gap:6px;min-width:0}
+.wsrow .wsnoteline label{flex:1;min-width:0;display:block}
+.wsrow .wsnoteline input{font-size:12px;padding:2px 7px;border-color:transparent;background:transparent;color:var(--ink)}
+.wsrow .wsnoteline input:hover{border-color:var(--grid)}.wsrow .wsnoteline input:focus{border-color:var(--grid);background:var(--surface)}
+.wsrow .wsnoteline .odue{margin-left:0;flex:none}
+.wsrowacts{grid-area:acts;display:flex;gap:2px;justify-content:flex-end}
+.wsib{all:unset;box-sizing:border-box;cursor:pointer;width:26px;height:30px;display:inline-grid;place-items:center;font-size:15px;font-weight:bold;color:var(--ink);border:1px solid transparent}
+.wsib:hover{border-color:var(--grid);background:var(--tile)}.wsib:focus-visible{outline:2px solid var(--magenta);outline-offset:1px}
+.wsib:disabled{opacity:.3;cursor:not-allowed;background:transparent;border-color:transparent}
 .wsrow.ws-ok,.wslist li.ws-ok{border-left-color:var(--blue)}.wsrow.ws-risk,.wslist li.ws-risk{border-left-color:var(--orange)}
 .wsrow.ws-block,.wslist li.ws-block{border-left-color:var(--magenta)}.wsrow.ws-done,.wslist li.ws-done{border-left-color:var(--teal)}
-@media (max-width:560px){.wsrow{grid-template-columns:minmax(0,1fr)}.wsrow .wsnote{grid-column:auto}}
+.wsrow.ws-risk,.wsrow.ws-block,.wsrow.ws-late{background:var(--alt)}
+@media (max-width:700px){
+  .wshead{display:none}
+  .wsrow{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"name name" "owner status" "due note" "acts acts";gap:6px 8px;padding:8px 0 8px 8px}
+  .wsrow .wsl{position:static;width:auto;height:auto;overflow:visible;clip:auto;white-space:normal;display:block;font-size:11px;font-weight:bold;margin-bottom:2px}
+  .wsrow .wsnoteline{align-items:flex-end}
+  .wsrow .wsnoteline input{font-size:13px;padding:5px 7px;border-color:var(--grid);background:var(--surface)}
+  .wsrowacts{justify-content:flex-start;gap:6px}
+}
 .wslist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
 .wslist li{padding:6px 0 6px 10px;border-left:4px solid var(--grid);min-width:0;overflow-wrap:anywhere}
 .wslist .wsn{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}.wslist .odue{margin-left:0}
@@ -2541,23 +2565,22 @@ function wsBoxHTML(list){
   return `<h3 class="sec">Diligence</h3>
     <p class="t2 wssum" id="wsSum" aria-live="polite">${esc(wsSumText(list))}</p>
     <datalist id="wsOwners">${wsOwnerNames().map(n=>`<option value="${esc(n)}">`).join("")}</datalist>
+    <div class="wshead" aria-hidden="true"><span>Workstream</span><span>Owner</span><span>Status</span><span>Due date</span><span class="wsha"></span></div>
     <ol class="wsrows">${list.map((w,i)=>wsRowHTML(w,i,list.length)).join("")}</ol>
     <div class="wsnone"><button type="button" class="btn sm" data-act="ws-add"${list.length>=WS_MAX?" disabled":""}>Add a workstream</button><span class="t2">Saved with the deal.</span></div>`;
 }
 function wsSumText(list){ const named=list.filter(w=>wsText(w.name,WS_NAME_MAX)); const c=wsCounts(named);
   return named.length ? `${wsSummary(named)}${c.late?`; ${c.late} late`:""}` : "No workstreams named yet."; }
 function wsRowHTML(w,i,n){
-  const nm=wsText(w.name,WS_NAME_MAX)||`workstream ${i+1}`, f=k=>`id="ws_${i}_${k}" data-wi="${i}" data-wf="${k}"`;
-  return `<li class="wsrow ${WS_CLASS[wsStatus(w.status)]}">
-    <label class="f wsname">Workstream<input type="text" ${f("name")} value="${esc(w.name||"")}" maxlength="${WS_NAME_MAX}" placeholder="Legal"></label>
-    <label class="f">Owner<input type="text" ${f("owner")} value="${esc(w.owner||"")}" maxlength="${WS_OWNER_MAX}" list="wsOwners" autocomplete="off"></label>
-    <label class="f">Status<select ${f("status")}>${WS_STATUSES.map(s=>`<option${s===wsStatus(w.status)?" selected":""}>${s}</option>`).join("")}</select></label>
-    <label class="f">Due date<input type="date" ${f("due")} value="${esc(wsDate(w.due))}"></label>
-    <label class="f wsnote">Note<input type="text" ${f("note")} value="${esc(w.note||"")}" maxlength="${WS_NOTE_MAX}" placeholder="What is still open (optional)"></label>
-    <div class="wsrowacts"><span id="ws_${i}_late"${wsLate(w)?"":" hidden"}>${wsLateTag(w)}</span><span class="sp"></span>
-      <button type="button" class="btn sm ghost" data-act="ws-up" data-i="${i}" aria-label="Move ${esc(nm)} up"${i?"":" disabled"}>Move up</button>
-      <button type="button" class="btn sm ghost" data-act="ws-down" data-i="${i}" aria-label="Move ${esc(nm)} down"${i<n-1?"":" disabled"}>Move down</button>
-      <button type="button" class="btn sm ghost" data-act="ws-rm" data-i="${i}" aria-label="Remove ${esc(nm)}">Remove</button></div></li>`;
+  const nm=wsText(w.name,WS_NAME_MAX)||`workstream ${i+1}`, f=k=>`id="ws_${i}_${k}" data-wi="${i}" data-wf="${k}"`, late=wsLate(w);
+  const ib=(act,ok,sym,label)=>`<button type="button" class="wsib" data-act="${act}" data-i="${i}" aria-label="${esc(label)}" title="${esc(label)}"${ok?"":" disabled"}><span aria-hidden="true">${sym}</span></button>`;
+  return `<li class="wsrow ${WS_CLASS[wsStatus(w.status)]}${late?" ws-late":""}">
+    <label class="wa-name"><span class="wsl">Workstream</span><input type="text" ${f("name")} value="${esc(w.name||"")}" maxlength="${WS_NAME_MAX}" placeholder="Workstream name"></label>
+    <label class="wa-owner"><span class="wsl">Owner</span><input type="text" ${f("owner")} value="${esc(w.owner||"")}" maxlength="${WS_OWNER_MAX}" list="wsOwners" autocomplete="off" placeholder="Owner"></label>
+    <label class="wa-status"><span class="wsl">Status</span><select ${f("status")}>${WS_STATUSES.map(s=>`<option${s===wsStatus(w.status)?" selected":""}>${s}</option>`).join("")}</select></label>
+    <label class="wa-due"><span class="wsl">Due date</span><input type="date" ${f("due")} value="${esc(wsDate(w.due))}"></label>
+    <div class="wsrowacts">${ib("ws-up",i>0,"↑",`Move ${nm} up`)}${ib("ws-down",i<n-1,"↓",`Move ${nm} down`)}${ib("ws-rm",true,"×",`Remove ${nm}`)}</div>
+    <div class="wsnoteline"><span id="ws_${i}_late"${late?"":" hidden"}>${wsLateTag(w)}</span><label><span class="wsl">Note<span class="vh"> on ${esc(nm)}</span></span><input type="text" ${f("note")} value="${esc(w.note||"")}" maxlength="${WS_NOTE_MAX}" placeholder="Note: what's still open"></label></div></li>`;
 }
 function wsRead(){ const dr=S.drawer; if(!dr||!dr.ws) return;
   document.querySelectorAll("#wsBox [data-wf]").forEach(e=>{ const w=dr.ws[+e.dataset.wi]; if(w) w[e.dataset.wf]=e.value; }); }
@@ -2574,7 +2597,7 @@ function wsCheck(){ const v=wsFormValue(); if(!v) return "";
 function wsChanged(){
   const dr=S.drawer; if(!dr||!dr.ws) return; wsRead();
   dr.ws.forEach((w,i)=>{ const l=document.getElementById(`ws_${i}_late`); if(l){ l.hidden=!wsLate(w); l.innerHTML=wsLateTag(w); }
-    const row=l&&l.closest(".wsrow"); if(row) row.className="wsrow "+WS_CLASS[wsStatus(w.status)]; });
+    const row=l&&l.closest(".wsrow"); if(row) row.className="wsrow "+WS_CLASS[wsStatus(w.status)]+(wsLate(w)?" ws-late":""); });
   const s=document.getElementById("wsSum"); if(s) s.textContent=wsSumText(dr.ws);
 }
 function wsAct(a, t){

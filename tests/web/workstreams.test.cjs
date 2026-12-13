@@ -112,6 +112,16 @@ const ALLSTD=["Financial and accounting","Actuarial and reserves","Underwriting 
   ok("editor: summary line, live", (await txt(p,"#wsSum"))==="0 of 11 done" && (await p.getAttribute("#wsSum","aria-live"))==="polite");
   ok("editor: owner offers the team's names", (await p.getAttribute("#ws_0_owner","list"))==="wsOwners" && (await p.$$eval("#wsOwners option",x=>x.map(o=>o.value))).includes("Corp Dev 1"));
   ok("editor: labels on every input", await p.evaluate(()=>[...document.querySelectorAll("#wsBox input,#wsBox select")].every(e=>e.closest("label"))));
+  ok("editor: compact, the eleven fit in about two drawer heights", await p.evaluate(()=>{ const b=document.getElementById("wsBox").getBoundingClientRect().height, d=document.querySelector("#drawerRoot .drawer-b").clientHeight; return b<=2*d; }),
+    await p.evaluate(()=>[document.getElementById("wsBox").getBoundingClientRect().height, document.querySelector("#drawerRoot .drawer-b").clientHeight]));
+  ok("editor: column labels once, every input still labelled", (await p.$$("#wsBox .wshead")).length===1 && await p.evaluate(()=>[...document.querySelectorAll("#wsBox input,#wsBox select")].every(e=>{ const l=e.closest("label"); return l && l.querySelector(".wsl") && l.querySelector(".wsl").textContent.trim(); })));
+  ok("editor: small buttons with full names", (await p.getAttribute('#wsBox [data-act="ws-up"][data-i="1"]',"title"))==="Move Actuarial and reserves up" && (await p.getAttribute('#wsBox [data-act="ws-down"][data-i="1"]',"aria-label"))==="Move Actuarial and reserves down");
+  await p.selectOption('#ws_1_status',"At risk"); await p.selectOption('#ws_4_status',"Blocked"); await p.selectOption('#ws_0_status',"Done");
+  await p.fill('#ws_2_due',iso(now-4*DAY)); await p.dispatchEvent('#ws_2_due',"change"); await p.fill('#ws_4_note',"Treaty wording not agreed"); await p.waitForTimeout(80);
+  ok("editor: at-risk, blocked and late rows marked", await p.evaluate(()=>{ const r=[...document.querySelectorAll("#wsBox .wsrow")]; return r[1].classList.contains("ws-risk") && r[4].classList.contains("ws-block") && r[2].classList.contains("ws-late") && r[0].classList.contains("ws-done"); }));
+  await shot(p,"workstreams-editor-standard-desk.png","#wsBox");
+  for(const i of [0,1,4]) await p.selectOption(`#ws_${i}_status`,"Not started");
+  await p.fill('#ws_2_due',""); await p.dispatchEvent('#ws_2_due',"change"); await p.fill('#ws_4_note',"");
   const iLegal=await row(p,"Legal");
   await p.selectOption(`#ws_${iLegal}_status`,"At risk");
   await p.fill(`#ws_${iLegal}_owner`,"Ann Lee");
