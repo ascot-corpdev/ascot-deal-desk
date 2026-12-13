@@ -586,6 +586,22 @@ tr.qf-flash>td{background:#FFF6B3!important}
   #findBtn{padding:7px 10px}
 }
 @media print{#findBtn,#qfRoot{display:none!important}}
+/* Tidy up (Deals tab, Corp Dev): the list of things worth fixing, and the "looks like" note on the new deal form */
+#tdBtn .tdn{font-size:11px;background:var(--magenta);color:#fff;padding:0 6px;line-height:17px}
+.tidy{border:1px solid var(--grid);border-top:4px solid var(--teal);padding:12px 16px 14px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.tdh{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}.tdh .sec{margin:0;font-size:15px}.tdh .sec::before,.tdh .sec::after{display:none}.tdh .grow{flex:1}
+.tdg h4{margin:0}
+.tdgh button{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:8px;width:100%;padding:6px 0 4px;border-bottom:2px solid var(--ink);font-size:13px;font-weight:bold;color:var(--ink)}
+.tdgh button b{font-weight:normal;color:var(--muted)}.tdgh button span{margin-left:auto;font-size:15px}
+.tdgh button:focus-visible,.tdgo:focus-visible{outline:2px solid var(--magenta);outline-offset:2px}
+.tdl{list-style:none;margin:0;padding:0}
+.tdl li{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:6px 0;border-bottom:1px solid var(--grid);min-width:0}
+.tdgo{all:unset;box-sizing:border-box;cursor:pointer;flex:1 1 240px;min-width:0;overflow-wrap:anywhere;font-size:13px;color:var(--ink)}
+.tdgo:hover{text-decoration:underline}
+.tdl .btn{white-space:normal;text-align:left}
+.tddup{font-size:12px;background:var(--alt);border-left:3px solid var(--lblue);padding:6px 10px;display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere;min-width:0}
+.tddup p{margin:0}.tddup:empty{display:none}
+@media print{#tdBtn,.tidy{display:none!important}}
 /* Phone: compact header (account actions behind the initials), tabs that fit, tables as cards */
 @media (max-width:700px){
   .top .wrap{align-items:center;gap:6px 12px;padding-block:10px 0}
@@ -1169,11 +1185,13 @@ function renderDeals(){
   <section><h2 class="action-title">Deal tracker</h2><p class="sub">${edit?"Add, edit and close out deals. Changes save to the shared tracker and show in the CEO view straight away.":"You have view access. Ask the tracker owner for Contributor access to edit."}</p></section>
   <section class="toolbar">
     <div class="grow"><input type="search" id="q" placeholder="Search deals and their notes" aria-label="Search deals and their notes"></div>
+    ${tdBtnHTML()}
     ${S.downloads?`<button class="btn" data-act="export">Export CSV</button>`:""}
     ${edit?`<button class="btn" data-act="lookup-settings" title="Set the addresses of SNL lookup, Performance Benchmarking and the AGL financials">Site links</button>`:""}
     ${edit?`<button class="btn" data-act="alert-recipients" title="Who opportunity alerts go to">Alert recipients</button>`:""}
     ${edit?`<button class="btn primary" data-act="new-deal">New deal</button>`:""}
   </section>
+  ${tdPanelHTML()}
   ${dealChipsHTML()}
   <section>
     ${rows.length ? `<div class="tbl-wrap cardwrap"><table class="cards"><thead><tr>${sortTh("Deal","deal")}${sortTh("Stage","stage")}${sortTh("Priority","priority")}${sortTh("EV ($M)","ev","num")}${sortTh("Next step","next")}<th>Bankers</th>${sortTh("Lead","lead","opt")}${sortTh("Updated","updated","opt")}<th><span class="sr">Actions</span></th></tr></thead><tbody>
@@ -2733,6 +2751,246 @@ document.addEventListener("keydown", e=>{
   if((k==="ArrowDown"||k==="ArrowUp") && n){ e.preventDefault(); st.active=(st.active+(k==="ArrowDown"?1:-1)+n)%n; qfMark(true); return; }
   if(k==="Enter"){ e.preventDefault(); if(n) qfGo(st.active); }
 }, true);
+
+/* ---------- tidy up: things worth fixing in the tracker, and "looks like" on a new deal ----------
+   Corp Dev only (tdOk(): canEditNow()); the CEO login never sees the button, the list or the note, and nothing here
+   changes the CEO view, its tiles or "needs attention". The list (tdItems) is worked out in the browser from what is
+   loaded (D()), with the page's own definitions (isOverdue, isStalled / STALL_DAYS, LATE, isColdB, onActiveDeal,
+   profileLinks); nothing about it is stored or sent. The only thing saved is which lines Corp Dev dismissed: settings
+   row "tidy" = {dismissed: {"<check>:<record id>[|<record id>]": "<fingerprint>"}}. A fingerprint is a short hash of
+   the values the check looks at, so a dismissed line comes back for everyone once those values change. The row is
+   read again just before each write and written only if nobody saved it in between (compare-and-set on updated_at, as
+   casWrite does), so two people dismissing at once keep both; each write keeps only entries that still match a line
+   (records gone or fixed drop out) and refuses past TD_MAX. Deals that look the same (tdNorm, tdSame: careful, not
+   clever) feed both the list and the note under Codename and Target on the new deal form, which opens the other deal
+   in a new tab so nothing typed is lost, and never blocks saving. State S.td (panel open, folds, show dismissed). */
+const TD_MAX=500, TD_SHOW=10;
+const TD_GROUPS=[["next","Lead and next step"],["quiet","No recent activity"],["late","At LOI or later"],["basics","Basics and the CEO view"],["done","Closed and dead deals"],["bankers","Bankers"],["dupes","Possible duplicates"]];
+const TD_CO_WORDS=new Set(["inc","llc","ltd","limited","plc","corp","corporation","company","co","group","holdings","insurance","mutual","the"]);
+const tdOk = () => canEditNow();
+const tdBlank = v => v==null || String(v).trim()==="";
+const tdNoNum = v => tdBlank(v) || isNaN(+v);
+const tdName = d => String(d.codename||"").trim() || String(d.target||"").trim() || "Untitled deal";
+const tdBName = b => (String(b.name||"").trim() || "Unnamed banker") + (String(b.firm||"").trim() ? ` (${String(b.firm).trim()})` : "");
+/* A name to compare: lower case, no accents, no punctuation, without company words (and "project" for codenames) */
+function tdNorm(s, codename){
+  return String(s??"").toLowerCase().normalize("NFD").replace(/\p{M}/gu,"").replace(/[.'’]/g,"").replace(/[^\p{L}\p{N}]+/gu," ").trim()
+    .split(" ").filter(w=>w && !TD_CO_WORDS.has(w) && !(codename && w==="project")).join(" ");
+}
+/* Same name, or one holds the other as whole words when the shorter has at least five letters. Empty never matches. */
+function tdSame(a, b){
+  if(!a || !b) return false; if(a===b) return true;
+  const [s,l] = a.length<=b.length ? [a,b] : [b,a];
+  return (s.match(/\p{L}/gu)||[]).length>=5 && (" "+l+" ").includes(" "+s+" ");
+}
+const tdPerson = s => String(s??"").toLowerCase().normalize("NFD").replace(/\p{M}/gu,"").replace(/[^\p{L}\p{N}]+/gu,"");
+const tdMail = s => { const v=String(s??"").trim().toLowerCase(); return v.includes("@") ? v : ""; };
+function tdFp(vals){ const s=JSON.stringify(vals.map(v=>v==null?"":v)); let h=0x811c9dc5; for(let i=0;i<s.length;i++){ h^=s.charCodeAt(i); h=Math.imul(h,16777619); } return (h>>>0).toString(36); }
+function tdOr(list){ return list.length>1 ? list.slice(0,-1).join(", ")+" or "+list[list.length-1] : list[0]; }
+/* Every line, dismissed or not. Kept while the data in memory is the same (and for the hour, for "stalled"). */
+function tdItems(){
+  const {deals,bankers,notes}=D(), key=[deals,bankers,notes,TODAY(),Math.floor(Date.now()/36e5)];
+  if(tdItems.m && tdItems.m.key.every((x,i)=>x===key[i])) return tdItems.m.items;
+  const out=[], bIds=new Set(bankers.map(b=>b.id));
+  const add=(group, check, rec, kind, what, field, vals)=>{ const name=kind==="deal"?tdName(rec):tdBName(rec);
+    out.push({key:check+":"+rec.id, group, kind, id:rec.id, field, fp:tdFp(vals), html:`<b>${esc(name)}</b>: ${esc(what)}`, plain:`${name}: ${what}`}); };
+  const ds=[...deals].sort(defaultDealOrder);
+  for(const d of ds){
+    const A=(gc,what,field,vals)=>{ const [g,c]=gc.split("/"); add(g, c, d, "deal", what, field, vals); };
+    if(isActive(d)){
+      if(tdBlank(d.lead)) A("next/lead","no deal lead","f_lead",[d.lead]);
+      if(tdBlank(d.nextStep)) A("next/step","no next step","f_nextStep",[d.nextStep]);
+      else if(tdBlank(d.nextStepDate)) A("next/stepdate","next step has no date","f_nextStepDate",[d.nextStepDate]);
+      if(isOverdue(d)) A("next/overdue",`next step was due ${fmtDate(d.nextStepDate)}`,"f_nextStepDate",[d.nextStepDate]);
+      if(isStalled(d)){ const n=daysSince(lastActivity(d)); A("quiet/stalled",`no updates or notes in ${n} days`,"n_text",[lastActivity(d)]); }
+      if(LATE.includes(d.stage)){ const at=`at ${d.stage}`;
+        if(tdNoNum(d.ev)) A("late/ev",`${at} with no valuation`,"f_ev",[d.ev]);
+        const miss=[["gwp","GWP"],["equity","equity"],["netIncome","net income"]].filter(([k])=>tdNoNum(d[k]));
+        if(miss.length) A("late/fin",`${at} with no ${tdOr(miss.map(m=>m[1]))}`,"f_"+miss[0][0],[d.gwp,d.equity,d.netIncome]);
+        if(tdBlank(d.keyRisks)) A("late/risks",`${at} with no key risks`,"f_keyRisks",[d.keyRisks]);
+        const prof=profileLinks(d.links).filter(l=>safeUrl(l.url));
+        if(!prof.length) A("late/profile",`${at} with no profile document linked`,"links",[prof.length]);
+      }
+      if(tdBlank(d.ceoSummary)) A("basics/summary","no CEO summary (the CEO view shows this deal)","f_ceoSummary",[d.ceoSummary]);
+      if(tdBlank(d.target)) A("basics/target","no target name","f_target",[d.target]);
+      if(tdBlank(d.type)) A("basics/type","no deal type","f_type",[d.type]);
+      if(tdBlank(d.vision2030)) A("basics/vision","no Vision 2030 type","f_vision2030",[d.vision2030]);
+      if(tdBlank(d.priority)) A("basics/priority","no priority","f_priority",[d.priority]);
+      const linked=(d.bankerIds||[]).filter(id=>bIds.has(id));
+      if(d.origin==="Banker-led" && !linked.length) A("basics/banker","banker-led, but no banker is linked","bk",[linked.length]);
+    }
+    if(d.stage==="Closed" || d.stage==="Dead"){
+      if(tdBlank(d.outcomeDate)) A("done/outdate",`${d.stage} with no outcome date`,"f_outcomeDate",[d.outcomeDate]);
+      if(d.stage==="Dead" && tdBlank(d.deadReason)) A("done/reason","Dead with no reason given","f_deadReason",[d.deadReason]);
+    }
+  }
+  const bs=[...bankers].sort(defaultBankerOrder);
+  for(const b of bs){
+    if(tdBlank(b.email) && tdBlank(b.phone)) add("bankers","contact",b,"banker","no email or phone","b_email",[b.email,b.phone]);
+    if(onActiveDeal(b) && isColdB(b)) add("bankers","cold",b,"banker",b.lastContact?`on an active deal, last contacted ${fmtDate(b.lastContact)}`:"on an active deal, no contact recorded","n_text",[b.lastContact]);
+  }
+  // Deals that look the same: pairs where at least one is still open (two closed-out records are history)
+  const nd=ds.map(d=>({d, c:tdNorm(d.codename,true), t:tdNorm(d.target,false), live:d.stage!=="Closed" && d.stage!=="Dead"}));
+  for(let i=0;i<nd.length;i++) for(let j=i+1;j<nd.length;j++){ const x=nd[i], y=nd[j]; if(!x.live && !y.live) continue;
+    const why=[tdSame(x.c,y.c)&&"codename", tdSame(x.t,y.t)&&"target"].filter(Boolean); if(!why.length) continue;
+    const [p,q]=x.d.id<y.d.id ? [x,y] : [y,x], f=why[0]==="target"?"f_target":"f_codename";
+    out.push({key:"dupdeal:"+p.d.id+"|"+q.d.id, group:"dupes", kind:"deal", id:x.d.id, id2:y.d.id, name2:tdName(y.d), field:f, field2:f, fp:tdFp([p.c,p.t,q.c,q.t]),
+      html:`<b>${esc(tdName(x.d))}</b> and <b>${esc(tdName(y.d))}</b> look like the same deal (similar ${why.join(" and ")})`, plain:`${tdName(x.d)} and ${tdName(y.d)} look like the same deal (similar ${why.join(" and ")})`, pair:"deals"}); }
+  // Bankers who look like the same person: same name (case, spaces and punctuation aside) or same email
+  for(let i=0;i<bs.length;i++) for(let j=i+1;j<bs.length;j++){ const x=bs[i], y=bs[j];
+    const nx=tdPerson(x.name), ny=tdPerson(y.name), mx=tdMail(x.email), my=tdMail(y.email);
+    const why=[nx && nx===ny && "name", mx && mx===my && "email"].filter(Boolean); if(!why.length) continue;
+    const [p,q]=x.id<y.id ? [x,y] : [y,x], pn=tdPerson(p.name), qn=tdPerson(q.name);
+    out.push({key:"dupbanker:"+p.id+"|"+q.id, group:"dupes", kind:"banker", id:x.id, id2:y.id, name2:tdBName(y), field:"b_name", field2:"b_name", fp:tdFp([pn,tdMail(p.email),qn,tdMail(q.email)]),
+      html:`<b>${esc(tdBName(x))}</b> and <b>${esc(tdBName(y))}</b> look like the same person (same ${why.join(" and ")})`, plain:`${tdBName(x)} and ${tdBName(y)} look like the same person (same ${why.join(" and ")})`, pair:"bankers"}); }
+  tdItems.m={key, items:out}; return out;
+}
+function tdDis(){ const m=((S.settings||{}).tidy||{}).dismissed; return m && typeof m==="object" && !Array.isArray(m) ? m : {}; }
+const tdIsDis = (it, dis) => dis[it.key]===it.fp;
+function tdOpenItems(){ const dis=tdDis(); return tdItems().filter(i=>!tdIsDis(i,dis)); }
+/* Dismissing needs every table loaded (so the list is complete) and real data with the settings table */
+const tdCanDismiss = () => tdOk() && !demoMode() && !S.dbMissing && !S.settingsMissing && S.loaded.deals && S.loaded.bankers && S.loaded.notes;
+function tdBtnHTML(){
+  if(!tdOk() || (!S.loaded.deals && !S.dbMissing)) return "";
+  const n=tdOpenItems().length, open=!!(S.td && S.td.open);
+  return `<button type="button" class="btn" id="tdBtn" data-act="td-toggle" aria-expanded="${open}"${open?` aria-controls="tdPanel"`:""} title="Things in the tracker worth fixing">Tidy up${n?` <b class="tdn"><span class="sr">: </span>${n}</b>`:""}</button>`;
+}
+function tdPanelHTML(){
+  const st=S.td; if(!tdOk() || !st || !st.open) return "";
+  const ex=demoMode()||S.dbMissing, X=ex?`<span class="ex">Example</span>`:"", dis=tdDis(), all=tdItems();
+  const live=all.filter(i=>!tdIsDis(i,dis)), gone=all.filter(i=>tdIsDis(i,dis)), can=tdCanDismiss();
+  const item=(it, back)=>`<li><button type="button" class="tdgo" data-act="td-go" data-k="${esc(it.key)}">${it.html}${X}</button>${it.id2?`<button type="button" class="btn sm ghost" data-act="td-go" data-k="${esc(it.key)}" data-n="2">Open ${esc(it.name2)}</button>`:""}${
+    back ? `<button type="button" class="btn sm" data-act="td-back" data-k="${esc(it.key)}" aria-label="Bring back: ${esc(it.plain)}">Bring back</button>`
+    : can ? `<button type="button" class="btn sm ghost" data-act="td-dismiss" data-k="${esc(it.key)}" aria-label="${it.pair?`Different ${it.pair==="deals"?"deals":"people"}, dismiss`:"Not needed, dismiss"}: ${esc(it.plain)}" title="${it.pair?"They're different: hide this":"Not needed for this one: hide this"} for everyone until what it's about changes">${it.pair==="deals"?"Different deals":it.pair==="bankers"?"Different people":"Not needed"}</button>` : ""}</li>`;
+  const group=(k,label,list,back)=>{ const open=st.fold[k]!==false, cap=st.all[k]?list.length:TD_SHOW;
+    return `<div class="tdg"><h4 class="tdgh"><button type="button" data-act="td-fold" data-k="${k}" aria-expanded="${open}">${esc(label)} <b>${list.length}</b><span aria-hidden="true">${open?"−":"+"}</span></button></h4>${open?`<ul class="tdl">${list.slice(0,cap).map(it=>item(it,back)).join("")}</ul>${list.length>cap?`<button type="button" class="btn sm ghost" data-act="td-more" data-k="${k}">Show all ${list.length}</button>`:""}`:""}</div>`; };
+  const groups=TD_GROUPS.map(([k,label])=>{ const l=live.filter(i=>i.group===k); return l.length?group(k,label,l,false):""; }).join("");
+  const note = ex ? "These are the example rows. Dismissing works once you add your first deal."
+    : S.settingsMissing ? "Dismissing needs the settings table: run supabase/migrations/0004_settings.sql in Supabase first."
+    : can ? "Not needed hides a line for everyone until what it's about changes." : "";
+  return `<section class="tidy" id="tdPanel" aria-labelledby="tdTitle">
+    <div class="tdh"><h3 class="sec" id="tdTitle" tabindex="-1">Tidy up</h3><span class="t2">${live.length?`${live.length} thing${live.length===1?"":"s"} worth fixing`:"Nothing to tidy"}</span><span class="grow"></span>
+      ${gone.length?`<button type="button" class="btn sm" data-act="td-showdis" aria-pressed="${!!st.showDis}">Show dismissed (${gone.length})</button>`:""}<button type="button" class="btn sm ghost" data-act="td-toggle">Close</button></div>
+    <p class="lknote">Worked out in your browser from what's in the tracker, for active deals unless it says otherwise. Click a line to open it. ${esc(note)}</p>
+    ${live.length?groups:`<div class="empty"><p>Nothing to tidy.</p></div>`}
+    ${st.showDis&&gone.length?group("dismissed","Dismissed",gone,true):""}
+  </section>`;
+}
+/* Draw again, keeping the focus on the same control (by id, or by its action and key) */
+function tdRender(prefer){
+  const a=document.activeElement, sel = prefer || (a && a.id ? "#"+CSS.escape(a.id) : a && a.dataset && a.dataset.act ? `[data-act="${a.dataset.act}"]${a.dataset.k!=null?`[data-k="${CSS.escape(a.dataset.k)}"]`:""}${a.dataset.n?`[data-n="${a.dataset.n}"]`:":not([data-n])"}` : null);
+  render();
+  const list=[].concat(sel||[]); for(const s of list){ const el=s && document.querySelector(s); if(el){ el.focus({preventScroll:true}); return; } }
+}
+/* Opening the list re-reads the dismissed lines, so other people's dismissals show without a reload */
+async function tdLoad(){
+  if(!S.sb || S.settingsMissing || demoMode() || S.dbMissing) return;
+  try{ const {data,error}=await S.sb.from("settings").select("doc").eq("id","tidy").maybeSingle(); if(error || !S.td || !S.td.open) return;
+    const doc=data&&data.doc||null, cur=(S.settings||{}).tidy||null; if(JSON.stringify(doc)===JSON.stringify(cur)) return;
+    S.settings=S.settings||{}; if(doc) S.settings.tidy=doc; else delete S.settings.tidy; if(S.view==="deals") tdRender(); }catch{}
+}
+/* Keep only entries that still match a line as it is now: deleted records and fixed or changed values drop out */
+function tdPrune(dis){ const now=new Map(tdItems().map(i=>[i.key,i.fp])), out={}; for(const [k,v] of Object.entries(dis||{})) if(typeof v==="string" && now.get(k)===v) out[k]=v; return out; }
+async function tdWrite(change){
+  for(let i=0;i<4;i++){
+    const {data,error}=await S.sb.from("settings").select("doc,updated_at").eq("id","tidy").maybeSingle(); if(error) throw error;
+    const was=data&&data.doc&&data.doc.dismissed, dis=tdPrune(change(was&&typeof was==="object"&&!Array.isArray(was)?{...was}:{}));
+    if(Object.keys(dis).length>TD_MAX) return {full:true};
+    const doc={dismissed:dis, updatedAt:Date.now(), updatedBy:S.meId||"", updatedByName:S.session?.name||""};
+    if(!data){ const {error:e}=await S.sb.from("settings").insert({id:"tidy", doc}); if(!e) return {doc}; if(e.code==="23505") continue; throw e; }
+    const {data:u,error:e}=await S.sb.from("settings").update({doc}).eq("id","tidy").eq("updated_at",data.updated_at).select("id"); if(e) throw e;
+    if(u && u.length) return {doc};
+  }
+  throw {message:"someone else keeps changing the list. Wait a moment and try again"};
+}
+async function tdDismiss(key, on){
+  const st=S.td; if(!st || st.busy || !tdCanDismiss()) return;
+  const it=tdItems().find(i=>i.key===key); if(on && !it){ tdRender(); return; }
+  // where the focus goes afterwards: the next line in the same list, else the one before, else the group or the heading
+  const btn=document.querySelector(`[data-act="${on?"td-dismiss":"td-back"}"][data-k="${CSS.escape(key)}"]`), li=btn&&btn.closest("li"), ul=li&&li.parentElement;
+  const near=[li&&li.nextElementSibling, li&&li.previousElementSibling].filter(Boolean).map(x=>x.querySelector('[data-act="td-go"]')).filter(Boolean).map(x=>`[data-act="td-go"][data-k="${CSS.escape(x.dataset.k)}"]:not([data-n])`);
+  const grp=ul&&ul.closest(".tdg")?.querySelector('[data-act="td-fold"]'), after=[...near, grp?`[data-act="td-fold"][data-k="${CSS.escape(grp.dataset.k)}"]`:null, "#tdTitle"].filter(Boolean);
+  st.busy=true;
+  try{
+    const r=await tdWrite(dis=>{ if(on) dis[key]=it.fp; else delete dis[key]; return dis; });
+    if(r.full){ toast(`Up to ${TD_MAX} lines can be dismissed. Bring some back first.`); return; }
+    S.settings=S.settings||{}; S.settings.tidy=r.doc;
+    toast(on ? (it.pair ? "Marked as different, for everyone." : "Dismissed for everyone. It comes back if this changes.") : "Brought back");
+  }catch(e){
+    const m=String(e&&e.code||"")+" "+String(e&&e.message||"");
+    toast(/settings|PGRST205|42P01/i.test(m) ? "Run supabase/migrations/0004_settings.sql in Supabase first, then try again." : e&&e.code==="42501" ? "Your login can't change the tracker." : "Couldn't save: "+((e&&e.message)||"try again"));
+    return;
+  }finally{ st.busy=false; }
+  tdRender(after);
+}
+function tdFocusField(f){
+  const root=document.querySelector("#drawerRoot .drawer"); if(!root) return;
+  let el = f==="links" ? (root.querySelector('#linkRows input[data-lf="url"]')||root.querySelector('[data-act="add-link"]'))
+    : f==="bk" ? root.querySelector('input[name=bk]') : f ? root.querySelector("#"+CSS.escape(f)) : null;
+  if(!el || el.offsetParent===null){ el=root.querySelector(".drawer-h h2"); if(el) el.tabIndex=-1; }
+  if(el){ el.scrollIntoView({block:"center"}); el.focus({preventScroll:true}); }
+}
+/* After a line opens its deal or banker: the editor's field (or the read-only drawer's title) gets the focus */
+function tdLand(){
+  const st=S.td, l=st&&st.land; if(!l) return; st.land=null;
+  const dr=S.drawer; if(!dr || dr.id!==l.id) return;
+  tdFocusField(dr.kind==="deal"||dr.kind==="banker" ? l.field : null);
+}
+function tdGo(key, n){
+  const it=tdItems().find(i=>i.key===key); if(!it){ tdRender(); return; }
+  const second=n==="2", id=second?it.id2:it.id, ed=canEditNow() && !demoMode() && !S.dbMissing;
+  if(it.kind==="banker" && !ed){ qfToBanker(id); return; }
+  S.td.back={key, n:second?"2":""}; S.td.land={id, field:second?it.field2:it.field};
+  const h="#"+it.kind+"/"+encodeURIComponent(id);
+  if(location.hash===h){ goRecord(it.kind, id, ed?"edit":"view"); tdLand(); } else goRecord(it.kind, id, ed?"edit":"view");
+}
+function tdAct(a, t){
+  const st=S.td=S.td||{open:false, fold:{}, all:{}, showDis:false}, k=t.dataset.k;
+  if(a==="td-toggle"){ st.open=!st.open; tdRender("#tdBtn"); if(st.open) tdLoad(); }
+  else if(a==="td-fold"){ st.fold[k]=st.fold[k]===false; tdRender(); }
+  else if(a==="td-more"){ st.all[k]=true; tdRender(`[data-act="td-fold"][data-k="${CSS.escape(k)}"]`); }
+  else if(a==="td-showdis"){ st.showDis=!st.showDis; tdRender(); }
+  else if(a==="td-go") tdGo(k, t.dataset.n);
+  else if(a==="td-dismiss") tdDismiss(k, true);
+  else if(a==="td-back") tdDismiss(k, false);
+}
+window.addEventListener("hashchange", ()=>{
+  const st=S.td; if(!st) return;
+  if(st.land && parseHash().kind) tdLand();
+  else if(st.back && !parseHash().kind && !S.drawer){ const b=st.back; st.back=null; st.land=null;
+    const el=document.querySelector(`[data-act="td-go"][data-k="${CSS.escape(b.key)}"]${b.n?`[data-n="2"]`:":not([data-n])"}`)||document.getElementById("tdTitle"); if(el) el.focus(); }
+});
+/* "Looks like" on the new deal form: one quiet note under Codename and Target (in the form's grid, after Target) */
+function tdAbout(d){
+  const t=String(d.target||"").trim(), done=d.stage==="Closed"||d.stage==="Dead";
+  const at = done && d.outcomeDate ? d.outcomeDate : d.stageSince ? iso(new Date(d.stageSince)) : "";
+  const when = at && !isNaN(new Date(at+"T00:00:00")) ? " since "+new Date(at+"T00:00:00").toLocaleDateString("en-GB",{month:"long",year:"numeric"}) : "";
+  return [t && t!==tdName(d) ? t : "", (d.stage||"stage not set")+when].filter(Boolean).join(", ");
+}
+function tdDupMatches(codename, target){
+  if(demoMode() || S.dbMissing) return [];   // example deals aren't in the tracker
+  const c=tdNorm(codename,true), t=tdNorm(target,false);
+  return S.deals.filter(d=>tdSame(c,tdNorm(d.codename,true)) || tdSame(t,tdNorm(d.target,false))).sort(defaultDealOrder);
+}
+function tdDupBox(){
+  let el=document.getElementById("tdDup"); if(el) return el;
+  const lab=document.getElementById("f_target")?.closest("label"); if(!lab) return null;
+  el=document.createElement("div"); el.id="tdDup"; el.className="tddup full"; el.setAttribute("aria-live","polite"); lab.after(el);
+  for(const i of ["f_codename","f_target"]){ const x=document.getElementById(i); const d=(x&&x.getAttribute("aria-describedby"))||""; if(x && !d.split(" ").includes("tdDup")) x.setAttribute("aria-describedby",(d+" tdDup").trim()); }
+  return el;
+}
+function tdDupShow(){
+  const dr=S.drawer, el=document.getElementById("tdDup"); if(!el || !dr || dr.kind!=="deal" || dr.id || !tdOk()) return;
+  const hits=tdDupMatches(val("f_codename"), val("f_target")), sig=hits.map(d=>d.id).join("|"); if(el.dataset.sig===sig) return; el.dataset.sig=sig;
+  const base=location.pathname+location.search;
+  el.innerHTML=hits.slice(0,3).map(d=>`<p>Looks like <b>${esc(tdName(d))}</b> (${esc(tdAbout(d))}). <a href="${esc(base+"#deal/"+encodeURIComponent(d.id))}" target="_blank" rel="noopener noreferrer">Open it<span class="sr"> in a new tab</span></a></p>`).join("")
+    + (hits.length>3?`<p class="t2">And ${hits.length-3} more that look the same.</p>`:"");
+}
+document.addEventListener("input", e=>{
+  const id=e.target && e.target.id; if(id!=="f_codename" && id!=="f_target") return;
+  const dr=S.drawer; if(!dr || dr.kind!=="deal" || dr.id || !tdOk()) return;
+  tdDupBox(); clearTimeout(tdDupShow.t); tdDupShow.t=setTimeout(tdDupShow, 250);
+});
 
 /* ---------- Add to calendar: a one-event .ics file that Outlook (or any calendar) opens ---------- */
 function icsEsc(v){ return String(v||"").replace(/\\/g,"\\\\").replace(/;/g,"\\;").replace(/,/g,"\\,").replace(/\r?\n/g,"\\n"); }
@@ -4950,6 +5208,7 @@ document.addEventListener("click", async e=>{
     case "ceo-fold": { const k=t.dataset.k; S.ceoFold[k] = t.getAttribute("aria-expanded")!=="true"; render(); document.querySelector(`button[data-act="ceo-fold"][data-k="${CSS.escape(k)}"]`)?.focus(); break; }
     case "ceo-next-all": S.nextAll=!S.nextAll; render(); break;
     case "qf-open": case "qf-close": case "qf-go": case "qf-back": qfAct(a,t); break;
+    case "td-toggle": case "td-fold": case "td-more": case "td-showdis": case "td-go": case "td-dismiss": case "td-back": if(tdOk()) tdAct(a,t); break;
     case "pipeline-pptx": t.disabled=true; try{ await exportPipelineSlide(); }catch(e){ toast("Couldn't build the slide: "+((e&&e.message)||"try again")); } t.disabled=false; break;
     case "lookup-settings": if(!canEditNow()) return; S.lastFocusEl=t; S.drawer={kind:"lookup-settings"}; renderDrawer(); break;
     case "lookup-save": t.disabled=true; await saveLookupSettings(); if(t.isConnected) t.disabled=false; break;
