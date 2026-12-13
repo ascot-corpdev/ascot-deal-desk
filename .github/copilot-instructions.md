@@ -32,6 +32,7 @@ An M&A deal tracker and banker CRM for Ascot's Corporate Development team, style
 | `supabase/functions/claude/` | Claude assistant backend. **Not used at present** (see "Assistant" below). |
 | `supabase/config.toml` | `verify_jwt = false` for functions that check the login themselves. |
 | `scripts/logins.mjs` | Creates, resets and removes logins. Needs the Supabase secret key, so it runs on the owner's machine only. |
+| `scripts/backup.mjs`, `scripts/restore.mjs`, `scripts/backup-lib.mjs`, `scripts/restore-lib.mjs` | Encrypted backup and restore (README section 10), owner's machine only. **A new table** goes in `COVERAGE` (`backup-lib.mjs`), backed up or excluded with a reason. **A new field holding a login's user id** goes in `eachUserRef()` and `USER_ID_PLACES` (`restore-lib.mjs`). `tests/scripts/backup_coverage.test.mjs` fails until both are done. A restore previews by default, never writes `profiles` or `history`, and maps user ids for a replacement project. `.github/workflows/backup.yml` is off until the owner sets its secrets. |
 
 ## Running it
 

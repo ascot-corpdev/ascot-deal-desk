@@ -49,5 +49,9 @@ ok("eachUserRef visits every place", ["deals.updated_by", "deals.doc.updatedBy",
 const listed = USER_ID_PLACES.map((p) => p.place).join(" | ");
 ok("USER_ID_PLACES (the README's list) names every place", ["profiles.id", "updated_by", "history.changed_by", "teamIds", "createdBy", "updatedBy", "authorId", "fol", "lead", "app_metadata"].every((w) => listed.includes(w)), listed);
 
+// The README's table of what the backup includes and leaves out names every table.
+const readme = readFileSync(join(ROOT, "README.md"), "utf8"), sec = readme.slice(readme.indexOf("**What the backup includes and leaves out.**"), readme.indexOf("**Where to keep the passphrase"));
+ok("README section 10 lists every table in COVERAGE", sec.length > 100 && Object.keys(COVERAGE).every((t) => sec.includes("`" + t + "`")), Object.keys(COVERAGE).filter((t) => !sec.includes("`" + t + "`")));
+
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
