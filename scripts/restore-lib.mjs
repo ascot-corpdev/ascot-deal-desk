@@ -6,6 +6,7 @@
 //   preview()    the plan in words: counts and ids only, never deal content;
 //   apply()      writes the plan in a safe order, and says where it stopped if it didn't finish.
 
+import { randomUUID } from "node:crypto";
 import { COVERAGE, RESTORE_TABLES, hostOf } from "./backup-lib.mjs";
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -13,6 +14,8 @@ export const GONE = "gone";
 export const MAP_FORMAT = "ascot-deal-desk-user-map";
 /** The settings row where each restore records itself. Never restored from a file (the destination keeps its own). */
 export const LOG_ID = "restore_log";
+/** The migration that lets a restore into a replacement project keep the original stamps and bring back the history. */
+export const PROVENANCE_MIGRATION = "supabase/migrations/0010_restore_provenance.sql";
 const LOG_MAX = 50, BATCH = 500, DEL_BATCH = 100;
 
 /**
@@ -23,8 +26,8 @@ const LOG_MAX = 50, BATCH = 500, DEL_BATCH = 100;
  */
 export const USER_ID_PLACES = [
   { place: "profiles.id", what: "Each login (the primary key, tied to auth.users).", restore: "Read to match people; never written. Logins are made with npm run logins." },
-  { place: "deals / bankers / notes / settings: updated_by column", what: "Who last saved the row (set by the database).", restore: "The database sets it again on every write (empty for the restore's key); the person's id and name are kept inside the record (updatedBy, updatedByName)." },
-  { place: "history.changed_by", what: "Who made each change in the change history.", restore: "Kept in the file only: the history isn't written back. The restore's own writes are logged by the database with no person (shown as \"Someone\")." },
+  { place: "deals / bankers / notes / settings: updated_by column", what: "Who last saved the row (set by the database).", restore: "Into a replacement project with migration 0010: kept with updated_at, mapped (gone: empty). Otherwise the database sets it again on every write (empty for the restore's key). Either way the person's id and name are kept inside the record (updatedBy, updatedByName)." },
+  { place: "history.changed_by, and ids inside history.changes (deal team, creator, author, last saver)", what: "Who made each change in the change history, and the people a change names.", restore: "Into a replacement project with migration 0010: written back mapped (gone: empty, the team drops them), with the original time, marked as restored. Otherwise kept in the file only, and the restore's own writes are logged by the database with no person (shown as \"Someone\")." },
   { place: "deals doc.teamIds", what: "The deal team (ticked under Deal team).", restore: "Mapped; someone mapped to gone is taken off the team." },
   { place: "deals doc.createdBy", what: "Who created the deal (What changed: New deal).", restore: "Mapped; gone empties it (shown as \"Someone\")." },
   { place: "deals / bankers / settings doc.updatedBy (+ updatedByName)", what: "Who last saved it, shown as \"Last saved by\".", restore: "Mapped; gone empties the id and keeps the name." },
@@ -70,7 +73,17 @@ export function eachUserRef(table, row, visit) {
     obj[key] = out;
   };
   if (table === "profiles") { visit(r.id, "profiles.id", { profile: r }); return r; }
-  if (table === "history") { scalar(r, "changed_by", "history.changed_by"); return r; }
+  if (table === "history") {
+    scalar(r, "changed_by", "history.changed_by");
+    const c = r.changes;
+    if (c && typeof c === "object" && !Array.isArray(c)) {
+      // insert / delete: the whole doc; update: {field: {from, to}} for the fields that changed.
+      if (c.doc && typeof c.doc === "object") c.doc = eachUserRef(r.tbl === "bankers" ? "bankers" : "deals", { id: r.record_id, doc: c.doc }, (id, place, ctx) => visit(id, "history.changes." + place.replace(/^[a-z]+\.doc\./, ""), ctx)).doc;
+      if (c.teamIds && typeof c.teamIds === "object") for (const side of ["from", "to"]) list(c.teamIds, side, "history.changes.teamIds");
+      for (const k of ["createdBy", "authorId", "updatedBy"]) if (c[k] && typeof c[k] === "object") for (const side of ["from", "to"]) scalar(c[k], side, `history.changes.${k}`);
+    }
+    return r;
+  }
   if ("updated_by" in r) { const v = isId(r.updated_by) ? visit(r.updated_by, `${table}.updated_by`, {}) : undefined; if (v !== undefined) r.updated_by = v === DROP || !(v.id ?? v) ? null : v.id ?? v; }
   const d = r.doc;
   if (!d || typeof d !== "object") return r;
@@ -187,9 +200,10 @@ export function remap(backup, resolve) {
       if (place === "profiles.id") return undefined;
       const to = resolve(id);
       if (to === id) return undefined;
-      if (to === GONE) return place.endsWith("teamIds") || place.endsWith(".fol") ? DROP : { id: "", name: people.get(id)?.display_name || "" };
+      if (to === GONE) return place.endsWith("teamIds") || place.endsWith(".fol") ? DROP : place === "history.changed_by" ? "" : { id: "", name: people.get(id)?.display_name || "" };
       return to;
     }));
+    if (t === "history") for (const h of out[t]) if (h.changed_by === "") h.changed_by = null;
   }
   return out;
 }
@@ -218,7 +232,8 @@ export function plan(backup, dest, { map = null, file = "", destHost = "" } = {}
   // Anything still holding an id that should have changed means an id is stored somewhere this tool doesn't know.
   const moved = new Set([...refs.keys()].filter((id) => resolve(id) !== id));
   const leftovers = [];
-  if (!errors.length && (map || m.mode === "in-place")) for (const t of RESTORE_TABLES) for (const row of tables[t] || []) eachString(row, "", (path, s) => { if (moved.has(s)) leftovers.push({ table: t, row: row.id, path }); });
+  const prov = { available: !!dest.provenance, keep: !!dest.provenance && m.mode === "replacement" };
+  if (!errors.length && (map || m.mode === "in-place")) for (const t of [...RESTORE_TABLES, ...(prov.keep ? ["history"] : [])]) for (const row of tables[t] || []) eachString(row, "", (path, s) => { if (moved.has(s)) leftovers.push({ table: t, row: row.id, path }); });
   if (leftovers.length) errors.push(`${leftovers.length} user id${leftovers.length === 1 ? " is" : "s are"} stored where the restore doesn't know to map ${leftovers.length === 1 ? "it" : "them"} (${leftovers.slice(0, 5).map((l) => `${l.table} ${l.row} ${l.path}`).join("; ")}). Nothing can be restored until the restore knows that field.`);
 
   // Per table: add, change, unchanged, conflict (changed and newer here), only here.
@@ -257,12 +272,24 @@ export function plan(backup, dest, { map = null, file = "", destHost = "" } = {}
   const leads = (backup.tables.deals || []).map((d) => norm(d.doc && d.doc.lead)).filter(Boolean);
   const leadsLost = leads.filter((l) => fileNames.has(l) && !destNames.has(l)).length;
 
-  return { mode: m, source: { file, takenAt: backup.createdAt || "", contents: backup.contents || 1, host: backup.projectHost || hostOf(backup.project) },
+  // History to bring back (replacement project with 0010 only): each row once, by the project it was first recorded in.
+  const source = backup.projectHost || hostOf(backup.project) || "unknown project";
+  const histHere = new Set((dest.tables.history || []).filter((h) => h.restored_source).map((h) => `${h.restored_source} ${h.restored_id}`));
+  const historyAdd = prov.keep ? (tables.history || []).map((h) => ({ tbl: h.tbl, record_id: h.record_id, op: h.op, changes: h.changes, changed_at: h.changed_at, changed_by: h.changed_by ?? null,
+    restored_source: h.restored_source || "", source_id: h.restored_id ?? h.id })).filter((h) => !histHere.has(`${h.restored_source || source} ${h.source_id}`)) : [];
+
+  return { mode: m, source: { file, takenAt: backup.createdAt || "", contents: backup.contents || 1, host: backup.projectHost || hostOf(backup.project) }, provenance: { ...prov, source }, historyAdd,
     destHost, rows, conflicts, users, unresolved, unknown, leftovers, leadsLost, errors, warnings, tables, resolve,
     profiles: { inFile: (backup.tables.profiles || []).length, here: dest.profiles.length },
     history: { inFile: (backup.tables.history || []).length, here: dest.tables.history ? dest.tables.history.length : null } };
 }
 
+/** One plain line: whether this restore keeps each record's original last-saved time and person, and the history. */
+export function provenanceLine(p) {
+  if (p.provenance.keep) return "History and original stamps: each record keeps its original last-saved time and person (mapped), and the change history is brought back, marked as restored.";
+  if (p.mode.mode === "replacement") return `History and original stamps: not restored until you run ${PROVENANCE_MIGRATION} in this project's SQL editor; without it, records are stamped with the time of the restore and the history stays in the file.`;
+  return "History and original stamps: a restore into the same project stamps what it writes with the time of the restore and keeps this project's own history (original stamps are kept only when recovering into a replacement project).";
+}
 const pad = (s, n) => String(s).padEnd(n), lpad = (s, n) => String(s).padStart(n);
 const placeWords = (places) => Object.entries(places).map(([p, n]) => `${p} ${n}`).join(", ") || "only as a login";
 
@@ -282,7 +309,8 @@ export function preview(p) {
   L.push(`${pad("Records", 12)}${lpad("in file", 9)}${lpad("here", 7)}${lpad("to add", 8)}${lpad("to change", 11)}${lpad("unchanged", 11)}${lpad("only here", 11)}`);
   for (const t of RESTORE_TABLES) { const r = p.rows[t]; L.push(`  ${pad(t, 10)}${lpad(r.inFile, 9)}${lpad(r.missing ? "none" : r.here, 7)}${lpad(r.add.length, 8)}${lpad(r.change.length + r.conflict.length, 11)}${lpad(r.same.length, 11)}${lpad(r.onlyHere.length, 11)}`); }
   L.push(`  ${pad("profiles", 10)}${lpad(p.profiles.inFile, 9)}${lpad(p.profiles.here, 7)}   logins: never written by a restore (see Users)`);
-  L.push(`  ${pad("history", 10)}${lpad(p.history.inFile, 9)}${lpad(p.history.here == null ? "none" : p.history.here, 7)}   change history: kept in the file, not written back`);
+  L.push(`  ${pad("history", 10)}${lpad(p.history.inFile, 9)}${lpad(p.history.here == null ? "none" : p.history.here, 7)}   change history: ${p.provenance.keep ? `${p.historyAdd.length} to bring back, marked as restored` : "kept in the file, not written back"}`);
+  L.push(provenanceLine(p));
   L.push("Rows only here are left as they are" + (Object.values(p.rows).some((r) => r.onlyHere.length) ? " (add --remove-extra to remove deals, bankers and notes that aren't in the backup)." : "."), "");
   L.push(p.conflicts.length ? `Conflicts: ${p.conflicts.length} record${p.conflicts.length === 1 ? " was" : "s were"} saved here after the backup was taken and differ${p.conflicts.length === 1 ? "s" : ""} from it:` : "Conflicts: none (nothing here is newer than the backup and different).");
   for (const c of p.conflicts.slice(0, 30)) L.push(`  ${c.table} ${c.id}: here ${String(c.here).slice(0, 16)}, backup ${String(c.file).slice(0, 16)}`);
@@ -304,17 +332,19 @@ export function preview(p) {
 }
 
 /**
- * Writes the plan. Order: the restore's own log entry ("started"), then bankers, deals, notes, settings (records
- * other records point at come first), 500 rows a request; deletions only with removeExtra and only after every
- * write succeeded; then the log entry is marked finished. A request applies whole or not at all, so if anything
- * fails, everything before it is complete and the same command can be run again (finished rows read as unchanged).
- * Throws a RestoreStopped error saying where it stopped. Profiles and history are never written.
+ * Writes the plan. Order: the restore's own record ("started": restore_runs with migration 0010, else settings row
+ * restore_log), then bankers, deals, notes, settings (records other records point at come first), 500 rows a
+ * request; then, into a replacement project with 0010, the history (each row once); deletions only with removeExtra
+ * and only after every write succeeded; then the record is marked finished. A request applies whole or not at all,
+ * so if anything fails, everything before it is complete and the same command can be run again (finished rows read
+ * as unchanged, history rows already brought back are skipped). Throws a RestoreStopped error saying where it
+ * stopped. Profiles are never written; the history only as described.
  */
 export class RestoreStopped extends Error {}
 export async function apply(sb, p, { keepNewer = false, overwriteNewer = false, removeExtra = false, operator = "", now = () => new Date(), say = () => {} } = {}) {
   if (p.errors.length) throw new RestoreStopped("Nothing was written: " + p.errors.join(" "));
   if (p.conflicts.length && !keepNewer && !overwriteNewer) throw new RestoreStopped(`Nothing was written: ${p.conflicts.length} record${p.conflicts.length === 1 ? " is" : "s are"} newer here than in the backup. Run again with --keep-newer or --overwrite-newer.`);
-  const done = {}, removed = {}, startedAt = now().toISOString();
+  const done = {}, removed = {}, startedAt = now().toISOString(), run = p.provenance?.available ? randomUUID() : null;
   const entry = { at: startedAt, status: "started", operator: String(operator || "").slice(0, 80), mode: p.mode.mode, backupTakenAt: p.source.takenAt, file: p.source.file, from: p.source.host, contents: p.source.contents };
   const log = async (patch) => {
     const { data, error } = await sb.from("settings").select("doc").eq("id", LOG_ID).maybeSingle();
@@ -329,17 +359,28 @@ export async function apply(sb, p, { keepNewer = false, overwriteNewer = false, 
     try { r = await fn(); } catch (e) { r = { error: e }; }
     if (r && r.error) throw new RestoreStopped(`Stopped while ${what}: ${r.error.message || r.error}. ${summary(done, removed)} Nothing was deleted${Object.keys(removed).length ? " except the removals listed" : ""}. Fix the cause and run the same command again: rows already restored will show as unchanged.`);
   };
-  if (p.rows.settings && !p.rows.settings.missing) await step("recording the restore in settings row restore_log", () => log({}).then(() => ({})));
+  // With 0010 the restore is recorded in restore_runs (written only by the database's restore functions); before it,
+  // in settings row restore_log.
+  if (run) await step("recording the restore in restore_runs", () => sb.rpc("restore_begin", { p_run: run, p_info: entry }));
+  else if (p.rows.settings && !p.rows.settings.missing) await step("recording the restore in settings row restore_log", () => log({}).then(() => ({})));
   for (const t of RESTORE_TABLES) {
     const r = p.rows[t], todo = [...r.add, ...r.change, ...(overwriteNewer ? r.conflict : [])];
     if (!todo.length) continue;
     done[t] = 0;
     for (let i = 0; i < todo.length; i += BATCH) {
       const batch = todo.slice(i, i + BATCH).map((x) => ({ id: x.id, doc: x.doc, created_at: x.created_at || new Date(Number(x.doc && x.doc.createdAt) || Date.now()).toISOString() }));
-      await step(`writing ${t} ${i + 1} to ${i + batch.length} of ${todo.length}`, () => sb.from(t).upsert(batch, { onConflict: "id" }));
+      const keep = () => sb.rpc("restore_rows", { p_run: run, p_table: t, p_rows: batch.map((x, j) => { const o = todo[i + j]; return { ...x, updated_at: o.updated_at || null, updated_by: o.updated_by || null }; }) });
+      await step(`writing ${t} ${i + 1} to ${i + batch.length} of ${todo.length}`, () => (p.provenance?.keep ? keep() : sb.from(t).upsert(batch, { onConflict: "id" })));
       done[t] += batch.length;
       say(`  ${t}: ${done[t]} of ${todo.length}`);
     }
+  }
+  const hist = p.historyAdd || [];
+  for (let i = 0; i < hist.length; i += BATCH) {
+    const part = hist.slice(i, i + BATCH);
+    await step(`bringing back history ${i + 1} to ${i + part.length} of ${hist.length}`, () => sb.rpc("restore_history", { p_run: run, p_source: p.provenance.source, p_rows: part }));
+    done.history = (done.history || 0) + part.length;
+    say(`  history: ${done.history} of ${hist.length}`);
   }
   if (removeExtra) for (const t of ["notes", "deals", "bankers"]) {
     const ids = p.rows[t].onlyHere.map((x) => x.id);
@@ -349,7 +390,8 @@ export async function apply(sb, p, { keepNewer = false, overwriteNewer = false, 
       removed[t] = (removed[t] || 0) + part.length;
     }
   }
-  if (p.rows.settings && !p.rows.settings.missing) await step("marking the restore finished in settings row restore_log", () => log({ status: "finished", finishedAt: now().toISOString(), written: done, removed }).then(() => ({})));
+  if (run) await step("marking the restore finished in restore_runs", () => sb.rpc("restore_finish", { p_run: run, p_result: { written: done, removed } }));
+  else if (p.rows.settings && !p.rows.settings.missing) await step("marking the restore finished in settings row restore_log", () => log({ status: "finished", finishedAt: now().toISOString(), written: done, removed }).then(() => ({})));
   return { done, removed };
 }
 function summary(done, removed) {
@@ -359,8 +401,8 @@ function summary(done, removed) {
 
 /** Reads what a preview needs from the destination: logins and every table (read only). */
 export async function readDestination(sb, dump) {
-  const { tables } = await dump(sb, [...RESTORE_TABLES, "profiles", "history"]);
-  return { profiles: tables.profiles || [], tables };
+  const { tables } = await dump(sb, [...RESTORE_TABLES, "profiles", "history", "restore_runs"]);
+  return { profiles: tables.profiles || [], tables, provenance: "restore_runs" in tables };
 }
 
 export { COVERAGE };

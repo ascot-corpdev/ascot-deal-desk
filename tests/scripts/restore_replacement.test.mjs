@@ -60,6 +60,7 @@ ok("preview: per-table counts (in file, here, to add, to change, unchanged, only
 ok("preview: users matched by username are proposals to confirm; the removed login is named by id and old username", /corpdev1\s+corpdev\s+-> bbbbbbbb\.\.\.0002 corpdev1 \(corpdev\); name differs here \(proposed/.test(r.so) && /aaaaaaaa\.\.\.0009 \(was jlee\): /.test(r.so), r.so);
 ok("preview: says the mapping is needed, and how to make one", /Before it can restore:\n  - The logins here have different user ids/.test(r.so) && r.so.includes("--draft-map"), r.so);
 ok("preview: deal leads that stop matching a login's name are counted", r.so.includes("Deal leads: 2 deals' leads name a login by a name no login here has"), r.so);
+ok("preview: a project without migration 0010 is told, in one line naming the file, that history and original stamps won't be restored until it's run", r.so.includes("History and original stamps: not restored until you run supabase/migrations/0010_restore_provenance.sql"), r.so);
 ok("preview: no deal content (codenames, companies, names, addresses, note text)", !CONTENT.some((w) => r.so.includes(w)), CONTENT.filter((w) => r.so.includes(w)));
 
 // --apply without a mapping: stops before the first write

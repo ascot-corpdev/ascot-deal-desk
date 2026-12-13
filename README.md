@@ -484,7 +484,9 @@ If step 8's Copilot app is set up instead, the card uses that app and no `MS_` v
 | `notes` (notes, CEO questions and answers, records of sent alerts) | Yes | Written back (user ids mapped). |
 | `settings` (site links, league companies, Valuation settings, alert recipients, Tidy up dismissals, the Watchlist) | Yes | Written back (user ids mapped), except row `restore_log`, which each project keeps for itself. |
 | `profiles` (each login's username, name and role) | Yes | Read to match people. Never written: a restore never creates, changes or removes a login or a role. |
-| `history` (the change history) | Yes | Kept in the file for reference; not written back, because only the database's own trigger writes it. |
+| `history` (the change history) | Yes | Into a replacement project with migration 0010: written back with each change's original time and person (mapped), marked as restored, each row once. Otherwise kept in the file only. |
+| `restore_runs` (the record of each restore, migration 0010) | Yes | Kept in the file; not written back (each project keeps its own). |
+| `deal_desk_private.restoring` (migration 0010) | No | Always empty: it marks a restore's own transaction while it runs. |
 | Logins in Supabase Auth | Only each login's id, whether its access was removed and, if so, the username, name and role saved then | Used to name removed logins in the preview. Passwords, sessions and email addresses are never backed up. |
 | `kensho_store` (saved S&P Global results) | No | Fetched again with Refresh; Ascot's Kensho / S&P licence may not allow keeping copies. |
 | Function code, function and Worker secrets (Resend, Kensho, Cloudflare) | No | The code is in this repository; keep the secrets in your password manager. |
@@ -598,7 +600,7 @@ Task Scheduler shows each run's result (0 is success); failures are in `deal-des
 
 #### Restore
 
-A restore never deletes anything, never touches logins or roles, and writes nothing until you say so. Two kinds:
+A restore never deletes anything (unless you add `--remove-extra`), never touches logins or roles, and writes nothing until you say so. Two kinds:
 
 - **In-place restore:** back into the same project, with the same logins (for example after records were deleted or overwritten by mistake). Everyone stays who they are.
 - **Recovery into a replacement project:** into a new Supabase project, after the old one was lost. The logins there are new, so their user ids differ even if the usernames are the same, and every user id in the backup has to be mapped to a login there.
@@ -629,12 +631,13 @@ A restore never deletes anything, never touches logins or roles, and writes noth
    npm run restore -- ~/Documents/ascot-deal-desk-backups/ascot-deal-desk-YYYY-MM-DD-HHMM.enc --map ~/Documents/ascot-deal-desk-backups/map.json --apply --operator "Your Name"
    ```
 
-   It asks you to type `restore`, writes only what differs (bankers, then deals, then notes, then settings), reads the project back to check, and records the restore (who, when, which backup, and whether it finished) in settings row `restore_log`. An in-place restore needs no mapping: leave out `--map`.
+   It asks you to type `restore`, writes only what differs (bankers, then deals, then notes, then settings, then, into a replacement project with migration 0010, the history), reads the project back to check, and records the restore (who, when, which backup, and whether it finished) in `restore_runs` (with migration 0010; any login can read it and nobody can change it) or, before 0010, in settings row `restore_log`. An in-place restore needs no mapping: leave out `--map`.
 
 - **Conflicts:** if records were saved here after the backup and differ from it, the restore stops until you add `--keep-newer` (leave them) or `--overwrite-newer` (use the backup's).
 - **Records only here** are left alone. `--remove-extra` removes deals, bankers and notes that aren't in the backup, after everything else is written.
 - **If it stops part way** (a dropped connection, a closed laptop), it says what it had written and where it stopped. Run the same command again: what's already restored shows as unchanged and the rest is written. Records that other records point at are always written first, so a half-finished restore never leaves a note without its deal.
-- **What the history shows:** the restored records keep their own "last saved by" name and time, and each person's work stays theirs. The database's change history logs the restore's writes with no person (shown as "Someone", today's date); `restore_log` says what that was. The backup's own history stays in the file.
+- **What the history shows (replacement project, with `supabase/migrations/0010_restore_provenance.sql`):** every record comes back with its original "last saved" time and person, and the change history comes back too, each change at its original time and by the same person (someone with no login here shows as "Someone"). Restored history rows are marked in the database (`restored_from`, `restored_source`, `restored_id`), so they can always be told from changes made here, and restoring the same backup twice never doubles them. "What changed" on the board pack, the weekly digest and Insights count them at their original dates, not as new this week. Only the service key can do this, through four database functions; no login can.
+- **Without 0010** (or for any in-place restore): records are stamped with the time of the restore, the database's change history logs the restore's writes with no person (shown as "Someone", today's date), and the backup's own history stays in the file. The preview says which of the two will happen, in one line. In place, keeping the old stamps would move a record's "last saved" time backwards, which open pages and concurrent editing rely on never happening, so an in-place restore always stamps what it writes now.
 - A wrong passphrase, a damaged or cut-short file, or a bad mapping each stop with one plain sentence before anything is written.
 
 #### Where user ids are stored
@@ -644,8 +647,8 @@ Each login has a Supabase Auth user id. A replacement project gives the same use
 | Where | What it is | What a restore does |
 | --- | --- | --- |
 | `profiles.id` | Each login | Read to match people; never written. |
-| `updated_by` column on deals, bankers, notes, settings | Who last saved the row (set by the database) | The database sets it again on every write (empty for the restore). The person's id and name inside the record are kept. |
-| `history.changed_by` | Who made each change | Kept in the file only. |
+| `updated_by` column on deals, bankers, notes, settings | Who last saved the row (set by the database) | Replacement project with 0010: kept with its time, mapped (gone empties it). Otherwise the database sets it again on every write (empty for the restore). The person's id and name inside the record are kept. |
+| `history.changed_by`, and people named inside a change (deal team, creator, author, last saver) | Who made each change | Replacement project with 0010: mapped (gone empties it, or takes them off the team). Otherwise kept in the file only. |
 | Deal `teamIds` | The deal team | Mapped; someone mapped to gone leaves the team. |
 | Deal `createdBy` | Who created the deal | Mapped; gone empties it. |
 | `updatedBy` and `updatedByName` on deals, bankers and settings rows | "Last saved by" | Mapped; gone empties the id and keeps the name. |
@@ -666,7 +669,7 @@ Proves a backup can be brought back on a new project, without touching the live 
    ```
 
 2. In Supabase, create a new project named `deal-desk-drill` (free tier). Note its Project URL and secret key.
-3. In its **SQL editor**, run every file in `supabase/migrations/` in number order (0002 is optional).
+3. In its **SQL editor**, run every file in `supabase/migrations/` in number order (0002 is optional). The last, `0010_restore_provenance.sql`, is what lets the restore bring back the history and each record's original "last saved" time and person; without it the restore still works, and its preview says what it leaves out.
 4. Point the commands at the drill project, not the live one:
 
    ```bash
@@ -697,7 +700,7 @@ Proves a backup can be brought back on a new project, without touching the live 
    npm run restore -- ~/Documents/ascot-deal-desk-backups/ascot-deal-desk-YYYY-MM-DD-HHMM.enc --map ~/Documents/ascot-deal-desk-backups/drill-map.json --apply --operator "Drill"
    ```
 
-8. Compare counts: preview again; every table's "unchanged" should equal its "in file", with nothing to add or change, and match the counts from step 1.
+8. Compare counts: preview again; every table's "unchanged" should equal its "in file", with nothing to add or change (and no history to bring back), and match the counts from step 1.
 
    ```bash
    npm run restore -- ~/Documents/ascot-deal-desk-backups/ascot-deal-desk-YYYY-MM-DD-HHMM.enc --map ~/Documents/ascot-deal-desk-backups/drill-map.json
