@@ -1,5 +1,5 @@
 // A small stand-in for the database half of supabase-js, for tests in tests/db/: the same chain the page uses
-// (from, select, eq, in, gte, order, limit, maybeSingle, insert, upsert, update, delete), turned into SQL shaped like
+// (from, select, eq, in, gte, order, limit, range, maybeSingle, insert, upsert, update, delete, rpc), turned into SQL shaped like
 // what PostgREST runs for that request, and run as a login through the disposable database (harness.mjs, q()).
 // It answers {data, error} as supabase-js does: rows as JSON, errors as {code: SQLSTATE, message}; data is null for a
 // write with no .select(), and maybeSingle gives one row or null (PGRST116 for more than one).
@@ -42,6 +42,7 @@ function builder(db, who, table) {
     in(c, vs) { st.filters.push(vs.length ? `${col(c)} in (${vs.map(lit).join(", ")})` : "false"); return b; },
     order(c, o = {}) { st.order.push(`${col(c)} ${o.ascending === false ? "desc" : "asc"}`); return b; },
     limit(n) { st.limit = Math.max(0, Math.floor(+n)); return b; },
+    range(from, to) { st.offset = Math.max(0, Math.floor(+from)); st.limit = Math.max(0, Math.floor(+to) - st.offset + 1); return b; },
     maybeSingle() { st.single = true; return b; },
     insert(rows) { st.op = "insert"; st.vals = Array.isArray(rows) ? rows : [rows]; return b; },
     upsert(rows) { st.op = "upsert"; st.vals = Array.isArray(rows) ? rows : [rows]; return b; },
@@ -53,7 +54,7 @@ function builder(db, who, table) {
   function sql() {
     const ret = st.returning != null ? ` returning ${st.returning === "*" ? `${T}.*` : st.returning.split(",").map((c) => col(c.trim())).join(", ")}` : "";
     if (st.op === "select") {
-      return `select ${cols(st.cols)} from ${T}${where()}${st.order.length ? ` order by ${st.order.join(", ")}` : ""}${st.limit != null ? ` limit ${st.limit}` : ""}`;
+      return `select ${cols(st.cols)} from ${T}${where()}${st.order.length ? ` order by ${st.order.join(", ")}` : ""}${st.limit != null ? ` limit ${st.limit}` : ""}${st.offset ? ` offset ${st.offset}` : ""}`;
     }
     if (st.op === "insert" || st.op === "upsert") {
       const keys = [...new Set(st.vals.flatMap((r) => Object.keys(r)))].map(ident);
