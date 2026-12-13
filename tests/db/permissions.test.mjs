@@ -20,7 +20,10 @@ try {
     `insert into public.settings (id, doc) values ('links', '{"snl":"https://lookup.example.test"}'), ('alerts', '{"recipients":[{"name":"Ann Lee","email":"ann.lee@example.test"}]}')`,
     `insert into public.kensho_store (id, doc) values ('league:3', '{"rows":[]}')`,
   ];
+
   for (const s of seed) ok("seeded as the service role: " + s.slice(12, 40), service.count(s).n > 0);
+  const run0 = service(`select public.restore_begin('00000000-0000-4000-8000-0000000000f1', '{"mode":"in-place","operator":"Drill"}')`);
+  ok("seeded as the service role: a restore_runs row, through restore_begin (0010)", run0.ok, run0.error);
   ok("the seeds wrote history rows (deals and bankers)", db.rows(`select count(*)::int as n from public.history`)[0].n === 3);
 
   // ---------- the matrix: every table, every login, select / insert / update / delete ----------
@@ -33,8 +36,10 @@ try {
       ok(checkName(table, who, op), got[op] === want[op], got);
     }
   }
-  const svc = Object.fromEntries(Object.keys(EXPECT).filter((t) => t !== "profiles").map((t) => [t, cell("service", t)]));
+  const svc = Object.fromEntries(Object.keys(EXPECT).filter((t) => t !== "profiles" && t !== "restore_runs").map((t) => [t, cell("service", t)]));
   ok("the service role (functions, logins script) may do everything on every table, history and kensho_store included", Object.values(svc).every((c) => c.select === "rows" && c.insert === "yes" && c.update === "yes" && c.delete === "yes"), svc);
+  const runs = cell("service", "restore_runs");
+  ok("restore_runs (0010): the service key reads it but can't write it directly (only through the restore functions)", runs.select === "rows" && runs.insert === "no grant" && runs.update === "no grant" && runs.delete === "no grant", runs);
   ok("the service role adds and removes profiles (as scripts/logins.mjs and the signin function do)", (() => { const c = db.q("service", { rollback: true }); return c.count(`insert into public.profiles (id, username, display_name, role) values (${lit(LOGINS.noprofile.id)}, 'former', 'Former', 'ceo')`).n === 1 && c.count(`delete from public.profiles where username = 'ceo'`).n === 1; })());
 
   // ---------- reads that depend on the row ----------

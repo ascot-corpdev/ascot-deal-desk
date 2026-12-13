@@ -12,8 +12,9 @@ export const ROW = {
   profiles: (who) => `insert into public.profiles (id, username, display_name, role) values (${lit(LOGINS[who]?.id || LOGINS.noprofile.id)}, 'newlogin', 'New Login', 'corpdev')`,
   history: `insert into public.history (tbl, record_id, op, changes) values ('deals', 'harbor', 'update', '{}')`,
   kensho_store: `insert into public.kensho_store (id, doc) values ('league:9', '{}')`,
+  restore_runs: `insert into public.restore_runs (id, mode) values ('00000000-0000-4000-8000-0000000000f9', 'in-place')`,
 };
-export const SET = { profiles: "display_name = display_name", history: "changes = changes", kensho_store: "doc = doc" };
+export const SET = { profiles: "display_name = display_name", history: "changes = changes", kensho_store: "doc = doc", restore_runs: "operator = operator" };
 export const outcome = (r, write) => r.error ? (r.error.code === "42501" ? (/row-level security/.test(r.error.message) ? "refused by policy" : "no grant") : r.error.code) : write ? (r.n > 0 ? "yes" : "0 rows") : (r.rows.length ? "rows" : "0 rows");
 
 /** {select, insert, update, delete} for one login on one table, every write rolled back. */
@@ -38,6 +39,8 @@ export const EXPECT = {
   profiles: { corpdev: { select: R, insert: P, update: Z, delete: Z }, ceo: { select: R, insert: P, update: Z, delete: Z }, noprofile: { select: R, insert: P, update: Z, delete: Z }, anon },
   history:  { corpdev: { select: R, insert: P, update: Z, delete: Z }, ceo: { select: R, insert: P, update: Z, delete: Z }, noprofile: { select: Z, insert: P, update: Z, delete: Z }, anon },
   kensho_store: { corpdev: { select: R, insert: G, update: G, delete: G }, ceo: { select: R, insert: G, update: G, delete: G }, noprofile: { select: Z, insert: G, update: G, delete: G }, anon },
+  // 0010: the record of each restore. Read by any login; written only by the restore functions (service key).
+  restore_runs: { corpdev: { select: R, insert: G, update: G, delete: G }, ceo: { select: R, insert: G, update: G, delete: G }, noprofile: { select: Z, insert: G, update: G, delete: G }, anon },
 };
 /** The check's name, as permissions.test.mjs has always printed it ("FINDING" where the database allows more than
     the documents say). */

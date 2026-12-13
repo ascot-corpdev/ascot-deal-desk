@@ -1,4 +1,4 @@
-// The recovery drill, against real databases: the owner's acceptance test "Restore synthetic data to a disposable
+// The recovery drill, against real databases (projects without migration 0010): the owner's acceptance test "Restore synthetic data to a disposable
 // project with different user IDs. Verify relationships, attribution, permissions and record counts."
 //
 // The real `npm run backup` and `npm run restore` (scripts/backup.mjs, scripts/restore.mjs) run as child processes and
@@ -24,6 +24,9 @@ import { decrypt } from "../../scripts/backup-lib.mjs";
 import { eachUserRef, GONE, LOG_ID } from "../../scripts/restore-lib.mjs";
 
 skipWithoutPostgres("db/restore_drill");
+// Both projects as they are before supabase/migrations/0010_restore_provenance.sql is run: the restore as it has
+// always worked. tests/db/restore_provenance.test.mjs repeats the drill with 0010.
+const BEFORE_0010 = 9;
 const { ok, done } = checker();
 const PASS = "a long synthetic passphrase for the drill";
 const work = mkdtempSync(join(tmpdir(), "dd-restore-drill-"));   // outside the repository (the scripts refuse inside it)
@@ -76,7 +79,7 @@ const profilesB = [
 ];
 function makeB() {
   const db = startDb();
-  const applied = db.applyMigrations();
+  const applied = db.applyMigrations({ upTo: BEFORE_0010 });
   if (!applied.every((r) => r.ok)) throw new Error("migrations failed on B: " + JSON.stringify(applied));
   seedProject(db, { users: usersB, tables: { profiles: profilesB, kensho_store: [{ id: "league:3", doc: { rows: [] }, fetched_at: "2026-12-10T08:00:00+00:00" }] } });
   return db;
@@ -101,7 +104,7 @@ const T0 = Date.now(), lap = (w) => process.env.DRILL_TIMING && console.error(`[
 try {
   // ================= 1. back up project A with the real script =================
   const dbA = startDb(); dbs.push(dbA);
-  ok("A: every migration applied", dbA.applyMigrations().every((r) => r.ok));
+  ok("A: every migration up to 0009 applied", dbA.applyMigrations({ upTo: BEFORE_0010 }).every((r) => r.ok));
   seedProject(dbA, { users: usersA, tables: a });
   const bridgeA = await startBridge(dbA);
   let r = await cli(bridgeA, "backup.mjs", ["--out", work]);
@@ -112,6 +115,7 @@ try {
   ok("backup: Auth's ids and the removed login's saved name, never an address (Auth answered with addresses)", saved.auth.length === 4 && saved.auth.find((u) => u.id === A.gone)?.saved?.username === "jlee" && saved.auth.find((u) => u.id === A.cd1)?.cloudflare === true && !JSON.stringify(saved.auth).includes("@"), saved.auth);
   ok("backup: the rows are the database's (timestamps as PostgREST writes them, history ids kept)", saved.tables.deals[0].updated_at === "2026-12-01T10:15:00+00:00" && saved.tables.history.map((h) => h.id).join() === "1,2,3,4", saved.tables.deals[0]);
   ok("backup: wrote nothing to A", writes(bridgeA.log).length === 0);
+  await bridgeA.close();
   const aBefore = snapshot(dbA);
 
   lap("backup done");
@@ -122,6 +126,7 @@ try {
   const bEmpty = snapshot(dbB);
   r = await cli(bridgeB, "restore.mjs", [file]);
   ok("preview: a replacement project, and nothing written", r.code === 0 && r.so.startsWith("This looks like a recovery into a replacement project: none of the backup's 3 logins are here with the same id") && writes(bridgeB.log).length === 0 && canon(snapshot(dbB)) === canon(bEmpty), [r.so.slice(0, 300), r.se]);
+  ok("preview: one plain line says history and original stamps won't be restored until 0010 is run, naming the file", r.so.split("\n").filter((l) => l.includes("supabase/migrations/0010_restore_provenance.sql")).length === 1 && r.so.includes("History and original stamps: not restored until you run supabase/migrations/0010_restore_provenance.sql in this project's SQL editor"), r.so);
   ok("preview: names the missing login (corpdev2) and the removed one", /corpdev2\s+corpdev\s+-> NO MATCH YET/.test(r.so) && /\(was jlee\)/.test(r.so), r.so);
   const mapFile = join(work, "map.json");
   r = await cli(bridgeB, "restore.mjs", [file, "--draft-map", mapFile]);
@@ -187,9 +192,9 @@ try {
 
   // ---- permissions afterwards: the baseline matrix (tests/db/permission-matrix.mjs), on B after the restore
   const tablesB = dbB.rows(`select tablename from pg_tables where schemaname = 'public' order by 1`).map((x) => x.tablename);
-  ok("permissions: the matrix covers every table in B", canon(tablesB) === canon(Object.keys(EXPECT).sort()));
+  ok("permissions: the matrix covers every table in B (restore_runs comes with 0010)", canon(tablesB) === canon(Object.keys(EXPECT).filter((t) => t !== "restore_runs").sort()));
   let cells = 0, wrong = [];
-  for (const table of Object.keys(EXPECT)) for (const who of ["corpdev", "ceo", "noprofile", "anon"]) {
+  for (const table of tablesB) for (const who of ["corpdev", "ceo", "noprofile", "anon"]) {
     const got = cellOf(dbB, who, table);
     for (const op of ["select", "insert", "update", "delete"]) { cells++; if (got[op] !== EXPECT[table][who][op]) wrong.push(checkName(table, who, op) + ` (got ${got[op]})`); }
   }
