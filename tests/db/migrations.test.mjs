@@ -28,7 +28,7 @@ try {
   ok("second run: the schema is unchanged (tables, policies, grants, functions, triggers, publication)", schema1 === schema2, firstDiff(schema1, schema2));
   ok("second run: row counts are unchanged", JSON.stringify(counts1) === JSON.stringify(counts2), { counts1, counts2 });
   ok("after the migrations: RLS is on for every table in public", db.rows(`select c.relname, c.relrowsecurity from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r'`).every((r) => r.relrowsecurity));
-  ok("after the migrations: the realtime publication carries deals, bankers and notes, and (0012) the trash entries", JSON.stringify(db.rows(`select tablename from pg_publication_tables where pubname = 'supabase_realtime' order by 1`).map((r) => r.tablename)) === '["archives","bankers","deals","notes"]');
+  ok("after the migrations: the realtime publication carries deals, bankers and notes", JSON.stringify(db.rows(`select tablename from pg_publication_tables where pubname = 'supabase_realtime' order by 1`).map((r) => r.tablename)) === '["bankers","deals","notes"]');
 
   // ---------- with data in every table: a third run keeps it all ----------
   db.seedLogins();

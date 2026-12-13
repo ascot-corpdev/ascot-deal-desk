@@ -27,7 +27,7 @@
   const pgCbs = [];
   const presCbs = [];
   let tokenFn = null;   // the accessToken option, when the page gives one
-  const LIVE = ["deals","bankers","notes","archives"];   // the tables in the supabase_realtime publication (0001; archives from 0012)
+  const LIVE = ["deals","bankers","notes"];   // the tables in the supabase_realtime publication (0001)
   const M = window.__mock = {
     store, log, tracked:undefined, presenceState:{}, bumpBeforeNextUpdate:null, channels:[], MAX_ROWS:1000, reads:[], onRead:null,
     // at: a stamp to share with other rows (a bulk import stamps every row with one time); M.stamp() makes one
@@ -233,6 +233,9 @@
       if(d.bankerId!=null && !store.bankers[d.bankerId] && store.archived_bankers[d.bankerId]) return {data:null, error:pgErr("DD005", "This banker is no longer in the tracker, so the note wasn't added."), status:400}; }
     return null;
   }
+  // a trash entry's time as PostgREST writes a timestamptz (the page reads it as a date): now, to the microsecond
+  let usec = 0;
+  const pgNow = () => new Date().toISOString().replace(/\.(\d{3})Z$/, (m, ms) => "." + ms + String(++usec % 1000).padStart(3, "0") + "+00:00");
   const hexId = () => "a" + Array.from({length:32}, ()=>"0123456789abcdef"[Math.floor(Math.random()*16)]).join("");
   const trimS = v => typeof v==="string" ? v.trim() : "";
   // a timestamptz as Postgres compares it: the instant, to the microsecond, whatever the offset or digits written
@@ -244,7 +247,7 @@
       return {error:pgErr("DD003", `This ${noun} is no longer in the tracker.`)}; }
     if(via==="trash" && (expected==null || tsKey(r.updated_at)!==tsKey(expected)))
       return {error:pgErr("DD001", `Someone saved this ${noun} after you opened it, so nothing was moved.`, JSON.stringify({updated_at:r.updated_at, updated_by:r.updated_by}).replace(/":/g,'" : ').replace(/,"/g,', "'))};
-    const aid = hexId(), at = stamp(), d = r.doc||{};
+    const aid = hexId(), at = pgNow(), d = r.doc||{};
     const nm = kind==="deal" ? (trimS(d.codename) || "Untitled deal") : (trimS(d.name) || "Unnamed banker");
     const sub = kind==="deal" ? (d.target==null ? "" : String(typeof d.target==="object" ? JSON.stringify(d.target) : d.target)) : (d.firm==null ? "" : String(d.firm));
     const lnk = kind==="banker" ? {deals:Object.values(store.deals).filter(x=>Array.isArray(x.doc.bankerIds) && x.doc.bankerIds.includes(id)).map(x=>x.id).sort()} : {};
@@ -272,7 +275,7 @@
     const parts = [["deals","deal"],["bankers","banker"],["notes","note"],["history","history"]].map(([t,w])=>[t,w,Object.values(store["archived_"+t]).filter(x=>x.archive_id===e.id)]);
     const clash = parts.flatMap(([t,w,rows])=>rows.filter(x=>store[t][x.id]).map(x=>w+" "+x.id));
     if(clash.length) return {error:pgErr("DD004", `${e.name} can't be restored: ${clash.length===1?"a record is":clash.length+" records are"} already in the tracker with the same id. Nothing was changed.`, clash.slice(0,20).join(", "))};
-    const at = stamp(), strip = x => { const o=clone(x); delete o.archive_id; return o; };
+    const at = pgNow(), strip = x => { const o=clone(x); delete o.archive_id; return o; };
     for(const [t,,rows] of parts.slice().sort((a,b)=>["history","bankers","deals","notes"].indexOf(a[0])-["history","bankers","deals","notes"].indexOf(b[0]))){
       for(const x of rows.sort((a,b)=>t==="history" ? a.id-b.id : 0)){ store[t][x.id] = strip(x); delete store["archived_"+t][x.id];
         if(t==="deals"||t==="bankers"){ hid++; store.history[hid] = {id:hid, tbl:t, record_id:x.id, op:"restore", changes:{"In the trash":{from:"yes", to:"no"}}, changed_at:at, changed_by:actor}; } } }

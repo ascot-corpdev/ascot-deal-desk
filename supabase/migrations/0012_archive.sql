@@ -75,7 +75,6 @@ drop function if exists public.trash_archive(text, text, timestamptz, uuid, text
 drop function if exists public.trash_restore(text, uuid);
 drop function if exists public.trash_on_delete();
 drop function if exists public.trash_ids();
-do $rb$ begin execute 'alter publication supabase_realtime drop table public.archives'; exception when others then null; end $rb$;
 drop table if exists public.archived_history, public.archived_notes, public.archived_deals, public.archived_bankers, public.archives;
 drop index if exists public.notes_deal_id;
 drop index if exists public.notes_banker_id;
@@ -511,9 +510,3 @@ drop trigger if exists trash_ids_bankers on public.bankers;
 create trigger trash_ids_bankers before insert on public.bankers for each row execute function public.trash_ids();
 drop trigger if exists trash_ids_notes on public.notes;
 create trigger trash_ids_notes before insert on public.notes for each row execute function public.trash_ids();
-
--- Corp Dev's open pages hear about trash entries as they happen (Realtime respects the policy above).
-do $$
-begin
-  begin execute 'alter publication supabase_realtime add table public.archives'; exception when duplicate_object then null; end;
-end $$;
