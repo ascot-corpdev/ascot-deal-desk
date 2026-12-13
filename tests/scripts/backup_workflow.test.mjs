@@ -39,7 +39,7 @@ ok("nothing echoes, cats or uploads anything but the encrypted file", !/echo[^\n
 ok("the file is kept 35 days, and written outside the checkout", /retention-days: 35/.test(y) && /--out "\$RUNNER_TEMP\/deal-desk-backup"/.test(y));
 ok("a fresh backup is checked with backup status before it's kept", /backup\.mjs status --out "\$RUNNER_TEMP\/deal-desk-backup" --max-age-days 1/.test(y));
 ok("read-only permissions, one run at a time, a time limit", /permissions:\n  contents: read\n/.test(y) && /cancel-in-progress: false/.test(y) && /timeout-minutes: 15/.test(y));
-ok("no schedule is active as committed: the weekly one is there but commented out, and it runs by hand", /^  # schedule:\n  #   - cron: "23 4 \* \* 0"/m.test(y) && !/^\s*schedule:/m.test(y) && !/^\s*- cron:/m.test(y) && /^  workflow_dispatch:/m.test(y));
+ok("weekly schedule plus run by hand (the secrets are the switch)", /^  schedule:\n    - cron: "23 4 \* \* 0"/m.test(y) && /^  workflow_dispatch:/m.test(y));
 ok("says plainly who can download artifacts", y.includes("anyone signed in to GitHub"));
 ok("actions pinned to the major versions the other workflows use", /actions\/checkout@v5/.test(y) && /actions\/upload-artifact@v4/.test(y) && /actions\/setup-node@v4/.test(y));
 
