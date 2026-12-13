@@ -9,7 +9,8 @@
 // watchlist, the CEO (never the trash), and the page before 0012 is run. Every name here is made up.
 const OUTDIR=require("path").join(__dirname,"../out"); require("fs").mkdirSync(OUTDIR,{recursive:true});
 const { chromium } = require("playwright"); const fs=require("fs"), path=require("path");
-const WEB=path.join(__dirname,"../../web"); const MOCK=fs.readFileSync(__dirname+"/mock-supabase.js","utf8"); const BASE="http://localhost:8123/";
+// TRASH_PAGE=<an older index.html> runs the same checks against that copy (how the defects were shown on the code before)
+const WEB=path.join(__dirname,"../../web"), PAGE=process.env.TRASH_PAGE || path.join(WEB,"index.html"); const MOCK=fs.readFileSync(__dirname+"/mock-supabase.js","utf8"); const BASE="http://localhost:8123/";
 let pass=0, fail=0; const ok=(n,c,x)=>{ if(c) pass++; else { fail++; console.log("FAIL "+n+"  "+JSON.stringify(x)); } };
 
 const now=Date.now(), DAY=86400e3;
@@ -46,7 +47,7 @@ function seed(){
       if(u.includes("/functions/v1/")) return r.fulfill({status:404,contentType:"application/json",body:'{"code":"NOT_FOUND"}'});
       if(/supabase\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:MOCK});
       if(/config\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:'window.DEALDESK_CONFIG={supabaseUrl:"https://a.supabase.co",supabaseAnonKey:"sb_publishable_k"};'});
-      if(u.startsWith(BASE)) return r.fulfill({contentType:"text/html",body:fs.readFileSync(WEB+"/index.html","utf8")});
+      if(u.startsWith(BASE)) return r.fulfill({contentType:"text/html",body:fs.readFileSync(PAGE,"utf8")});
       if(/google\.com\/s2\/favicons/.test(u)) return r.fulfill({status:404,body:""});
       stray.push(u); return r.fulfill({status:404,body:""}); });
     await ctx.addInitScript(([s,noTrash,ceo])=>{ window.__seed=s; if(noTrash) window.__noTrash=true;
@@ -254,13 +255,13 @@ function seed(){
     await trashIt(p,"deal");
     ok("without 0012: a stale version is refused before the first delete", !!(await store(p,"deals","d1")) && (await nNotes(p,"d1"))===NOTES+6 && /Corp Dev 1 saved this deal after you opened it/.test(await txt(p,".drawer-f")));
     await p.click('.drawer-f [data-act="trash-reopen"]'); await p.waitForTimeout(300);
-    // a note the page never loaded (written without a Realtime event)
-    await p.evaluate(()=>window.__mock.otherInsert("notes","late1",{kind:"Update",text:"not in memory",dealId:"d1"},{notify:false}));
+    // a CEO question the page never loaded (asked while its Realtime socket was down): the owner's orphaned question
+    await p.evaluate(()=>window.__mock.otherInsert("notes","late1",{kind:"Question",text:"Asked while you were offline",dealId:"d1",authorId:"u3",authorName:"CEO"},{notify:false}));
     await p.evaluate(()=>window.__mock.log.length=0);
     await trashIt(p,"deal"); await p.waitForTimeout(800);
     const log=await p.evaluate(()=>window.__mock.log.filter(l=>l.op==="delete"));
     const lastNote=log.map(l=>l.table).lastIndexOf("notes"), dealAt=log.findIndex(l=>l.table==="deals");
-    ok("without 0012: every note (the one not in memory too) is deleted first, the deal last", !(await store(p,"deals","d1")) && (await nNotes(p,"d1"))===0 && !(await store(p,"notes","late1")) && dealAt===log.length-1 && lastNote<dealAt, log.map(l=>l.table+":"+(l.ids||[]).length));
+    ok("without 0012: every note (the CEO question not in memory too: no orphaned question) is deleted first, the deal last", !(await store(p,"deals","d1")) && (await nNotes(p,"d1"))===0 && !(await store(p,"notes","late1")) && dealAt===log.length-1 && lastNote<dealAt, log.map(l=>l.table+":"+(l.ids||[]).length));
     ok("without 0012: the toast says deleted, and no Trash link or trash view", /Deal deleted/.test(await toastTxt(p)) && !(await p.$("#trashBtn")));
     await p.goto(BASE+"#trash"); await p.waitForTimeout(300);
     ok("without 0012: #trash says plainly the trash isn't set up and names the file", /The trash isn't set up yet\. Run supabase\/migrations\/0012_archive\.sql in Supabase\./.test(await txt(p,"#view")), await txt(p,"#view"));
