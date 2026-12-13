@@ -60,8 +60,10 @@ const many=()=>{ const st=["Screening","NDA signed","LOI","Diligence","On hold",
   const menuMove=async(p,id,st)=>{ await p.click(`[data-act="bd-menu"][data-id="${id}"]`); await p.waitForTimeout(50); await p.click(`.bdmenu [data-act="bd-move"][data-id="${id}"][data-v="${st}"]`); await p.waitForTimeout(250); };
   const toastT=p=>p.innerText("#toastRoot").then(t=>t.replace(/\s+/g," ").trim()).catch(()=>"");
   async function drag(p,id,st,{mid}={}){
-    const c=await p.$(`li.bdcard[data-id="${id}"] .t1`); const a=await c.boundingBox();
-    const t=await p.$(`[data-bdcol="${st}"] .bdlist`); const z=await t.boundingBox();
+    // The board re-draws shortly after a save (the write comes back as a live update), which can detach an element
+    // between finding it and measuring it: measure again until it is there.
+    const box=async sel=>{ for(let i=0;i<40;i++){ const el=await p.$(sel), b=el && await el.boundingBox().catch(()=>null); if(b) return b; await p.waitForTimeout(50); } throw new Error("Nothing to measure at "+sel); };
+    const a=await box(`li.bdcard[data-id="${id}"] .t1`), z=await box(`[data-bdcol="${st}"] .bdlist`);
     await p.mouse.move(a.x+10,a.y+5); await p.mouse.down(); await p.mouse.move(a.x+30,a.y+20,{steps:3});
     await p.mouse.move(z.x+z.width/2, z.y+Math.min(40,z.height/2), {steps:6});
     if(mid) await mid();

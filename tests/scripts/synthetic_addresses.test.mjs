@@ -63,7 +63,9 @@ ok("an allowed address is allowed alone, not its whole domain", flagged("support
 
 // ---- every tracked file
 let files = [];
-try { files = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8" }).split("\0").filter(Boolean); }
+// safe.directory: in a container (GitHub's test job) the checkout belongs to another user and git refuses to read it
+// ("dubious ownership") unless told this folder is safe; given on the command line, it applies to this one call only.
+try { files = execFileSync("git", ["-c", "safe.directory=" + ROOT, "ls-files", "-z"], { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).split("\0").filter(Boolean); }
 catch (e) { ok("git lists the tracked files (this suite needs a git checkout)", false, String(e.message || e)); }
 const found = [], used = new Set();
 let scanned = 0;
