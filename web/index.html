@@ -479,6 +479,62 @@ table.lgsub{width:100%;border-collapse:collapse;font-size:13px}table.lgsub th,ta
 .fchip .sw.rel{border:1px solid currentColor;background:transparent}
 .mlist li.click{cursor:pointer}
 .mlist li.click:hover p b{color:var(--magenta)}
+/* Board view of the pipeline (Deals > Board): a column per active stage, folded rows for the parked stages. Phones
+   (700px, as PHONE_MQ): the columns stack as folded sections. The page never scrolls sideways. */
+.bdswitch{display:flex;justify-content:flex-end;margin-bottom:-14px}
+.bd{display:flex;flex-direction:column;gap:14px;min-width:0}
+.bdcols{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;align-items:start}
+@media (max-width:1000px){.bdcols{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.bdcol{background:var(--alt);border:1px solid var(--grid);display:flex;flex-direction:column;min-width:0}
+.bdhead{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:8px 10px;border-bottom:2px solid var(--ink);background:var(--surface)}
+.bdhead h3{margin:0;font-size:inherit}.bdn{font-weight:bold;font-size:13px}.bdev{margin-left:auto;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.bdfoldh{display:none;margin:0;font-size:inherit}
+.bdfold{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;width:100%;padding:10px;border:0;background:var(--surface);font:inherit;color:inherit;cursor:pointer;text-align:left}
+.bdfold .bdev{margin-left:0}.bdpm{margin-left:auto;font-weight:bold;font-size:16px;line-height:1}
+.bddrop{font-size:12px;font-weight:bold;color:var(--magenta);padding:0 10px}.bddrop:empty{display:none}
+.bdlist{list-style:none;margin:0;padding:8px;display:flex;flex-direction:column;gap:8px;max-height:min(70vh,880px);overflow-y:auto;overscroll-behavior:contain}
+.bdnone{font-size:12px;color:var(--muted);padding:6px 2px}
+.bdcard{position:relative;background:var(--surface);border:1px solid var(--grid);padding:9px 10px 9px 13px;cursor:pointer;min-width:0;overflow-wrap:anywhere;font-size:13px}
+.bdcard.trk-acq{box-shadow:inset 4px 0 0 var(--acq)}.bdcard.trk-add{box-shadow:inset 4px 0 0 var(--add)}.bdcard.late{box-shadow:inset 4px 0 0 var(--magenta)}
+.bdcard:hover{border-color:var(--ink)}
+.bdcard .t1{font-weight:bold}.bdcard .t2{font-size:12px;color:var(--muted)}.bdcard .t2.over{color:var(--magenta);font-weight:bold}
+.bdcard .bdnext{margin-top:4px}.bdcard .age{margin-top:2px}
+.bd.mv .bdcard{user-select:none;-webkit-user-select:none}
+.bdcard.saving{border-style:dashed;opacity:.75;cursor:progress}
+.bdsaving{margin-top:4px;font-size:12px;font-weight:bold;color:var(--ink)}
+.bdcard.dragsrc{opacity:.45;border-style:dashed}
+body.bd-dragging,body.bd-dragging *{cursor:grabbing!important;user-select:none;-webkit-user-select:none}
+body.bd-dragging .bdcol.can{outline:2px dashed var(--muted);outline-offset:-2px}
+.bdcol.drop{outline:3px solid var(--magenta)!important;outline-offset:-3px;background:var(--tile)}
+.bdghost{position:fixed;z-index:70;pointer-events:none;background:var(--surface);border:1px solid var(--ink);box-shadow:var(--shadow);padding:6px 10px;font-size:13px;font-weight:bold;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transform:translate(10px,10px)}
+.bdmv{margin-top:6px;cursor:auto}
+.bdmv .bdmvbtn{padding:3px 8px;border-color:var(--grid)}
+.bdmenu{display:flex;flex-direction:column;margin-top:4px;border:1px solid var(--ink);background:var(--surface);padding:3px 0}
+.bdmenu button{all:unset;box-sizing:border-box;cursor:pointer;padding:7px 10px;font-size:13px;font-weight:bold;display:block}
+.bdmenu button:hover,.bdmenu button:focus-visible{background:var(--tile)}
+.bdmenu button:focus-visible{outline:2px solid var(--magenta);outline-offset:-2px}
+.bdmenu button .t2{font-weight:normal;font-size:12px;color:var(--muted)}
+.bdmenu hr{border:0;border-top:1px solid var(--grid);margin:3px 0}
+.bdpark{display:flex;flex-direction:column;border-top:1px solid var(--grid)}
+.bdpkh{margin:0;font-size:inherit}
+.bdpkh button{display:flex;align-items:center;gap:10px;width:100%;padding:8px 2px;border:0;border-bottom:1px solid var(--grid);background:none;font:inherit;color:inherit;cursor:pointer;text-align:left}
+.bdpkh button:hover{background:var(--alt)}
+.bdpklist{list-style:none;margin:0;padding:0 0 6px}
+.bdpklist li{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1.6fr) auto;gap:4px 12px;padding:7px 6px;border-bottom:1px solid var(--grid);font-size:13px;overflow-wrap:anywhere}
+.bdpklist li.click{cursor:pointer}.bdpklist li.click:hover{background:var(--tile)}
+.bdpklist .t2{font-size:12px;color:var(--muted)}.bdpklist .bdpkd{white-space:nowrap;text-align:right}
+.bdhint{margin:2px 0 0;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:12px;color:var(--muted)}
+.bdtoast{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.bdtoast .btn{background:transparent;color:var(--bg);border-color:var(--bg)}.bdtoast .btn:hover{background:rgba(255,255,255,.15)}
+@media (max-width:700px){
+  .bdswitch{margin-bottom:-6px}
+  .bdcols{grid-template-columns:minmax(0,1fr);gap:8px}
+  .bdhead{display:none}.bdfoldh{display:block}
+  .bdcol.shut .bdlist,.bdcol.shut .bddrop{display:none}
+  .bdlist{max-height:none;overflow:visible}
+  .bdpklist li{grid-template-columns:minmax(0,1fr) auto}.bdpklist li .bdpkt{grid-column:1/-1;grid-row:2}
+}
+@media print{.bdswitch,.bdmv{display:none!important}.bdlist{max-height:none;overflow:visible}}
 /* Optional columns give way when space is short (narrow windows, or the Claude panel docked) */
 @media (min-width:701px) and (max-width:1100px){table .opt{display:none}}
 @media (min-width:1200px) and (max-width:1640px){body.ai-docked table .opt,body.cp-docked table .opt{display:none}}
@@ -1011,6 +1067,7 @@ function route(){
     S.routed=true; render(); openRoute(r); return;
   }
   S.pushed=false;
+  if(r.view==="deals/board"){ r.view="deals"; bd().mode="board"; }   // the board view of the Deals tab (section "board view")
   if(S.drawer && S.drawer.id && ["deal","view-deal","banker","alert"].includes(S.drawer.kind)) S.drawer=null;
   if(/^compare(\/|$)/.test(r.view||"")){ S.compsMoved=false; cmpRoute(); return; }   // section "compare deals"
   if(r.view==="comps"){ S.compsMoved=true; r.view="valuation"; history.replaceState(null,"","#valuation"); }
@@ -1331,7 +1388,7 @@ function renderDeals(){
   </section>
   ${tdPanelHTML()}
   ${dealChipsHTML()}
-  <section>
+  ${bdSwitchHTML()}${bdOn() ? bdBoardHTML(rows) : `<section>
     ${rows.length ? `<div class="tbl-wrap cardwrap"><table class="cards${cmpIdle()}"><thead><tr>${sortTh("Deal","deal")}${sortTh("Stage","stage")}${sortTh("Priority","priority")}${sortTh("EV ($M)","ev","num")}${sortTh("Next step","next")}${sortTh("Next date","nextdate","opt")}<th>Bankers</th>${sortTh("Lead","lead","opt")}${sortTh("Updated","updated","opt")}<th><span class="sr">Actions</span></th></tr></thead><tbody>
     ${rows.map(d=>{ const late=isOverdue(d); const bk=(d.bankerIds||[]).map(id=>bankers.find(b=>b.id===id)).filter(Boolean);
       const meta=[moneyM(d.ev)&&("EV "+moneyM(d.ev)), stakeNote(d), d.priority&&(d.priority+" priority"), d.lead].filter(Boolean).join(" · ");
@@ -1346,7 +1403,7 @@ function renderDeals(){
       <td class="t2 c-hide opt" style="white-space:nowrap">${d.updatedAt?`${esc(new Date(d.updatedAt).toLocaleDateString("en-GB",{day:"numeric",month:"short"}))}<br>${esc(nameOf(d.updatedBy,d.updatedByName))}`:""}</td>
       <td class="c-hide"><div class="rowacts">${edit&&!ex?`<button class="btn sm" data-act="edit-deal" data-id="${esc(d.id)}">Edit</button>`:""}</div></td></tr>`; }).join("")}
     </tbody></table></div>` : `<div class="empty"><p>No deals match this filter.</p>${edit?`<button class="btn primary" data-act="new-deal">New deal</button>`:""}</div>`}${cmpBarHTML()}
-  </section>
+  </section>`}
   <p class="source">Source: Corp Dev deal tracker. ${rows.length} deal${rows.length===1?"":"s"} shown.</p>
   ${tcSectionHTML()}`;
 }
@@ -2401,6 +2458,223 @@ function pcRefresh(){
   const b=document.getElementById("pcDealBody"); if(b && !b.hidden) b.innerHTML=pcDealBodyHTML();
   const v=document.getElementById("pcVal"); if(v) v.innerHTML=pcValBodyHTML();
 }
+
+/* ---------- board view: the Deals tab as one column per stage ----------
+   Deals > Table / Board (bdSwitchHTML(), state S.bd via bd(), the mode also in the address as #deals/board, read by
+   route()). The board takes renderDeals()'s own rows (filteredDeals(): the same search, filter chips and Add / Acquire
+   split) and lays them out as a column per active stage (ACTIVE; stage pill, count, total valuation; cards in
+   defaultDealOrder), with a folded row each for On hold, Closed and Dead. A card opens the deal as a table row does.
+   Every Corp Dev login and example data see it; the CEO has no Deals tab, and the CEO view is unchanged.
+   Moving a deal (bdMove(), from a drag or the card's "Move to" menu): Corp Dev only (bdCanMove(): canEditNow(), never
+   example data). Only the stage changes, through casWrite() exactly as the deal editor saves a stage change (stage,
+   stageSince, updatedAt / updatedBy / updatedByName on the latest row), so history, stage age, the digest and
+   Insights see the same row. If the stage has changed since the board was drawn, nothing is written: the editor opens
+   with the conflict panel (or, when it's already where it was dropped, a toast says so). On hold, Closed and Dead open
+   the editor with that stage chosen and nothing saved, because they ask for an outcome date and reason. Undo (in the
+   toast, BD_UNDO_MS) moves it back the same way, giving back its old stage start when nobody has changed it since.
+   Nothing is stored in the browser or sent anywhere else, and nothing new goes into the CSV, board pack, pipeline
+   slide, digest, alert or Copilot brief. Live updates re-draw the board without losing focus, column scroll, an open
+   menu or a drag in progress (bdKeep(); the drag lives in S.bd.drag and its ghost outside #view). */
+const BD_PARKED=["On hold","Closed","Dead"], BD_UNDO_MS=8000;
+function bd(){ return S.bd || (S.bd={mode:"table", fold:{}, park:{}, menu:null, press:null, drag:null, pending:{}, last:null}); }
+function bdOn(){ return S.view==="deals" && !isCEO() && bd().mode==="board"; }
+function bdCanMove(){ return canEditNow() && !demoMode() && !S.dbMissing; }
+const bdHasEv = d => d.ev!=="" && d.ev!=null && !isNaN(+d.ev);
+function bdSwitchHTML(){
+  if(isCEO()) return ""; bdSyncHash(); const m=bd().mode;
+  return `<div class="bdswitch"><div class="seg" role="group" aria-label="Show deals as">${[["table","Table"],["board","Board"]].map(([v,l])=>`<button type="button" class="btn sm" data-act="bd-mode" data-v="${v}" aria-pressed="${m===v}">${l}</button>`).join("")}</div></div>`;
+}
+/* The address follows the switch (#deals or #deals/board), only while the Deals tab itself is in the address */
+function bdSyncHash(){
+  if(S.view!=="deals") return; const h=location.hash, want=bd().mode==="board"?"#deals/board":"#deals";
+  if((h==="#deals"||h==="#deals/board") && h!==want) history.replaceState(null,"",want);
+}
+const bdStage = d => (bd().pending[d.id]||{}).to || d.stage;   // a move in flight shows in its new column, marked saving
+const bdOpenAct = (ex,edit) => ex||!edit ? "view-deal" : "edit-deal";   // as a table row opens
+function bdBoardHTML(rows){
+  const B=bd(), ex=demoMode()||S.dbMissing, edit=canEditNow(), mv=bdCanMove();
+  bdKeep();
+  const list=rows.slice().sort(defaultDealOrder), X=ex?`<span class="ex">Example</span>`:"";
+  const n = k => `${k} deal${k===1?"":"s"}`;
+  const cols=ACTIVE.map(st=>{
+    const ds=list.filter(d=>bdStage(d)===st), withEv=ds.filter(bdHasEv), total=withEv.length?money(withEv.reduce((s,d)=>s+(+d.ev),0)):"n/d";
+    const open = B.fold[st]!=null ? B.fold[st] : st===ACTIVE[0];
+    const drag=B.drag, can=!!drag && drag.from!==st, on=!!drag && drag.over===st;
+    return `<section class="bdcol${open?"":" shut"}${can?" can":""}${on?" drop":""}" data-bdcol="${esc(st)}" aria-label="${esc(st)}: ${n(ds.length)}, ${esc(total==="n/d"?"valuation n/d":total+" total valuation")}">
+      <div class="bdhead"><h3>${stagePill(st)}</h3><span class="bdn">${n(ds.length)}</span><span class="bdev" title="Total valuation">${esc(total)}</span></div>
+      <h3 class="bdfoldh"><button type="button" class="bdfold" data-act="bd-fold" data-v="${esc(st)}" aria-expanded="${open}">${stagePill(st)}<span class="bdn">${n(ds.length)}</span><span class="bdev">${esc(total)}</span><span class="bdpm" aria-hidden="true">${open?"−":"+"}</span></button></h3>
+      <div class="bddrop">${on?`Drop to move to ${esc(st)}`:can?"Drop here":""}</div>
+      <ol class="bdlist">${ds.map(d=>bdCardHTML(d,X,ex,edit,mv)).join("") || `<li class="bdnone">No deals at this stage${S.q.trim()||S.stageFilter!=="active"?" in this view":""}.</li>`}</ol></section>`; }).join("");
+  const parked=BD_PARKED.map(st=>({st, ds:list.filter(d=>bdStage(d)===st)}));
+  const park=parked.map(({st,ds})=>{ const open=!!B.park[st];
+    return `<div class="bdpk"><h3 class="bdpkh"><button type="button" data-act="bd-park" data-v="${esc(st)}" aria-expanded="${open}">${stagePill(st)}<span class="bdn">${n(ds.length)}</span><span class="bdpm" aria-hidden="true">${open?"−":"+"}</span></button></h3>
+      ${open?`<ul class="bdpklist">${ds.length?ds.map(d=>`<li class="click" data-act="${bdOpenAct(ex,edit)}" data-id="${esc(d.id)}" tabindex="0"><span><b>${esc(d.codename)}</b>${X}</span><span class="t2 bdpkt">${esc(d.target||"")}</span><span class="t2 bdpkd">${esc(bdParkDate(d))}</span></li>`).join("")
+        :`<li class="t2">${S.stageFilter==="all"||S.stageFilter===st?"None.":"None in this filter."}</li>`}</ul>`:""}</div>`; }).join("");
+  const hidden = S.stageFilter!=="all" && parked.every(p=>!p.ds.length);
+  return `<section class="bd${mv?" mv":""}" aria-label="Deals board">
+    <div class="bdcols">${cols}</div>
+    <div class="bdpark">${park}${hidden?`<p class="t2 bdhint">On hold, closed and dead deals aren't in this filter.<button type="button" class="btn sm ghost" data-act="dfilter" data-v="all">Show all deals</button></p>`:""}</div>
+    ${mv?`<p class="source">Drag a card to another stage, or use Move to on the card. Only the stage changes; On hold, Closed and Dead open the deal so you can add the outcome.</p>`:""}
+  </section>`;
+}
+function bdParkDate(d){
+  const day = d.outcomeDate || (d.stageSince ? iso(new Date(d.stageSince)) : "");
+  const when = day ? fmtDate(day) : "n/d";
+  return d.stage==="Closed" ? `Closed ${when}` : d.stage==="Dead" ? `Dropped ${when}` : `On hold since ${when}`;
+}
+function bdCardHTML(d, X, ex, edit, mv){
+  const B=bd(), p=B.pending[d.id], late=isOverdue(d), st=bdStage(d);
+  const menu = mv && !p && B.menu===d.id;
+  const value=[`Valuation ${money(d.ev)}`, stakeNote(d), d.lead&&`Lead ${d.lead}`].filter(Boolean).join(" · ");
+  const others=ACTIVE.filter(s=>s!==st), mid="bdm-"+esc(d.id);
+  return `<li class="click bdcard ${TRACK_CLASS[trackOf(d)]}${late?" late":""}${p?" saving":""}${B.drag&&B.drag.id===d.id?" dragsrc":""}" data-act="${bdOpenAct(ex,edit)}" data-id="${esc(d.id)}" tabindex="0"${p?' aria-busy="true"':""}>
+    <div class="t1">${esc(d.codename)}${trackPill(d)}${X}${stallTag(d)}${qTag(d)}</div>
+    ${d.target?`<div class="t2">${esc(d.target)}</div>`:""}<div class="t2">${esc(value)}</div>
+    <div class="bdnext">${d.nextStep?esc(d.nextStep):'<span class="t2">No next step set</span>'}${d.nextStepDate?`<div class="t2${late?" over":""}">${late?"Overdue: ":""}${fmtDate(d.nextStepDate)}</div>`:""}</div>
+    ${ageHTML(d)}${wsLineHTML(d)}${S.noteHits&&S.noteHits[d.id]?`<div class="t2 hit">In a note: ${S.noteHits[d.id]}</div>`:""}
+    ${p?`<div class="bdsaving">Saving: moving to ${esc(p.to)}</div>`:""}
+    ${mv&&!p?`<div class="bdmv" data-act="bd-stay"><button type="button" class="btn sm bdmvbtn" data-act="bd-menu" data-id="${esc(d.id)}" aria-haspopup="menu" aria-expanded="${menu}"${menu?` aria-controls="${mid}"`:""} aria-label="Move ${esc(d.codename)} to another stage">Move to</button>
+      ${menu?`<div class="bdmenu" role="menu" id="${mid}" aria-label="Move ${esc(d.codename)} to">${others.map(s=>bdItem(d,s,"")).join("")}<hr>${BD_PARKED.filter(s=>s!==st).map(s=>bdItem(d,s,"opens the deal")).join("")}</div>`:""}</div>`:""}
+  </li>`;
+}
+const bdItem = (d,s,hint) => `<button type="button" role="menuitem" tabindex="-1" data-act="bd-move" data-id="${esc(d.id)}" data-v="${esc(s)}">${esc(s)}${hint?`<span class="t2"> (${esc(hint)})</span>`:""}</button>`;
+/* A re-draw (someone else's save arriving, a move finishing) keeps the reader's place: each column's scroll, and focus
+   on the same card or control when the old one went with the old board. */
+function bdKeep(){
+  const old=document.querySelector("#view .bd"), a=document.activeElement, scroll={};
+  if(old) old.querySelectorAll("[data-bdcol]").forEach(c=>{ const l=c.querySelector(".bdlist"); if(l&&l.scrollTop) scroll[c.dataset.bdcol]=l.scrollTop; });
+  const key = old && a && old.contains(a) && a.dataset && a.dataset.act ? {act:a.dataset.act, id:a.dataset.id, v:a.dataset.v} : null;
+  queueMicrotask(()=>{ const nb=document.querySelector("#view .bd"); if(!nb) return;
+    nb.querySelectorAll("[data-bdcol]").forEach(c=>{ const s=scroll[c.dataset.bdcol], l=c.querySelector(".bdlist"); if(s&&l) l.scrollTop=s; });
+    const f=document.activeElement; if(!key || (f && f!==document.body && f.isConnected)) return;
+    const sel=`[data-act="${CSS.escape(key.act)}"]`+(key.id!=null?`[data-id="${CSS.escape(key.id)}"]`:"")+(key.v!=null?`[data-v="${CSS.escape(key.v)}"]`:"");
+    nb.querySelector(sel)?.focus({preventScroll:true}); });
+}
+const bdCard = id => document.querySelector(`#view .bd li.bdcard[data-id="${CSS.escape(id)}"]`);
+async function bdAct(a, t){
+  const B=bd(), id=t.dataset.id, v=t.dataset.v;
+  if(a==="bd-stay") return;
+  if(a==="bd-mode"){ B.mode=v==="board"?"board":"table"; B.menu=null; render(); document.querySelector(`[data-act="bd-mode"][data-v="${B.mode}"]`)?.focus(); return; }
+  if(a==="bd-fold"||a==="bd-park"){ const m=a==="bd-fold"?B.fold:B.park, open=t.getAttribute("aria-expanded")==="true"; m[v]=!open; render();
+    document.querySelector(`[data-act="${a}"][data-v="${CSS.escape(v)}"]`)?.focus(); return; }
+  if(a==="bd-menu"){ if(!bdCanMove()) return; B.menu = B.menu===id ? null : id; render();
+    if(B.menu) document.querySelector(`#view .bdmenu [role=menuitem]`)?.focus(); else document.querySelector(`[data-act="bd-menu"][data-id="${CSS.escape(id)}"]`)?.focus(); return; }
+  if(a==="bd-move"){ await bdMove(id, v, "menu"); return; }
+  if(a==="bd-undo"){ const L=B.last; B.last=null; document.getElementById("toastRoot").innerHTML=""; clearTimeout(toast.t); if(L) await bdMove(L.id, L.from, "undo", L); }
+}
+function bdCloseMenu(){ const B=bd(); if(!B.menu) return; const id=B.menu; B.menu=null;
+  document.querySelectorAll("#view .bdmenu").forEach(m=>m.remove());
+  const b=document.querySelector(`[data-act="bd-menu"][data-id="${CSS.escape(id)}"]`); if(b){ b.setAttribute("aria-expanded","false"); b.removeAttribute("aria-controls"); } }
+function bdToast(msg, undo){
+  const r=document.getElementById("toastRoot");
+  r.innerHTML=`<div class="toast bdtoast" role="status"><span>${esc(msg)}</span>${undo?`<button type="button" class="btn sm" data-act="bd-undo">Undo</button>`:""}</div>`;
+  clearTimeout(toast.t); toast.t=setTimeout(()=>{ r.innerHTML=""; }, undo?BD_UNDO_MS:3200);
+}
+/* The one way a deal moves on the board (drag, Move to, Undo). how: "drag" | "menu" | "undo" (L: the move undone). */
+async function bdMove(id, to, how, L){
+  const B=bd(); if(!bdCanMove() || !STAGES.includes(to)) return;
+  const d=S.deals.find(x=>x.id===id); if(!d || B.pending[id]) return;
+  B.menu=null;
+  const expect = how==="undo" ? L.to : d.stage;
+  if(BD_PARKED.includes(to) && how!=="undo"){ if(d.stage!==to) bdEditor(id, to); return; }
+  if(d.stage!==expect){ await refetch("deals"); bdEditor(id, to, {theirs:d.stage, who:nameOf(d._by||d.updatedBy, d.updatedByName)}); return; }
+  if(to===d.stage) return;
+  const name=d.codename||"The deal", prevSince=d.stageSince;
+  const meta={updatedAt:Date.now(), updatedBy:S.meId||"", updatedByName:S.session?.name||""};
+  let since=null;
+  B.pending[id]={to, from:expect}; render();
+  if(how!=="drag") bdCard(id)?.focus({preventScroll:true});
+  let r=null, err=null;
+  try{
+    r=await casWrite("deals", id, row=>{
+      const latest=row.doc||{};
+      if(!same(latest.stage, expect)) return {stop:true, theirs:latest.stage, who:whoChanged(row)};
+      const doc={...stripMeta(latest), stage:to, ...meta};
+      if(how==="undo" && same(latest.stageSince, L.since)){ if(L.prevSince==null) delete doc.stageSince; else doc.stageSince=L.prevSince; }
+      else doc.stageSince=since=Date.now();
+      return {doc};
+    });
+  }catch(e){ err=e; }
+  delete B.pending[id];
+  if(err){ if(S.view==="deals") render(); await guard(()=>{ throw err; }); return; }
+  if(r && r.stop){
+    if(same(r.theirs, to)){ await refetch("deals"); toast(`${name} is already at ${to}: ${r.who} moved it.`); return; }
+    await refetch("deals"); bdEditor(id, to, {theirs:r.theirs, who:r.who}); return; }
+  if(S.view==="deals") render();
+  if(how==="undo"){ B.last=null; bdToast(`${name} moved back to ${to}`, false); }
+  else { B.last={id, from:expect, to, since, prevSince}; bdToast(`${name} moved from ${expect} to ${to}`, true); }
+}
+/* The deal editor on this deal with the stage chosen and nothing saved (On hold, Closed, Dead), or with the editor's
+   own conflict panel when someone else changed the stage first */
+function bdEditor(id, stage, cf){
+  if(!S.deals.some(x=>x.id===id)) return;
+  S.lastFocusId=id; const h="#deal/"+encodeURIComponent(id);
+  if(location.hash!==h){ history.pushState(null,"",h); S.pushed=true; }
+  openEditor("deal", id);
+  const dr=S.drawer, sel=document.getElementById("f_stage"); if(!dr||!sel) return;
+  sel.value=stage; sel.dispatchEvent(new Event("change",{bubbles:true}));
+  if(cf){ dr.conflicts=[{k:"stage", theirs:cf.theirs, mine:stage, who:cf.who}]; renderDrAlert(); document.getElementById("drAlert")?.scrollIntoView({block:"nearest"}); }
+  sel.focus();
+}
+/* Dragging: mouse or pen (on a phone, Move to is the way). The drag is state, so a re-draw mid-drag keeps it. */
+function bdDragStart(){
+  const B=bd(), d=S.deals.find(x=>x.id===B.press.id); B.press=null; if(!d || !bdOn() || !bdCanMove()) return;
+  bdCloseMenu(); B.drag={id:d.id, from:d.stage, over:null};
+  const g=document.createElement("div"); g.className="bdghost"; g.id="bdGhost"; g.setAttribute("aria-hidden","true"); g.textContent="Moving "+(d.codename||"deal"); document.body.appendChild(g);
+  document.body.classList.add("bd-dragging"); bdCard(d.id)?.classList.add("dragsrc");
+  document.querySelectorAll("#view [data-bdcol]").forEach(c=>{ if(c.dataset.bdcol!==d.stage){ c.classList.add("can"); c.querySelector(".bddrop").textContent="Drop here"; } });
+}
+function bdDragOver(e){
+  const B=bd(); if(!B.drag) return; const g=document.getElementById("bdGhost"); if(g){ g.style.left=e.clientX+"px"; g.style.top=e.clientY+"px"; }
+  const c=document.elementFromPoint(e.clientX,e.clientY)?.closest("#view [data-bdcol]"), st=c&&c.dataset.bdcol;
+  const over = st && st!==B.drag.from && ACTIVE.includes(st) ? st : null; if(over===B.drag.over) return; B.drag.over=over;
+  document.querySelectorAll("#view [data-bdcol]").forEach(x=>{ const on=x.dataset.bdcol===over; x.classList.toggle("drop",on);
+    x.querySelector(".bddrop").textContent = on ? `Drop to move to ${x.dataset.bdcol}` : x.classList.contains("can") ? "Drop here" : ""; });
+}
+function bdDragEnd(){
+  const B=bd(); B.drag=null; B.press=null; document.getElementById("bdGhost")?.remove(); document.body.classList.remove("bd-dragging");
+  document.querySelectorAll("#view .bd .dragsrc").forEach(x=>x.classList.remove("dragsrc"));
+  document.querySelectorAll("#view [data-bdcol]").forEach(x=>{ x.classList.remove("can","drop"); x.querySelector(".bddrop").textContent=""; });
+}
+document.addEventListener("pointerdown", e=>{
+  if(e.button!==0 || e.pointerType==="touch" || !S.session || !bdOn() || !bdCanMove()) return;
+  const c=e.target.closest && e.target.closest("#view .bd li.bdcard"); if(!c || e.target.closest("button,a,input,select,textarea")) return;
+  if(bd().pending[c.dataset.id]) return; bd().press={id:c.dataset.id, x:e.clientX, y:e.clientY};
+});
+document.addEventListener("pointermove", e=>{
+  const B=S.bd; if(!B || (!B.press && !B.drag)) return;
+  if(!e.buttons){ if(B.drag) bdDragEnd(); B.press=null; return; }   // released outside the window
+  if(!B.drag){ if(Math.hypot(e.clientX-B.press.x, e.clientY-B.press.y)<6) return; bdDragStart(); }
+  bdDragOver(e);
+});
+document.addEventListener("pointerup", e=>{
+  const B=S.bd; if(!B) return; B.press=null; if(!B.drag) return;
+  const {id, over}=B.drag; bdDragEnd(); B.noClick=true; setTimeout(()=>{ B.noClick=false; },0);
+  if(over) bdMove(id, over, "drag");
+});
+document.addEventListener("pointercancel", ()=>{ if(S.bd && (S.bd.press||S.bd.drag)) bdDragEnd(); });
+document.addEventListener("click", e=>{
+  const B=S.bd; if(!B) return;
+  if(B.noClick){ B.noClick=false; e.stopPropagation(); e.preventDefault(); return; }   // the click a drop leaves behind
+  if(B.menu && !(e.target.closest && e.target.closest(".bdmv"))) bdCloseMenu();
+}, true);
+document.addEventListener("focusout", e=>{
+  const B=S.bd; if(!B || !B.menu || !e.target.closest || !e.target.closest("#view .bdmv")) return;
+  const to=e.relatedTarget; if(to && !to.closest(".bdmv")) bdCloseMenu();
+});
+document.addEventListener("keydown", e=>{
+  const B=S.bd; if(!B) return;
+  if(B.drag && e.key==="Escape"){ e.preventDefault(); e.stopPropagation(); bdDragEnd(); return; }
+  const m=e.target.closest && e.target.closest("#view .bdmenu");
+  if(!m){ const b=e.target.matches && e.target.matches('#view [data-act="bd-menu"]') ? e.target : null; if(!b) return;
+    if(e.key==="ArrowDown" && B.menu!==b.dataset.id){ e.preventDefault(); b.click(); }
+    else if(e.key==="Escape" && B.menu===b.dataset.id){ e.preventDefault(); e.stopPropagation(); bdCloseMenu(); }
+    return; }
+  const items=[...m.querySelectorAll("[role=menuitem]")], i=items.indexOf(e.target);
+  if(e.key==="ArrowDown"||e.key==="ArrowUp"){ e.preventDefault(); items[(i+(e.key==="ArrowDown"?1:-1)+items.length)%items.length]?.focus(); }
+  else if(e.key==="Home"||e.key==="End"){ e.preventDefault(); items[e.key==="Home"?0:items.length-1]?.focus(); }
+  else if(e.key==="Escape"){ e.preventDefault(); e.stopPropagation(); const id=B.menu; bdCloseMenu(); document.querySelector(`[data-act="bd-menu"][data-id="${CSS.escape(id)}"]`)?.focus(); }
+}, true);
 
 /* ---------- team: who is working on which deal ----------
    A person is on a deal as Lead (the deal's lead names them) or Team (ticked under Deal team). */
@@ -6336,6 +6610,7 @@ document.addEventListener("click", async e=>{
     case "vi-open": document.getElementById("vi_file")?.click(); break;
     case "vi-clear": S.valIn={}; render(); toast("Ascot figures cleared from this tab"); break;
     case "team-closed": S.teamClosed=!S.teamClosed; render(); document.querySelector('[data-act="team-closed"]')?.focus(); break;
+    case "bd-mode": case "bd-fold": case "bd-park": case "bd-menu": case "bd-move": case "bd-undo": case "bd-stay": await bdAct(a, t); break;
     case "ins-period": case "ins-track": case "ins-drill": case "ins-drill-clear": case "ins-copy": await insAct(a, t); break;
     case "bmode": setBankerMode(t.dataset.v); render(); document.querySelector(`[data-act="bmode"][data-v="${bankerMode()}"]`)?.focus(); break;
     case "lg-side": S.lgSide=t.dataset.v; S.lgOpen=null; render(); document.querySelector(`[data-act="lg-side"][data-v="${t.dataset.v}"]`)?.focus(); break;
