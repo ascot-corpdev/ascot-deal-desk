@@ -126,5 +126,32 @@ const tick = () => new Promise(r => setTimeout(r, 5));
   const { M: G } = boot([["notes", "a", {}, "imp"], ["notes", "b", {}], ["notes", "c", {}, "imp"]]);
   ok("seed groups share a time; others get their own", G.store.notes.a.updated_at === G.store.notes.c.updated_at && G.store.notes.b.updated_at !== G.store.notes.a.updated_at);
 
+  // ---- the trash (0012): rpc, as tests/db/postgrest_trash.test.mjs checks against the real functions
+  { const { M: T, sb: ts } = boot([["bankers", "b1", { name: "A. Chen" }], ["deals", "d1", { codename: "Project Harbor", target: "Calloway Insurance Co", bankerIds: ["b1"] }],
+      ["notes", "n1", { kind: "Update", dealId: "d1" }], ["notes", "q1", { kind: "Question", dealId: "d1" }], ["notes", "a1", { kind: "Answer", replyTo: "q1" }], ["notes", "al", { kind: "Alert", dealId: "d1" }], ["notes", "bn", { kind: "Call", bankerId: "b1" }]]);
+    const events = []; ts.channel("t").on("postgres_changes", { table: "deals" }, (p) => events.push(["deals", p.eventType])).on("postgres_changes", { table: "notes" }, (p) => events.push(["notes", p.eventType])).subscribe();
+    const v = T.row("deals", "d1").updated_at;
+    let x = await ts.rpc("archive_deal", { deal_id: "d1", expected_updated_at: "2001-01-01T00:00:00+00:00" });
+    ok("trash: a stale version is refused (DD001, 400) and nothing moves", x.error.code === "DD001" && x.status === 400 && !!T.doc("deals", "d1"));
+    T.store.profiles.u1.role = "ceo"; x = await ts.rpc("archive_deal", { deal_id: "d1", expected_updated_at: v }); T.store.profiles.u1.role = "corpdev";
+    ok("trash: a login that isn't Corp Dev is refused (42501, 403)", x.error.code === "42501" && x.status === 403 && !!T.doc("deals", "d1"));
+    x = await ts.rpc("archive_deal", { deal_id: "d1", expected_updated_at: v });
+    ok("trash: archive_deal moves the deal, its notes and the reply to its question, and counts them", !x.error && x.data.counts.allNotes === 4 && x.data.counts.questions === 1 && x.data.counts.alerts === 1 && !T.doc("deals", "d1") && ["n1", "q1", "a1", "al"].every((id) => !T.doc("notes", id)) && !!T.doc("notes", "bn"), x);
+    await tick();
+    ok("trash: Realtime hears a delete for the deal and each note", events.filter((e) => e[1] === "DELETE").length === 5, events);
+    ok("trash: Corp Dev reads the entry; the CEO reads nothing; the archived rows can't be read", (await ts.from("archives").select("id")).data.length === 1 && (await ts.from("archived_notes").select("id")).error.code === "42501"
+      && (T.store.profiles.u1.role = "ceo", (await ts.from("archives").select("id")).data.length === 0) && (T.store.profiles.u1.role = "corpdev", true));
+    ok("trash: a note on it, or its id written again, is refused (DD005, DD006)", (await ts.from("notes").insert({ id: "n9", doc: { dealId: "d1" } })).error.code === "DD005" && (await ts.from("deals").upsert({ id: "d1", doc: {} })).error.code === "DD006");
+    x = await ts.rpc("restore_archive", { entry_id: x.data.archive_id });
+    ok("trash: restore puts every row back as it was, updated_at too", x.data.status === "restored" && T.row("deals", "d1").updated_at === v && ["n1", "q1", "a1", "al"].every((id) => !!T.doc("notes", id)), x);
+    ok("trash: restoring twice says so", (await ts.rpc("restore_archive", { entry_id: x.data.archive_id })).data.status === "already_restored");
+    ok("trash: a Corp Dev delete of a banker goes to the trash", (await ts.from("bankers").delete().eq("id", "b1").select("id")).data.length === 1 && Object.values(T.store.archives).some((a) => a.record_id === "b1" && a.via === "delete" && !a.restored_at));
+  }
+  { const win = { __seed: [["deals", "d1", { codename: "Lumen" }]], __noTrash: true }; vm.runInNewContext(SRC, { window: win, setTimeout, clearTimeout, Promise, JSON, Date, Math, Object, Array, String, Number, Map, Set, Error, console });
+    const nb = win.supabase.createClient("https://a.supabase.co", "k");
+    const x = await nb.rpc("archive_deal", { deal_id: "d1", expected_updated_at: "x" });
+    ok("trash, before 0012 (__noTrash): the functions are 404 PGRST202, the table PGRST205, and a delete is a real delete", x.status === 404 && x.error.code === "PGRST202" && (await nb.from("archives").select("id")).error.code === "PGRST205"
+      && (await nb.from("deals").delete().eq("id", "d1").select("id")).data.length === 1 && !win.__mock.doc("deals", "d1")); }
+
   console.log(`${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); console.log(`${pass} passed, ${fail + 1} failed`); process.exit(1); });

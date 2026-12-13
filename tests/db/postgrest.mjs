@@ -16,7 +16,18 @@ const ident = (c) => {
 const cols = (s) => (s == null || s === "*" ? "*" : s.split(",").map((c) => ident(c.trim())).join(", "));
 
 export function restClient(db, who) {
-  return { from: (table) => builder(db, who, table) };
+  return { from: (table) => builder(db, who, table), rpc: (fn, args) => rpc(db, who, fn, args) };
+}
+
+/** supabase-js's rpc(fn, {name: value}): the function called with named arguments, as PostgREST calls it; data is
+ *  what it returns (one value), errors as {code, message}. */
+function rpc(db, who, fn, args = {}) {
+  ident(fn);
+  const named = Object.entries(args).map(([k, v]) => `${ident(k)} => ${v == null ? "null" : typeof v === "object" ? lit(JSON.stringify(v)) : lit(v)}`).join(", ");
+  return Promise.resolve().then(() => {
+    const r = db.q(who).rows(`select "public".${ident(fn)}(${named}) as r`);
+    return r.error ? { data: null, error: r.error } : { data: r.rows[0].r, error: null };
+  });
 }
 
 function builder(db, who, table) {

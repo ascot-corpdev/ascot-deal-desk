@@ -117,6 +117,54 @@ try {
   ok("DIFFERENT: writing history directly: the database refuses (42501); the mock throws a TypeError instead of answering with an error", r.db.error?.code === "42501" && /JSON/.test(r.mock.thrown || ""), show(r));
   r = await both((c) => c.from("profiles").update({ role: "ceo" }).eq("id", c === mock.client ? "u1" : LOGINS.corpdev.id).select("id"));
   ok("KINDER: a login changing its own profile (here its role): the database changes nothing and returns no rows; the mock treats it as a read and returns the row, which looks like success", JSON.stringify(r.db.data) === "[]" && r.mock.data?.length === 1 && mock.M.store.profiles.u1.role === "corpdev", show(r));
+  // ---------- the trash (0012): RPC, as the page calls it ----------
+  const asCeo = async (fn) => { mock.M.store.profiles.u1.role = "ceo"; try { return await both(fn, "ceo"); } finally { mock.M.store.profiles.u1.role = "corpdev"; } };
+  const ver = async (c, t, id) => (await c.from(t).select("updated_at").eq("id", id).maybeSingle()).data?.updated_at;
+  const sameErr = (r, code) => r.mock.error?.code === code && r.db.error?.code === code && r.mock.error.message === r.db.error.message;
+  for (const [t, id, doc] of [["deals", "cove", { codename: "Project Cove", target: "Tarrow Mutual", bankerIds: ["b1"] }], ["notes", "c1", { kind: "Update", text: "Cove call", dealId: "cove" }], ["notes", "c2", { kind: "Question", text: "Price?", dealId: "cove" }], ["notes", "c3", { kind: "Answer", text: "Soon", replyTo: "c2" }], ["notes", "c4", { kind: "Alert", dealId: "cove" }]]) {
+    mock.M.seed(t, id, doc); db.q("service").count(`insert into public.${t} (id, doc) values ('${id}', '${JSON.stringify(doc).replace(/'/g, "''")}')`);
+  }
+  r = await both((c) => c.rpc("archive_deal", { deal_id: "cove", expected_updated_at: "2001-01-01T00:00:00+00:00" }));
+  ok("agrees: archive_deal with a stale version: DD001, same message, nothing moved", sameErr(r, "DD001") && !!mock.M.doc("deals", "cove") && db.rows(`select count(*)::int n from public.deals where id = 'cove'`)[0].n === 1, show(r));
+  r = await asCeo((c) => c.rpc("archive_deal", { deal_id: "cove", expected_updated_at: "2001-01-01T00:00:00+00:00" }));
+  ok("agrees: the CEO calling archive_deal: 42501, same message", sameErr(r, "42501"), show(r));
+  r = await asCeo((c) => c.rpc("restore_archive", { entry_id: "nosuch" }));
+  ok("agrees: the CEO calling restore_archive: 42501, same message", sameErr(r, "42501"), show(r));
+  r = await both(async (c) => c.rpc("archive_deal", { deal_id: "cove", expected_updated_at: await ver(c, "deals", "cove") }));
+  const noHist = (x) => { const o = { ...(x || {}) }; delete o.history; return o; };
+  ok("agrees: archive_deal with the version read: the same answer (keys, name, links, counts: 1 deal, 1 note, 1 question thread, 2 Q&A notes, 1 alert, 4 notes in all)", !r.mock.error && !r.db.error
+    && canon(Object.keys(r.mock.data).sort()) === canon(Object.keys(r.db.data).sort()) && r.mock.data.name === r.db.data.name && canon(r.mock.data.links) === canon(r.db.data.links)
+    && canon(noHist(r.mock.data.counts)) === canon(noHist(r.db.data.counts)) && r.db.data.counts.allNotes === 4 && r.db.data.counts.questions === 1 && /^a[0-9a-f]{32}$/.test(r.mock.data.archive_id) && /^a[0-9a-f]{32}$/.test(r.db.data.archive_id), show(r));
+  const entries = { mock: r.mock.data?.archive_id, db: r.db.data?.archive_id };
+  r = await both((c) => c.from("deals").select("id").eq("id", "cove"));
+  const rn = await both((c) => c.from("notes").select("id").in("id", ["c1", "c2", "c3", "c4"]));
+  ok("agrees: the deal and its notes (the reply too) are gone from ordinary reads", ids(r.mock).length === 0 && ids(r.db).length === 0 && ids(rn.mock).length === 0 && ids(rn.db).length === 0, { r: show(r), rn: show(rn) });
+  r = await both(async (c) => c.rpc("archive_deal", { deal_id: "cove", expected_updated_at: "2001-01-01T00:00:00+00:00" }));
+  ok("agrees: archiving it again: DD002, same message", sameErr(r, "DD002"), show(r));
+  r = await both((c) => c.rpc("archive_deal", { deal_id: "nosuch", expected_updated_at: "2001-01-01T00:00:00+00:00" }));
+  ok("agrees: a deal that isn't there: DD003, same message", sameErr(r, "DD003"), show(r));
+  r = await both((c) => c.from("archives").select("id,kind,record_id,name,subtitle,via,counts,links,restored_at").eq("record_id", "cove"));
+  ok("agrees: Corp Dev reads the trash entry (columns and values but the ids and the history count)", r.mock.data?.length === 1 && r.db.data?.length === 1 && canon({ ...r.mock.data[0], id: 0, counts: noHist(r.mock.data[0].counts) }) === canon({ ...r.db.data[0], id: 0, counts: noHist(r.db.data[0].counts) }), show(r));
+  r = await asCeo((c) => c.from("archives").select("id"));
+  ok("agrees: the CEO reads no trash entries (empty, no error)", JSON.stringify(r.mock.data) === "[]" && JSON.stringify(r.db.data) === "[]" && !r.mock.error && !r.db.error, show(r));
+  r = await both((c) => c.from("archived_notes").select("id"));
+  ok("agrees: the archived rows can't be read by any login (42501 permission denied, same message)", sameErr(r, "42501"), show(r));
+  r = await both((c) => c.from("notes").insert({ id: "c9", doc: { kind: "Update", text: "late", dealId: "cove" } }));
+  ok("agrees: a note on a deal in the trash: DD005, same message", sameErr(r, "DD005"), show(r));
+  r = await both((c) => c.from("deals").upsert({ id: "cove", doc: { codename: "Again" } }));
+  ok("agrees: writing a trashed id again (Recreate it on an old page): DD006, same message", sameErr(r, "DD006"), show(r));
+  r = { mock: plain(await mock.client.rpc("restore_archive", { entry_id: entries.mock })), db: plain(await real("corpdev").rpc("restore_archive", { entry_id: entries.db })) };
+  ok("agrees: restore_archive: status restored, same keys, same counts and flags (the banker isn't in the trash)", r.mock.data?.status === "restored" && r.db.data?.status === "restored" && canon(Object.keys(r.mock.data).sort()) === canon(Object.keys(r.db.data).sort()) && canon(r.mock.data.flags) === canon(r.db.data.flags) && canon(noHist(r.mock.data.counts)) === canon(noHist(r.db.data.counts)), show(r));
+  r = { mock: plain(await mock.client.rpc("restore_archive", { entry_id: entries.mock })), db: plain(await real("corpdev").rpc("restore_archive", { entry_id: entries.db })) };
+  ok("agrees: restoring again: already_restored, nothing changes", r.mock.data?.status === "already_restored" && r.db.data?.status === "already_restored", show(r));
+  r = await both((c) => c.from("notes").select("id,doc").in("id", ["c1", "c2", "c3", "c4"]).order("id"));
+  ok("agrees: every note is back, as it was", canon(r.mock.data) === canon(r.db.data) && r.db.data.length === 4, show(r));
+  r = await both((c) => c.rpc("restore_archive", { entry_id: "nosuch" }));
+  ok("agrees: an entry that doesn't exist: DD003, same message", sameErr(r, "DD003"), show(r));
+  r = await both((c) => c.from("deals").delete().eq("id", "cove").select("id"));
+  const viaM = Object.values(mock.M.store.archives).find((a) => a.record_id === "cove" && !a.restored_at), viaD = db.rows(`select via from public.archives where record_id = 'cove' and restored_at is null`)[0];
+  ok("agrees: a Corp Dev delete of a deal (an old page) answers like a delete and moves it to the trash", JSON.stringify(r.mock.data) === '[{"id":"cove"}]' && JSON.stringify(r.db.data) === '[{"id":"cove"}]' && viaM?.via === "delete" && viaD?.via === "delete", { r: show(r), viaM, viaD });
+
   r = await both((c) => c.from("bankers").update({ doc: {} }).eq("id", "b1"));
   ok("agrees: an update or delete without .select() returns no data in both (the mock used to return the matched ids)", r.db.data === null && r.mock.data === null && !r.db.error && !r.mock.error, show(r));
 } finally {

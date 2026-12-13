@@ -9,7 +9,7 @@
   let tick = 0;
   const stamp = () => { tick++; return new Date(Date.UTC(2026,10,4,12,0,0) + tick*1000).toISOString().replace("Z", "." + String(tick).padStart(6,"0").slice(-3) + "+00:00"); };
   const ME = "u1", OTHER = "u2";
-  const store = { deals:{}, bankers:{}, notes:{}, history:{}, settings:{}, kensho_store:{}, profiles:{
+  const store = { deals:{}, bankers:{}, notes:{}, history:{}, settings:{}, kensho_store:{}, archives:{}, archived_deals:{}, archived_bankers:{}, archived_notes:{}, archived_history:{}, profiles:{
     [ME]:{id:ME, username:"corpdev2", display_name:"Corp Dev 2", role:"corpdev"},
     [OTHER]:{id:OTHER, username:"corpdev1", display_name:"Corp Dev 1", role:"corpdev"} } };
   const log = [];
@@ -27,7 +27,7 @@
   const pgCbs = [];
   const presCbs = [];
   let tokenFn = null;   // the accessToken option, when the page gives one
-  const LIVE = ["deals","bankers","notes"];   // the tables in the supabase_realtime publication (0001)
+  const LIVE = ["deals","bankers","notes","archives"];   // the tables in the supabase_realtime publication (0001; archives from 0012)
   const M = window.__mock = {
     store, log, tracked:undefined, presenceState:{}, bumpBeforeNextUpdate:null, channels:[], MAX_ROWS:1000, reads:[], onRead:null,
     // at: a stamp to share with other rows (a bulk import stamps every row with one time); M.stamp() makes one
@@ -152,6 +152,7 @@
       if(table === "kensho_store" && window.__noStore) return {data:null, error:{code:"PGRST205", message:"Could not find the table 'public.kensho_store' in the schema cache"}};
       if(table === "kensho_store" && st.op !== "select") return {data:null, error:{code:"42501", message:'permission denied for table kensho_store'}};
       if(table === "history" && window.__noHistory) return {data:null, error:{code:"PGRST205", message:"Could not find the table 'public.history' in the schema cache"}};
+      if(TRASH_TABLES.includes(table)){ const t = trashTable(table, st.op); if(t) return t; }   // section "the trash"
       if(st.op === "select"){
         const rows = shape(Object.values(T).filter(match)).map(pick);
         M.reads.push({table, filters:st.desc.slice(), order:st.ord.map(o=>o[0]), rows:rows.length});
@@ -161,6 +162,7 @@
       if(st.op === "insert"){
         if(window.__denyInsert===table) return {data:null, error:{code:"42501", message:'new row violates row-level security policy for table "'+table+'"'}};
         const list = Array.isArray(st.vals) ? st.vals : [st.vals];
+        { const g = trashGuard(table, list); if(g) return g; }   // section "the trash"
         if(list.some(r=>T[r.id])) return {data:null, error:{code:"23505", message:"duplicate key value violates unique constraint"}};
         const at = stamp();   // one statement: every row gets the same time, as now() gives in Postgres
         list.forEach(r=>{ T[r.id]={id:r.id, doc:clone(r.doc), updated_at:at, updated_by:ME}; hist(table, r.id, "insert", null, r.doc, ME); });
@@ -169,6 +171,7 @@
         return {data:out(list.map(r=>T[r.id])), error:null};
       }
       if(st.op === "upsert"){
+        { const g = trashGuard(table, [st.vals]); if(g) return g; }   // section "the trash"
         log.push({op:"upsert", table, id:st.vals.id});
         const prev = T[st.vals.id];
         T[st.vals.id] = {id:st.vals.id, doc:clone(st.vals.doc), updated_at:stamp(), updated_by:ME};
@@ -188,6 +191,8 @@
       }
       if(st.op === "delete"){
         const rows = Object.values(T).filter(match);
+        // 0012: a Corp Dev login's delete of a deal or banker moves it to the trash (section "the trash")
+        if(trashOn() && (table==="deals"||table==="bankers") && meRole()==="corpdev"){ const out=rows.map(pick); rows.forEach(r=>trashArchive(table==="deals"?"deal":"banker", r.id, null, ME, "delete")); log.push({op:"delete", table, ids:rows.map(r=>r.id), trash:true}); return {data:st.wantRows ? out : null, error:null}; }
         rows.forEach(r=>{ hist(table, r.id, "delete", r.doc, null, ME); delete T[r.id]; });
         log.push({op:"delete", table, ids:rows.map(r=>r.id)});
         rows.forEach(r=>M.change(table, "DELETE", r.id));
@@ -197,11 +202,114 @@
     return b;
   }
 
+
+  /* ---- the trash (supabase/migrations/0012_archive.sql), as the database does it ----
+     rpc("archive_deal", {deal_id, expected_updated_at}), rpc("archive_banker", {banker_id, expected_updated_at}) and
+     rpc("restore_archive", {entry_id}) answer as PostgREST answers for the real functions (tests/db/postgrest_trash.test.mjs
+     compares the two): the same data, and errors {code, details, hint, message} with the functions' codes (DD001 stale,
+     DD002 already in the trash, DD003 not there, DD004 a clash on restore, DD005 a note on a trashed record, DD006 a
+     trashed id written again) and 42501 for any login but Corp Dev (the mock's one login is u1; a test makes it the CEO
+     by changing its profile's role). A record, its notes (found in the store, with replies) and its history move to
+     the archived_* tables in one step; restore puts every row back as it was (updated_at and updated_by too) and adds
+     the "restore" history line. A Corp Dev delete of a deal or banker goes to the trash, as the delete trigger does.
+     Reads: archives for Corp Dev only (empty for anyone else, as the policy), archived_* refused (no grant).
+     window.__noTrash: the migration hasn't been run (functions 404 PGRST202, tables PGRST205, deletes are real).
+     Test hooks: __mock.otherArchive(kind, id) and __mock.otherRestore(entryId) as Corp Dev 1, with Realtime events. */
+  const TRASH_TABLES = ["archives","archived_deals","archived_bankers","archived_notes","archived_history"];
+  const trashOn = () => !window.__noTrash;
+  const meRole = () => (store.profiles[ME] && store.profiles[ME].role) || null;
+  const pgErr = (code, message, details=null, hint=null) => ({code, details, hint, message});
+  function trashTable(table, op){
+    if(!trashOn()) return {data:null, error:pgErr("PGRST205", `Could not find the table 'public.${table}' in the schema cache`), status:404};
+    if(table!=="archives" || op!=="select") return {data:null, error:pgErr("42501", `permission denied for table ${table}`), status:403};
+    if(meRole()!=="corpdev") return {data:[], error:null, status:200};
+    return null;
+  }
+  function trashGuard(table, list){
+    if(!trashOn() || !["deals","bankers","notes"].includes(table)) return null;
+    if(list.some(r=>store["archived_"+table][r.id])) return {data:null, error:pgErr("DD006", "This record is in the trash. Restore it from the trash instead."), status:400};
+    if(table==="notes") for(const r of list){ const d=r.doc||{};
+      if(d.dealId!=null && !store.deals[d.dealId] && store.archived_deals[d.dealId]) return {data:null, error:pgErr("DD005", "This deal is no longer in the tracker, so the note wasn't added."), status:400};
+      if(d.bankerId!=null && !store.bankers[d.bankerId] && store.archived_bankers[d.bankerId]) return {data:null, error:pgErr("DD005", "This banker is no longer in the tracker, so the note wasn't added."), status:400}; }
+    return null;
+  }
+  const hexId = () => "a" + Array.from({length:32}, ()=>"0123456789abcdef"[Math.floor(Math.random()*16)]).join("");
+  const trimS = v => typeof v==="string" ? v.trim() : "";
+  // a timestamptz as Postgres compares it: the instant, to the microsecond, whatever the offset or digits written
+  const tsKey = v => { const m=/^(\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d)(\.\d+)?(Z|[+-]\d\d(?::?\d\d)?)?$/.exec(String(v??"")); if(!m) return "bad:"+v;
+    const sec=Date.parse(m[1].replace(" ","T")+(m[3] ? (m[3].length===3 ? m[3]+":00" : m[3]) : "Z")); return isNaN(sec) ? "bad:"+v : sec+"."+((m[2]||".").slice(1)+"000000").slice(0,6); };
+  function trashArchive(kind, id, expected, actor, via){
+    const tbl = kind==="deal" ? "deals" : "bankers", noun = kind==="deal" ? "deal" : "banker", r = store[tbl][id];
+    if(!r){ if(Object.values(store.archives).some(a=>a.kind===kind && a.record_id===id && !a.restored_at)) return {error:pgErr("DD002", `This ${noun} is already in the trash.`)};
+      return {error:pgErr("DD003", `This ${noun} is no longer in the tracker.`)}; }
+    if(via==="trash" && (expected==null || tsKey(r.updated_at)!==tsKey(expected)))
+      return {error:pgErr("DD001", `Someone saved this ${noun} after you opened it, so nothing was moved.`, JSON.stringify({updated_at:r.updated_at, updated_by:r.updated_by}).replace(/":/g,'" : ').replace(/,"/g,', "'))};
+    const aid = hexId(), at = stamp(), d = r.doc||{};
+    const nm = kind==="deal" ? (trimS(d.codename) || "Untitled deal") : (trimS(d.name) || "Unnamed banker");
+    const sub = kind==="deal" ? (d.target==null ? "" : String(typeof d.target==="object" ? JSON.stringify(d.target) : d.target)) : (d.firm==null ? "" : String(d.firm));
+    const lnk = kind==="banker" ? {deals:Object.values(store.deals).filter(x=>Array.isArray(x.doc.bankerIds) && x.doc.bankerIds.includes(id)).map(x=>x.id).sort()} : {};
+    store.archives[aid] = {id:aid, kind, record_id:id, name:nm.slice(0,200), subtitle:sub.slice(0,200), archived_at:at, archived_by:actor, via, counts:{}, links:lnk, restored_at:null, restored_by:null, restore_note:null};
+    store["archived_"+tbl][id] = {...clone(r), archive_id:aid}; delete store[tbl][id];
+    const mine = kind==="deal" ? (n=>n.doc.dealId===id) : (n=>n.doc.bankerId===id);
+    const roots = new Set(Object.values(store.notes).filter(mine).map(n=>n.id));
+    const moved = Object.values(store.notes).filter(n=>mine(n) || (n.doc.replyTo!=null && roots.has(n.doc.replyTo)));
+    moved.forEach(n=>{ store.archived_notes[n.id] = {...clone(n), archive_id:aid}; delete store.notes[n.id]; });
+    const hs = Object.values(store.history).filter(h=>h.tbl===tbl && h.record_id===id);
+    hs.forEach(h=>{ store.archived_history[h.id] = {...clone(h), archive_id:aid}; delete store.history[h.id]; });
+    hid++; store.archived_history[hid] = {id:hid, tbl, record_id:id, op:"archive", changes:{"In the trash":{from:"no", to:"yes"}}, changed_at:at, changed_by:actor, archive_id:aid};
+    const ns = moved.map(n=>n.doc), k = n => n.kind==null ? "" : String(n.kind);
+    const counts = {[kind+"s"]:1, notes:ns.filter(n=>!["Question","Answer","Alert"].includes(k(n))).length, questions:ns.filter(n=>k(n)==="Question" && !("replyTo" in n)).length,
+      qa:ns.filter(n=>["Question","Answer"].includes(k(n))).length, alerts:ns.filter(n=>k(n)==="Alert").length, allNotes:ns.length, history:hs.length, linkedDeals:(lnk.deals||[]).length};
+    store.archives[aid].counts = counts;
+    log.push({op:"archive", kind, id, archive:aid, notes:ns.length});
+    M.change("archives", "INSERT", aid); M.change(tbl, "DELETE", id); moved.forEach(n=>M.change("notes", "DELETE", n.id));
+    return {data:{archive_id:aid, kind, record_id:id, name:nm, archived_at:at, counts:clone(counts), links:clone(lnk)}};
+  }
+  function trashRestore(entry, actor){
+    const e = store.archives[entry];
+    if(!e) return {error:pgErr("DD003", "That trash entry doesn't exist.")};
+    if(e.restored_at) return {data:{status:"already_restored", archive_id:e.id, kind:e.kind, record_id:e.record_id, name:e.name, restored_at:e.restored_at, restored_by:e.restored_by, counts:clone(e.counts), flags:clone(e.restore_note||{})}};
+    const parts = [["deals","deal"],["bankers","banker"],["notes","note"],["history","history"]].map(([t,w])=>[t,w,Object.values(store["archived_"+t]).filter(x=>x.archive_id===e.id)]);
+    const clash = parts.flatMap(([t,w,rows])=>rows.filter(x=>store[t][x.id]).map(x=>w+" "+x.id));
+    if(clash.length) return {error:pgErr("DD004", `${e.name} can't be restored: ${clash.length===1?"a record is":clash.length+" records are"} already in the tracker with the same id. Nothing was changed.`, clash.slice(0,20).join(", "))};
+    const at = stamp(), strip = x => { const o=clone(x); delete o.archive_id; return o; };
+    for(const [t,,rows] of parts.slice().sort((a,b)=>["history","bankers","deals","notes"].indexOf(a[0])-["history","bankers","deals","notes"].indexOf(b[0]))){
+      for(const x of rows.sort((a,b)=>t==="history" ? a.id-b.id : 0)){ store[t][x.id] = strip(x); delete store["archived_"+t][x.id];
+        if(t==="deals"||t==="bankers"){ hid++; store.history[hid] = {id:hid, tbl:t, record_id:x.id, op:"restore", changes:{"In the trash":{from:"yes", to:"no"}}, changed_at:at, changed_by:actor}; } } }
+    let flags;
+    if(e.kind==="deal"){ const d = store.deals[e.record_id], ids = d && Array.isArray(d.doc.bankerIds) ? d.doc.bankerIds : [];
+      flags = {bankersInTrash:Object.values(store.archives).filter(a=>a.kind==="banker" && !a.restored_at && ids.includes(a.record_id)).sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0).map(a=>({name:a.name, bankerId:a.record_id, archiveId:a.id}))}; }
+    else { const ds = (e.links && e.links.deals) || [];
+      flags = {dealsInTrash:ds.map(id=>Object.values(store.archives).find(a=>a.kind==="deal" && a.record_id===id && !a.restored_at)).filter(Boolean).map(a=>({name:a.name, dealId:a.record_id, archiveId:a.id})),
+        dealsUnlinked:ds.filter(id=>store.deals[id] && !Object.values(store.archives).some(a=>a.kind==="deal" && a.record_id===id && !a.restored_at) && !(Array.isArray(store.deals[id].doc.bankerIds) && store.deals[id].doc.bankerIds.includes(e.record_id)))}; }
+    Object.assign(e, {restored_at:at, restored_by:actor, restore_note:flags});
+    log.push({op:"restore", archive:e.id});
+    parts.forEach(([t,,rows])=>{ if(t!=="history") rows.forEach(x=>M.change(t, "INSERT", x.id)); }); M.change("archives", "UPDATE", e.id);
+    return {data:{status:"restored", archive_id:e.id, kind:e.kind, record_id:e.record_id, name:e.name, restored_at:at, restored_by:actor, counts:clone(e.counts), flags:clone(flags)}};
+  }
+  const RPC_ARGS = {archive_deal:["deal_id","expected_updated_at"], archive_banker:["banker_id","expected_updated_at"], restore_archive:["entry_id"]};
+  function rpcRun(fn, args){
+    args = args||{};
+    const want = RPC_ARGS[fn];
+    if(!want || !trashOn()) return {data:null, error:pgErr("PGRST202", `Could not find the function public.${fn}(${Object.keys(args).join(", ")}) in the schema cache`, `Searched for the function public.${fn} with parameter${Object.keys(args).length===1?"":"s"} ${Object.keys(args).sort().join(", ")} or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache.`), status:404};
+    if(meRole()!=="corpdev") return {data:null, error:pgErr("42501", fn==="restore_archive" ? "Only Corp Dev logins can restore records from the trash." : "Only Corp Dev logins can move records to the trash."), status:403};
+    M.rpcs.push({fn, args:clone(args)});
+    if(M.onRpc){ const h=M.onRpc({fn, args:clone(args)}); if(h && h.error) return {data:null, error:h.error, status:400}; }
+    const r = fn==="restore_archive" ? trashRestore(args.entry_id, ME) : trashArchive(fn==="archive_deal"?"deal":"banker", args[want[0]], args.expected_updated_at, ME, "trash");
+    return r.error ? {data:null, error:r.error, status:400} : {data:r.data, error:null, status:200};
+  }
+  M.rpcs = [];
+  M.otherArchive = (kind, id) => { const r=trashArchive(kind, id, (store[kind==="deal"?"deals":"bankers"][id]||{}).updated_at, OTHER, "trash"); return r.data ? r.data.archive_id : null; };
+  M.otherRestore = entry => trashRestore(entry, OTHER).data;
+
   // [table, id, doc, group]: rows seeded with the same group name share one updated_at (a bulk import)
   const groups = {};
   (window.__seed||[]).forEach(([t,id,doc,g])=>M.seed(t,id,doc, g ? (groups[g]=groups[g]||stamp()) : undefined));
   const client = {
     from: query,
+    // supabase-js's rpc(): POST /rest/v1/rpc/<fn>, answered {data, error, status} (section "the trash" above)
+    rpc(fn, args){ const go = () => rpcRun(fn, args);
+      return {then(res, rej){ return (tokenFn ? Promise.resolve().then(async()=>{ const token=await tokenFn(); M.tokens.push({what:"rpc:"+fn, token}); return M.rejectTokens.includes(token) ? {data:null, error:{code:"PGRST301", message:"JWT expired"}, status:401} : go(); }) : Promise.resolve().then(go)).then(res, rej); }}; },
     auth: {
       async getSession(){ return {data:{session: M.signedOut ? null : {user:{id:ME}, access_token:"t"}}}; },
       async signInWithPassword(){ return {data:{session:{user:{id:ME}}}, error:null}; },
