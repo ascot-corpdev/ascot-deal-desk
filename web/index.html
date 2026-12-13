@@ -858,6 +858,15 @@ table.cs-t{font-size:12px}.cs-t th{white-space:normal}.cs-t td{padding:5px 8px}.
   .cs-t tr,.cs-n li{break-inside:avoid}
   .cs-tp li{height:28px}
 }
+/* What's new (section "what's new"): the footer link, and the panel in the drawer */
+.wnlink{all:unset;cursor:pointer;margin-left:12px;color:var(--blue);text-decoration:underline;text-underline-offset:2px}
+.wnlink:focus-visible{outline:2px solid var(--magenta);outline-offset:2px}
+.wnl{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:14px}
+.wnl li{padding:0 0 14px;border-bottom:1px solid var(--grid);overflow-wrap:anywhere}
+.wnl li:last-child{border-bottom:0;padding-bottom:0}
+.wnl h4{margin:0 0 4px;font-size:15px}
+.wnl p{margin:0 0 6px}
+.wnl .wnw{font-size:13px;color:var(--muted)}
 /* Phone: compact header (account actions behind the initials), tabs that fit, tables as cards */
 @media (max-width:700px){
   .top .wrap{align-items:center;gap:6px 12px;padding-block:10px 0}
@@ -925,7 +934,7 @@ table.cs-t{font-size:12px}.cs-t th{white-space:normal}.cs-t td{padding:5px 8px}.
       <button class="btn sm ghost" id="pwBtn" data-act="change-pw" hidden>Change password</button>
       <button class="btn sm" id="signoutBtn" data-act="signout" hidden>Sign out</button>
       <div class="whomenu" id="whoMenu" role="menu" hidden><div class="wm-n" id="whoMenuName"></div>
-        <button role="menuitem" data-act="change-pw">Change password</button><a role="menuitem" class="wm-lk" id="lookupMenu" data-act="menu-link" target="_blank" rel="noopener noreferrer" hidden>SNL lookup ↗</a><a role="menuitem" class="wm-lk" id="benchMenu" data-act="menu-link" target="_blank" rel="noopener noreferrer" hidden title="Opens Performance Benchmarking, a separate site, in a new tab">Benchmarking ↗</a><button role="menuitem" data-act="signout">Sign out</button></div>
+        <button role="menuitem" data-act="change-pw">Change password</button><a role="menuitem" class="wm-lk" id="lookupMenu" data-act="menu-link" target="_blank" rel="noopener noreferrer" hidden>SNL lookup ↗</a><a role="menuitem" class="wm-lk" id="benchMenu" data-act="menu-link" target="_blank" rel="noopener noreferrer" hidden title="Opens Performance Benchmarking, a separate site, in a new tab">Benchmarking ↗</a><button role="menuitem" data-act="wn-open" id="wnMenu">What's new</button><button role="menuitem" data-act="signout">Sign out</button></div>
     </div>
     <nav class="tabs" aria-label="Views" id="tabs" hidden>
       <a href="#ceo" data-view="ceo">CEO<span class="tx"> view</span><span class="tag">read only</span></a>
@@ -940,7 +949,7 @@ table.cs-t{font-size:12px}.cs-t th{white-space:normal}.cs-t td{padding:5px 8px}.
 </header>
 
 <main><div class="wrap" id="view"></div></main>
-<footer class="foot"><div class="wrap"><span>2026 Ascot Group</span><span>Confidential: corporate development use only</span></div></footer>
+<footer class="foot"><div class="wrap"><span>2026 Ascot Group<button type="button" class="wnlink" id="wnFoot" data-act="wn-open" aria-haspopup="dialog" hidden>What's new</button></span><span>Confidential: corporate development use only</span></div></footer>
 
 <div id="drawerRoot"></div>
 <div id="aiRoot"></div>
@@ -1204,6 +1213,7 @@ function render(){
   renderLookupBtn();
   qfSync();   // quick find: the header button, and the open panel's results
   csSync();   // banker call sheet: redrawn with live data, closed on sign-out
+  wnSync();   // what's new: the footer link, and the open panel for the login's role
   if(!S.session){ const keep=keepInputs(["li_user","li_pw"]); v0.innerHTML = loginHTML(); keep(); renderDrawer(); renderAI(); renderCP(); return; }
   document.querySelectorAll("nav.tabs a[data-view]").forEach(a => a.setAttribute("aria-current", a.dataset.view===(S.view==="watchlist"?"deals":S.view) ? "page" : "false"));   // the Watchlist is part of Deals
   document.getElementById("tagDeals").textContent = canEditNow() ? "production" : "view only";
@@ -3785,6 +3795,7 @@ function renderDrawer(){
   else if(dr.kind==="alert-prompt") body=alertPromptHTML(dr);
   else if(dr.kind==="alert-recipients") body=alertRecipientsHTML(dr);
   else if(dr.kind==="watch") body=wlDrawerHTML(dr);
+  else if(dr.kind==="whatsnew") body=wnHTML(dr);
   else body=bankerFormHTML(dr);
   // The read-only deal drawer is rebuilt when data changes: keep the scroll position, anything half-typed
   // (question boxes) and the cursor, and don't replay the slide-in animation.
@@ -6207,6 +6218,129 @@ document.addEventListener("change", e=>{
     if(canEditNow() && dr && dr.kind==="banker" && dr.id && dr.base && t.value!==normV(dr.base.lastContact) && fuIsDue(fuDate(val("b_followUpDate")))) fuShowOffer("form", document.getElementById("fuOfferSlot")); }
 });
 
+/* ---------- what's new: a line on each new feature, newest first ----------
+   Opened from "What's new" in the account menu (#wnMenu) and the footer (#wnFoot), for every signed-in login: drawer
+   kind "whatsnew" (wnHTML()), so Escape, the Tab trap, the scrim and focus return are the drawer's own.
+   ADDING A FEATURE: put one line at the top of WHATS_NEW:
+     {date:"YYYY-MM-DD", title, text (one or two plain sentences), where (without "Where:"), roles, show}
+   roles: who has the feature on screen, "ceo" (the CEO login) and/or "corpdev"; where the two see it differently,
+   write one entry for each. show (optional): a key of WN_SHOW for a Show me button, which only goes to a place
+   (route, tab, panel) and never opens an editor or writes. wnCheck() says what's wrong with an entry, and
+   tests/web/whatsnew.test.cjs runs it; an entry it faults is left out of the panel. Nothing is stored: no unread
+   marker, badge or "seen" flag. */
+const WHATS_NEW = [
+  {date:"2026-12-13", title:"Quick find", text:"One box finds deals, bankers and notes, best matches first, with your words highlighted. It searches only what's already on the page and shows only what you can already see.", where:"Find in the header, or press Ctrl+K (Cmd+K on a Mac), or / when you're not typing in a box.", roles:["ceo","corpdev"], show:"find"},
+  {date:"2026-12-13", title:"Diligence workstreams", text:"Each deal can list its diligence workstreams, each with an owner, a status, a due date and a note on what's still open; Add the standard workstreams puts in the usual eleven. Where deals are listed, one line sums them up, such as \"Diligence 4 of 11 done, 1 at risk\".", where:"In a deal, under Diligence; the line shows on the Deals table and the CEO view's deal summaries.", roles:["corpdev"]},
+  {date:"2026-12-13", title:"Diligence workstreams", text:"Deals can now list their diligence workstreams, each with an owner, a status and a due date, kept up to date by Corp Dev. Your deal summaries show one line for a deal that has them, such as \"Diligence 4 of 11 done, 1 at risk\".", where:"Deal summaries and documents; open a deal for the full list under Diligence.", roles:["ceo"], show:"ceo-deals"},
+  {date:"2026-12-13", title:"Pipeline insights", text:"How the pipeline behaves: the funnel, time in each stage, where deals come from, why they're dropped, banker firms and deals by year, each with a plain-English reading. Click any count to list its deals, or use Copy as text for an email or a slide.", where:"The Insights tab.", roles:["corpdev"], show:"insights"},
+  {date:"2026-12-13", title:"Tidy up", text:"A list of things worth fixing before the CEO view, board pack or digest goes out, such as an active deal with no next step or a banker with no email; click a line to go to the field. On a new deal, a codename or target that looks like one already in the tracker gets a quiet \"Looks like\" note linking to it.", where:"Tidy up on the Deals tab; the note shows under Codename and Target on a new deal.", roles:["corpdev"], show:"tidy"},
+  {date:"2026-12-13", title:"Compare deals", text:"Tick Compare on two to four deals to see them side by side, with Differences only to hide what's the same. Copy as table pastes into Outlook, Word or Excel, and Download slide (.pptx) builds one slide.", where:"The Compare tick on each row of the Deals table or the CEO view's deal summaries (point at a row to see it), then Compare in the bar under the table.", roles:["corpdev"], show:"compare"},
+  {date:"2026-12-13", title:"Compare deals", text:"Tick Compare on two to four deals to see them side by side, with Differences only to hide what's the same. Copy as table pastes into Outlook, Word or Excel, and Download slide (.pptx) builds one slide.", where:"The Compare tick on each row of Deal summaries and documents (point at a row to see it), then Compare in the bar under the table.", roles:["ceo"], show:"ceo-deals"},
+  {date:"2026-12-13", title:"Key dates", text:"A deal can now hold its exclusivity, signing, regulatory approval and closing dates and up to six of your own, each with a Done tick and Add to calendar. They show as diamonds in the CEO view's Next 90 days, the Next date column shows the nearest, and All key dates (.ics) puts every coming one in a calendar file.", where:"In the deal editor, under Process and key dates; Next date and All key dates (.ics) are on the Deals tab.", roles:["corpdev"], show:"keydates"},
+  {date:"2026-12-13", title:"Key dates", text:"Deals now carry key dates such as exclusivity ends, signing target, regulatory approval and closing target. They show as diamonds beside the next steps in Next 90 days, with late ones in the Late column, and each coming one has Add to calendar.", where:"Next 90 days on the CEO view, and under Key dates when you open a deal.", roles:["ceo"], show:"ceo-next"},
+  {date:"2026-12-13", title:"Board view", text:"See the pipeline as one column per active stage, with on hold, closed and dead folded underneath. Drag a card to another stage or use Move to; only the stage changes, and Undo puts it back.", where:"Board, beside Table, above the list on the Deals tab.", roles:["corpdev"], show:"board"},
+  {date:"2026-12-13", title:"Follow-ups", text:"Give a banker a Follow up on date and a deal that's on hold or dead a Look again on date, each with a line on why. What's due is listed at the top of the Banker CRM and above the Deals table, and a Due today or late line on both tabs links to them when something is due.", where:"In the banker and deal editors; the lists are on the Banker CRM and Deals tabs.", roles:["corpdev"], show:"followups"},
+  {date:"2026-12-13", title:"Look again on parked deals", text:"A deal that's on hold or dead can now carry a date to look at it again and why, set by Corp Dev.", where:"Open the deal: it's under Look again.", roles:["ceo"]},
+  {date:"2026-12-13", title:"One-pager and call sheet", text:"Download one-pager (.pptx) builds one slide on a deal in the board pack's style, for a committee or a talk with the CEO. Call sheet is one page to read before calling a banker, with their deals, recent notes and room for talking points, to print or copy.", where:"At the foot of a deal's drawer; Call sheet at the foot of a banker's.", roles:["corpdev"]},
+  {date:"2026-12-13", title:"One-pager for a deal", text:"Download one-pager (.pptx) builds one slide on a deal in the board pack's style: where it stands and what's next, the figures, the summary and key risks.", where:"At the foot of a deal when you open it.", roles:["ceo"]},
+  {date:"2026-12-13", title:"Watchlist", text:"The team's shared list of companies worth knowing before they are deals, with why each is interesting, how likely it is to come up, who follows it and dated notes. Start a deal fills in the new deal form from an entry.", where:"Watchlist on the Deals tab.", roles:["corpdev"], show:"watchlist"}
+];
+const WN_ROLES = ["ceo","corpdev"], WN_KEYS = ["date","title","text","where","roles","show"], WN_MAX = {title:60, text:360, where:200};
+/* Show me: where each goes. roles: who it works for; ok: anything else it needs; go: a panel opened in place; hash
+   (or a function giving one): the route; prep: in-memory state set first (never a stored preference, so
+   setCeoMode() and setBankerMode() are not used); after: once there; focus: selectors (or functions), first visible wins. */
+const wnSecHead = key => { const b=document.querySelector(`#view button[data-act="ceo-fold"][data-k="${key}"]`); if(b) return b;
+  return key==="deals" ? document.querySelector("#ceoDeals h3.sec") : [...document.querySelectorAll("#view h3.sec")].find(h=>h.textContent.trim()===`Next ${NEXT_DAYS} days`); };
+const WN_SHOW = {
+  find:       {roles:["ceo","corpdev"], go:()=>qfOpen()},
+  insights:   {roles:["corpdev"], hash:"#insights", focus:["#view h2"]},
+  board:      {roles:["corpdev"], hash:"#deals/board", focus:['#view [data-act="bd-mode"][data-v="board"]']},
+  tidy:       {roles:["corpdev"], ok:()=>tdOk(), hash:()=>bd().mode==="board"?"#deals/board":"#deals", prep:()=>{ const st=S.td=S.td||{open:false, fold:{}, all:{}, showDis:false}; st.open=true; }, after:()=>tdLoad(), focus:["#tdTitle","#tdBtn"]},
+  compare:    {roles:["corpdev"], hash:"#deals", prep:()=>{ bd().mode="table"; }, focus:["#view .cmptick","#view h2"]},
+  keydates:   {roles:["corpdev"], hash:"#deals", prep:()=>{ bd().mode="table"; }, focus:['#view [data-act="ics-all"]',"#view h2"]},
+  followups:  {roles:["corpdev"], hash:"#bankers", prep:()=>{ S.bmode="list"; }, focus:["#fuBankersH","#fuDue","#view h2"]},
+  watchlist:  {roles:["corpdev"], ok:()=>wlOk(), hash:"#watchlist", focus:["#wlTitle"]},
+  "ceo-next": {roles:["ceo"], hash:"#ceo", prep:()=>{ S.ceoMode="dash"; S.ceoFold.next=true; }, focus:[()=>wnSecHead("next")]},
+  "ceo-deals":{roles:["ceo"], hash:"#ceo", prep:()=>{ S.ceoMode="dash"; S.ceoFold.deals=true; }, focus:[()=>wnSecHead("deals")]}
+};
+const wnRole = () => S.session && S.session.role==="ceo" ? "ceo" : "corpdev";
+const wnRealDate = s => typeof s==="string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s+"T00:00:00Z")) && new Date(s+"T00:00:00Z").toISOString().slice(0,10)===s;
+/* What's wrong with the list, one plain line per problem (empty when it's fine) */
+function wnCheck(list){
+  if(!Array.isArray(list)) return ["WHATS_NEW must be a list of entries."];
+  const out=[];
+  list.forEach((e,i)=>{
+    const say=m=>out.push(`Entry ${i+1}${e&&typeof e.title==="string"&&e.title.trim()?` ("${e.title.trim()}")`:""}: ${m}`);
+    if(!e || typeof e!=="object" || Array.isArray(e)){ say("is not an entry like {date, title, text, where, roles}."); return; }
+    if(!wnRealDate(e.date)) say(`the date ${JSON.stringify(e.date)} is not a real date written YYYY-MM-DD.`);
+    for(const k of ["title","text","where"]){
+      if(typeof e[k]!=="string" || !e[k].trim()){ say(`${k} is missing.`); continue; }
+      if(e[k].includes("\u2014")) say(`${k} has an em dash; use a colon, semicolon or comma instead.`);
+      if(e[k].length>WN_MAX[k]) say(`${k} is ${e[k].length} characters; keep it to ${WN_MAX[k]}.`);
+    }
+    if(typeof e.where==="string" && /^\s*where\s*:/i.test(e.where)) say(`where shouldn't start with "Where:"; the panel adds it.`);
+    if(!Array.isArray(e.roles) || !e.roles.length || e.roles.some(r=>!WN_ROLES.includes(r)) || new Set(e.roles).size!==e.roles.length) say(`roles must be ["ceo"], ["corpdev"] or ["ceo","corpdev"], not ${JSON.stringify(e.roles)}.`);
+    if(e.show!=null){ const T=Object.prototype.hasOwnProperty.call(WN_SHOW,e.show) ? WN_SHOW[e.show] : null;
+      if(!T) say(`the Show me target ${JSON.stringify(e.show)} doesn't exist; use one of ${Object.keys(WN_SHOW).join(", ")}, or leave show out.`);
+      else if(Array.isArray(e.roles) && e.roles.some(r=>!T.roles.includes(r))) say(`the Show me target "${e.show}" works for ${T.roles.join(" and ")} only, but the entry is for ${e.roles.join(" and ")}.`); }
+    const extra=Object.keys(e).filter(k=>!WN_KEYS.includes(k)); if(extra.length) say(`has unknown field${extra.length>1?"s":""} ${extra.join(", ")}; an entry has only ${WN_KEYS.join(", ")}.`);
+    const prev=list[i-1]; if(i && prev && wnRealDate(prev.date) && wnRealDate(e.date) && e.date>prev.date) say(`is dated after the entry above it; newest go first.`);
+  });
+  return out;
+}
+const wnCan = k => { const T=Object.prototype.hasOwnProperty.call(WN_SHOW,k)&&WN_SHOW[k]; return !!T && T.roles.includes(wnRole()) && (!T.ok || !!T.ok()); };
+/* The entries this login sees: its role's, well formed, grouped by date, newest first */
+function wnGroups(role){
+  const by=new Map();
+  for(const e of WHATS_NEW) if(!wnCheck([e]).length && e.roles.includes(role)){ if(!by.has(e.date)) by.set(e.date,[]); by.get(e.date).push(e); }
+  return [...by.entries()].sort((a,b)=>a[0]<b[0]?1:a[0]>b[0]?-1:0);
+}
+function wnHTML(dr){
+  dr.role=wnRole(); const groups=wnGroups(dr.role);
+  const item=e=>`<li><h4>${esc(e.title)}</h4><p>${esc(e.text)}</p><p class="wnw"><b>Where:</b> ${esc(e.where)}</p>${e.show&&wnCan(e.show)?`<button type="button" class="btn sm" data-act="wn-show" data-k="${esc(e.show)}" aria-label="Show me: ${esc(e.title)}">Show me</button>`:""}</li>`;
+  return `<div class="drawer-h"><div style="flex:1;min-width:0"><div class="kicker">Deal desk</div><h2 id="drTitle">What's new</h2></div><button class="btn ghost" data-act="close" aria-label="Close">Close</button></div>
+  <div class="drawer-b" id="wnBody">${groups.length?groups.map(([d,list],i)=>`<section aria-labelledby="wnD${i}"><h3 class="sec" id="wnD${i}">${esc(fmtDate(d))}</h3><ul class="wnl">${list.map(item).join("")}</ul></section>`).join("")
+    :`<p class="t2">Nothing new to show yet.</p>`}</div>`;
+}
+function wnOpen(t){
+  if(!S.session) return;
+  if(S.drawer && S.drawer.kind!=="whatsnew"){ toast("Close the panel that's open first."); return; }
+  S.lastFocusEl = t && t.closest && t.closest("#whoMenu") ? document.getElementById("whoDot") : t;
+  S.drawer={kind:"whatsnew"}; renderDrawer();
+  const h=document.querySelector("#drawerRoot .drawer-h h2"); if(h){ h.tabIndex=-1; h.focus({preventScroll:true}); }
+}
+/* Show me: closes the panel, then goes there with the page's own routes and state; writes and stores nothing */
+function wnGo(k){
+  if(!wnCan(k)) return; const T=WN_SHOW[k];
+  if(T.go){ if(S.drawer && S.drawer.kind==="whatsnew") closeDrawer(); T.go(); return; }   // Quick find returns focus to the opener
+  if(S.drawer && S.drawer.kind==="whatsnew"){ S.lastFocusEl=null; S.lastFocusId=null; closeDrawer(); }
+  if(T.prep) T.prep();
+  const h=typeof T.hash==="function" ? T.hash() : T.hash;
+  S.wnLand=k; if(location.hash===h){ route(); wnLand(); } else location.hash=h;   // the hashchange listener below lands it
+}
+function wnLand(){
+  const k=S.wnLand; S.wnLand=null; const T=k && WN_SHOW[k]; if(!T) return;
+  if(T.after) T.after();
+  const el=wnFocus(k, true); S.wnKeep = el ? {k, until:Date.now()+4000} : null;
+}
+function wnFocus(k, scroll){
+  const el=(WN_SHOW[k].focus||[]).map(f=>typeof f==="function" ? f() : document.querySelector(f)).find(x=>x && x.offsetParent!==null); if(!el) return null;
+  if(!el.matches("a[href],button,input,select,textarea,[tabindex]")) el.tabIndex=-1;
+  if(scroll) el.scrollIntoView({block:"start"}); el.focus({preventScroll:true}); return el;
+}
+window.addEventListener("hashchange", ()=>{ if(S.wnLand) wnLand(); });
+/* A redraw just after landing (a list loading, someone's save) would drop focus to the page: put it back, until the
+   reader next clicks or presses a key */
+["pointerdown","keydown"].forEach(ev=>document.addEventListener(ev, ()=>{ S.wnKeep=null; }, true));
+function wnAct(a,t){ if(a==="wn-open") wnOpen(t); else if(a==="wn-show") wnGo(t.dataset.k); }
+/* From render(): the footer link for any signed-in login; an open panel follows a change of role */
+function wnSync(){
+  const f=document.getElementById("wnFoot"); if(f) f.hidden=!S.session;
+  const dr=S.drawer; if(dr && dr.kind==="whatsnew"){ if(!S.session) S.drawer=null; else if(dr.role && dr.role!==wnRole()) dr.rendered=false; }
+  const K=S.wnKeep; if(K){ if(!S.session || S.drawer || Date.now()>K.until) S.wnKeep=null;
+    else queueMicrotask(()=>{ const a=document.activeElement; if(S.wnKeep===K && (!a || a===document.body)) wnFocus(K.k, false); }); }
+}
+
 /* ---------- writes ---------- */
 async function guard(fn, okMsg){
   try{ await fn(); if(okMsg) toast(okMsg); return true; }
@@ -7603,6 +7737,7 @@ document.addEventListener("click", async e=>{
     case "ceo-fold": { const k=t.dataset.k; S.ceoFold[k] = t.getAttribute("aria-expanded")!=="true"; render(); document.querySelector(`button[data-act="ceo-fold"][data-k="${CSS.escape(k)}"]`)?.focus(); break; }
     case "ceo-next-all": S.nextAll=!S.nextAll; render(); break;
     case "qf-open": case "qf-close": case "qf-go": case "qf-back": qfAct(a,t); break;
+    case "wn-open": case "wn-show": wnAct(a,t); break;
     case "wl-new": case "wl-open": case "wl-filter": case "wl-fold": case "wl-today": case "wl-save": case "wl-note": case "wl-deal": case "wl-rm": case "wl-rm-no": case "wl-rm-yes": case "wl-undo": case "wl-restore": if(wlOk()){ t.disabled=t.tagName==="BUTTON"&&["wl-save","wl-note","wl-rm-yes","wl-undo","wl-restore"].includes(a); await wlAct(a,t); if(t.isConnected) t.disabled=false; } break;
     case "td-toggle": case "td-fold": case "td-more": case "td-showdis": case "td-go": case "td-dismiss": case "td-back": if(tdOk()) tdAct(a,t); break;
     case "cmp-pick": case "cmp-go": case "cmp-clear": case "cmp-back": case "cmp-rm": case "cmp-diff": case "cmp-more": case "cmp-copy": case "cmp-pptx": await cmpAct(a,t); break;
