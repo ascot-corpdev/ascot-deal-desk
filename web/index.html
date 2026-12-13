@@ -807,6 +807,35 @@ table.cmptbl{table-layout:fixed}
 .cmptbl .over{color:var(--magenta)}
 @media (max-width:700px){.cmptbl col.cmpcl{width:112px}.cmptbl{font-size:12px}.cmptbl tbody th.cmplab{font-size:11px}.cmpacts .btn{flex:1 1 auto;justify-content:center}}
 @media print{.cmptick,.cmpbar,.cmpacts,.cmpmore,.cmprm{display:none!important}.cmptbl th.cmplab{position:static}.cmpclamp{display:block;-webkit-line-clamp:unset;overflow:visible}}
+/* Call sheet (banker drawer, Corp Dev): one banker on one page, over the drawer; full screen on phones; prints alone */
+.cs-scrim{position:fixed;inset:0;background:var(--overlay);z-index:46}
+.cs{position:fixed;z-index:47;top:5vh;left:50%;transform:translateX(-50%);width:min(760px,calc(100% - 32px));max-height:90vh;display:flex;flex-direction:column;background:var(--surface);box-shadow:var(--shadow);border-top:4px solid var(--magenta)}
+.cs-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--grid)}.cs-bar .sp{flex:1}.cs-note{font-size:12px}.cs-note:empty{display:none}
+.cs-b{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:16px 20px 18px;display:flex;flex-direction:column;gap:16px;overflow-wrap:anywhere}
+.cs-b section{min-width:0}.cs-b section>p{margin:0}.cs-b .sec{margin-bottom:8px}
+.cs-hd h2{margin:2px 0 0;font-size:24px;font-weight:normal;color:var(--magenta)}.cs-hd h2:focus{outline:none}.cs-hd h2:focus-visible{outline:2px solid var(--magenta);outline-offset:2px}.cs-hd p{margin:2px 0 0;font-weight:bold}
+.cs-kv{grid-template-columns:110px minmax(0,1fr)}
+.cs-tally{margin:0 0 8px}
+table.cs-t{font-size:12px}.cs-t th{white-space:normal}.cs-t td{padding:5px 8px}.cs-t th{padding:5px 8px}
+.cs-n{list-style:none;margin:0;padding:0}.cs-n li{display:flex;flex-direction:column;gap:2px;padding:6px 0;border-bottom:1px solid var(--grid);font-size:13px}.cs-nh{font-size:12px;color:var(--muted)}.cs-nh b{color:var(--ink)}
+.cs-ctx{margin:0;white-space:pre-line;font-size:13px}
+.cs-tp{margin:0;padding-left:22px}.cs-tp li{height:30px;border-bottom:1px solid var(--grid)}
+@media (max-width:700px){
+  .cs{top:0;left:0;right:0;bottom:0;transform:none;width:100%;max-height:none;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+  .cs-bar .btn{flex:1 1 auto;justify-content:center}.cs-bar .sp{display:none}.cs-note{flex-basis:100%}
+  .cs-b{padding:14px 16px}
+  .cs-t thead{display:none}.cs-t,.cs-t tbody,.cs-t tr,.cs-t td{display:block;width:100%}.cs-t tr{padding:6px 0;border-top:1px solid var(--grid)}.cs-t td{border:0;padding:1px 0}
+}
+@media print{
+  @page callsheet{size:A4 portrait;margin:14mm}
+  body.cs-on>*:not(#csRoot){display:none!important}
+  body.cs-on .cs-scrim,body.cs-on .cs-bar{display:none!important}
+  body.cs-on .cs{position:static;transform:none;width:auto;max-height:none;box-shadow:none;border-top:0;page:callsheet;display:block}
+  body.cs-on .cs-b{overflow:visible;padding:0;gap:8px}
+  .cs-b .sec{margin-bottom:4px}.cs-kv{gap:2px 14px}.cs-tally{margin-bottom:4px}.cs-n li{padding:3px 0}
+  .cs-t tr,.cs-n li{break-inside:avoid}
+  .cs-tp li{height:28px}
+}
 /* Phone: compact header (account actions behind the initials), tabs that fit, tables as cards */
 @media (max-width:700px){
   .top .wrap{align-items:center;gap:6px 12px;padding-block:10px 0}
@@ -1151,6 +1180,7 @@ function render(){
   if(!S.session) setMenu(false);
   renderLookupBtn();
   qfSync();   // quick find: the header button, and the open panel's results
+  csSync();   // banker call sheet: redrawn with live data, closed on sign-out
   if(!S.session){ const keep=keepInputs(["li_user","li_pw"]); v0.innerHTML = loginHTML(); keep(); renderDrawer(); renderAI(); renderCP(); return; }
   document.querySelectorAll("nav.tabs a[data-view]").forEach(a => a.setAttribute("aria-current", a.dataset.view===S.view ? "page" : "false"));
   document.getElementById("tagDeals").textContent = canEditNow() ? "production" : "view only";
@@ -4985,7 +5015,7 @@ function viewDealHTML(id){
     <div><h3 class="sec">Recent context</h3>${ns.length?`<div class="notes">${ns.map(noteHTML).join("")}</div>`:`<p class="t2">No notes yet.</p>`}</div>
     <div><h3 class="sec">History</h3><ul class="mlist hist" id="histList"></ul></div>
   </div>
-  <div class="drawer-f">${canEditNow()&&!demoMode()&&!S.dbMissing?`<button class="btn primary" data-act="edit-deal" data-id="${esc(d.id)}">Edit in production view</button>`:""}<span class="sp"></span><button class="btn" data-act="close">Close</button></div>`;
+  <div class="drawer-f">${canEditNow()&&!demoMode()&&!S.dbMissing?`<button class="btn primary" data-act="edit-deal" data-id="${esc(d.id)}">Edit in production view</button>`:""}${opBtn(d.id)}<span class="sp"></span><button class="btn" data-act="close">Close</button></div>`;
 }
 
 function websiteKV(d){ const u=safeUrl(d.website||""); return `<dt>Website</dt><dd>${u?`<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(u)}</a>`:"n/d"}</dd>`; }
@@ -5090,7 +5120,7 @@ function dealFormHTML(dr){
   </form>
   <div class="drawer-f">
     ${isNew?"":(dr.confirmDelete?`<span class="over">Delete ${esc(d.codename)} and its notes?</span><button class="btn danger sm" data-act="del-deal-yes">Delete</button><button class="btn sm" data-act="del-deal-no">Keep</button>`:`<button class="btn danger" data-act="del-deal">Delete deal</button>`)}
-    <span class="sp"></span><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="save-deal">${isNew?"Create deal":"Save changes"}</button>
+    ${isNew?"":opBtn(dr.id)}<span class="sp"></span><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="save-deal">${isNew?"Create deal":"Save changes"}</button>
   </div>`;
 }
 function linkRowsHTML(ls){ return (ls||[]).map((l,i)=>`<div class="linkrow"><select data-li="${i}" data-lf="type" aria-label="Link type"><option value="profile"${isProfile(l)?" selected":""}>Profile</option><option value="other"${isProfile(l)?"":" selected"}>Other doc</option></select><input type="text" data-li="${i}" data-lf="label" value="${esc(l.label||"")}" placeholder="Label (IC memo v2)" aria-label="Link label"><input type="url" data-li="${i}" data-lf="url" value="${esc(l.url||"")}" placeholder="https://yourco.sharepoint.com/..." aria-label="Link URL"><button type="button" class="btn sm ghost" data-act="rm-link" data-i="${i}">Remove</button></div>`).join("") || `<p class="t2">No links yet.</p>`; }
@@ -5128,7 +5158,7 @@ function bankerFormHTML(dr){
   </form>
   <div class="drawer-f">
     ${isNew?"":(dr.confirmDelete?`<span class="over">Delete ${esc(b.name)}?</span><button class="btn danger sm" data-act="del-banker-yes">Delete</button><button class="btn sm" data-act="del-deal-no">Keep</button>`:`<button class="btn danger" data-act="del-banker">Delete</button>`)}
-    <span class="sp"></span><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="save-banker">${isNew?"Add banker":"Save changes"}</button>
+    ${isNew?"":csBtn(dr.id)}<span class="sp"></span><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="save-banker">${isNew?"Add banker":"Save changes"}</button>
   </div>`;
 }
 
@@ -5937,23 +5967,8 @@ async function exportBoardPack(){
   const reasons=dropReasons(deadY);
   const asOf=new Date().toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"});
   const month=new Date().toLocaleDateString("en-GB",{month:"long",year:"numeric"});
-  const C={navy:"262166",mag:"EB008C",blue:"00539E",lblue:"0081C3",teal:"00857C",purple:"944599",tile:"EEEEF5",alt:"F5F5FA",grid:"D9DCE6",grey:"666666",white:"FFFFFF"}, F="Arial";
   const pptx=new window.PptxGenJS(); pptx.layout="LAYOUT_WIDE"; pptx.author=S.session?.name||"Corp Dev"; pptx.title="M&A pipeline board pack";
-  const stripe=[C.navy,C.purple,C.mag,C.lblue,C.blue,C.teal].map((c,i)=>({rect:{x:i*13.333/6,y:0,w:13.333/6+0.01,h:0.09,fill:{color:c},line:{color:c}}}));
-  const footer={text:{text:yr+" Ascot Group",options:{x:0.52,y:7.02,w:4,h:0.3,fontFace:F,fontSize:10,color:C.grey}}};
-  pptx.defineSlideMaster({title:"COVER",background:{color:C.white},objects:[...stripe, footer]});
-  pptx.defineSlideMaster({title:"CONTENT",background:{color:C.white},objects:[...stripe, footer],slideNumber:{x:12.3,y:7.02,w:0.5,h:0.3,fontFace:F,fontSize:10,color:C.grey,align:"right"}});
-  const SH=pptx.ShapeType;
-  const title=(sl,t)=>sl.addText(clip(t,70),{x:0.52,y:0.32,w:12.28,h:0.8,fontFace:F,fontSize:28,color:C.mag,valign:"middle",margin:0});
-  const source=(sl,t)=>sl.addText(t,{x:0.52,y:6.66,w:12.28,h:0.3,fontFace:F,fontSize:10,italic:true,color:C.grey,margin:0});
-  const sec=(sl,t,x,y,w)=>{ const tw=Math.min(w-0.4, t.length*0.105+0.3);
-    sl.addText(t,{x:x+(w-tw)/2,y,w:tw,h:0.32,fontFace:F,fontSize:14,bold:true,color:C.navy,align:"center",margin:0});
-    const lw=(w-tw)/2-0.08; if(lw>0.1){ for(const lx of [x, x+w-lw]) sl.addShape(SH.rect,{x:lx,y:y+0.155,w:lw,h:0.012,fill:{color:C.navy},line:{color:C.navy,width:0}}); } };
-  const tile=(sl,x,y,w,h,val,label,color)=>sl.addText([{text:val,options:{fontSize:26,bold:true,color,breakLine:true}},{text:label,options:{fontSize:11,color:C.navy}}],{shape:SH.rect,x,y,w,h,fill:{color:C.tile},line:{color:C.tile},fontFace:F,margin:[6,10,6,10],valign:"middle"});
-  const head=(cols)=>cols.map(([t,num])=>({text:t,options:{bold:true,color:C.white,fill:{color:C.navy},align:num?"right":"left"}}));
-  const cellOpts=(i,num)=>({fill:{color:i%2?C.alt:C.white},align:num?"right":"left",valign:"top"});
-  const tbl=(sl,rows,o)=>sl.addTable(rows,{fontFace:F,fontSize:11,color:C.navy,border:{type:"solid",pt:0.5,color:C.grid},margin:[3,5,3,5],autoPage:false,...o});
-  const bullets=(items)=>items.flatMap((it,i)=>[{text:"• ",options:{color:C.mag,bold:true}}, ...(it.lead?[{text:it.lead+": ",options:{bold:true}}]:[]), {text:it.text,options:{breakLine:i<items.length-1}}]);
+  const K=packKit(pptx, yr), {C,F,title,source,sec,tile,head,cellOpts,tbl,bullets}=K;   // house style, shared with the one-pager
   const src=`Source: Corp Dev deal tracker as of ${asOf}.`;
 
   // 1. Cover
@@ -6005,33 +6020,7 @@ async function exportBoardPack(){
   // 3b. One slide per deal at LOI or diligence: summary, key risks, key metrics, next step, documents
   for(const d of order.filter(x=>LATE.includes(x.stage))){
     sl=pptx.addSlide({masterName:"CONTENT"});
-    const first=String(d.ceoSummary||"").trim().split(/(?<=[.!?])\s+/)[0].replace(/[.!?]$/,"");
-    title(sl, first ? `${d.codename}: ${first}` : `${d.codename}: ${d.stage}${moneyM(d.ev)?`, ${moneyM(d.ev)} valuation`:""}`);
-    const a=stageAge(d);
-    sl.addText([trackOf(d), d.target, d.type, d.sector, `${d.stage}${a?`, ${a.n}${a.exact?"":"+"} days in stage`:""}`, d.lead?`Lead: ${d.lead}`:""].filter(Boolean).join("  |  "),
-      {x:0.52,y:1.1,w:12.28,h:0.32,fontFace:F,fontSize:13,bold:true,color:C.navy,margin:0});
-    // left: summary and key risks (shorter when the deal has diligence workstreams: wsPackLayout)
-    const L=wsPackLayout(d);
-    sec(sl,"Summary for the CEO",0.52,1.65,7.6);
-    sl.addText(clip(d.ceoSummary||"No summary yet.",700),{x:0.52,y:2.05,w:7.6,h:L.sumH,fontFace:F,fontSize:12,color:C.navy,valign:"top",margin:0,fit:"shrink"});
-    sec(sl,"Key risks and open diligence",0.52,L.riskSec,7.6);
-    sl.addText(clip(d.keyRisks||"None recorded.",500),{x:0.52,y:L.riskSec+0.4,w:7.6,h:L.riskH,fontFace:F,fontSize:12,color:C.navy,valign:"top",margin:0,fit:"shrink"});
-    wsPackAdd(sl, d, L, {sec, tbl, head, cellOpts, C, F});
-    // right: key metrics and next step
-    sec(sl,"Key metrics",8.42,1.65,4.38);
-    const pb=dealPB(d), pe=dealPE(d);
-    const km=[["Valuation ($M)",mnum(d.ev)],["GWP ($M)",mnum(d.gwp)],["Equity ($M)",mnum(d.equity)],["Net income ($M, LTM)",mnum(d.netIncome)],
-      ["P/BV (calculated)",pb==null?"n/d":pb.toFixed(2)+"x"],["P/E (calculated)",pe==null?"n/d":pe.toFixed(1)+"x"],["Stake",d.stake!==""&&d.stake!=null?d.stake+"%":"n/d"]];
-    tbl(sl, km.map(([l,v],j)=>[{text:l,options:{...cellOpts(j),bold:true}},{text:v,options:cellOpts(j,1)}]), {x:8.42,y:2.05,w:4.38,colW:[2.68,1.7]});
-    sec(sl,"Next step",8.42,4.6,4.38);
-    sl.addText([{text:clip(d.nextStep||"Not set",120),options:{breakLine:!!d.nextStepDate}},
-      ...(d.nextStepDate?[{text:(isOverdue(d)?"Overdue: due ":"Due ")+fmtDate(d.nextStepDate),options:{color:isOverdue(d)?C.mag:C.grey,bold:isOverdue(d)}}]:[])],
-      {x:8.42,y:5.0,w:4.38,h:0.85,fontFace:F,fontSize:12,color:C.navy,valign:"top",margin:0});
-    // documents, as links
-    const docs=(d.links||[]).map(l=>({...l,u:safeUrl(l.url)})).filter(l=>l.u).sort((x,y)=>isProfile(y)-isProfile(x)).slice(0,4);
-    if(docs.length) sl.addText([{text:"Documents: ",options:{bold:true}}, ...docs.flatMap((l,i)=>[{text:(isProfile(l)?"Profile: ":"")+clip(l.label||"Open file",40),options:{hyperlink:{url:l.u},color:C.blue}}, ...(i<docs.length-1?[{text:"  |  "}]:[])])],
-      {x:0.52,y:6.05,w:12.28,h:0.4,fontFace:F,fontSize:11,color:C.navy,margin:0});
-    source(sl, `${src} Valuation (100%), GWP, equity and net income in $M as entered by the deal team; P/BV and P/E calculated from the valuation.`);
+    packDealSlide(sl, d, K, src);   // shared with the one-pager (section "one-pager and call sheet")
   }
 
   // 4. Outcomes and changes
@@ -6066,6 +6055,256 @@ async function exportBoardPack(){
   await pptx.writeFile({fileName:`Deal pipeline board pack ${TODAY()}.pptx`});
   toast("Board pack downloaded");
 }
+
+/* ---------- one-pager and call sheet: one deal's slide, one banker's page ----------
+   packKit() is the board pack's house style (masters, title, section heading, tables), and packDealSlide() is the
+   board pack's slide for a deal at LOI or diligence; exportBoardPack() calls both exactly as it built the slide
+   before, and tests/web/onepager.test.cjs compares that slide's XML with the board pack's from before they were shared.
+   Download one-pager (.pptx) (opBtn, in both deal drawers, every login that can open the deal; exportOnePager) adds,
+   with one=true, a title from the stage and next step, a second line of facts, "(derived)" multiples, the next key
+   dates and the outcome, and clips long text with "continued in the tracker". Only what the deal view and the CEO
+   view's pipeline slide show: never banker contacts, notes, alert text, site links or Ascot's own figures. Built in
+   the browser and downloaded, like the pipeline slide; refused on example data; nothing stored or sent.
+   Call sheet (csBtn in the banker drawer; Corp Dev only, as the drawer is): one banker on one page, from what is in
+   memory (D(), the league table only if it is already loaded). State S.cs (id, returnTo) only while it is open; root
+   #csRoot, made when first needed; csSync() from render() keeps it in step with live data. Print prints only the sheet
+   (body class cs-on); Copy as text puts the same lines on the clipboard. Email addresses and phone numbers in notes and
+   the relationship context are left out unless they are the banker's own (csScrub). Nothing is stored or sent. None of
+   this goes in the board pack's other slides, the digest, CSV, pipeline slide or Copilot brief. */
+function packKit(pptx, yr, one){
+  const C={navy:"262166",mag:"EB008C",blue:"00539E",lblue:"0081C3",teal:"00857C",purple:"944599",tile:"EEEEF5",alt:"F5F5FA",grid:"D9DCE6",grey:"666666",white:"FFFFFF"}, F="Arial";
+  const stripe=[C.navy,C.purple,C.mag,C.lblue,C.blue,C.teal].map((c,i)=>({rect:{x:i*13.333/6,y:0,w:13.333/6+0.01,h:0.09,fill:{color:c},line:{color:c}}}));
+  const footer={text:{text:yr+" Ascot Group",options:{x:0.52,y:7.02,w:4,h:0.3,fontFace:F,fontSize:10,color:C.grey}}};
+  if(!one) pptx.defineSlideMaster({title:"COVER",background:{color:C.white},objects:[...stripe, footer]});
+  pptx.defineSlideMaster({title:"CONTENT",background:{color:C.white},objects:[...stripe, footer],slideNumber:{x:12.3,y:7.02,w:0.5,h:0.3,fontFace:F,fontSize:10,color:C.grey,align:"right"}});
+  const SH=pptx.ShapeType;
+  const title=(sl,t)=>sl.addText(clip(t,70),{x:0.52,y:0.32,w:12.28,h:0.8,fontFace:F,fontSize:28,color:C.mag,valign:"middle",margin:0});
+  const source=(sl,t)=>sl.addText(t,{x:0.52,y:6.66,w:12.28,h:0.3,fontFace:F,fontSize:10,italic:true,color:C.grey,margin:0});
+  const sec=(sl,t,x,y,w)=>{ const tw=Math.min(w-0.4, t.length*0.105+0.3);
+    sl.addText(t,{x:x+(w-tw)/2,y,w:tw,h:0.32,fontFace:F,fontSize:14,bold:true,color:C.navy,align:"center",margin:0});
+    const lw=(w-tw)/2-0.08; if(lw>0.1){ for(const lx of [x, x+w-lw]) sl.addShape(SH.rect,{x:lx,y:y+0.155,w:lw,h:0.012,fill:{color:C.navy},line:{color:C.navy,width:0}}); } };
+  const tile=(sl,x,y,w,h,val,label,color)=>sl.addText([{text:val,options:{fontSize:26,bold:true,color,breakLine:true}},{text:label,options:{fontSize:11,color:C.navy}}],{shape:SH.rect,x,y,w,h,fill:{color:C.tile},line:{color:C.tile},fontFace:F,margin:[6,10,6,10],valign:"middle"});
+  const head=(cols)=>cols.map(([t,num])=>({text:t,options:{bold:true,color:C.white,fill:{color:C.navy},align:num?"right":"left"}}));
+  const cellOpts=(i,num)=>({fill:{color:i%2?C.alt:C.white},align:num?"right":"left",valign:"top"});
+  const tbl=(sl,rows,o)=>sl.addTable(rows,{fontFace:F,fontSize:11,color:C.navy,border:{type:"solid",pt:0.5,color:C.grid},margin:[3,5,3,5],autoPage:false,...o});
+  const bullets=(items)=>items.flatMap((it,i)=>[{text:"• ",options:{color:C.mag,bold:true}}, ...(it.lead?[{text:it.lead+": ",options:{bold:true}}]:[]), {text:it.text,options:{breakLine:i<items.length-1}}]);
+  return {C,F,SH,title,source,sec,tile,head,cellOpts,tbl,bullets};
+}
+/* One deal's slide. Without `one` it is the board pack's slide, unchanged; with it, the one-pager. */
+function packDealSlide(sl, d, K, src, one){
+  const {C,F,title,source,sec,tbl,head,cellOpts}=K;
+  if(one) opHead(sl, d, K);
+  else {
+    const first=String(d.ceoSummary||"").trim().split(/(?<=[.!?])\s+/)[0].replace(/[.!?]$/,"");
+    title(sl, first ? `${d.codename}: ${first}` : `${d.codename}: ${d.stage}${moneyM(d.ev)?`, ${moneyM(d.ev)} valuation`:""}`);
+    const a=stageAge(d);
+    sl.addText([trackOf(d), d.target, d.type, d.sector, `${d.stage}${a?`, ${a.n}${a.exact?"":"+"} days in stage`:""}`, d.lead?`Lead: ${d.lead}`:""].filter(Boolean).join("  |  "),
+      {x:0.52,y:1.1,w:12.28,h:0.32,fontFace:F,fontSize:13,bold:true,color:C.navy,margin:0});
+  }
+  // left: summary and key risks (shorter when the deal has diligence workstreams: wsPackLayout)
+  const L=wsPackLayout(d);
+  sec(sl,"Summary for the CEO",0.52,1.65,7.6);
+  sl.addText(one ? opClip(d.ceoSummary, L.table?370:900)||"No summary yet." : clip(d.ceoSummary||"No summary yet.",700),{x:0.52,y:2.05,w:7.6,h:L.sumH,fontFace:F,fontSize:12,color:C.navy,valign:"top",margin:0,fit:"shrink"});
+  sec(sl,"Key risks and open diligence",0.52,L.riskSec,7.6);
+  sl.addText(one ? opClip(d.keyRisks, L.table?200:L.line?360:620)||"None recorded." : clip(d.keyRisks||"None recorded.",500),{x:0.52,y:L.riskSec+0.4,w:7.6,h:L.riskH,fontFace:F,fontSize:12,color:C.navy,valign:"top",margin:0,fit:"shrink"});
+  wsPackAdd(sl, d, L, {sec, tbl, head, cellOpts, C, F});
+  // right: key metrics and next step
+  sec(sl,"Key metrics",8.42,1.65,4.38);
+  const pb=dealPB(d), pe=dealPE(d), how=one?"derived":"calculated";
+  const km=[["Valuation ($M)",mnum(d.ev)],["GWP ($M)",mnum(d.gwp)],["Equity ($M)",mnum(d.equity)],["Net income ($M, LTM)",mnum(d.netIncome)],
+    [`P/BV (${how})`,pb==null?"n/d":pb.toFixed(2)+"x"],[`P/E (${how})`,pe==null?"n/d":pe.toFixed(1)+"x"],["Stake",d.stake!==""&&d.stake!=null?d.stake+"%":"n/d"]];
+  tbl(sl, km.map(([l,v],j)=>[{text:l,options:{...cellOpts(j),bold:true}},{text:v,options:cellOpts(j,1)}]), {x:8.42,y:2.05,w:4.38,colW:[2.68,1.7]});
+  if(one) opNext(sl, d, K);
+  else {
+    sec(sl,"Next step",8.42,4.6,4.38);
+    sl.addText([{text:clip(d.nextStep||"Not set",120),options:{breakLine:!!d.nextStepDate}},
+      ...(d.nextStepDate?[{text:(isOverdue(d)?"Overdue: due ":"Due ")+fmtDate(d.nextStepDate),options:{color:isOverdue(d)?C.mag:C.grey,bold:isOverdue(d)}}]:[])],
+      {x:8.42,y:5.0,w:4.38,h:0.85,fontFace:F,fontSize:12,color:C.navy,valign:"top",margin:0});
+  }
+  // documents, as links
+  const docs=(d.links||[]).map(l=>({...l,u:safeUrl(l.url)})).filter(l=>l.u).sort((x,y)=>isProfile(y)-isProfile(x)).slice(0,4);
+  if(docs.length) sl.addText([{text:"Documents: ",options:{bold:true}}, ...docs.flatMap((l,i)=>[{text:(isProfile(l)?"Profile: ":"")+clip(l.label||"Open file",40),options:{hyperlink:{url:l.u},color:C.blue}}, ...(i<docs.length-1?[{text:"  |  "}]:[])])],
+    {x:0.52,y:6.05,w:12.28,h:0.4,fontFace:F,fontSize:11,color:C.navy,margin:0});
+  source(sl, `${src} Valuation (100%), GWP, equity and net income in $M as entered by the deal team; P/BV and P/E ${how} from the valuation.`);
+}
+const OP_MORE=" (continued in the tracker)";
+function opClip(t, n){ t=String(t||"").replace(/\s+/g," ").trim(); return t.length>n ? clip(t, n-OP_MORE.length)+OP_MORE : t; }
+const opLow = s => /^[A-Z][a-z]/.test(s) ? s[0].toLowerCase()+s.slice(1) : s;   // "Bid letter" reads "bid letter"; "SPA" stays
+const OP_STAGE = {Screening:"In screening", "NDA signed":"NDA signed", LOI:"At LOI", Diligence:"In diligence", "On hold":"On hold"};
+/* The action title: where the deal stands and what happens next, in sentence case */
+function opTitle(d){
+  const name=clip(d.codename||"Untitled deal",30), st=d.stage||"Screening", day=wsDate(d.nextStepDate), on=wsDate(d.outcomeDate) ? ` on ${fmtDate(d.outcomeDate)}` : "";
+  if(st==="Closed") return `${name}: Closed${on}`;
+  if(st==="Dead") return `${name}: Dropped${on}${d.deadReason?` (${opLow(String(d.deadReason))})`:""}`;
+  const ns=clip(String(d.nextStep||"").replace(/[.!?\s]+$/,""),46);
+  const next = !ns ? (day ? `next step due ${fmtDate(day)}` : "next step not set")
+    : isOverdue(d) ? `${opLow(ns)} overdue since ${fmtDate(day)}` : `next, ${opLow(ns)}${day?` by ${fmtDate(day)}`:""}`;
+  return `${name}: ${OP_STAGE[st]||st}; ${next}`;
+}
+/* Facts in "  |  " parts, the longest free-text part shortened first until the line fits; [text, shortest] each */
+function opFit(parts, max){
+  const sep="  |  ", a=parts.map(([t,min])=>({t:String(t??"").replace(/\s+/g," ").trim(), min})).filter(p=>p.t);
+  const len=()=>a.reduce((n,p)=>n+p.t.length,0)+sep.length*Math.max(a.length-1,0);
+  for(let x=len(); x>max; x=len()){ const p=a.filter(q=>q.t.length>q.min).sort((u,v)=>v.t.length-u.t.length)[0]; if(!p) break; p.t=clip(p.t, p.t.length-1); }
+  return clip(a.map(p=>p.t).join(sep), max);
+}
+function opHead(sl, d, K){
+  const {C,F}=K, t=opTitle(d), a=isActive(d)&&stageAge(d), lab=(l,x)=>String(x??"").trim() ? [`${l}: ${x}`, l.length+10] : ["",0];
+  sl.addText(clip(t,115),{x:0.52,y:0.32,w:12.28,h:0.8,fontFace:F,fontSize:t.length<=64?28:t.length<=84?22:18,color:C.mag,valign:"middle",margin:0});
+  const l1=opFit([[trackOf(d),99], [d.target,14], [d.type,14], [d.sector,14], [`${d.stage||"Screening"}${a?`, ${a.n}${a.exact?"":"+"} days in stage`:""}`,99], d.lead?lab("Lead",d.lead):["",0]], 148);
+  const l2=opFit([lab("Ownership",d.ownership), lab("HQ",d.hq), lab("Priority",d.priority), lab("Vision 2030",d.vision2030), lab("Sell-side advisor",d.sellsideAdvisor)], 170);
+  sl.addText(l1,{x:0.52,y:1.07,w:12.28,h:0.28,fontFace:F,fontSize:12,bold:true,color:C.navy,margin:0});
+  if(l2) sl.addText(l2,{x:0.52,y:1.34,w:12.28,h:0.26,fontFace:F,fontSize:11,color:C.navy,margin:0});
+}
+/* Right column, under the metrics: the next step and the next key dates, or how a closed or dropped deal ended */
+function opNext(sl, d, K){
+  const {C,F,sec}=K, box={x:8.42,y:5.0,w:4.38,h:1.0,fontFace:F,fontSize:12,color:C.navy,valign:"top",margin:0};
+  if(d.stage==="Closed"||d.stage==="Dead"){
+    sec(sl,"Outcome",8.42,4.6,4.38);
+    const what=(d.stage==="Closed"?"Closed":"Dropped")+(wsDate(d.outcomeDate)?` on ${fmtDate(d.outcomeDate)}`:"")+(d.stage==="Dead"&&d.deadReason?`: ${d.deadReason}`:"");
+    sl.addText([{text:what,options:{bold:true,breakLine:!!d.outcomeNote}}, ...(d.outcomeNote?[{text:opClip(d.outcomeNote,110)}]:[])], box); return; }
+  const live=isActive(d), dates=kdOrdered(d).list.filter(it=>!it.done && (live || daysUntil(it.date)>=0)).slice(0,2);
+  sec(sl, dates.length ? "Next step and key dates" : "Next step", 8.42,4.6,4.38);
+  const late=isOverdue(d), runs=[{text:clip(d.nextStep||"Not set",100),options:{breakLine:!!d.nextStepDate||dates.length>0}}];
+  if(d.nextStepDate) runs.push({text:(late?"Overdue: due ":"Due ")+fmtDate(d.nextStepDate),options:{color:late?C.mag:C.grey,bold:late,breakLine:dates.length>0}});
+  dates.forEach((it,i)=>{ const lt=kdLate(it,d);
+    runs.push({text:`${lt?"Late: ":""}${clip(it.label,40)}, ${fmtDate(it.date)} (${kdRel(it.date)})`,options:{fontSize:11,color:lt?C.mag:C.navy,bold:lt,breakLine:i<dates.length-1}}); });
+  sl.addText(runs, box);
+}
+/* "Ascot-Project-Lumen-2026-12-01.pptx": letters, digits, hyphens and underscores only */
+function opFileName(d){
+  const safe=String(d.codename||"").normalize("NFKD").replace(/[̀-ͯ]/g,"").replace(/[^A-Za-z0-9_ -]+/g," ").trim().replace(/\s+/g,"-").replace(/-{2,}/g,"-").slice(0,60).replace(/^-+|-+$/g,"");
+  return `Ascot-${safe||"deal"}-${TODAY()}.pptx`;
+}
+const opBtn = id => `<button type="button" class="btn" data-act="op-pptx" data-id="${esc(id)}">Download one-pager (.pptx)</button>`;
+async function exportOnePager(id){
+  if(demoMode()||S.dbMissing){ toast("Add your first deal before exporting. Example rows aren't exported."); return; }
+  const d=D().deals.find(x=>x.id===id); if(!d){ toast("That deal isn't in the tracker. It may have been deleted."); return; }
+  const dirty=!!(S.drawer && S.drawer.kind==="deal" && S.drawer.id===id && qfDirty());
+  toast("Building the one-pager…");
+  if(!window.PptxGenJS) await loadScript(PPTX_SRC);
+  const yr=new Date().getFullYear(), asOf=new Date().toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"});
+  const pptx=new window.PptxGenJS(); pptx.layout="LAYOUT_WIDE"; pptx.author=S.session?.name||"Corp Dev"; pptx.title=`${d.codename||"Deal"}: one-pager`;
+  const K=packKit(pptx, yr, true);
+  packDealSlide(pptx.addSlide({masterName:"CONTENT"}), d, K, `Source: Corp Dev deal tracker as of ${asOf}.`, true);
+  await pptx.writeFile({fileName:opFileName(d)});
+  toast(dirty ? "One-pager downloaded, from the deal as saved: your unsaved changes aren't in it" : "One-pager downloaded");
+}
+
+/* The call sheet */
+const csBtn = id => `<button type="button" class="btn" data-act="cs-open" data-id="${esc(id)}">Call sheet</button>`;
+const csOk = () => canEditNow() && !demoMode() && !S.dbMissing;   // where the banker drawer opens
+const csAdded = d => typeof d.createdAt==="number" && d.createdAt>1e11 ? d.createdAt : null;
+/* Email addresses and phone numbers that aren't the banker's own are left out of notes and the context */
+function csScrub(t, b){
+  const mine=String(b.email||"").trim().toLowerCase(), ph=String(b.phone||"").replace(/\D/g,"");
+  return String(t||"").replace(/[^\s@<>()[\]"',;:]+@[^\s@<>()[\]"',;:]+\.[A-Za-z]{2,}/g, m=>m.toLowerCase()===mine ? m : "[email left out]")
+    .replace(/[+(]?\d[\d\s().-]{5,}\d/g, m=>{ const dg=m.replace(/\D/g,"");
+      const phone = dg.length>=7 && dg.length<=15 && !/^\d{4}-\d{2}-\d{2}$/.test(m.trim()) && (/^[+(]/.test(m) || dg.length>=9 || /(^|\D)\d{3}[\s.-]\d{4}$/.test(m));
+      return !phone || (ph && dg===ph) ? m : "[phone left out]"; });
+}
+function csStand(d){
+  const on=wsDate(d.outcomeDate) ? ` ${fmtDate(d.outcomeDate)}` : "";
+  if(d.stage==="Closed") return `Closed${on}`;
+  if(d.stage==="Dead") return `Dropped${on}${d.deadReason?`: ${d.deadReason}`:""}`;
+  if(d.stage==="On hold") return "On hold";
+  return isActive(d) ? "Active" : "n/d";
+}
+/* Everything on the sheet, once: the screen, print and Copy as text all read it */
+function csModel(id){
+  const {deals,bankers,notes}=D(), b=bankers.find(x=>x.id===id); if(!b) return null;
+  const H = S.ins && S.ins.hist && Array.isArray(S.ins.hist.rows) ? insHistIndex(S.ins.hist.rows) : null;
+  const ds=deals.filter(d=>(d.bankerIds||[]).includes(id))
+    .sort((x,y)=>(csAdded(y)||0)-(csAdded(x)||0) || String(x.codename||"").localeCompare(String(y.codename||"")))
+    .map(d=>({d, added:csAdded(d), stand:csStand(d), reach:insFacts(d, H&&H[d.id]).reach}));
+  const loi=ds.filter(r=>r.reach!=null && r.reach>=INS_FUNNEL.indexOf("LOI")).length, closed=ds.filter(r=>r.d.stage==="Closed").length;
+  const tally = ds.length ? `Brought ${insPl(ds.length,"deal")}; ${loi} reached LOI; ${closed} closed` : "No deals linked in this tracker yet";
+  const byId=new Map(ds.map(r=>[r.d.id,r.d]));
+  const ns=notes.filter(n=>(n.bankerId===id || (n.dealId && byId.has(n.dealId))) && !isQA(n) && n.kind!=="Alert")
+    .sort((x,y)=>(y.createdAt||0)-(x.createdAt||0)).slice(0,5)
+    .map(n=>({when:n.createdAt?fmtDate(iso(new Date(n.createdAt))):"n/d", kind:n.kind||"Update", on:n.dealId?(byId.get(n.dealId).codename||"Untitled deal"):"", text:clip(csScrub(n.text,b),320)}));
+  const sp=b.firm ? leagueSpot(b.firm) : null;
+  const league = sp ? `${sp.f.name}: #${sp.f.rank} of ${sp.of} banks, on ${insPl(sp.f.deals.length,"deal")} involving the companies we track since ${monthYear(sp.since)}. Not a market-wide ranking: it covers those companies' deals only.` : "";
+  const last = wsDate(b.lastContact) ? `${fmtDate(b.lastContact)} (${kdRel(b.lastContact)})` : "n/d";
+  const facts=[["Coverage",b.coverage],["Relationship",b.relationship],["Last contact",last],["Email",b.email],["Phone",b.phone]].map(([k,v])=>[k,String(v??"").trim()||"n/d"]);
+  return {b, name:b.name||"Unnamed banker", sub:[b.title,b.firm].map(x=>String(x||"").trim()).filter(Boolean).join(", "), facts, ds, tally, ns, league, context:csScrub(String(b.context||"").trim(),b),
+    asOf:new Date().toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"})};
+}
+function csBodyHTML(M){
+  const dl=M.facts.map(([k,v])=>`<dt>${esc(k)}</dt><dd${v==="n/d"?' class="t2"':""}>${esc(v)}</dd>`).join("");
+  const deals = M.ds.length ? `<table class="cs-t"><thead><tr><th scope="col">Deal</th><th scope="col">Stage</th><th scope="col">Added</th><th scope="col">Where it stands</th></tr></thead><tbody>${M.ds.map(r=>`<tr><td><b>${esc(r.d.codename||"Untitled deal")}</b></td><td>${esc(r.d.stage||"n/d")}</td><td>${r.added?fmtDate(iso(new Date(r.added))):'<span class="t2">n/d</span>'}</td><td>${esc(r.stand)}</td></tr>`).join("")}</tbody></table>` : "";
+  const notes = M.ns.length ? `<ul class="cs-n">${M.ns.map(n=>`<li><span class="cs-nh"><b>${esc(n.when)}</b> · ${esc(n.kind)}${n.on?` on ${esc(n.on)}`:""}</span><span>${esc(n.text)}</span></li>`).join("")}</ul>` : `<p class="t2">No notes yet.</p>`;
+  return `<header class="cs-hd"><div class="kicker">Call sheet</div><h2 id="csTitle" tabindex="-1">${esc(M.name)}</h2>${M.sub?`<p>${esc(M.sub)}</p>`:""}</header>
+    <dl class="kv cs-kv">${dl}</dl>
+    <section><h3 class="sec">Deals in this tracker</h3><p class="cs-tally"><b>${esc(M.tally)}</b></p>${deals}</section>
+    <section><h3 class="sec">Latest notes</h3>${notes}</section>
+    ${M.league?`<section><h3 class="sec">League table</h3><p>${esc(M.league)}</p></section>`:""}
+    <section><h3 class="sec">Relationship context</h3>${M.context?`<p class="cs-ctx">${esc(M.context)}</p>`:`<p class="t2">None written yet.</p>`}</section>
+    <section><h3 class="sec">Talking points</h3><ol class="cs-tp"><li></li><li></li><li></li></ol></section>
+    <p class="source">From the Corp Dev deal tracker as of ${esc(M.asOf)}. Notes newest first, on this banker and on the deals linked to them. Contact details other than the banker's own are left out.</p>`;
+}
+function csText(M){
+  const L=[`Call sheet: ${M.name}`]; if(M.sub) L.push(M.sub);
+  M.facts.forEach(([k,v])=>L.push(`${k}: ${v}`));
+  L.push("", `Deals in this tracker: ${M.tally}`);
+  M.ds.forEach(r=>L.push(`- ${r.d.codename||"Untitled deal"}: ${r.d.stage||"n/d"}; added ${r.added?fmtDate(iso(new Date(r.added))):"n/d"}; ${r.stand}`));
+  L.push("", "Latest notes"); if(!M.ns.length) L.push("None yet.");
+  M.ns.forEach(n=>L.push(`- ${n.when}, ${n.kind}${n.on?` on ${n.on}`:""}: ${n.text}`));
+  if(M.league) L.push("", `League table: ${M.league}`);
+  L.push("", "Relationship context", M.context||"None written yet.", "", "Talking points", "1.", "2.", "3.", "", `From the Corp Dev deal tracker as of ${M.asOf}.`);
+  return L.join("\n");
+}
+function csRoot(){ let r=document.getElementById("csRoot"); if(!r){ r=document.createElement("div"); r.id="csRoot"; document.body.appendChild(r); } return r; }
+function csOpen(id, from){
+  if(!csOk()) return; const M=csModel(id); if(!M){ toast("That banker isn't in the CRM. They may have been deleted."); return; }
+  if(S.qf) qfClose(false);
+  const dirty=!!(S.drawer && S.drawer.kind==="banker" && S.drawer.id===id && qfDirty());
+  S.cs={id, returnTo:from||document.activeElement, html:""};
+  csRoot().innerHTML=`<div class="cs-scrim" data-act="cs-close"></div><div class="cs" role="dialog" aria-modal="true" aria-labelledby="csTitle">
+    <div class="cs-bar"><span class="cs-note t2">${dirty?"Shows the banker as saved: your unsaved changes aren't on it.":""}</span><span class="sp"></span><button type="button" class="btn sm" data-act="cs-print">Print</button><button type="button" class="btn sm" data-act="cs-copy">Copy as text</button><button type="button" class="btn sm ghost" data-act="cs-close">Close</button></div>
+    <div class="cs-b" id="csBody"></div><div class="sr" id="csLive" aria-live="polite"></div></div>`;
+  document.body.classList.add("cs-on");
+  csSync(); document.getElementById("csTitle")?.focus();
+}
+function csClose(focus){
+  const st=S.cs; S.cs=null; document.body.classList.remove("cs-on");
+  const r=document.getElementById("csRoot"); if(r) r.innerHTML="";
+  if(focus && st && st.returnTo && st.returnTo.isConnected) st.returnTo.focus();
+  else if(focus) document.querySelector('#drawerRoot [data-act="cs-open"]')?.focus();
+}
+/* From render(): live data redraws the open sheet; a banker deleted, a sign-out or a role change closes it */
+function csSync(){
+  const st=S.cs; if(!st) return;
+  if(!csOk()){ csClose(false); return; }
+  const M=csModel(st.id); if(!M){ csClose(false); toast("That banker was deleted, so the call sheet closed."); return; }
+  const html=csBodyHTML(M), body=document.getElementById("csBody"); if(!body || html===st.html) return;
+  const top=body.scrollTop, had=document.activeElement && document.activeElement.id==="csTitle";
+  st.html=html; body.innerHTML=html; body.scrollTop=top; if(had) document.getElementById("csTitle")?.focus({preventScroll:true});
+}
+async function opAct(a, t){
+  if(a==="op-pptx"){ t.disabled=true; try{ await exportOnePager(t.dataset.id); }catch(e){ toast("Couldn't build the one-pager: "+((e&&e.message)||"try again")); } if(t.isConnected) t.disabled=false; return; }
+  if(a==="cs-open"){ csOpen(t.dataset.id, t); return; }
+  if(!S.cs) return;
+  if(a==="cs-close"){ csClose(true); return; }
+  if(a==="cs-print"){ window.print(); return; }
+  if(a==="cs-copy"){ const M=csModel(S.cs.id); if(!M) return; const done=await copyText(csText(M));
+    const msg = done ? "Call sheet copied as text" : "Your browser didn't allow copying. Try again, or use Print.";
+    toast(msg); const l=document.getElementById("csLive"); if(l){ l.textContent=""; setTimeout(()=>{ l.textContent=msg; },40); } }
+}
+/* While the sheet is open it keeps the keyboard: Escape closes it, Tab stays in it, and the page's own shortcuts
+   (drawer Escape, quick find) don't run underneath. Window capture runs before the page's document listeners. */
+window.addEventListener("keydown", e=>{
+  if(!S.cs) return; const box=document.querySelector("#csRoot .cs"); if(!box) return;
+  e.stopPropagation();
+  if(e.key==="Escape"){ e.preventDefault(); csClose(true); return; }
+  if(e.key==="Tab"){
+    const f=[...box.querySelectorAll('button:not([disabled]),a[href],[tabindex]:not([tabindex="-1"])')].filter(x=>x.offsetParent!==null);
+    if(!f.length) return; const first=f[0], last=f[f.length-1], at=document.activeElement;
+    if(!box.contains(at) || at.id==="csTitle"){ e.preventDefault(); (e.shiftKey?last:first).focus(); }
+    else if(e.shiftKey && at===first){ e.preventDefault(); last.focus(); }
+    else if(!e.shiftKey && at===last){ e.preventDefault(); first.focus(); }
+  }
+}, true);
 
 /* ---------- email: drafts open in the user's own email app (mailto), optionally logged as an interaction ---------- */
 const isEmail = v => /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(String(v||"").trim());
@@ -6822,6 +7061,7 @@ document.addEventListener("click", async e=>{
     case "qf-open": case "qf-close": case "qf-go": case "qf-back": qfAct(a,t); break;
     case "td-toggle": case "td-fold": case "td-more": case "td-showdis": case "td-go": case "td-dismiss": case "td-back": if(tdOk()) tdAct(a,t); break;
     case "cmp-pick": case "cmp-go": case "cmp-clear": case "cmp-back": case "cmp-rm": case "cmp-diff": case "cmp-more": case "cmp-copy": case "cmp-pptx": await cmpAct(a,t); break;
+    case "op-pptx": case "cs-open": case "cs-close": case "cs-print": case "cs-copy": await opAct(a,t); break;
     case "pipeline-pptx": t.disabled=true; try{ await exportPipelineSlide(); }catch(e){ toast("Couldn't build the slide: "+((e&&e.message)||"try again")); } t.disabled=false; break;
     case "lookup-settings": if(!canEditNow()) return; S.lastFocusEl=t; S.drawer={kind:"lookup-settings"}; renderDrawer(); break;
     case "lookup-save": t.disabled=true; await saveLookupSettings(); if(t.isConnected) t.disabled=false; break;
