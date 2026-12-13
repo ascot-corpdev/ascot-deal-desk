@@ -36,9 +36,24 @@ jobs:
         run: |
           apt-get update -qq
           mkdir -p /etc/postgresql-common/createcluster.d && echo "create_main_cluster = false" > /etc/postgresql-common/createcluster.d/no-main.conf
-          apt-get install -y -qq unzip postgresql-16 >/dev/null
+          apt-get install -y -qq unzip curl xz-utils postgresql-16 >/dev/null
           echo "Installed for the database tests: $(/usr/lib/postgresql/16/bin/postgres --version); the server will run as: $(id postgres)"
           npm ci
+
+      # PostgREST, the server Supabase puts in front of Postgres, for the two suites that compare with the real thing
+      # (db/postgrest_paging, db/bridge_vs_postgrest). One pinned release, checked against its SHA-256 before use: a
+      # different file stops the run here (sha256sum -c fails). It only ever talks to the tests' throwaway database.
+      - name: Fetch PostgREST
+        env:
+          POSTGREST_VERSION: v12.2.3
+          POSTGREST_SHA256: 9f71269e61ac3a940281e93ff415760f5957e430e475ba4c3889f3ede7d5527c
+        run: |
+          mkdir -p "$RUNNER_TEMP/postgrest" && cd "$RUNNER_TEMP/postgrest"
+          curl -sSfL -o postgrest.tar.xz "https://github.com/PostgREST/postgrest/releases/download/${POSTGREST_VERSION}/postgrest-${POSTGREST_VERSION}-linux-static-x64.tar.xz"
+          echo "${POSTGREST_SHA256}  postgrest.tar.xz" | sha256sum -c -
+          tar -xJf postgrest.tar.xz postgrest
+          echo "Installed for the PostgREST suites: $(./postgrest --version)"
+          echo "POSTGREST_BIN=$PWD/postgrest" >> "$GITHUB_ENV"
 
       - uses: denoland/setup-deno@v2
         with:
@@ -48,7 +63,8 @@ jobs:
       # Worker (tests/worker), the scripts (tests/scripts) and the database (tests/db). tests/run.mjs finds them by
       # folder and ends with a "Database tests:" line saying how many database suites and checks ran.
       # REQUIRE_DB_TESTS=1: PostgreSQL was installed above, so a database suite that finds none fails the run
-      # instead of being skipped (on a developer's machine without PostgreSQL they are still skipped).
+      # instead of being skipped (on a developer's machine without PostgreSQL they are still skipped). With
+      # POSTGREST_BIN set (above), a PostgREST suite that can't find it fails too.
       - name: Run the tests
         env:
           REQUIRE_DB_TESTS: "1"

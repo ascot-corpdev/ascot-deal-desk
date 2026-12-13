@@ -33,7 +33,10 @@ const suites = [
   ...readdirSync(join(here, "db")).filter((f) => f.endsWith(".test.mjs")).filter((f) => pick("db/" + f)).map((f) => ({ name: "db/" + f, cmd: process.execPath, args: [join(here, "db", f)], pg: true })),
 ];
 
-let failed = 0, passed = 0, dbSuites = 0, dbChecks = 0;
+let failed = 0, passed = 0, dbSuites = 0, dbChecks = 0, dbNoRest = 0;
+// The suites that need a real PostgREST (POSTGREST_BIN) say so in one line and pass without it, even with
+// REQUIRE_DB_TESTS=1 (it asks for PostgreSQL, which the workflow installs, not PostgREST, which it doesn't).
+const NO_POSTGREST = /: skipped \(set POSTGREST_BIN/;
 const rows = [];
 for (const s of suites) {
   if (s.deno && !hasDeno) { rows.push([s.name, "skipped (Deno not installed)"]); continue; }
@@ -47,10 +50,16 @@ for (const s of suites) {
   const m = out.match(/(\d+) passed, (\d+) failed/g);
   const last = m ? m[m.length - 1].match(/(\d+) passed, (\d+) failed/) : null;
   passed += last ? +last[1] : 0;
-  if (s.pg) { dbSuites++; dbChecks += last ? +last[1] : 0; }
-  if (r.status !== 0) {
+  let noRest = s.pg && r.status === 0 && NO_POSTGREST.test(out);
+  // POSTGREST_BIN set (as the workflow sets it after checking the download) but the suite couldn't use it: a failure.
+  const restMissing = noRest && !!String(process.env.POSTGREST_BIN || "").trim();
+  if (restMissing) { noRest = false; r = { ...r, status: 1 }; }
+  if (noRest) dbNoRest++;
+  else if (s.pg) { dbSuites++; dbChecks += last ? +last[1] : 0; }
+  if (noRest) rows.push([s.name, "skipped (PostgREST not found; set POSTGREST_BIN)"]);
+  else if (r.status !== 0) {
     failed++;
-    rows.push([s.name, `FAILED${last ? ` (${last[1]} passed, ${last[2]} failed)` : ""}`]);
+    rows.push([s.name, restMissing ? "FAILED (POSTGREST_BIN is set, but no PostgREST is there)" : `FAILED${last ? ` (${last[1]} passed, ${last[2]} failed)` : ""}`]);
     console.log(`\n--- ${s.name} ---\n` + out.split("\n").filter((l) => /FAIL|Error|error|at /.test(l)).slice(0, 40).join("\n"));
   } else rows.push([s.name, `ok, ${last ? last[1] : "?"} checks${tries > 1 ? " (passed on retry)" : ""}`]);
 }
@@ -59,7 +68,7 @@ console.log("\n" + rows.map(([n, v]) => n.padEnd(w + 2) + v).join("\n"));
 const nDb = suites.filter((s) => s.pg).length;
 if (nDb) {
   const pgVersion = hasPg ? (spawnSync(join(pgBin, "postgres"), ["--version"], { encoding: "utf8" }).stdout || "").trim() : "";
-  console.log(`\nDatabase tests: ${hasPg ? `${dbSuites} of ${nDb} suite${nDb === 1 ? "" : "s"} ran, ${dbChecks} checks passed, on ${pgVersion || "PostgreSQL"} (${pgBin})` : `${nDb} suite${nDb === 1 ? "" : "s"} ${needPg ? "FAILED: PostgreSQL not found and REQUIRE_DB_TESTS=1" : "skipped: PostgreSQL not found"}`}.`);
+  console.log(`\nDatabase tests: ${hasPg ? `${dbSuites} of ${nDb} suite${nDb === 1 ? "" : "s"} ran${dbNoRest ? `, ${dbNoRest} skipped for want of PostgREST (POSTGREST_BIN not set)` : ""}, ${dbChecks} checks passed, on ${pgVersion || "PostgreSQL"} (${pgBin})` : `${nDb} suite${nDb === 1 ? "" : "s"} ${needPg ? "FAILED: PostgreSQL not found and REQUIRE_DB_TESTS=1" : "skipped: PostgreSQL not found"}`}.`);
 }
 console.log(`\n${passed} checks passed; ${failed} suite${failed === 1 ? "" : "s"} failed.`);
 process.exit(failed ? 1 : 0);
