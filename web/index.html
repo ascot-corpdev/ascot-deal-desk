@@ -387,6 +387,14 @@ table.wltbl td .t1{overflow-wrap:anywhere}
 .wlolder summary{cursor:pointer;font-size:12px;font-weight:bold;padding:8px 0}
 .wlbecame{margin:0;padding:8px 12px;border-left:4px solid var(--teal);background:var(--tile);font-size:13px}
 @media print{#wlBtn{display:none!important}}
+/* Trash (Deals > Trash, Corp Dev): deals and bankers moved to the trash (section "the trash") */
+#trashBtn{text-decoration:none}#trashBtn .wln{font-weight:normal;color:var(--muted);font-variant-numeric:tabular-nums}
+.trashl{list-style:none;margin:0;padding:0}
+.trashl li{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:8px 16px;padding:10px 0;border-bottom:1px solid var(--grid);min-width:0;overflow-wrap:anywhere}
+.trashl li>div{flex:1 1 260px;min-width:0;display:flex;flex-direction:column;gap:2px}
+.trasht{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}.trashw{font-size:13px}
+.trashbk{margin-top:6px}.trashbk .btn{align-self:center}
+@media print{#trashBtn{display:none!important}}
 .mailbox{display:flex;flex-direction:column;gap:10px}
 .mailbox .to{font-size:13px}
 .mailbox .acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -1178,14 +1186,15 @@ function parseHash(){ let h=(location.hash||"").replace(/^#/,""); try{ h=decodeU
 function route(){
   const r=parseHash();
   if(r.kind){
-    S.view = r.kind==="banker" ? "bankers" : (S.routed && ["ceo","team","valuation","insights","compare","watchlist"].includes(S.view)) ? S.view : isCEO() ? "ceo" : "deals";
+    S.view = r.kind==="banker" ? "bankers" : (S.routed && ["ceo","team","valuation","insights","compare","watchlist","trash"].includes(S.view)) ? S.view : isCEO() ? "ceo" : "deals";
     S.routed=true; render(); openRoute(r); return;
   }
   S.pushed=false;
   if(r.view==="deals/board"){ r.view="deals"; bd().mode="board"; }   // the board view of the Deals tab (section "board view")
-  if(S.drawer && S.drawer.id && ["deal","view-deal","banker","alert","watch"].includes(S.drawer.kind)) S.drawer=null;
+  if(S.drawer && S.drawer.id && ["deal","view-deal","banker","alert","watch","trashed"].includes(S.drawer.kind)) S.drawer=null;
   if(/^compare(\/|$)/.test(r.view||"")){ S.compsMoved=false; cmpRoute(); return; }   // section "compare deals"
   if(/^watchlist(\/|$)/.test(r.view||"")){ S.compsMoved=false; wlRoute(r.view); return; }   // section "watchlist"
+  if(r.view==="trash"){ S.compsMoved=false; trashRoute(); return; }   // section "the trash"
   if(r.view==="comps"){ S.compsMoved=true; r.view="valuation"; history.replaceState(null,"","#valuation"); }
   let v = ["ceo","deals","bankers","team","valuation","insights"].includes(r.view) ? r.view : "ceo";
   if(v!=="valuation") S.compsMoved=false;
@@ -1198,7 +1207,7 @@ function openRoute(r){
   const dr=S.drawer;
   if(dr && dr.id===r.id && (r.kind==="banker" ? dr.kind==="banker" : (dr.kind==="deal"||dr.kind==="view-deal"||dr.kind==="alert"))) return;
   const rec=D()[tbl].find(x=>x.id===r.id);
-  if(!rec){ toast(r.kind==="deal" ? "That deal isn't in the tracker. It may have been deleted." : "That banker isn't in the CRM. They may have been deleted."); history.replaceState(null,"",viewHash()); S.pushed=false; return; }
+  if(!rec){ if(trashRouteMissing(r)) return; toast(r.kind==="deal" ? "That deal isn't in the tracker. It may have been deleted." : "That banker isn't in the CRM. They may have been deleted."); history.replaceState(null,"",viewHash()); S.pushed=false; return; }
   const mode=S.wantMode; S.wantMode=null; S.lastFocusId=S.lastFocusId||r.id;
   if(r.kind==="deal"){
     if(mode!=="view" && canEditNow() && !demoMode() && !S.dbMissing) openEditor("deal",r.id);
@@ -1237,7 +1246,7 @@ function render(){
   document.getElementById("pwBtn").hidden = !S.session || CF_SIGNON;
   if(CF_SIGNON) document.querySelectorAll('#whoMenu [data-act="change-pw"]').forEach(b=>{ b.hidden=true; });   // Cloudflare signs people in: no password here
   document.getElementById("tabDeals").hidden = isCEO();
-  document.getElementById("tabInsights").hidden = isCEO(); if((S.view==="insights"||S.view==="watchlist") && isCEO()) S.view="ceo";   // Corp Dev only
+  document.getElementById("tabInsights").hidden = isCEO(); if((S.view==="insights"||S.view==="watchlist"||S.view==="trash") && isCEO()) S.view="ceo";   // Corp Dev only
   const who = S.session ? (S.session.email||S.session.username||"") : "";   // the email address on the Cloudflare route
   const wn=document.getElementById("whoName"); wn.textContent = S.session ? S.session.name : ""; wn.title = S.session ? `${who} · ${ROLES[S.session.role]||""}` : "";
   document.getElementById("whoMenuName").innerHTML = S.session ? `<b>${esc(S.session.name)}</b><span>${esc(who)} · ${esc(ROLES[S.session.role]||"")}</span>` : "";
@@ -1248,13 +1257,13 @@ function render(){
   csSync();   // banker call sheet: redrawn with live data, closed on sign-out
   wnSync();   // what's new: the footer link, and the open panel for the login's role
   if(!S.session){ const keep=keepInputs(["li_user","li_pw"]); v0.innerHTML = loginHTML(); keep(); renderDrawer(); renderAI(); renderCP(); return; }
-  document.querySelectorAll("nav.tabs a[data-view]").forEach(a => a.setAttribute("aria-current", a.dataset.view===(S.view==="watchlist"?"deals":S.view) ? "page" : "false"));   // the Watchlist is part of Deals
+  document.querySelectorAll("nav.tabs a[data-view]").forEach(a => a.setAttribute("aria-current", a.dataset.view===(S.view==="watchlist"||S.view==="trash"?"deals":S.view) ? "page" : "false"));   // the Watchlist and the Trash are part of Deals
   document.getElementById("tagDeals").textContent = canEditNow() ? "production" : "view only";
   const v=document.getElementById("view");
   // Nothing is drawn from the tables until all three have loaded once: a count from half the data would be wrong
   if(!dataReady()){ v.classList.remove("dated"); v.innerHTML=statusBanner(); renderDrawer(); renderAI(); renderCP(); return; }
   v.classList.toggle("dated", dataDated());   // a later refresh failed: counts may be out of date (statusBanner says so)
-  const html = S.view==="ceo" ? renderCEO() : S.view==="deals" ? renderDeals() : S.view==="team" ? renderTeam() : S.view==="insights" ? renderInsights() : S.view==="watchlist" ? renderWatchlist() : S.view==="valuation" ? renderValuation() : S.view==="compare" ? renderCompare() : renderBankers();
+  const html = S.view==="ceo" ? renderCEO() : S.view==="deals" ? renderDeals() : S.view==="team" ? renderTeam() : S.view==="insights" ? renderInsights() : S.view==="watchlist" ? renderWatchlist() : S.view==="trash" ? renderTrash() : S.view==="valuation" ? renderValuation() : S.view==="compare" ? renderCompare() : renderBankers();
   v.innerHTML = statusBanner() + (S.view==="valuation" ? compsMovedHTML() : "") + html;
   const sq=document.getElementById("q"); if(sq){ sq.value=S.q; } const bq=document.getElementById("bq"); if(bq){ bq.value=S.bq; }
   renderDrawer(); renderAI(); renderCP();
@@ -1504,7 +1513,7 @@ function renderDeals(){
   <section><h2 class="action-title">Deal tracker</h2><p class="sub">${edit?"Add, edit and close out deals. Changes save to the shared tracker and show in the CEO view straight away.":"You have view access. Ask the tracker owner for Contributor access to edit."}</p></section>
   <section class="toolbar">
     <div class="grow"><input type="search" id="q" placeholder="Search deals and their notes" aria-label="Search deals and their notes"></div>
-    ${tdBtnHTML()}${wlBtnHTML()}
+    ${tdBtnHTML()}${wlBtnHTML()}${trashBtnHTML()}
     ${S.downloads?`<button class="btn" data-act="export">Export CSV</button>`:""}
     ${edit&&S.downloads?`<button class="btn" data-act="ics-all" title="Every coming key date and next step of the active deals, for Outlook">All key dates (.ics)</button>`:""}
     ${edit?`<button class="btn" data-act="lookup-settings" title="Set the addresses of SNL lookup, Performance Benchmarking and the AGL financials">Site links</button>`:""}
@@ -2981,7 +2990,7 @@ function wlStaleCut(){ const t=new Date(); t.setMonth(t.getMonth()-WL_STALE_MONT
 const wlStale = e => !wlDeal(e) && (!wlSeen(e) || wlSeen(e) < wlStaleCut());
 function wlBanker(e){ if(e.ex) return e.exBk ? {name:e.exBk} : null; const id=typeof e.bk==="string"?e.bk:""; if(!id) return null;
   const b=S.bankers.find(x=>x.id===id); return b ? b : {id, gone:true}; }
-const wlBankerName = e => { const b=wlBanker(e); return !b ? "" : b.gone ? "A banker no longer in the CRM" : b.firm ? `${b.name||"Unnamed banker"} (${b.firm})` : (b.name||"Unnamed banker"); };
+const wlBankerName = e => { const b=wlBanker(e); return !b ? "" : b.gone ? (trashName("banker", b.id) || "A banker no longer in the CRM") : b.firm ? `${b.name||"Unnamed banker"} (${b.firm})` : (b.name||"Unnamed banker"); };
 const wlDealName = cn => { const c=wlStr(cn); return !c ? "a deal" : /^project\b/i.test(c) ? c : "Project "+c; };
 const wlDay = s => { const d=wlDate(s); return d ? fmtDate(d) : "n/d"; };
 function wlDocOf(doc){
@@ -3127,7 +3136,7 @@ function wlBecameHTML(sh){
   const ids=new Set(D().deals.map(d=>d.id));
   const list=[...sh.became].sort((a,b)=>String(wlDeal(b).d||"").localeCompare(String(wlDeal(a).d||"")) || wlName(a).localeCompare(wlName(b)));
   return wlFoldHTML("became","Became deals",list.length,`<ul class="wll">${list.map(e=>{ const dl=wlDeal(e), nm=wlDealName(dl.cn);
-    return `<li><button type="button" class="wlgo" data-act="wl-open" data-id="${esc(e.id)}">${esc(wlName(e))}</button><span>Became ${ids.has(dl.id)?`<a href="#deal/${esc(encodeURIComponent(dl.id))}">${esc(nm)}</a>`:`${esc(nm)} <span class="t2">(no longer in the tracker)</span>`}${wlDate(dl.d)?` on ${esc(fmtDate(dl.d))}`:""}</span></li>`; }).join("")}</ul>`);
+    return `<li><button type="button" class="wlgo" data-act="wl-open" data-id="${esc(e.id)}">${esc(wlName(e))}</button><span>Became ${ids.has(dl.id)?`<a href="#deal/${esc(encodeURIComponent(dl.id))}">${esc(nm)}</a>`:`${esc(nm)} <span class="t2">(${trashEntry("deal",dl.id)?"in trash":"no longer in the tracker"})</span>`}${wlDate(dl.d)?` on ${esc(fmtDate(dl.d))}`:""}</span></li>`; }).join("")}</ul>`);
 }
 function wlRemovedHTML(){
   const rm=wlDoc().removed; if(!rm.length) return "";
@@ -3235,7 +3244,7 @@ function wlFootHTML(dr){
 function wlDrawerHTML(dr){
   const e=dr.id ? (wlItems().list.find(x=>x.id===dr.id) || dr.orig) : {rev:TODAY()};
   const X=e.ex?`<span class="ex">Example</span>`:"", dl=wlDeal(e), dIds=new Set(D().deals.map(d=>d.id));
-  const became = dl ? `<p class="wlbecame">Became ${dIds.has(dl.id)?`<a href="#deal/${esc(encodeURIComponent(dl.id))}">${esc(wlDealName(dl.cn))}</a>`:`${esc(wlDealName(dl.cn))} <span class="t2">(no longer in the tracker)</span>`}${wlDate(dl.d)?` on ${esc(fmtDate(dl.d))}`:""}.</p>` : "";
+  const became = dl ? `<p class="wlbecame">Became ${dIds.has(dl.id)?`<a href="#deal/${esc(encodeURIComponent(dl.id))}">${esc(wlDealName(dl.cn))}</a>`:`${esc(wlDealName(dl.cn))} <span class="t2">(${trashEntry("deal",dl.id)?"in trash":"no longer in the tracker"})</span>`}${wlDate(dl.d)?` on ${esc(fmtDate(dl.d))}`:""}.</p>` : "";
   const saved = e.upd||e.by ? `<div class="lastsaved">Last saved${wlDate(e.upd)?" "+esc(fmtDate(e.upd)):""}${wlStr(e.by)?" by "+esc(wlStr(e.by)):""}</div>` : "";
   const lk = dr.id && wlStr(e.name) ? `<div class="lkdeal" id="wlLk">${lookupDealHTML({target:wlStr(e.name)})}</div>` : "";
   const head=`<div class="drawer-h"><div style="flex:1;min-width:0"><div class="kicker">${dr.id?"Watchlist":"Add to the watchlist"}</div><h2 id="drTitle">${esc(dr.id?wlName(e):"New company")}${X}</h2>${saved}${lk}</div><button class="btn ghost" data-act="close" aria-label="Close">Close</button></div>`;
@@ -3263,7 +3272,7 @@ function wlDrawerHTML(dr){
       <label class="f">How likely it is to come up<select id="w_lik">${WL_LIKELY.map(([k,l])=>`<option value="${k}"${v.lik===k?" selected":""}>${esc(l)}</option>`).join("")}</select></label>
       <label class="f">Website<input type="url" id="w_web" value="${esc(v.web)}" maxlength="${WL_CAP.web}" placeholder="https://company.com" autocapitalize="none" spellcheck="false"></label>
       <div class="f wlrev"><label for="w_rev">Last reviewed</label><span><input type="date" id="w_rev" value="${esc(v.rev)}"><button type="button" class="btn sm" data-act="wl-today">Reviewed today</button></span></div>
-      <label class="f">Closest banker or contact <em>(from the Banker CRM)</em><select id="w_bk"><option value="">None</option>${bkGone?`<option value="${esc(v.bk)}" selected>A banker no longer in the CRM</option>`:""}${bks.map(b=>`<option value="${esc(b.id)}"${b.id===v.bk?" selected":""}>${esc(b.name||"Unnamed banker")}${b.firm?` (${esc(b.firm)})`:""}</option>`).join("")}</select></label>
+      <label class="f">Closest banker or contact <em>(from the Banker CRM)</em><select id="w_bk"><option value="">None</option>${bkGone?`<option value="${esc(v.bk)}" selected>${esc(trashName("banker", v.bk) || "A banker no longer in the CRM")}</option>`:""}${bks.map(b=>`<option value="${esc(b.id)}"${b.id===v.bk?" selected":""}>${esc(b.name||"Unnamed banker")}${b.firm?` (${esc(b.firm)})`:""}</option>`).join("")}</select></label>
       ${team.length||extra.length?`<div class="f full"><span>Followed by <em>(who on the team keeps an eye on it)</em></span><div class="checks">${team.map(m=>`<label><input type="checkbox" name="wlfol" value="${esc(m.id)}"${v.fol.includes(m.id)?" checked":""}><span>${esc(m.name)}${m.id===S.meId?` <span class="t2">(you)</span>`:""}</span></label>`).join("")}${extra.map(id=>`<label><input type="checkbox" name="wlfol" value="${esc(id)}" checked><span>${esc(nameOf(id))}</span></label>`).join("")}</div></div>`:""}
     </div></div>
     ${notesSec}
@@ -3831,6 +3840,7 @@ function renderDrawer(){
   else if(dr.kind==="alert-recipients") body=alertRecipientsHTML(dr);
   else if(dr.kind==="watch") body=wlDrawerHTML(dr);
   else if(dr.kind==="whatsnew") body=wnHTML(dr);
+  else if(dr.kind==="trashed") body=trashedHTML(dr);
   else body=bankerFormHTML(dr);
   // The read-only deal drawer is rebuilt when data changes: keep the scroll position, anything half-typed
   // (question boxes) and the cursor, and don't replay the slide-in animation.
@@ -5625,7 +5635,7 @@ function viewDealHTML(id){
     ${questionsSectionHTML(d.id, "Questions")}
     <div><h3 class="sec">Profile</h3>${links(profileLinks(d.links),"No profile yet")}</div>
     <div><h3 class="sec">Other docs</h3>${links(otherLinks(d.links),"None")}</div>
-    <dl class="kv"><dt>Next step</dt><dd>${esc(d.nextStep||"n/d")}${d.nextStepDate?` (${fmtDate(d.nextStepDate)}) ${calBtn("ics-next",`data-id="${esc(d.id)}"`)}`:""}</dd><dt>Deal lead</dt><dd>${esc(d.lead||"n/d")}</dd><dt>Origin</dt><dd>${esc(d.origin||"n/d")}</dd>${websiteKV(d)}<dt>Process</dt><dd>${esc(PROCESSES.includes(d.process)?d.process:"n/d")}</dd>${keyDatesKV(d)}<dt>Combined ratio</dt><dd>${d.cor!==""&&d.cor!=null&&!isNaN(+d.cor)?esc((+d.cor).toFixed(1)+"%"):"n/d"}</dd><dt>Bankers</dt><dd>${bk.map(b=>`${esc(b.name)} (${esc(b.firm)})`).join(", ")||"None"}</dd><dt>Stake</dt><dd>${d.stake!==""&&d.stake!=null?esc(d.stake)+"%":"n/d"}</dd><dt>Priority</dt><dd>${esc(d.priority||"n/d")}</dd>${["Closed","Dead"].includes(d.stage)?`<dt>Outcome</dt><dd>${esc(d.stage)}${d.outcomeDate?` on ${fmtDate(d.outcomeDate)}`:""}${d.stage==="Dead"&&d.deadReason?`: ${esc(d.deadReason)}`:""}${d.outcomeNote?`. ${esc(d.outcomeNote)}`:""}</dd>`:""}</dl>
+    <dl class="kv"><dt>Next step</dt><dd>${esc(d.nextStep||"n/d")}${d.nextStepDate?` (${fmtDate(d.nextStepDate)}) ${calBtn("ics-next",`data-id="${esc(d.id)}"`)}`:""}</dd><dt>Deal lead</dt><dd>${esc(d.lead||"n/d")}</dd><dt>Origin</dt><dd>${esc(d.origin||"n/d")}</dd>${websiteKV(d)}<dt>Process</dt><dd>${esc(PROCESSES.includes(d.process)?d.process:"n/d")}</dd>${keyDatesKV(d)}<dt>Combined ratio</dt><dd>${d.cor!==""&&d.cor!=null&&!isNaN(+d.cor)?esc((+d.cor).toFixed(1)+"%"):"n/d"}</dd><dt>Bankers</dt><dd>${[...bk.map(b=>`${esc(b.name)} (${esc(b.firm)})`), ...asList(d.bankerIds).filter(i=>!bk.some(b=>b.id===i)).map(i=>esc(trashName("banker",i))).filter(Boolean)].join(", ")||"None"}</dd><dt>Stake</dt><dd>${d.stake!==""&&d.stake!=null?esc(d.stake)+"%":"n/d"}</dd><dt>Priority</dt><dd>${esc(d.priority||"n/d")}</dd>${["Closed","Dead"].includes(d.stage)?`<dt>Outcome</dt><dd>${esc(d.stage)}${d.outcomeDate?` on ${fmtDate(d.outcomeDate)}`:""}${d.stage==="Dead"&&d.deadReason?`: ${esc(d.deadReason)}`:""}${d.outcomeNote?`. ${esc(d.outcomeNote)}`:""}</dd>`:""}</dl>
     ${fuViewHTML(d)}
     ${alertBoxHTML(d.id)}
     <div><h3 class="sec">Recent context</h3>${ns.length?`<div class="notes">${ns.map(noteHTML).join("")}</div>`:`<p class="t2">No notes yet.</p>`}</div>
@@ -5726,6 +5736,7 @@ function dealFormHTML(dr){
     </div>
     <div><h3 class="sec">Bankers on this deal</h3>
       ${S.bankers.length?`<div class="checks">${S.bankers.map(b=>`<label><input type="checkbox" name="bk" value="${esc(b.id)}"${(d.bankerIds||[]).includes(b.id)?" checked":""}><span>${esc(b.name)} <span class="t2">${esc(b.firm||"")}</span></span></label>`).join("")}</div>`:`<p class="t2">Add bankers in the Banker CRM tab to link them here.</p>`}
+      ${trashBankerChecks(d)}
     </div>
     ${isNew?"":wsEditHTML(dr)}
     ${isNew?"":questionsSectionHTML(d.id, "Questions")}
@@ -5735,7 +5746,7 @@ function dealFormHTML(dr){
     <div><h3 class="sec">History</h3><ul class="mlist hist" id="histList"></ul></div>`}
   </form>
   <div class="drawer-f">
-    ${isNew?"":(dr.confirmDelete?`<span class="over">Delete ${esc(d.codename)} and its notes?</span><button class="btn danger sm" data-act="del-deal-yes">Delete</button><button class="btn sm" data-act="del-deal-no">Keep</button>`:`<button class="btn danger" data-act="del-deal">Delete deal</button>`)}
+    ${isNew?"":trashFootHTML(dr, "deal", d.codename)}
     ${isNew?"":opBtn(dr.id)}<span class="sp"></span><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="save-deal">${isNew?"Create deal":"Save changes"}</button>
   </div>`;
 }
@@ -5773,7 +5784,7 @@ function bankerFormHTML(dr){
     <div><h3 class="sec">History</h3><ul class="mlist hist" id="histList"></ul></div>`}
   </form>
   <div class="drawer-f">
-    ${isNew?"":(dr.confirmDelete?`<span class="over">Delete ${esc(b.name)}?</span><button class="btn danger sm" data-act="del-banker-yes">Delete</button><button class="btn sm" data-act="del-deal-no">Keep</button>`:`<button class="btn danger" data-act="del-banker">Delete</button>`)}
+    ${isNew?"":trashFootHTML(dr, "banker", b.name)}
     ${isNew?"":csBtn(dr.id)}<span class="sp"></span><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="save-banker">${isNew?"Add banker":"Save changes"}</button>
   </div>`;
 }
@@ -6296,6 +6307,7 @@ document.addEventListener("change", e=>{
    tests/web/whatsnew.test.cjs runs it; an entry it faults is left out of the panel. Nothing is stored: no unread
    marker, badge or "seen" flag. */
 const WHATS_NEW = [
+  {date:"2026-12-13", title:"Trash", text:"Deleting a deal or banker now moves it to the trash with everything that went with it: notes, questions and answers, alert records and history. Undo puts it straight back, and Restore in the trash returns it exactly as it was. Nothing in the trash counts or shows anywhere else.", where:"Move to trash at the foot of a deal or banker; the Trash link on the Deals tab.", roles:["corpdev"]},
   {date:"2026-12-13", title:"Stalled means no real activity", text:"A deal now counts as active only when someone edits it, adds a team note or answers a question. Sending its opportunity alert, a CEO question and bookkeeping such as Later on Look again no longer reset the 30-day clock, so some quiet deals will newly show as stalled.", where:"Stalled tags on the Deals tab, Board and Team tab, Tidy up, the board pack and the weekly digest.", roles:["corpdev"]},
   {date:"2026-12-13", title:"Stalled means no real activity", text:"A deal now counts as active only when Corp Dev edits it, adds a note or answers a question. A question you ask doesn't reset the 30-day clock, so some quiet deals may newly show as stalled.", where:"Needs attention and the stalled tags on your view.", roles:["ceo"]},
   {date:"2026-12-13", title:"Last contact follows real contact", text:"A banker's last contact now moves only for a call, a meeting or an email you sent, and never back to an earlier date. After Open in email app, press Log as sent once it's gone; other notes leave the date alone.", where:"Banker CRM: open a banker, then Log interaction or Email.", roles:["corpdev"]},
@@ -6412,6 +6424,297 @@ function wnSync(){
     else queueMicrotask(()=>{ const a=document.activeElement; if(S.wnKeep===K && (!a || a===document.body)) wnFocus(K.k, false); }); }
 }
 
+/* ---------- the trash: Move to trash, Restore and Undo (supabase/migrations/0012_archive.sql) ----------
+   Corp Dev's "Move to trash" on a deal or banker is one database transaction (rpc archive_deal / archive_banker):
+   the record, every note on it (found by the database) and its history leave the tables every view reads, so it is
+   absent everywhere (views, counts, Quick find, exports, Insights, Tidy up, the Board, Compare, follow-ups, the digest)
+   with no filter to forget. The call sends the version this editor opened (dr.orig._v): if someone saved since, nothing
+   moves (DD001) and the footer says who, with Reopen. Undo in the toast (TRASH_UNDO_MS) and Restore in the trash view
+   call restore_archive, which puts everything back exactly. A banker in the trash stays in its deals' bankerIds:
+   trashName() labels it "in trash" (the deal view, the editor's banker boxes, history, the watchlist), never a dead link,
+   and the editor keeps the id ticked so a save never drops the link. Someone else moving the record you have open:
+   trashWatch() (from dataSet) keeps the form and what you typed, says who moved it (Corp Dev) or that it is no longer
+   in the tracker (the CEO), and offers Restore. The trash view (#trash; Corp Dev only, from a quiet link on the Deals
+   tab) lists what is in the trash, newest first, with search and Restore. There is no deleting for good: that waits
+   for the owner's retention decision (README). The CEO never sees the trash (0012's policy, not only the page).
+   Before 0012 is run (trashMissingErr on the trash read or a call), Delete stays permanent and the confirmation says
+   so, but it checks the version first, finds the notes in the database, deletes them first and the record last
+   (trashDeleteFallback). State: S.trash {rows, loaded, missing, err, q}, S.trashUndo; cleared by forgetSession(). */
+const TRASH_MIG="supabase/migrations/0012_archive.sql", TRASH_UNDO_MS=8000;
+const trashMissingErr = e => !!e && (/^(PGRST202|PGRST205|42P01|42883)$/.test(String(e.code||"")) || /could not find the (function|table) .*(archive|restore_archive)|relation "public\.archives" does not exist/i.test(String(e.message||"")));
+function trashS(){ return S.trash || (S.trash={rows:[], loaded:false, missing:false, err:null, q:""}); }
+const trashOk = () => !!S.session && S.session.role==="corpdev";   // the trash is Corp Dev's; 0012's policy shows the CEO nothing
+const trashEntry = (kind, id) => trashOk() && S.trash ? S.trash.rows.find(e=>e.kind===kind && e.record_id===id) || null : null;
+/* "A. Chen (in trash)" for Corp Dev, from the trash list; "" when the record isn't known to be in the trash. */
+function trashName(kind, id){ const e=trashEntry(kind, id); return e ? `${e.name} (in trash)` : ""; }
+const trashNoun = k => k==="deal" ? "deal" : "banker";
+function trashWho(e){ return e.archived_by && e.archived_by===S.meId ? "you" : nameOf(e.archived_by); }
+function trashWhen(e){ const t=Date.parse(e.archived_at); return Date.now()-t < 120000 ? "just now" : fmtWhen(t); }
+const trashN = (n, one, many) => `${(+n||0).toLocaleString("en-US")} ${(+n||0)===1?one:many}`;
+/* "1 deal, 1,204 notes, 3 question threads, 2 alert records" */
+function trashWhat(e){
+  const c=e.counts||{}, out=[e.kind==="deal"?"1 deal":"1 banker", +c.notes ? trashN(c.notes,"note","notes") : "no notes"];
+  if(+c.questions) out.push(trashN(c.questions,"question thread","question threads"));
+  if(+c.alerts) out.push(trashN(c.alerts,"alert record","alert records"));
+  if(e.kind==="banker" && +c.linkedDeals) out.push(`linked to ${trashN(c.linkedDeals,"deal","deals")} (the links are kept)`);
+  return out.join(", ");
+}
+/* The open trash entries, newest first. One read at a time; a later call waits for it and reads again. */
+function trashLoad(){
+  if(!trashOk() || !S.sb || S.dbMissing) return Promise.resolve();
+  const T=trashS(), Y=S.sync;
+  if(T.inflight){ T.again=true; return T.inflight; }
+  T.inflight=(async()=>{
+    do{ T.again=false;
+      try{ const {rows}=await readPaged(()=>S.sb.from("archives").select("id,kind,record_id,name,subtitle,archived_at,archived_by,via,counts,links,restored_at"), "archived_at");
+        if(S.trash!==T || S.sync!==Y) return;
+        T.rows=rows.filter(e=>!e.restored_at).sort((a,b)=>a.archived_at<b.archived_at?1:a.archived_at>b.archived_at?-1:0); T.missing=false; T.err=null; }
+      catch(e){ if(S.trash!==T || S.sync!==Y) return; if(trashMissingErr(e)) T.missing=true; else T.err=String(e&&e.message||e&&e.code||"error"); }
+      T.loaded=true;
+    } while(T.again);
+    T.inflight=null; trashShown();
+  })();
+  return T.inflight;
+}
+const trashLoadSoon = (()=>{ let t=null; return ()=>{ clearTimeout(t); t=setTimeout(()=>trashLoad(), 300); }; })();
+/* After the trash list changes: the views that show it */
+function trashShown(){
+  const dr=S.drawer, T=S.trash, sig=T ? `${T.missing}|${T.err}|${T.rows.map(e=>e.id).join()}` : "";
+  if(dr && dr.kind==="trashed"){ dr.rendered=false; renderDrawer(); }
+  if(dr && dr.trashGone) trashGoneShow(dr);
+  if(S.view==="trash" || ((S.view==="deals" || S.view==="watchlist") && sig!==trashShown.sig)) render();   // the link's count, "in trash" names
+  trashShown.sig=sig;
+}
+/* From dataSet(): deals or bankers changed. A row gone or back: read the trash again; the drawer's record gone: say so. */
+function trashSeen(table, was){
+  if(trashOk() && dataReady() && !S.trash){ trashLoad(); return; }   // the first read, once every table is in
+  if(table!=="deals" && table!=="bankers") return;
+  if(trashOk() && S.trash && S.trash.loaded){ const now=new Set(S[table].map(r=>r.id)); if((was||[]).length!==now.size || (was||[]).some(r=>!now.has(r.id))) trashLoadSoon(); }
+  trashWatch(table);
+  // a board drag whose deal just left: the drag ends, and says why (the drop would do nothing)
+  const B=S.bd; if(table==="deals" && B && B.drag && !S.deals.some(d=>d.id===B.drag.id)){ const id=B.drag.id; bdDragEnd(); B.press=null;
+    const say=()=>{ const e=trashEntry("deal", id), w=e&&trashWho(e); toast(e ? `${w==="you"?"You":w} moved ${e.name} to the trash just now, so it can't be moved.` : "That deal is no longer in the tracker, so it can't be moved."); };
+    if(trashOk()) trashLoad().then(say); else say(); }
+}
+const TRASH_DRAWERS = {deal:"deals", "view-deal":"deals", alert:"deals", "alert-prompt":"deals", banker:"bankers"};
+function trashWatch(table){
+  const dr=S.drawer; if(!dr || !dr.id || TRASH_DRAWERS[dr.kind]!==table || !S.loaded[table] || demoMode()) return;
+  const here=S[table].some(x=>x.id===dr.id);
+  if(here && dr.trashGone){   // put back meanwhile (Restore, Undo, someone else): the form can be saved again
+    dr.trashGone=null; if(dr.kind==="deal"||dr.kind==="banker") dr.gone=false;
+    document.getElementById("drTrash")?.remove(); renderDrAlert(); toast(`This ${table==="deals"?"deal":"banker"} is back in the tracker. You can save again.`); return; }
+  if(here || dr.trashGone) return;
+  dr.trashGone={kind:table==="deals"?"deal":"banker", entry:null, looked:false};
+  if(dr.kind==="deal"||dr.kind==="banker") dr.gone=true;   // the editor's own "deleted by someone else" state: nothing saves, the form stays
+  trashGoneShow(dr);
+  if(trashOk()) trashLoad().then(()=>{ if(S.drawer===dr && dr.trashGone){ dr.trashGone.entry=trashEntry(dr.trashGone.kind, dr.id); dr.trashGone.looked=true; trashGoneShow(dr); } });
+  else dr.trashGone.looked=true;
+}
+/* The notice on a drawer whose record left the tracker. The editor: in #drAlert (renderDrAlert); a read-only drawer:
+   above what is there, which stays as it was (a half-typed question included). */
+function trashGoneHTML(dr){
+  const g=dr.trashGone, n=trashNoun(g.kind), e=g.entry, editor=dr.kind==="deal"||dr.kind==="banker";
+  const what = !trashOk() ? `This ${n} is no longer in the tracker.` : e ? `${trashWho(e)==="you"?"You":esc(trashWho(e))} moved this ${n} to the trash ${esc(trashWhen(e))}.` : g.looked ? `This ${n} was deleted by someone else.` : `This ${n} is no longer in the tracker.`;
+  const keep = editor ? `Your changes are still in the form below: copy anything you need. ${e?"It can't be saved while it's in the trash.":"Recreate it with them, or discard them."}` : `Anything you typed is still below: copy it if you need it.`;
+  const acts = e && canEditNow() ? `<button type="button" class="btn sm primary" data-act="trash-restore" data-id="${esc(e.id)}">Restore it</button>${editor?`<button type="button" class="btn sm" data-act="trash-copy">Copy my changes</button>`:""}<button type="button" class="btn sm" data-act="close">Close</button>`
+    : editor && trashOk() && g.looked ? `<button type="button" class="btn sm primary" data-act="gone-recreate">Recreate it</button><button type="button" class="btn sm" data-act="close">Discard my changes</button>`
+    : `<button type="button" class="btn sm" data-act="close">Close</button>`;
+  return `<div class="conflict"><h3>${what}</h3><p>${keep}</p><div class="acts" style="display:flex;gap:8px;flex-wrap:wrap">${acts}</div></div>`;
+}
+function trashGoneShow(dr){
+  if(S.drawer!==dr || !dr.trashGone) return;
+  if(dr.kind==="deal"||dr.kind==="banker"){ renderDrAlert(); return; }
+  const b=document.querySelector("#drawerRoot .drawer-b"); if(!b) return;
+  let el=document.getElementById("drTrash"); if(!el){ el=document.createElement("div"); el.id="drTrash"; el.setAttribute("role","alert"); b.prepend(el); }
+  el.innerHTML=trashGoneHTML(dr);
+}
+/* A write the database refused because its deal or banker is in the trash (DD005: a note on it; DD006: its id written
+   again). Corp Dev is told it's in the trash; the CEO, who never sees the trash, that it's no longer in the tracker. */
+function trashRefusal(e){
+  const m=String(e&&e.message||""), banker=/banker/i.test(m), n=banker?"banker":"deal";
+  if(!trashOk()) return m || `This ${n} is no longer in the tracker, so nothing was added.`;
+  return e.code==="DD006" ? "This record is in the trash, so it wasn't saved. Restore it from Deals > Trash first." : `This ${n} is in the trash, so nothing was added. Restore it from Deals > Trash first.`;
+}
+/* The fields this editor changed, as text to paste somewhere (the form stays as it is) */
+async function trashCopy(){
+  const dr=S.drawer; if(!dr || !dr.base) return;
+  const now=dr.kind==="deal" ? dealFormValues() : bankerFormValues();
+  const lines=Object.keys(now).filter(k=>!same(now[k], dr.base[k])).map(k=>`${labelOf(dr.kind,k)}: ${typeof now[k]==="object" ? showVal(k, now[k]) : now[k]}`);
+  const typed=(document.getElementById("n_text")?.value||"").trim(); if(typed) lines.push(`Note: ${typed}`);
+  const text=lines.join("\n") || "No changes typed.";
+  try{ await navigator.clipboard.writeText(text); toast(lines.length ? "Your changes are copied." : "You hadn't changed anything."); }catch{ toast("Couldn't copy. Select the text in the form instead."); }
+}
+/* The footer of the deal and banker editors: Move to trash, its confirmation, or why nothing moved. */
+function trashFootHTML(dr, kind, name){
+  const n=trashNoun(kind), missing=S.trash && S.trash.missing;
+  if(dr.trashStale) return `<span class="over" role="alert">${esc(dr.trashStale.who)} saved this ${n} after you opened it, so nothing was moved.</span><button class="btn sm" data-act="trash-reopen">Reopen with their changes</button>`;
+  if(dr.confirmDelete) return missing
+    ? `<span class="over">Delete ${esc(name)}${kind==="deal"?" and its notes":""} for good? This can't be undone until ${TRASH_MIG} is run.</span><button class="btn danger sm" data-act="del-${kind}-yes">Delete for good</button><button class="btn sm" data-act="del-deal-no">Keep</button>`
+    : `<span class="over">Move ${esc(name)} to the trash${kind==="deal"?" with its notes and questions":" with their notes"}? You can restore it.</span><button class="btn danger sm" data-act="del-${kind}-yes">Move to trash</button><button class="btn sm" data-act="del-deal-no">Keep</button>`;
+  return `<button class="btn danger" data-act="del-${kind}">${missing ? (kind==="deal"?"Delete deal":"Delete") : "Move to trash"}</button>`;
+}
+/* Move to trash (or, before 0012, delete for good) from the open editor */
+async function trashMove(kind){
+  const dr=S.drawer; if(!canEditNow() || !dr || !dr.id || dr.kind!==kind || demoMode() || S.dbMissing) return;
+  const id=dr.id, table=kind==="deal"?"deals":"bankers", exp=(dr.orig&&dr.orig._v)||null;
+  if(S.trash && S.trash.missing) return trashDeleteFallback(kind, id, exp);
+  const {data, error}=await S.sb.rpc(kind==="deal"?"archive_deal":"archive_banker", {[kind+"_id"]:id, expected_updated_at:exp});
+  if(S.drawer!==dr) return;
+  if(error){
+    if(trashMissingErr(error)){ trashS().missing=true; dr.confirmDelete=true; rerenderDrawer(); toast(`The trash isn't set up yet, so this would delete the ${trashNoun(kind)} for good. Check the wording and confirm again.`); return; }
+    if(error.code==="DD001"){ let who="Someone"; try{ const d=JSON.parse(error.details||"{}"); if(d.updated_by) who=nameOf(d.updated_by); }catch{} dr.confirmDelete=false; dr.trashStale={who}; rerenderDrawer(); return; }
+    if(error.code==="DD002"||error.code==="DD003"){ dr.confirmDelete=false; rerenderDrawer(); toast(error.message); await refetch(table,[id]); return; }   // trashWatch says the rest
+    await guard(()=>{ throw error; }); return;
+  }
+  closeDrawer();   // before the rows go, so the drawer isn't told its record left (and a #deal/<id> address is tidied)
+  trashForget(kind, id);
+  trashS().rows=[{id:data.archive_id, kind, record_id:id, name:data.name, archived_at:data.archived_at, archived_by:S.meId, counts:data.counts, links:data.links}, ...trashS().rows.filter(e=>e.id!==data.archive_id)];
+  trashLoadSoon(); render();
+  trashToast(data);
+}
+/* This page's copy of a moved record and its notes (the database moved them all; Realtime confirms) */
+function trashForget(kind, id){
+  const table=kind==="deal"?"deals":"bankers", key=kind==="deal"?"dealId":"bankerId";
+  const roots=new Set(S.notes.filter(n=>n[key]===id).map(n=>n.id)), nids=S.notes.filter(n=>roots.has(n.id) || (n.replyTo && roots.has(n.replyTo))).map(n=>n.id);
+  dataPut(table, dataSeq(table), [id], []);
+  if(nids.length) dataPut("notes", dataSeq("notes"), nids, []);
+}
+function trashToast(data){
+  const r=document.getElementById("toastRoot"); S.trashUndo={id:data.archive_id};
+  r.innerHTML=`<div class="toast futoast" role="status">${esc(`${data.name} moved to the trash.`)} <button type="button" class="fulink" data-act="trash-undo">Undo</button></div>`;
+  clearTimeout(toast.t); toast.t=setTimeout(()=>{ r.innerHTML=""; S.trashUndo=null; }, TRASH_UNDO_MS);
+}
+/* Before 0012: today's permanent delete, made safer. Version first; the notes from the database, first; the record last. */
+async function trashDeleteFallback(kind, id, exp){
+  const dr=S.drawer, table=kind==="deal"?"deals":"bankers", key=kind==="deal"?"dealId":"bankerId";
+  let stale=null;
+  const done=await guard(async()=>{
+    const row=await latestRow(table,id); if(!row){ await refetch(table,[id]); throw {code:"not_found"}; }
+    if(exp && row.updated_at!==exp){ stale=whoChanged(row); return; }
+    const {rows}=await readPaged(()=>S.sb.from("notes").select("id,updated_at").eq("doc->>"+key, id), "updated_at");
+    const ids=[...new Set(rows.map(r=>r.id))];
+    for(let i=0;i<ids.length;i+=100){ const {error}=await S.sb.from("notes").delete().in("id", ids.slice(i,i+100)); if(error) throw error; }
+    if(ids.length) dataPut("notes", dataSeq("notes"), ids, []);
+    if(kind==="banker") for(const d of S.deals.filter(d=>asList(d.bankerIds).includes(id))){
+      try{ await casWrite("deals", d.id, row=>({doc:{...row.doc, bankerIds:asList(row.doc.bankerIds).filter(x=>x!==id)}})); }catch(e){ if(!(e&&e.code==="not_found")) throw e; } }
+    await S.db.collection(table).doc(id).delete();
+  });
+  if(stale){ if(S.drawer===dr){ dr.confirmDelete=false; dr.trashStale={who:stale}; rerenderDrawer(); } return; }
+  if(done){ toast(kind==="deal"?"Deal deleted":"Banker deleted"); if(S.drawer===dr) closeDrawer(); }
+}
+/* Restore (the trash view, Undo, a drawer's notice). Says what it found: a banker still in the trash, a look-alike. */
+async function trashRestore(entryId){
+  if(!canEditNow() || !entryId) return null;
+  const T=trashS(); if(T.restoring===entryId) return null; T.restoring=entryId; if(S.view==="trash") render();
+  let res;
+  try{ res=await S.sb.rpc("restore_archive", {entry_id:entryId}); }finally{ T.restoring=null; }
+  const {data, error}=res;
+  if(error){
+    if(trashMissingErr(error)){ T.missing=true; render(); toast(`The trash isn't set up: run ${TRASH_MIG} in Supabase.`); return null; }
+    toast(error.code==="DD004" ? error.message : "Couldn't restore: "+(error.message||"try again")); trashLoad(); if(S.view==="trash") render(); return null;
+  }
+  T.rows=T.rows.filter(e=>e.id!==entryId);
+  const table=data.kind==="deal"?"deals":"bankers", key=data.kind==="deal"?"dealId":"bankerId";
+  if(data.status==="restored"){
+    await refetch(table, [data.record_id]);
+    await refetchWhere("notes", q=>q.eq("doc->>"+key, data.record_id), n=>n[key]===data.record_id);
+  }
+  trashLoadSoon(); if(S.view==="trash") render();
+  trashRestoredToast(data);
+  return data;
+}
+/* Tidy up's "looks like" rule (tdNorm, tdSame; a banker by name or email): a newer live record like the restored one */
+function trashLooksLike(kind, id){
+  if(kind==="deal"){ const d=S.deals.find(x=>x.id===id); if(!d) return null; const c=tdNorm(d.codename,true), t=tdNorm(d.target,false);
+    const o=S.deals.find(x=>x.id!==id && (tdSame(c, tdNorm(x.codename,true)) || tdSame(t, tdNorm(x.target,false)))); return o ? (o.codename||"Untitled deal") : null; }
+  const b=S.bankers.find(x=>x.id===id); if(!b) return null; const n=tdPerson(b.name), m=tdMail(b.email);
+  const o=S.bankers.find(x=>x.id!==id && ((n && tdPerson(x.name)===n) || (m && tdMail(x.email)===m))); return o ? (o.name||"Unnamed banker") : null;
+}
+function trashRestoredToast(data){
+  const r=document.getElementById("toastRoot"), f=data.flags||{}, bits=[];
+  if(data.status==="already_restored") bits.push(esc(`${data.name} was already restored${data.restored_by?` by ${data.restored_by===S.meId?"you":nameOf(data.restored_by)}`:""}.`));
+  else bits.push(esc(`${data.name} restored, with ${trashWhat({kind:data.kind, counts:data.counts}).replace(/^1 (deal|banker), /,"")}.`));
+  const like=data.status==="restored" && trashLooksLike(data.kind, data.record_id); if(like) bits.push(esc(`It looks like ${like}, which is also in the tracker: Tidy up lists the pair.`));
+  for(const b of asList(f.bankersInTrash)) bits.push(`${esc(`Its banker ${b.name} is still in the trash.`)} <button type="button" class="fulink" data-act="trash-restore" data-id="${esc(b.archiveId)}">Restore ${esc(b.name)}</button>`);
+  for(const d of asList(f.dealsInTrash)) bits.push(`${esc(`Linked deal ${d.name} is still in the trash.`)} <button type="button" class="fulink" data-act="trash-restore" data-id="${esc(d.archiveId)}">Restore ${esc(d.name)}</button>`);
+  if(asList(f.dealsUnlinked).length) bits.push(esc(`${trashN(f.dealsUnlinked.length,"deal was","deals were")} unlinked from them while they were in the trash (an older copy of the page); link them again from the deal.`));
+  S.trashUndo=null;
+  r.innerHTML=`<div class="toast futoast" role="status">${bits.join(" ")}</div>`;
+  clearTimeout(toast.t); toast.t=setTimeout(()=>{ r.innerHTML=""; }, bits.length>1 ? 12000 : 4000);
+}
+/* A link to a record that isn't in the tracker (openRoute). The CEO: no longer in the tracker. Corp Dev: the trash
+   entry if there is one, else the page's usual "may have been deleted". true when handled here. */
+function trashRouteMissing(r){
+  if(!S.session) return false;
+  const n=r.kind==="deal"?"deal":"banker";
+  if(!trashOk()){ toast(`This ${n} is no longer in the tracker.`); history.replaceState(null,"",viewHash()); S.pushed=false; return true; }
+  if(S.trash && S.trash.missing) return false;
+  history.replaceState(null,"",viewHash()); S.pushed=false;
+  const decide=()=>{ if(trashEntry(r.kind, r.id)){ S.drawer={kind:"trashed", id:r.id, rk:r.kind}; renderDrawer(); }
+    else toast(r.kind==="deal" ? "That deal isn't in the tracker. It may have been deleted." : "That banker isn't in the CRM. They may have been deleted."); };
+  if(trashEntry(r.kind, r.id)) decide(); else trashLoad().then(decide);   // not in the list read last: read it again first
+  return true;
+}
+function trashedHTML(dr){
+  const e=trashEntry(dr.rk, dr.id), n=trashNoun(dr.rk);
+  const head=`<div class="drawer-h"><div style="flex:1;min-width:0"><div class="kicker">Trash</div><h2 id="drTitle">${e?`This ${n} is in the trash`:`This ${n} isn't in the trash any more`}</h2></div><button class="btn ghost" data-act="close" aria-label="Close">Close</button></div>`;
+  if(!e) return head+`<div class="drawer-b"><p>It may have been restored. <a href="#${dr.rk}/${esc(encodeURIComponent(dr.id))}">Open it</a></p></div><div class="drawer-f"><span class="sp"></span><button class="btn" data-act="close">Close</button></div>`;
+  return head+`<div class="drawer-b"><p><b>${esc(e.name)}</b>${e.subtitle?` (${esc(e.subtitle)})`:""} was moved to the trash by ${esc(trashWho(e))}, ${esc(trashWhen(e))}.</p><p>What went with it: ${esc(trashWhat(e))}.</p><p><a href="#trash">Open the trash</a></p></div>
+    <div class="drawer-f"><span class="sp"></span><button class="btn" data-act="close">Close</button>${canEditNow()?`<button class="btn primary" data-act="trash-restore" data-id="${esc(e.id)}" data-open="1">Restore</button>`:""}</div>`;
+}
+/* The Deals tab's quiet link, and the view at #trash */
+function trashBtnHTML(){
+  if(!trashOk() || !S.trash || !S.trash.loaded || S.trash.missing) return "";
+  const n=S.trash.rows.length;
+  return `<a class="btn ghost" href="#trash" id="trashBtn" title="Deals and bankers moved to the trash">Trash${n?` <b class="wln"><span class="sr">: </span>${n}</b>`:""}</a>`;
+}
+function trashRoute(){
+  if(!trashOk() && S.session){ S.view="ceo"; S.routed=true; render(); return; }   // the CEO: the CEO view, as #insights
+  S.view="trash"; S.routed=true; render(); if(!S.drawer) focusBack();
+  trashLoad();
+}
+function trashRows(){ const T=trashS(), q=qfFold(T.q).split(/\s+/).filter(Boolean);
+  return T.rows.filter(e=>{ const hay=qfFold([e.name, e.subtitle, e.kind==="deal"?"deal":"banker", nameOf(e.archived_by)].join(" ")); return q.every(w=>hay.includes(w)); }); }
+function trashListHTML(){
+  const T=trashS(), rows=trashRows(), edit=canEditNow();
+  if(!T.rows.length) return `<div class="empty"><p>Nothing is in the trash.</p></div>`;
+  if(!rows.length) return `<div class="empty"><p>Nothing in the trash matches that search.</p></div>`;
+  return `<ul class="trashl">${rows.map(e=>`<li><div><div class="trasht"><b>${esc(e.name)}</b> <span class="pill st-hold">${e.kind==="deal"?"Deal":"Banker"}</span></div>${e.subtitle?`<div class="t2">${esc(e.subtitle)}</div>`:""}
+    <div class="t2">Moved to the trash by ${esc(trashWho(e))}, ${esc(trashWhen(e))}${e.via==="delete"?" (from Delete on an older copy of the page)":""}</div>
+    <div class="trashw">${esc(`${e.name}: ${trashWhat(e)}`)}</div></div>
+    ${edit?`<button type="button" class="btn sm" data-act="trash-restore" data-id="${esc(e.id)}"${T.restoring===e.id?" disabled":""} aria-label="Restore ${esc(e.name)}">${T.restoring===e.id?"Restoring…":"Restore"}</button>`:""}</li>`).join("")}</ul>`;
+}
+function renderTrash(){
+  const T=trashS();
+  const head=`<section><p class="kicker"><a href="#deals">Deals</a></p><h2 class="action-title" id="trashTitle" tabindex="-1">Trash</h2>
+    <p class="sub">Deals and bankers moved to the trash, newest first, with everything that went with them: notes, questions and answers, alert records and history. Nothing here counts or shows anywhere else in the tracker. Restore puts a record back exactly as it was.</p></section>`;
+  if(T.missing) return head+`<div class="banner" id="trashBanner"><span><b>The trash isn't set up yet.</b> Run ${esc(TRASH_MIG)} in Supabase. Until then, Delete removes a deal or banker for good.</span></div>`;
+  if(!T.loaded) return head+`<div class="banner"><span>Loading the trash…</span></div>`;
+  return head+(T.err?`<div class="banner" role="alert"><span>Couldn't load the trash: ${esc(T.err)}</span><button type="button" class="btn sm" data-act="trash-reload">Try again</button></div>`:"")+`
+  <section class="toolbar"><div class="grow"><input type="search" id="trash_q" value="${esc(T.q)}" placeholder="Search names, targets, firms and who moved them" aria-label="Search the trash" maxlength="200" autocomplete="off"></div></section>
+  <section id="trashList">${trashListHTML()}</section>
+  <p class="source">Source: the trash (${esc(trashN(T.rows.length,"entry","entries"))}). Deleting from the trash for good isn't available: it waits for the owner's decision on how long to keep records.</p>`;
+}
+document.addEventListener("input", e=>{ if(e.target && e.target.id==="trash_q"){ trashS().q=e.target.value.slice(0,200); const el=document.getElementById("trashList"); if(el) el.innerHTML=trashListHTML(); } });
+/* The deal editor's banker boxes: a linked banker who isn't in the CRM stays ticked (so a save keeps the link), named
+   "in trash" with Restore when it is in the trash */
+function trashBankerChecks(d){
+  const ids=asList(d.bankerIds).filter(i=>typeof i==="string" && i && !S.bankers.some(b=>b.id===i)); if(!ids.length) return "";
+  return `<div class="checks trashbk">${ids.map(i=>{ const e=trashEntry("banker", i);
+    return `<label><input type="checkbox" name="bk" value="${esc(i)}" checked><span>${e?`${esc(e.name)} <span class="t2">in trash</span>`:`<span class="t2">A banker no longer in the CRM</span>`}</span></label>${e&&canEditNow()?`<button type="button" class="btn sm ghost" data-act="trash-restore" data-id="${esc(e.id)}">Restore ${esc(e.name)}</button>`:""}`; }).join("")}</div>`;
+}
+async function trashAct(a, t){
+  const dr=S.drawer;
+  if(a==="trash-undo"){ const u=S.trashUndo; S.trashUndo=null; document.getElementById("toastRoot").innerHTML=""; clearTimeout(toast.t); if(u) await trashRestore(u.id); return; }
+  if(a==="trash-restore"){ t.disabled=true; const d=await trashRestore(t.dataset.id); t.disabled=false;
+    if(d && t.dataset.open && S.drawer && S.drawer.kind==="trashed"){ S.drawer=null; renderDrawer(); goRecord(d.kind, d.record_id); }
+    else if(d && dr && dr.kind==="deal" && S.drawer===dr && d.kind==="banker"){ captureForm(); dr.rendered=false; renderDrawer(); restoreForm(); refreshNotes(); }   // a banker restored from the deal editor: its box shows normally
+    return; }
+  if(a==="trash-copy"){ await trashCopy(); return; }
+  if(a==="trash-reload"){ trashLoad(); return; }
+  if(a==="trash-reopen" && dr && dr.id){ const kind=dr.kind, id=dr.id; await refetch(kind==="deal"?"deals":"bankers", [id]); S.drawer=null; renderDrawer(); openEditor(kind, id); }
+}
+
 /* ---------- writes ---------- */
 async function guard(fn, okMsg){
   try{ await fn(); if(okMsg) toast(okMsg); return true; }
@@ -6419,6 +6722,7 @@ async function guard(fn, okMsg){
     const c=e&&e.code;
     if(c==="42501"||c==="denied"){ S.writeLocked=true; toast("Your login can't change the tracker. Ask the tracker owner for a Corp Dev login."); render(); }
     else if(c==="not_found") toast("That record was deleted by someone else. The list has been refreshed.");
+    else if(c==="DD005"||c==="DD006") toast(trashRefusal(e));   // section "the trash"
     else toast((e&&e.message) ? "Couldn't save: "+e.message : "Couldn't save. Check your connection and try again.");
     return false;
   }
@@ -6543,6 +6847,8 @@ function linkChange(from,to){
 function changeLines(kind,row){
   if(row.op==="insert") return [kind==="banker"?"Added the banker":"Created the deal"];
   if(row.op==="delete") return ["Deleted"];
+  if(row.op==="archive") return ["Moved to the trash"];   // 0012: by whoever moved it (the meta line)
+  if(row.op==="restore") return ["Restored from the trash"];
   return Object.entries(row.changes||{}).filter(([k])=>k!=="activityAt").map(([k,c])=>{ const L=labelOf(kind,k);   // activityAt is the page's own bookkeeping
     if(LONG_FIELDS.includes(k)) return `${L} edited`;
     if(k==="links") return linkChange(c&&c.from, c&&c.to);
@@ -6606,7 +6912,7 @@ function changeItems(){
   return items;
 }
 function showVal(k,v){
-  if(k==="bankerIds"){ const a=Array.isArray(v)?v:[]; return a.map(i=>(S.bankers.find(b=>b.id===i)||{}).name||"a removed banker").join(", ")||"none"; }
+  if(k==="bankerIds"){ const a=Array.isArray(v)?v:[]; return a.map(i=>(S.bankers.find(b=>b.id===i)||{}).name||trashName("banker",i)||"a removed banker").join(", ")||"none"; }
   if(k==="teamIds"){ const a=Array.isArray(v)?v:[]; return a.map(i=>nameOf(i)).join(", ")||"none"; }
   if(k==="links"){ const a=Array.isArray(v)?v:[]; return a.map(l=>l.label||l.url).join(", ")||"none"; }
   if(k==="workstreams"){ const a=wsList({workstreams:v}); return a.length ? `${a.length} workstream${a.length===1?"":"s"}, ${wsSummary(a)}` : "none"; }
@@ -6633,6 +6939,7 @@ function openEditor(kind,id){
 function renderDrAlert(){
   const el=document.getElementById("drAlert"); const dr=S.drawer; if(!el||!dr) return;
   const noun=dr.kind==="deal"?"deal":"banker";
+  if(dr.gone && dr.trashGone){ el.innerHTML=trashGoneHTML(dr); return; }   // section "the trash"
   if(dr.gone){ el.innerHTML=`<div class="conflict"><h3>This ${noun} was deleted by someone else</h3><p>Your changes are still in the form. Recreate the ${noun} with them, or discard them.</p>
     <div class="acts" style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn sm primary" data-act="gone-recreate">Recreate it</button><button type="button" class="btn sm" data-act="close">Discard my changes</button></div></div>`; return; }
   if(dr.conflicts && dr.conflicts.length){
@@ -6697,14 +7004,9 @@ async function recreateRecord(){
 }
 const saveDeal = () => saveRecord("deal");
 const saveBanker = () => saveRecord("banker");
-async function deleteDeal(id){
-  const ns=S.notes.filter(n=>n.dealId===id);
-  if(await guard(async()=>{ await S.db.collection("deals").doc(id).delete(); for(const n of ns) await S.db.collection("notes").doc(n.id).delete(); }, "Deal deleted")) closeDrawer();
-}
-async function deleteBanker(id){
-  const linked=S.deals.filter(d=>(d.bankerIds||[]).includes(id));
-  if(await guard(async()=>{ await S.db.collection("bankers").doc(id).delete(); for(const d of linked){ try{ await casWrite("deals", d.id, row=>({doc:{...row.doc, bankerIds:(row.doc.bankerIds||[]).filter(x=>x!==id)}})); }catch(e){ if(!(e&&e.code==="not_found")) throw e; } } }, "Banker deleted")) closeDrawer();
-}
+/* Delete deal / Delete (banker): to the trash, one database transaction (section "the trash"); before 0012, for good */
+async function deleteDeal(id){ if(S.drawer && S.drawer.id===id) await trashMove("deal"); }
+async function deleteBanker(id){ if(S.drawer && S.drawer.id===id) await trashMove("banker"); }
 /* Banker last contact. Only a note that records real contact with the banker moves it: a call, a meeting, or an email
    (kind "Email": a note the user logs as one, or Log as sent after Open in email app; opening a draft logs nothing).
    Updates, diligence, Board / IC and decision notes leave it alone. The date is the day of the contact: the note form
@@ -6738,7 +7040,7 @@ async function addNote(target, kind, text){
   toast("Note added"); return {contact:{day:r.day}};
 }
 function closeDrawer(){
-  const dr=S.drawer; const rec = dr && dr.id && ["deal","view-deal","banker","alert"].includes(dr.kind);
+  const dr=S.drawer; const rec = dr && dr.id && ["deal","view-deal","banker","alert","trashed"].includes(dr.kind);
   S.drawer=null; renderDrawer();
   if(rec && parseHash().kind){ if(S.pushed){ S.pushed=false; history.back(); return; } history.replaceState(null,"",viewHash()); }
   focusBack();
@@ -7955,10 +8257,11 @@ document.addEventListener("click", async e=>{
     case "pd-ks": pdAddKeyStats(t.dataset.i); break;
     case "pd-goto": { e.preventDefault(); const el=document.getElementById("f_"+t.dataset.k); if(el){ el.scrollIntoView({block:"center"}); el.focus({preventScroll:true}); } break; }
     case "pd-dismiss": { const P=pdOk()&&pdState(); if(P){ P.report=null; pdRenderReport(); document.getElementById("pdOpen")?.focus(); } break; }
-    case "del-deal": case "del-banker": S.drawer.confirmDelete=true; rerenderDrawer(); break;
+    case "del-deal": case "del-banker": S.drawer.confirmDelete=true; S.drawer.trashStale=null; rerenderDrawer(); break;
     case "del-deal-no": S.drawer.confirmDelete=false; rerenderDrawer(); break;
     case "del-deal-yes": await deleteDeal(S.drawer.id); break;
     case "del-banker-yes": await deleteBanker(S.drawer.id); break;
+    case "trash-undo": case "trash-restore": case "trash-copy": case "trash-reload": case "trash-reopen": await trashAct(a, t); break;   // section "the trash"
     case "save-banker": t.disabled=true; await saveBanker(); t.disabled=false; break;
     case "cf-pick": { const c=S.drawer&&S.drawer.conflicts&&S.drawer.conflicts[+t.dataset.i]; if(c){ c.choice=t.dataset.c; renderDrAlert(); } break; }
     case "gone-recreate": t.disabled=true; await recreateRecord(); t.disabled=false; break;
@@ -8166,11 +8469,13 @@ function dataPut(table, s, ids, rows){
    keep a steady order (an edited row stays where it was, new rows go at the end in the order read); notes are newest
    first, as before. Then what a reload of the table always did, keeping keyboard focus on the same row or button. */
 function dataSet(table, list, ids){
+  const was=S[table];
   S[table]=table==="notes" ? list.sort((a,b)=>dataCmp(b,a)) : list;
   if(S.sync[table].base>0) S.loaded[table]=true;
   if(dataReady()) clearTimeout(startData.timer);
+  trashSeen(table, was);   // section "the trash": a drawer whose record left, and the trash list
   if(table==="deals"||table==="bankers"){ if(S.changes && !S.changes.loading) S.changes=null; const hk=histKey(S.drawer); if(hk && (!ids || ids.includes(hk.slice(hk.indexOf(":")+1)))) setTimeout(()=>loadHistory(hk),0); }
-  if(S.drawer && S.drawer.kind==="view-deal") S.drawer.rendered=false;
+  if(S.drawer && S.drawer.kind==="view-deal" && !S.drawer.trashGone) S.drawer.rendered=false;   // a deal gone from under it stays as it was (trashWatch)
   const a=document.activeElement, keep=a && a!==document.body && a.dataset && a.dataset.id && document.getElementById("view").contains(a) ? [a.tagName, a.dataset.id, a.dataset.act||"", a.dataset.v||""] : null;
   render();
   if(keep && !document.getElementById("view").contains(document.activeElement)){
@@ -8290,7 +8595,7 @@ function forgetSession(){
   stopData(); S.session=null; S.drawer=null; S.ai.open=false; S.ai.msgs=[]; S.ai.api=[]; S.sample=null;
   if(S.cp.ctrl) S.cp.ctrl.abort(); if(S.cp.cancelSignIn) S.cp.cancelSignIn(); S.cp=cpFresh(); S.tc=tcFresh(); S.league=null; S.leagueCache=null; S.leagueDefault=null; S.lgEdit=false; S.lgOpen=null; S.storeMissing=false; S.compsMoved=false; S.valIn={}; S.valuation=null; S.valuationCache=null; S.valIdx=null; S.pc=null;
   // the newer views' state and caches hold the last login's deals, bankers, searches and picks: all of it goes
-  S.ins=null; S.td=null; S.wl=null; S.cmp=null; S.bd=null; S.fuUndo=null; S.qf=null; S.cs=null; tdItems.m=null; lastNoteAt.src=null; lastNoteAt.m={};
+  S.ins=null; S.td=null; S.wl=null; S.cmp=null; S.bd=null; S.fuUndo=null; S.qf=null; S.cs=null; S.trash=null; S.trashUndo=null; tdItems.m=null; lastNoteAt.src=null; lastNoteAt.m={};
   // and the settings rows (the watchlist, Tidy up's dismissals, Corp Dev's alert list), the last calendar event and alert
   // email copied, and records still waiting to be focused
   S.settings=undefined; S.qfRow=null; S.qfFlash=null; S.qfLand=false; S.fuJump=null; S.fuStage=null; S.wnLand=null; S.wnKeep=null; S.lastIcs=null; S.lastAlertCopy=null;

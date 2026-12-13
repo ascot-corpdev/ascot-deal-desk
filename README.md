@@ -329,6 +329,22 @@ Also on deals: **Add to calendar** next to each next step (in the deal, the edit
 
 Until it's run, everything works as before. If you run 0005 after it, run 0011 again. To undo it, run the statements under "Roll back" at the top of the file. Running 0001, 0003, 0004 or 0005 again on its own is now safe: they no longer put back an older, broader rule that 0009 or 0011 narrowed (before, running 0001 or 0004 again let the CEO login read the alert list and sent alerts until 0009 was run again), nor the older trigger functions that 0010 replaced. Use the files as they are in this repository: a copy of 0001 or 0003 saved before this change still undoes 0010 if run again; run 0010 again to put it right.
 
+### 5c. Trash for deleted deals and bankers (recommended)
+
+Take a backup first (section 10). Then, in the **SQL editor**, run `supabase/migrations/0012_archive.sql` once (it is safe to run again). From then on, deleting a deal or banker moves it to the **trash** instead: in one step, the record goes with every note on it (questions and answers, alert records, ordinary notes) and its change history. Nothing in the trash shows or counts anywhere: not in any view, search, export, Insights, the board pack, the weekly digest, the opportunity alert or the Copilot brief. **Undo** (in the message that appears) or **Restore** (Deals > **Trash**, Corp Dev only) puts it back exactly as it was, and the history says who moved it and who restored it. A banker in the trash stays linked to their deals, named "in trash", so restoring them puts every link back. If someone saved the record after you opened it, nothing moves and the page says who. The CEO never sees the trash or anything in it (the database enforces this, not only the page); their questions on a deal go to the trash with it and come back with it.
+
+To check it worked, run in the SQL editor: `select to_regclass('public.archives') is not null as trash_table, to_regprocedure('public.archive_deal(text,timestamptz)') is not null as archive_fn, to_regprocedure('public.restore_archive(text)') is not null as restore_fn, (select count(*) from public.archives where restored_at is null) as in_trash;` and expect `true, true, true, 0`. The file's header has the rollback (it puts anything in the trash back into the tracker first, and stops without changing anything if it can't; it returns the project to how it was after 0011). Roll 0012 back before 0010: 0010's own rollback refuses while the trash is there. Re-running 0001, 0003 or 0010 on its own after 0012 leaves the trash's versions of the shared functions in place.
+
+**In this order** (the three new migrations build on each other, and an old copy of the page misbehaves on the trash):
+
+1. **Publish the page first:** merge to `main` (GitHub Pages updates in a few minutes), then, if you use Cloudflare sign-on, `npx wrangler deploy` (section 4a). Ask everyone to reload open tabs.
+2. **Back up** (section 10), then run the migrations in the **SQL editor**, in order: `0010_restore_provenance.sql`, `0011_permission_hardening.sql`, `0012_archive.sql`. 0012 refuses to run without 0010. Check each with the query at the top of its file.
+3. **Redeploy the digest function:** `supabase functions deploy digest --no-verify-jwt` (it carries the new rule for what counts as deal activity).
+
+Until 0012 is run, the new page keeps **Delete** (for good) and says so; nothing else is different. **If the migrations are run before the page is published:** nothing is lost, but a copy of the old page that deletes a deal or banker moves it to the trash (the database does that) and then, finding its notes already gone with it, says "Your login can't change the tracker" and refuses to save anything until it's reloaded. The old page never shows the trash or Undo; the record is in the trash, and Corp Dev can restore it from the new page. The weekly digest, old or new, simply stops seeing what's in the trash.
+
+**Deleting from the trash for good is not built.** Records stay in the trash until restored. Deciding how long to keep them (and so whether anything is ever purged) is the owner's call; nothing purges them meanwhile.
+
 ### 6. Weekly email digest (optional)
 
 Every Monday morning the CEO and Corp Dev get an email with overdue next steps, stalled deals (no deal update or team note in 30 days; an opportunity alert or a CEO question doesn't count, an answer does), next steps due that week, bankers not contacted in 90 days and, with the change history on, what changed. Each item links to the record on the site.
@@ -508,6 +524,9 @@ If step 8's Copilot app is set up instead, the card uses that app and no `MS_` v
 | `history` (the change history) | Yes | Into a replacement project with migration 0010: written back with each change's original time and person (mapped), marked as restored, each row once. Otherwise kept in the file only. |
 | `restore_runs` (the record of each restore, migration 0010) | Yes | Kept in the file; not written back (each project keeps its own). |
 | `deal_desk_private.restoring` (migration 0010) | No | Always empty: it marks a restore's own transaction while it runs. |
+| `deal_desk_private.trash_restoring` (migration 0012) | No | Always empty: it marks a restore from the trash while it runs. |
+| `archives`, `archived_deals`, `archived_bankers`, `archived_notes` (the trash, section 5c) | Yes | Written back into the trash (user ids mapped), never into the live tracker. A trash entry is left out, and the preview says why, when its record is in the tracker or the trash here already; a record in the trash here is never written back into the tracker. A project without the trash can't take a backup with records in the trash: run 0012 first. |
+| `archived_history` (the change history of records in the trash) | Yes | Kept in the file, as for `history`. |
 | Logins in Supabase Auth | Only each login's id, whether its access was removed and, if so, the username, name and role saved then | Used to name removed logins in the preview. Passwords, sessions and email addresses are never backed up. |
 | `kensho_store` (saved S&P Global results) | No | Fetched again with Refresh; Ascot's Kensho / S&P licence may not allow keeping copies. |
 | Function code, function and Worker secrets (Resend, Kensho, Cloudflare) | No | The code is in this repository; keep the secrets in your password manager. |
@@ -656,6 +675,7 @@ A restore never deletes anything (unless you add `--remove-extra`), never touche
 
 - **Conflicts:** if records were saved here after the backup and differ from it, the restore stops until you add `--keep-newer` (leave them) or `--overwrite-newer` (use the backup's).
 - **Records only here** are left alone. `--remove-extra` removes deals, bankers and notes that aren't in the backup, after everything else is written.
+- **The trash** (section 5c) comes back as the trash: records that were in the trash when the backup was taken are written back into the trash, after the tracker, never into the tracker. Restore them from Deals > Trash afterwards if you want them back.
 - **If it stops part way** (a dropped connection, a closed laptop), it says what it had written and where it stopped. Run the same command again: what's already restored shows as unchanged and the rest is written. Records that other records point at are always written first, so a half-finished restore never leaves a note without its deal.
 - **What the history shows (replacement project, with `supabase/migrations/0010_restore_provenance.sql`):** every record comes back with its original "last saved" time and person, and the change history comes back too, each change at its original time and by the same person (someone with no login here shows as "Someone"). Restored history rows are marked in the database (`restored_from`, `restored_source`, `restored_id`), so they can always be told from changes made here, and restoring the same backup twice never doubles them. "What changed" on the board pack, the weekly digest and Insights count them at their original dates, not as new this week. Only the service key can do this, through four database functions; no login can.
 - **Without 0010** (or for any in-place restore): records are stamped with the time of the restore, the database's change history logs the restore's writes with no person (shown as "Someone", today's date), and the backup's own history stays in the file. The preview says which of the two will happen, in one line. In place, keeping the old stamps would move a record's "last saved" time backwards, which open pages and concurrent editing rely on never happening, so an in-place restore always stamps what it writes now.
@@ -670,6 +690,9 @@ Each login has a Supabase Auth user id. A replacement project gives the same use
 | `profiles.id` | Each login | Read to match people; never written. |
 | `updated_by` column on deals, bankers, notes, settings | Who last saved the row (set by the database) | Replacement project with 0010: kept with its time, mapped (gone empties it). Otherwise the database sets it again on every write (empty for the restore). The person's id and name inside the record are kept. |
 | `history.changed_by`, and people named inside a change (deal team, creator, author, last saver) | Who made each change | Replacement project with 0010: mapped (gone empties it, or takes them off the team). Otherwise kept in the file only. |
+| `archived_history.changed_by` | Who made each change to a record now in the trash | Kept in the file only. |
+| `archives.archived_by`, `archives.restored_by` | Who moved a record to the trash, and who restored it | Mapped; gone empties it. |
+| The trash's records (`archived_deals`, `archived_bankers`, `archived_notes`) | The same fields as the live tables | Mapped as for the live tables. |
 | Deal `teamIds` | The deal team | Mapped; someone mapped to gone leaves the team. |
 | Deal `createdBy` | Who created the deal | Mapped; gone empties it. |
 | `updatedBy` and `updatedByName` on deals, bankers and settings rows | "Last saved by" | Mapped; gone empties the id and keeps the name. |

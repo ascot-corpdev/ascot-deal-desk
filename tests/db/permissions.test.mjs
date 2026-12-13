@@ -4,7 +4,7 @@
 // .github/copilot-instructions.md says; they describe the database as it is, and are reported, not fixed.
 // Checks named "CLOSED" were findings until 0011_permission_hardening.sql; they now check the gap stays closed.
 import { startDb, skipWithoutPostgres, checker, LOGINS, lit } from "./harness.mjs";
-import { cellOf, EXPECT, ROW, checkName } from "./permission-matrix.mjs";
+import { cellOf, EXPECT, ROW, checkName, matches } from "./permission-matrix.mjs";
 
 skipWithoutPostgres("db/permissions");
 const { ok, done } = checker();
@@ -26,6 +26,12 @@ try {
   const run0 = service(`select public.restore_begin('00000000-0000-4000-8000-0000000000f1', '{"mode":"in-place","operator":"Drill"}')`);
   ok("seeded as the service role: a restore_runs row, through restore_begin (0010)", run0.ok, run0.error);
   ok("the seeds wrote history rows (deals and bankers)", db.rows(`select count(*)::int as n from public.history`)[0].n === 3);
+  // One deal in the trash (0012), so the trash tables have a row to read in the matrix below.
+  service.count(`insert into public.deals (id, doc) values ('trashme', '{"codename":"Cedar"}')`);
+  service.count(`insert into public.notes (id, doc) values ('nt', '{"kind":"Update","text":"Old note","dealId":"trashme"}')`);
+  service.count(`insert into public.bankers (id, doc) values ('trashb', '{"name":"Ann Lee"}')`);
+  const trashed = db.q("corpdev").rows(`select public.archive_deal('trashme', (select updated_at from public.deals where id = 'trashme')) as r, public.archive_banker('trashb', (select updated_at from public.bankers where id = 'trashb')) as b`);
+  ok("seeded a deal and a banker in the trash (0012)", !trashed.error && db.rows(`select count(*)::int as n from public.archived_history`)[0].n === 4, trashed.error);
 
   // ---------- the matrix: every table, every login, select / insert / update / delete ----------
   const cell = (who, table) => cellOf(db, who, table);
@@ -34,11 +40,13 @@ try {
   for (const table of Object.keys(EXPECT)) for (const who of ["corpdev", "ceo", "noprofile", "anon"]) {
     const got = cell(who, table), want = EXPECT[table][who];
     for (const op of ["select", "insert", "update", "delete"]) {
-      ok(checkName(table, who, op), got[op] === want[op], got);
+      ok(checkName(table, who, op), matches(got[op], want[op]), got);
     }
   }
   const svc = Object.fromEntries(Object.keys(EXPECT).filter((t) => t !== "profiles" && t !== "restore_runs").map((t) => [t, cell("service", t)]));
-  ok("the service role (functions, logins script) may do everything on every table, history and kensho_store included", Object.values(svc).every((c) => c.select === "rows" && c.insert === "yes" && c.update === "yes" && c.delete === "yes"), svc);
+  ok("the service role (functions, logins script) may do everything on every table, history and kensho_store included", Object.entries(svc).every(([t, c]) => c.select === "rows" && c.insert === "yes" && c.update === "yes" && (c.delete === "yes" || t === "archives")), svc);
+  ok("0012: Corp Dev reads the seeded trash entries; the CEO and a login with no profile read none", db.q("corpdev").rows(`select id from public.archives`).rows.length === 2 && db.q("ceo").rows(`select id from public.archives`).rows.length === 0 && db.q("noprofile").rows(`select id from public.archives`).rows.length === 0);
+  ok("the service role can't delete a trash entry that still holds records (foreign key from the archived rows): nothing in the trash is lost by deleting its entry", svc.archives.delete === "23503", svc.archives);
   const runs = cell("service", "restore_runs");
   ok("restore_runs (0010): the service key reads it but can't write it directly (only through the restore functions)", runs.select === "rows" && runs.insert === "no grant" && runs.update === "no grant" && runs.delete === "no grant", runs);
   ok("the service role adds and removes profiles (as scripts/logins.mjs and the signin function do)", (() => { const c = db.q("service", { rollback: true }); return c.count(`insert into public.profiles (id, username, display_name, role) values (${lit(LOGINS.noprofile.id)}, 'former', 'Former', 'ceo')`).n === 1 && c.count(`delete from public.profiles where username = 'ceo'`).n === 1; })());
@@ -156,9 +164,14 @@ try {
   cd.count(`update public.bankers set doc = doc || '{"firm":"Tarrow Mutual"}' where id = 'b1'`);
   h = lastHist();
   ok("history: bankers are recorded too", h.tbl === "bankers" && h.changes.firm.to === "Tarrow Mutual", h);
+  const nDel = histCount();
   cd.count(`delete from public.deals where id = 'cedar'`);
+  h = db.rows(`select op, changed_by from public.archived_history where record_id = 'cedar' order by id desc limit 1`)[0];
+  ok("history (0012): a Corp Dev delete moves the deal to the trash: no delete line, its history goes with it, ending \"moved to the trash\" by who did it", histCount() < nDel && h && h.op === "archive" && h.changed_by === LOGINS.corpdev.id, h);
+  db.q("service").count(`insert into public.deals (id, doc) values ('cedar2', '{"codename":"Cedar"}')`);
+  db.q("service").count(`delete from public.deals where id = 'cedar2'`);
   h = lastHist();
-  ok("history: a delete is recorded with the last doc and who did it", h.op === "delete" && h.changes.doc.codename === "Cedar" && h.changed_by === LOGINS.corpdev.id, h);
+  ok("history: a delete by the service role is recorded with the last doc (and nobody as changed_by)", h.op === "delete" && h.changes.doc.codename === "Cedar" && h.record_id === "cedar2" && h.changed_by === null, h);
   const n1 = histCount();
   cd.count(`update public.notes set doc = doc || '{"text":"Second call held"}' where id = 'n1'`);
   ok("history: notes and settings are not recorded", histCount() === n1 && (cd.count(`update public.settings set doc = '{"snl":"https://lookup2.example.test"}' where id = 'links'`), histCount() === n1));
@@ -211,7 +224,13 @@ try {
   const fns = db.rows(`select p.proname as f, p.prorettype = 'trigger'::regtype as trig, has_function_privilege('anon', p.oid, 'execute') as anon, has_function_privilege('authenticated', p.oid, 'execute') as auth from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'deal_desk_private') order by 1`);
   const callable = (k) => fns.filter((x) => x[k] && !x.trig).map((x) => x.f).join(",");
   ok("functions: anon can call keepalive() only (besides trigger functions, which nobody can call directly)", callable("anon") === "keepalive", fns);
-  ok("functions: a signed-in login can call app_role() and keepalive() only: none of 0010's restore functions", callable("auth") === "app_role,keepalive", fns);
+  ok("functions: a signed-in login can call app_role(), keepalive() and 0012's three trash calls only (which refuse anyone but Corp Dev): none of 0010's restore functions, nor 0012's inner ones", callable("auth") === "app_role,archive_banker,archive_deal,keepalive,restore_archive", fns);
+  for (const who of ["ceo", "noprofile"]) for (const call of ["archive_deal('harbor', now())", "archive_banker('b1', now())", "restore_archive('x')"]) {
+    const r = db.q(who, { rollback: true })(`select public.${call}`);
+    ok(`functions (0012): ${who} calling ${call.split("(")[0]} is refused inside (42501)`, r.error?.code === "42501" && /Only Corp Dev/.test(r.error.message), r.error);
+  }
+  ok("functions (0012): the service key can bring a trash's history back (restore_trash_history); no login or anon can", (() => { const r = db.rows(`select has_function_privilege('service_role', 'public.restore_trash_history(uuid, text, jsonb)', 'execute') s, has_function_privilege('authenticated', 'public.restore_trash_history(uuid, text, jsonb)', 'execute') a, has_function_privilege('anon', 'public.restore_trash_history(uuid, text, jsonb)', 'execute') n`)[0]; return r.s && !r.a && !r.n; })());
+  ok("TRUNCATE (0011's rule) on 0012's tables: neither authenticated nor anon holds it", db.rows(`select count(*)::int n from pg_tables where schemaname = 'public' and tablename like 'archive%' and (has_table_privilege('authenticated', format('public.%I', tablename), 'truncate') or has_table_privilege('anon', format('public.%I', tablename), 'truncate'))`)[0].n === 0);
   ok("functions: a trigger function the default grants left callable (0010's stamp_update is security definer) refuses a direct call", ["stamp_update", "log_change"].every((f) => /trigger/.test(db.q("anon")(`select public.${f}()`).error?.message || "")));
   for (const who of ["corpdev", "ceo", "noprofile", "anon"]) {
     const r = db.q(who, { rollback: true })(`select public.restore_begin('00000000-0000-4000-8000-0000000000f8', '{"mode":"replacement"}')`);

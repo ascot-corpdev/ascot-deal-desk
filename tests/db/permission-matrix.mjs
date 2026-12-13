@@ -13,8 +13,14 @@ export const ROW = {
   history: `insert into public.history (tbl, record_id, op, changes) values ('deals', 'harbor', 'update', '{}')`,
   kensho_store: `insert into public.kensho_store (id, doc) values ('league:9', '{}')`,
   restore_runs: `insert into public.restore_runs (id, mode) values ('00000000-0000-4000-8000-0000000000f9', 'in-place')`,
+  // 0012, the trash: only its functions (and the service key) write it. The rows name an existing trash entry.
+  archives: `insert into public.archives (id, kind, record_id) values ('new1', 'deal', 'nosuchdeal')`,
+  archived_deals: `insert into public.archived_deals (id, doc, created_at, updated_at, archive_id) values ('new1', '{}', now(), now(), (select id from public.archives limit 1))`,
+  archived_bankers: `insert into public.archived_bankers (id, doc, created_at, updated_at, archive_id) values ('new1', '{}', now(), now(), (select id from public.archives limit 1))`,
+  archived_notes: `insert into public.archived_notes (id, doc, created_at, updated_at, archive_id) values ('new1', '{}', now(), now(), (select id from public.archives limit 1))`,
+  archived_history: `insert into public.archived_history (id, tbl, record_id, op, changes, changed_at, archive_id) values (999999, 'deals', 'nosuchdeal', 'update', '{}', now(), (select id from public.archives limit 1))`,
 };
-export const SET = { profiles: "display_name = display_name", history: "changes = changes", kensho_store: "doc = doc", restore_runs: "operator = operator" };
+export const SET = { profiles: "display_name = display_name", history: "changes = changes", kensho_store: "doc = doc", restore_runs: "operator = operator", archives: "name = name", archived_history: "changes = changes" };
 export const outcome = (r, write) => r.error ? (r.error.code === "42501" ? (/row-level security/.test(r.error.message) ? "refused by policy" : "no grant") : r.error.code) : write ? (r.n > 0 ? "yes" : "0 rows") : (r.rows.length ? "rows" : "0 rows");
 
 /** {select, insert, update, delete} for one login on one table, every write rolled back. */
@@ -41,7 +47,20 @@ export const EXPECT = {
   kensho_store: { corpdev: { select: R, insert: G, update: G, delete: G }, ceo: { select: R, insert: G, update: G, delete: G }, noprofile: { select: Z, insert: G, update: G, delete: G }, anon },
   // 0010: the record of each restore. Read by any login; written only by the restore functions (service key).
   restore_runs: { corpdev: { select: R, insert: G, update: G, delete: G }, ceo: { select: R, insert: G, update: G, delete: G }, noprofile: { select: Z, insert: G, update: G, delete: G }, anon },
+  // 0012, the trash: Corp Dev reads the entries; no login reads the archived rows; only the trash functions write.
+  // (Corp Dev's read is "rows" where the trash holds anything and "0 rows" on a project whose trash is empty, as after
+  // a restore; permissions.test.mjs seeds the trash and checks the rows strictly.)
+  archives:         { corpdev: { select: R + "|" + Z, insert: G, update: G, delete: G }, ceo: { select: Z, insert: G, update: G, delete: G }, noprofile: { select: Z, insert: G, update: G, delete: G }, anon },
+  archived_deals:   { corpdev: anon, ceo: anon, noprofile: anon, anon },
+  archived_bankers: { corpdev: anon, ceo: anon, noprofile: anon, anon },
+  archived_notes:   { corpdev: anon, ceo: anon, noprofile: anon, anon },
+  archived_history: { corpdev: anon, ceo: anon, noprofile: anon, anon },
 };
+/** The trash tables (0012), which the service key may write directly (the backup's restore does) but where a trash
+    entry still holding records can't be deleted (foreign key from the archived rows). */
+export const TRASH_TABLES = ["archives", "archived_deals", "archived_bankers", "archived_notes", "archived_history"];
 /** The check's name, as permissions.test.mjs prints it ("CLOSED (0011)" on the cell that was a FINDING until
     0011_permission_hardening.sql: a login with no profile reading profiles). */
+/** A cell matches its expectation ("a|b": either). */
+export const matches = (got, want) => String(want).split("|").includes(got);
 export const checkName = (table, who, op) => `${table === "profiles" && who === "noprofile" && op === "select" ? "CLOSED (0011): " : ""}${table}, ${who}: ${op} -> ${EXPECT[table][who][op]}`;

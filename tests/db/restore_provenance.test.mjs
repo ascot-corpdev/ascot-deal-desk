@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import { startDb, skipWithoutPostgres, checker, ROOT, LOGINS, MIGRATIONS_DIR, lit } from "./harness.mjs";
 import { startBridge, seedProject } from "./rest-bridge.mjs";
 import { restClient } from "./postgrest.mjs";
-import { cellOf, EXPECT, checkName } from "./permission-matrix.mjs";
+import { cellOf, EXPECT, checkName, matches } from "./permission-matrix.mjs";
 import { A, projectA } from "../scripts/synthetic-project.mjs";
 import { decrypt } from "../../scripts/backup-lib.mjs";
 import { GONE, eachUserRef } from "../../scripts/restore-lib.mjs";
@@ -226,7 +226,7 @@ try {
   ok("3: the CEO reads the restored question and not the Alert note", notesAs("ceo") === "n2,n3" && notesAs("corpdev") === "n2,n3,n5");
   const tablesB = dbB.rows(`select tablename from pg_tables where schemaname = 'public' order by 1`).map((x) => x.tablename);
   const wrong = [];
-  for (const table of tablesB) for (const who of ["corpdev", "ceo", "noprofile", "anon"]) { const got = cellOf(dbB, who, table); for (const op of ["select", "insert", "update", "delete"]) if (got[op] !== EXPECT[table][who][op]) wrong.push(checkName(table, who, op) + ` (got ${got[op]})`); }
+  for (const table of tablesB) for (const who of ["corpdev", "ceo", "noprofile", "anon"]) { const got = cellOf(dbB, who, table); for (const op of ["select", "insert", "update", "delete"]) if (!matches(got[op], EXPECT[table][who][op])) wrong.push(checkName(table, who, op) + ` (got ${got[op]})`); }
   ok("3: permissions afterwards: the whole matrix, restore_runs included", canon(tablesB) === canon(Object.keys(EXPECT).sort()) && wrong.length === 0, wrong);
   const wal = dbB.rows(`select data from pg_logical_slot_get_changes('drill', null, null)`).map((x) => x.data);
   ok("3: Realtime: the restore's writes are ordinary row inserts in the database's change stream (what Realtime reads), for deals, bankers and notes", ["deals", "bankers", "notes"].every((t) => wal.filter((d) => d.startsWith(`table public.${t}: INSERT:`)).length === rowsB[t].length) && dbB.rows(`select string_agg(tablename, ',' order by tablename) as t from pg_publication_tables where pubname = 'supabase_realtime'`)[0].t === "bankers,deals,notes", wal.length);
@@ -269,7 +269,7 @@ try {
   // ================= 5. in place with 0010: stamps now, as before =================
   const asA = dbA.q({ id: A.cd1, username: "corpdev1" });
   asA.count(`update public.deals set doc = doc || '{"stage":"Closed"}' where id = 'd1'`);
-  asA.count(`delete from public.deals where id = 'd3'`);
+  dbA.q("service").count(`delete from public.deals where id = 'd3'`);   // a real delete (a Corp Dev delete moves it to the trash since 0012, and an in-place restore then leaves it there)
   const hA0 = dbA.rows(`select count(*)::int as n from public.history`)[0].n;
   const bridgeA2 = await startBridge(dbA);
   r = await cli(bridgeA2, "restore.mjs", [file]);

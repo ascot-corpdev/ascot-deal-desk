@@ -142,9 +142,9 @@ const STALLED_NOW=["a1","a3","a7","a8"];
   await p.evaluate(async()=>{ const meta={updatedAt:Date.now(), updatedBy:S.meId, updatedByName:"Corp Dev 2"}; await casWrite("deals","a8",row=>({doc:{...row.doc, bankerIds:["b3"], ...meta}, quiet:true})); });
   k=await doc(p,"deals","a8");
   ok("bankers linked by an import: updatedAt moves, the clock doesn't (Quill still stalled)", k.updatedAt===T2 && k.activityAt===D40 && (await stalled(p)).includes("a8"), k);
-  await p.evaluate(async()=>{ await deleteBanker("b9"); }); await p.waitForTimeout(200);
+  await p.evaluate(async()=>{ openEditor("banker","b9"); await deleteBanker("b9"); }); await p.waitForTimeout(200);
   k=await doc(p,"deals","a7");
-  ok("a deleted banker taken off a deal isn't activity either (its stored times unchanged)", JSON.stringify(k.bankerIds||[])==="[]" && k.updatedAt===NOW && !("activityAt" in k), k);
+  ok("a banker moved to the trash (0012) stays linked to the deal, which isn't written at all: not activity (its stored times unchanged)", JSON.stringify(k.bankerIds||[])==='["b9"]' && k.updatedAt===NOW && !("activityAt" in k) && !(await doc(p,"bankers","b9")), k);
   // a board move is activity; Undo gives the old clock back
   await p.evaluate(()=>{ location.hash="#deals/board"; route(); render(); }); await p.waitForTimeout(150);
   await p.evaluate(()=>bdMove("a1","Diligence","menu")); await p.waitForTimeout(300);

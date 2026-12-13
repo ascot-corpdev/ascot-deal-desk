@@ -28,6 +28,13 @@ export const COVERAGE = {
   restore_runs: { backup: true, restore: "kept", why: "The record of each restore into the project (migration 0010): who ran it, when, which backup. Kept in the file; each project keeps its own." },
   "deal_desk_private.restoring": { backup: false, why: "Migration 0010's mark that a transaction is a restore: written and removed inside that one transaction, so it is always empty." },
   kensho_store: { backup: false, why: "Saved S&P Global results from Kensho: fetched again with Refresh, and Ascot's Kensho / S&P licence may not allow keeping copies." },
+  // The trash (migration 0012): restored into the trash, never into the live tracker (restore-lib.mjs, trashPlan()).
+  archives: { backup: true, restore: "trash", why: "The trash's entries: what was moved to the trash, by whom and when, and what went with it. Written back as trash entries." },
+  archived_deals: { backup: true, restore: "trash", why: "Deals in the trash. Written back into the trash, never into the live tracker." },
+  archived_bankers: { backup: true, restore: "trash", why: "Bankers in the trash. Written back into the trash, never into the live tracker." },
+  archived_notes: { backup: true, restore: "trash", why: "Notes, questions and alert records that went to the trash with a deal or banker. Written back into the trash." },
+  archived_history: { backup: true, restore: "kept", why: "The change history of records in the trash. Into a replacement project with 0010: written back into the trash with the restore's marks (restore_trash_history); otherwise kept in the file, as for history." },
+  "deal_desk_private.trash_restoring": { backup: false, why: "Migration 0012's mark that a transaction is putting a record back from the trash: always empty outside that transaction." },
 };
 /** Not tables, but worth saying in the same place. */
 export const NOT_IN_TABLES = {
@@ -39,6 +46,8 @@ export const TABLES = Object.keys(COVERAGE).filter((t) => COVERAGE[t].backup);
 /** Written back by a restore, in this order: referenced records before the ones that point at them (deals name
     bankers, notes name deals and bankers), settings last. */
 export const RESTORE_TABLES = ["bankers", "deals", "notes", "settings"];
+/** The trash (0012), written back after those, entries before the rows that name them. */
+export const TRASH_TABLES = ["archives", "archived_bankers", "archived_deals", "archived_notes"];
 
 export const FORMAT = "ascot-deal-desk-backup";
 /** What's inside the encrypted part. 1: {project, createdAt, counts, tables}. 2 adds contents, projectHost, auth, coverage. */

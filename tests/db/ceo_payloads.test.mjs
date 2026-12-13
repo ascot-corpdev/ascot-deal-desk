@@ -171,6 +171,16 @@ for (const state of ["with 0011", "without 0011 (as the live site may be today)"
     const fr = await replay(db, "ceo", forged);
     ok(`${state}: the CEO's question with closedAt added is ${state === "with 0011" ? "refused (42501)" : "saved (the gap)"}`, state === "with 0011" ? fr.error?.code === "42501" : !fr.error, fr);
 
+    // 0012: the same question payload on a deal Corp Dev has just moved to the trash (the CEO's page doesn't know yet):
+    // refused before the policy, with the code and wording the page's postQuestion() shows ("Couldn't send it: ...").
+    { const qn = () => db.rows(`select string_agg(id || doc::text, '|' order by id) as s from public.notes where doc->>'kind' = 'Question' and doc->>'dealId' = 'd1'`)[0].s, q0 = qn();
+      const d = db.q("corpdev").rows(`select public.archive_deal('d1', (select updated_at from public.deals where id = 'd1')) as r`);
+      const late = map(qInserts()[0], LOGINS.ceo.id); late.chain[0][1][0].id += "t";
+      const tr = await replay(db, "ceo", late);
+      ok(`${state}: the CEO's question on a deal just moved to the trash: refused (DD005, "no longer in the tracker", no mention of a trash), nothing written`, !d.error && tr.error?.code === "DD005" && /This deal is no longer in the tracker, so nothing was added\./.test(tr.error.message) && !/trash/i.test(tr.error.message) && db.rows(`select count(*)::int as n from public.notes where id = '${late.chain[0][1][0].id}'`)[0].n === 0, { d: d.error, tr });
+      const back = db.q("corpdev").rows(`select public.restore_archive((select id from public.archives where record_id = 'd1' and restored_at is null)) as r`);
+      ok(`${state}: restored, the CEO's questions come back with it, exactly as saved`, !back.error && !!q0 && qn() === q0, back.error); }
+
     // Corp Dev's page: the answer and marking answered, as corpdev1.
     const cw = corpCalls.filter(isWrite);
     ok(`${state}: recorded Corp Dev writes are marking answered (compare-and-set update) and the answer (insert)`, cw.length === 2 && cw[0].chain[0][0] === "update" && cw[1].chain[0][0] === "insert", cw.map((c) => c.chain.map(([m]) => m)));

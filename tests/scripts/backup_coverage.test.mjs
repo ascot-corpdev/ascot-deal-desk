@@ -26,7 +26,7 @@ ok("every entry says why; excluded tables aren't backed up; restored tables are 
 
 // ---- where a user id is stored
 const page = readFileSync(join(ROOT, "web/index.html"), "utf8");
-const NOT_STORED = { id: "Realtime presence (who is editing now)", me: "the page's own state for the signed-in login (S.wl, S.ins)" };
+const NOT_STORED = { id: "Realtime presence (who is editing now)", me: "the page's own state for the signed-in login (S.wl, S.ins)", archived_by: "the page's own copy of a trash entry it just made; the database stores it in archives.archived_by, which the restore maps" };
 const fromPage = new Set([...page.matchAll(/([A-Za-z_]+)\s*:\s*S\.meId\b/g)].map((m) => m[1]));
 const fnDir = join(ROOT, "supabase/functions");
 const fnFiles = readdirSync(fnDir, { recursive: true }).filter((f) => String(f).endsWith(".ts")).map((f) => readFileSync(join(fnDir, String(f)), "utf8")).join("\n");

@@ -164,7 +164,8 @@ try {
   const shapes = (log) => [...new Set(log.map((l) => shapeOf(l.method, l.path + l.query, l.prefer)))].sort();
   const sf = shapes(fake.state.log.slice(f0)), sd = shapes(bridge.log.slice(d0));
   ok("agrees: the scripts make the same kinds of request of both (method, path, query keys and filter operators, Prefer)", canon(sf) === canon(sd), { fake: sf, db: sd });
-  ok("the bridge answered every one of them (nothing it doesn't implement; restore_runs is missing before 0010, as in the stand-in, and the scripts skip it)", bridge.log.slice(d0).every((l) => l.status < 400 || (l.table === "restore_runs" && l.status === 404)), bridge.log.slice(d0).filter((l) => l.status >= 400 && l.table !== "restore_runs"));
+  const MISSING = ["restore_runs", "archives", "archived_deals", "archived_bankers", "archived_notes", "archived_history"];   // before 0010 and 0012, as in the stand-in
+  ok("the bridge answered every one of them (nothing it doesn't implement; restore_runs and 0012's trash tables are missing before 0010 and 0012, as in the stand-in, and the scripts skip them)", bridge.log.slice(d0).every((l) => l.status < 400 || (MISSING.includes(l.table) && l.status === 404)), bridge.log.slice(d0).filter((l) => l.status >= 400 && !MISSING.includes(l.table)));
   await fake.close(); await bridge.close();
 } finally {
   db.close();
