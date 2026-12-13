@@ -272,6 +272,24 @@ function seed(){
     await openDeal(p,"d3"); await trashIt(p,"deal");
     ok("missing functions found at the call: nothing deleted; the confirmation comes back with the delete-for-good wording", !!(await store(p,"deals","d3")) && /for good\? This can't be undone until/.test(await txt(p,".drawer-f")) && /isn't set up yet/.test(await toastTxt(p)), await txt(p,".drawer-f"));
     await p.close(); }
+  { // review finding F9: 0012 has just been run and PostgREST's schema cache is a minute behind, so the call says
+    // "function not found" (PGRST202) while the trash table is there. Nothing may be deleted for good.
+    const p=await pg();
+    const pgrst202={code:"PGRST202", details:"Searched for the function public.archive_deal with parameters deal_id, expected_updated_at or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache.", hint:null, message:"Could not find the function public.archive_deal(deal_id, expected_updated_at) in the schema cache"};
+    await p.evaluate(e=>{ window.__mock.onRpc=()=>({error:e}); }, pgrst202);
+    await openDeal(p,"d3"); await p.evaluate(()=>window.__mock.log.length=0); await trashIt(p,"deal");
+    ok("F9: the call says function not found but the trash is there (a stale schema cache): nothing deleted, nothing moved", !!(await store(p,"deals","d3")) && (await p.evaluate(()=>window.__mock.log.filter(l=>l.op==="delete"||l.op==="archive").length))===0);
+    ok("F9: it says plainly the trash isn't ready yet and to try again in a minute", /The trash isn't ready yet\. Nothing was moved or deleted\. Try again in a minute\./.test(await toastTxt(p)), await toastTxt(p));
+    ok("F9: the page doesn't switch to delete for good: the button still says Move to trash", !(await p.evaluate(()=>S.trash&&S.trash.missing)) && /Move to trash/.test(await txt(p,".drawer-f")) && !/for good/.test(await txt(p,".drawer-f")), await txt(p,".drawer-f"));
+    await p.evaluate(()=>{ window.__mock.onRpc=null; });
+    await trashIt(p,"deal");
+    ok("F9: a minute later (the cache caught up) the same click moves it to the trash", !(await store(p,"deals","d3")) && /moved to the trash/.test(await toastTxt(p)), await toastTxt(p));
+    // and Restore, the same way
+    const eid=await p.evaluate(()=>S.trash.rows[0].id);
+    await p.evaluate(e=>{ window.__mock.onRpc=()=>({error:{...e, message:"Could not find the function public.restore_archive(entry_id) in the schema cache"}}); }, pgrst202);
+    await p.evaluate(id=>trashRestore(id), eid); await p.waitForTimeout(300);
+    ok("F9: Restore meeting the same stale cache: not taken for a missing trash, says to try again in a minute", !(await p.evaluate(()=>S.trash.missing)) && /The trash isn't ready yet\. Nothing was restored\. Try again in a minute\./.test(await toastTxt(p)) && !(await store(p,"deals","d3")), await toastTxt(p));
+    await p.close(); }
 
   // ---------- the activity clock and banker last contact (the main line's rules) ----------
   for(const role of ["corpdev","ceo"]){

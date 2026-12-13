@@ -57,6 +57,10 @@ try {
   ok("agrees: Content-Range on a page of rows", r.pg.range === r.br.range, { postgrest: r.pg.range, bridge: r.br.range });
   r = await both("GET", "/notes?select=*&order=id.asc&offset=1000&limit=1000");
   ok("agrees exactly: the second page", exact(r) && r.pg.body.length === 105, [r.pg.body.length, r.br.body.length]);
+  r = await both("GET", "/notes?select=*&order=id.asc&id=gt.nx0899&limit=1000");
+  ok("agrees exactly: the backup's read by key (the rows after the last id read)", exact(r) && r.pg.status === 200 && r.pg.body.length > 0 && r.pg.body.every((n) => n.id > "nx0899"), [r.pg.body.length, r.br.body.length]);
+  r = await both("GET", "/history?select=*&order=id.asc&id=gt.3&limit=1000");
+  ok("agrees exactly: by key on a numeric key (history's id)", exact(r) && r.pg.status === 200 && r.pg.body.every((h) => h.id > 3), [r.pg.body.length, r.br.body.length]);
   r = await both("GET", "/notes?select=id&order=id.asc&limit=5000");
   ok("agrees exactly: at most 1,000 rows whatever the limit (db-max-rows)", exact(r) && r.pg.body.length === 1000, [r.pg.body.length, r.br.body.length]);
   r = await both("GET", "/settings?select=doc&id=eq.restore_log");

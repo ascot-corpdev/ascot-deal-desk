@@ -119,14 +119,17 @@ export function fakeProject({ users = [], tables = {}, key = "sb_secret_test", c
     return { status: 204, body: "" };
   }
 
+  // As the database compares: numbers (history's id) as numbers, text by code point (the C.UTF-8 collation the tests use).
+  const cmp = (a, b) => (typeof a === "number" ? a - Number(b) : String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0);
   function select(t, q) {
     if (!(t in db)) return err(404, "PGRST205", `Could not find the table 'public.${t}' in the schema cache`);
     let rows = db[t].slice();
     for (const [k, v] of q) {
       if (["select", "order", "offset", "limit", "columns", "on_conflict"].includes(k)) continue;
       const m = /^eq\.(.*)$/.exec(v); if (m) rows = rows.filter((r) => String(r[k]) === m[1]);
+      const g = /^gt\.(.*)$/.exec(v); if (g) rows = rows.filter((r) => cmp(r[k], g[1]) > 0);   // the backup's read by key
     }
-    const order = q.get("order"); if (order) { const [c, dir] = order.split("."); rows.sort((a, b) => (a[c] < b[c] ? -1 : a[c] > b[c] ? 1 : 0) * (dir === "desc" ? -1 : 1)); }
+    const order = q.get("order"); if (order) { const [c, dir] = order.split("."); rows.sort((a, b) => cmp(a[c], b[c]) * (dir === "desc" ? -1 : 1)); }
     // Supabase's PostgREST answers at most 1,000 rows a request (max-rows), with no error, whatever limit is asked.
     const off = +(q.get("offset") || 0), lim = Math.min(q.get("limit") == null ? rows.length : +q.get("limit"), 1000);
     const sel = q.get("select");   // the columns asked for (select=doc), as PostgREST answers

@@ -10,7 +10,9 @@
 // migration had narrowed (0009's Alert notes and alerts row, 0011's profiles and questions), or (0001, 0003) the plain
 // stamp_update() / log_change() that 0010 replaces with versions honouring a restore's mark, silently switching
 // restore provenance off. The earlier files are run that way here too: they still do it, which no edit to today's files
-// can prevent (an old copy is not today's file), and running 0010 again repairs the functions.
+// can prevent (an old copy is not today's file). Running 0010 again alone does not repair it once 0012 is in place (it
+// puts back 0010's versions of the functions, not 0012's, and leaves the older policies): the README's advice is to
+// run 0009, 0010, 0011 and 0012 again, in that order, and that is checked here exactly as written.
 import { readdirSync } from "node:fs";
 import { join, basename, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -91,6 +93,31 @@ ok("the earlier copies are of files that exist (0001, 0003, 0004, 0005)", [...ea
       }
       applyAll(db, FILES);
       ok(`...and running every migration in order (today's files) puts it all right`, db.schemaDump() === REF && db.dataDump() === data);
+    }
+  } finally { db.close(); }
+}
+
+// ---------- the README's advice after an old copy is run again (section 5b) ----------
+// "Run 0009 (if it was in use), then 0010, 0011 and 0012 again, in that order." Each earlier copy on its own, then all
+// four together; each time the schema and every row must end exactly as on a project that never ran them.
+{
+  const db = startDb();
+  try {
+    applyAll(db, FILES); seed(db);
+    const data = db.dataDump(), PFUN = functions(db);
+    const again = ["0009_", "0010_", "0011_", "0012_"].map((n) => FILES.find((x) => basename(x).startsWith(n)));
+    for (const set of [...[...earlier].sort().map((f) => [f]), [...earlier].sort()]) {
+      for (const f of set) db.applyFile(join(BEFORE, f));
+      const broken = db.schemaDump() !== REF;
+      if (set.length === 1 && /^000[13]_/.test(set[0])) {
+        // the reviewer's finding: 0010 again on its own puts back 0010's functions, not 0012's
+        db.applyFile(again[1]);
+        ok(`an earlier copy of ${set[0]}, then 0010 alone (the old advice): the trigger functions are 0010's, not 0012's, so the old advice was wrong`, JSON.stringify(functions(db)) !== JSON.stringify(PFUN));
+      }
+      const err = applyAll(db, again);
+      ok(`an earlier copy of ${set.join(" and ")} run again, then 0009, 0010, 0011 and 0012 again in order (the README's advice): schema and rows exactly as on a project that never ran it`,
+        broken && !err && db.schemaDump() === REF && db.dataDump() === data, err || firstDiff(REF, db.schemaDump()));
+      if (db.schemaDump() !== REF) applyAll(db, FILES);
     }
   } finally { db.close(); }
 }
