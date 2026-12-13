@@ -18,7 +18,9 @@ ok("no readable data in the file", !file.includes("Project Example") && !file.in
 ok("round trip", JSON.stringify(decrypt(file, "correct horse battery")) === JSON.stringify(data));
 ok("fresh salt and IV each time", JSON.parse(encrypt(data, "correct horse battery")).salt !== f.salt);
 ok("wrong passphrase refused", throws(() => decrypt(file, "wrong passphrase!!")) === "Wrong passphrase, or the file has been changed.");
-const tampered = JSON.stringify({ ...f, data: Buffer.from("x" + Buffer.from(f.data, "base64").toString("latin1").slice(1), "latin1").toString("base64") });
+// one bit of the first byte flipped (writing a fixed letter there left the file unchanged whenever that byte already was that letter)
+const changed = Buffer.from(f.data, "base64"); changed[0] ^= 1;
+const tampered = JSON.stringify({ ...f, data: changed.toString("base64") });
 ok("changed file refused", throws(() => decrypt(tampered, "correct horse battery")) === "Wrong passphrase, or the file has been changed.");
 ok("not a backup refused", throws(() => decrypt("{\"a\":1}", "x")).startsWith("This isn't a deal desk backup file") && throws(() => decrypt("garbage", "x")).startsWith("This isn't"));
 
@@ -28,16 +30,28 @@ ok("repo folder refused", (throws(() => checkOutDir(REPO_ROOT)) || "").includes(
 ok("folder inside the repo refused", (throws(() => checkOutDir(join(REPO_ROOT, "backups"))) || "").includes("can't go inside") && (throws(() => checkOutDir(join(REPO_ROOT, "web", "x"))) || "").includes("can't go inside"));
 ok("sibling folder with a similar name allowed", checkOutDir(REPO_ROOT + "-backups") === REPO_ROOT + "-backups");
 
-// ---- fake Supabase
-function fakeSb(rowsByTable, { missing = [], failOn = null, upsertFail = null } = {}) {
-  const log = [];
-  return { log, from(t) {
+// ---- fake Supabase: rows kept in key order, read as PostgREST answers (order, gt, limit or range); onRead(t, n) runs
+// after the nth read of table t has been answered, so a test can change the tables between two requests.
+function fakeSb(rowsByTable, { missing = [], failOn = null, upsertFail = null, onRead = null } = {}) {
+  const log = [], reads = {};
+  const cmp = (a, b) => (typeof a === "number" && typeof b === "number" ? a - b : String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0);
+  return { log, tables: rowsByTable, from(t) {
+    const st = { gt: null, key: "id", from: 0, limit: null };
+    const answer = () => {
+      log.push(["read", t, st.gt, st.from]);
+      if (missing.includes(t)) return { data: null, error: { code: "PGRST205", message: "Could not find the table in the schema cache" } };
+      if (failOn === t) return { data: null, error: { code: "42501", message: "permission denied" } };
+      let rows = (rowsByTable[t] || []).slice().sort((a, b) => cmp(a[st.key], b[st.key]));
+      if (st.gt !== null) rows = rows.filter((r) => cmp(r[st.key], st.gt) > 0);
+      const out = { data: rows.slice(st.from, st.from + Math.min(st.limit ?? 1000, 1000)).map((r) => ({ ...r })), error: null };
+      reads[t] = (reads[t] || 0) + 1;
+      if (onRead) onRead(t, reads[t]);
+      return out;
+    };
     const q = { _t: t,
-      select() { return q; }, order() { return q; },
-      range(a, b) { log.push(["range", t, a, b]);
-        if (missing.includes(t)) return Promise.resolve({ data: null, error: { code: "PGRST205", message: "Could not find the table in the schema cache" } });
-        if (failOn === t) return Promise.resolve({ data: null, error: { code: "42501", message: "permission denied" } });
-        return Promise.resolve({ data: (rowsByTable[t] || []).slice(a, b + 1), error: null }); },
+      select() { return q; }, order(k) { st.key = k; return q; }, gt(k, v) { st.key = k; st.gt = v; return q; },
+      limit(n) { st.limit = n; return Promise.resolve(answer()); },
+      range(a, b) { st.from = a; st.limit = b - a + 1; return Promise.resolve(answer()); },
       upsert(rows, opt) { log.push(["upsert", t, rows.length, opt.onConflict]); return Promise.resolve({ error: upsertFail === t ? { message: "violates foreign key" } : null }); } };
     return q; } };
 }
@@ -49,6 +63,49 @@ ok("dump: tables not set up yet are skipped and named", JSON.stringify(d.skipped
 ok("counts (the trash tables from 0012 and the snapshots from 0013 are read too, empty here)", JSON.stringify(counts(d.tables)) === '{"profiles":1,"deals":1,"bankers":1,"notes":2500,"archives":0,"archived_deals":0,"archived_bankers":0,"archived_notes":0,"archived_history":0,"snapshots":0}', counts(d.tables));
 let err = null; try { await dump(fakeSb({}, { failOn: "deals" })); } catch (e) { err = e.message; }
 ok("dump: a real error stops the backup", err === "Couldn't read deals: permission denied", err);
+
+// ---- F1 (review): rows removed or moved while the backup reads must never make it miss others
+{ // (a) notes deleted from the start of the table between two pages (a deal's notes going to the trash, or notes
+  // deleted one at a time): reading by offset skipped as many live notes; reading by key misses none
+  const notes = Array.from({ length: 2500 }, (_, i) => ({ id: "n" + String(i).padStart(4, "0") }));
+  const sbA = fakeSb({ notes, deals: [], bankers: [], profiles: [] }, { missing: ["history", "settings", "restore_runs", "archives", "archived_deals", "archived_bankers", "archived_notes", "archived_history"],
+    onRead: (t, n) => { if (t === "notes" && n === 1) sbA.tables.notes = sbA.tables.notes.filter((r) => r.id >= "n0200"); } });
+  const dA = await dump(sbA);
+  const ids = dA.tables.notes.map((r) => r.id);
+  ok("F1a: notes removed between two pages: every note still there is read, once (read by key, not by offset)", ids.length === 2500 && new Set(ids).size === 2500 && ids.includes("n1000") && ids.includes("n1199") && ids.includes("n2499"), { n: ids.length });
+  ok("F1a: each page asks for rows after the last key read", JSON.stringify(sbA.log.filter((l) => l[1] === "notes").map((l) => l[2])) === JSON.stringify([null, "n0999", "n1999"]), sbA.log.filter((l) => l[1] === "notes"));
+  // history's key is a number
+  const hist = Array.from({ length: 1200 }, (_, i) => ({ id: i + 1 }));
+  const dH = await dump(fakeSb({ history: hist }, { missing: ["archives"] }), ["history"]);
+  ok("F1a: history (a numeric key) is read in number order, every row once", dH.tables.history.length === 1200 && dH.tables.history[1199].id === 1200, dH.tables.history.length);
+}
+{ // (b) a deal moved to the trash after the live tables were read and before the trash was: it would be in both parts
+  // of the file (or, restored the other way, in neither). The trash's entries are compared before and after; the read
+  // is done again.
+  const base = () => ({ profiles: [], deals: [{ id: "d1", doc: {} }, { id: "d2", doc: {} }], bankers: [], notes: [{ id: "n1", doc: { dealId: "d1" } }], history: [], settings: [], restore_runs: [],
+    archives: [], archived_deals: [], archived_bankers: [], archived_notes: [], archived_history: [] });
+  const tables = base();
+  let moved = 0;
+  const sbB = fakeSb(tables, { onRead: (t) => { if (t === "settings" && !moved) { moved++;
+    tables.archives.push({ id: "a1", kind: "deal", record_id: "d1", archived_at: "2026-12-01T00:00:00+00:00", restored_at: null });
+    tables.archived_deals.push({ ...tables.deals.find((r) => r.id === "d1"), archive_id: "a1" }); tables.deals = tables.deals.filter((r) => r.id !== "d1");
+    tables.archived_notes.push({ ...tables.notes[0], archive_id: "a1" }); tables.notes = []; } } });
+  const dB = await dump(sbB);
+  ok("F1b: a move to the trash between the tables: the read is done again, and the deal and its note are in the file once, in the trash", dB.attempts === 2 && dB.tables.deals.map((r) => r.id).join() === "d2" && dB.tables.archived_deals.map((r) => r.id).join() === "d1" && dB.tables.notes.length === 0 && dB.tables.archived_notes.length === 1, { attempts: dB.attempts, deals: dB.tables.deals, ad: dB.tables.archived_deals });
+  const t2 = base(); t2.archives.push({ id: "a1", kind: "deal", record_id: "d1", archived_at: "2026-12-01T00:00:00+00:00", restored_at: null });
+  t2.archived_deals.push({ id: "d1", doc: {}, archive_id: "a1" }); t2.deals = t2.deals.filter((r) => r.id !== "d1");
+  let back = 0;
+  const sbR = fakeSb(t2, { onRead: (t) => { if (t === "restore_runs" && !back) { back++;   // restored after deals were read, before the trash was
+    t2.archives[0].restored_at = "2026-12-02T00:00:00+00:00"; t2.deals.push({ id: "d1", doc: {} }); t2.archived_deals = []; } } });
+  const dR = await dump(sbR);
+  ok("F1b: a restore between the tables: read again, and the deal is in the file (live), not lost", dR.attempts === 2 && dR.tables.deals.some((r) => r.id === "d1") && dR.tables.archived_deals.length === 0, { attempts: dR.attempts });
+  const t3 = base(); let k = 0;
+  const sbX = fakeSb(t3, { onRead: (t) => { if (t === "settings") t3.archives.push({ id: "x" + ++k, kind: "deal", record_id: "dx" + k, archived_at: "2026-12-01T00:00:00+00:00", restored_at: null }); } });
+  let e3 = null; try { await dump(sbX); } catch (e) { e3 = e.message; }
+  ok("F1b: the trash changing on every attempt: it stops after three with one plain sentence, and nothing is returned to save", k === 3 && /moved records to the trash or restored them while the tables were being read, 3 times in a row, so nothing was saved\. Try again in a few minutes\./.test(e3 || "") && !/—/.test(e3), e3);
+  const dN = await dump(fakeSb(base(), { missing: ["archives", "archived_deals", "archived_bankers", "archived_notes", "archived_history"] }));
+  ok("F1b: a project without the trash (0012 not run): read once, nothing to compare", dN.attempts === 1 && dN.skipped.includes("archives"), dN.skipped);
+}
 
 // What a restore writes back (the restore itself is checked in restore_replacement.test.mjs). Changed on purpose:
 // profiles are no longer written (a restore never creates or changes a login or role), bankers come before the deals

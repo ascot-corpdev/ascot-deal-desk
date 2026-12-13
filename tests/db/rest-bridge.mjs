@@ -9,7 +9,7 @@
 //
 // What it answers, and nothing else (it is not PostgREST or Supabase Auth; anything outside this list gets a loud
 // 400 "bridge: not implemented", so a script that starts making a new kind of request fails a test, not silently):
-//   GET    /rest/v1/<table>?select=&order=<col>.<asc|desc>&offset=&limit=&<col>=eq.<v>|in.(..)|gte.<v>
+//   GET    /rest/v1/<table>?select=&order=<col>.<asc|desc>&offset=&limit=&<col>=eq.<v>|in.(..)|gt.<v>|gte.<v>
 //          rows as a JSON array (200) with Content-Range; capped at 1,000 rows a request as Supabase's PostgREST is.
 //   POST   /rest/v1/<table>[?columns=..][&on_conflict=..]  with Prefer: resolution=merge-duplicates (an upsert) or
 //          without it (an insert), return=minimal (201, empty) or return=representation (201, the rows).
@@ -109,7 +109,7 @@ export async function startBridge(db, { key = BRIDGE_KEY, maxRows = 1000, killAf
     for (const [k, v] of p) {
       if (RESERVED.includes(k)) continue;
       if (!columns.includes(k)) return error(400, "42703", `column ${table}.${k} does not exist`);
-      const m = /^(eq|gte|in)\.(.*)$/s.exec(v);
+      const m = /^(eq|gt|gte|in)\.(.*)$/s.exec(v);
       if (!m) return notImplemented(`filter ${k}=${v.split(".")[0]}`);
       filters.push([m[1], k, m[2]]);
     }

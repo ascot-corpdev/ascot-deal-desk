@@ -25,17 +25,23 @@
 --          not has_table_privilege('anon', 'public.snapshots', 'select') as anon_nothing,
 --          (select relrowsecurity from pg_class where oid = 'public.snapshots'::regclass) as rls_on;
 --
--- HOW TO ROLL IT BACK (SQL editor, as one script). This REMOVES EVERY SNAPSHOT: take a backup first (README section
+-- HOW TO ROLL IT BACK (SQL editor, as one paste: it is wrapped in begin and commit, so it applies whole or not at all). This REMOVES EVERY SNAPSHOT: take a backup first (README section
 -- 10, npm run backup; the backup holds them and a restore puts them back once this file is run again). The settings
 -- row "snapshots" (the weekly cutoff) is left; it is harmless without the table.
 /*
+begin;
 drop function if exists public.snapshot_save(text, jsonb);
 drop table if exists public.snapshots;
 drop function if exists public.snapshots_immutable();
+notify pgrst, 'reload schema';
+commit;
 */
 --
 -- WHAT HAPPENS IF IT IS NOT RUN: nothing else changes. The Insights tab tells Corp Dev that weekly snapshots need
 -- this migration, the CEO sees no trace of the feature, and nothing is captured.
+
+-- One transaction: the whole file applies, or none of it does (with the commit at the end).
+begin;
 
 create table if not exists public.snapshots (
   id         text primary key check (id ~ '^(wk-[0-9]{4}-[0-9]{2}-[0-9]{2}|bl-[a-z0-9]{8,40})$'),
@@ -156,3 +162,9 @@ begin
 end $$;
 revoke all on function public.snapshot_save(text, jsonb) from public, anon;
 grant execute on function public.snapshot_save(text, jsonb) to authenticated;
+
+-- Ask the API to read the new function and table now (it keeps a list, refreshed on this signal as the commit lands),
+-- so a page open at this moment doesn't find them missing for a few seconds. Harmless where nothing is listening.
+notify pgrst, 'reload schema';
+
+commit;

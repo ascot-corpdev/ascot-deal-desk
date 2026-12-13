@@ -70,6 +70,8 @@ try {
   ok("agrees: every column comes back", canon(Object.keys(rowsOf(r.fake)[0]).sort()) === canon(Object.keys(rowsOf(r.db)[0]).sort()));
   r = await both("GET", "/rest/v1/notes?select=*&order=id.asc&offset=1000&limit=1000");
   ok("agrees: the second page", sameRows(r) && rowsOf(r.db).length === 105, [rowsOf(r.fake).length, rowsOf(r.db).length]);
+  r = await both("GET", "/rest/v1/notes?select=*&order=id.asc&id=gt.nx0899&limit=1000");
+  ok("agrees (fixed in the stand-in): the backup's read by key (the rows after the last id read)", sameRows(r) && rowsOf(r.db).length > 0 && rowsOf(r.db).every((n) => n.id > "nx0899"), [rowsOf(r.fake).length, rowsOf(r.db).length]);
   r = await both("GET", "/rest/v1/notes?select=*&order=id.asc&limit=5000");
   ok("agrees (fixed in the stand-in): at most 1,000 rows a request, whatever limit is asked, with no error", rowsOf(r.fake).length === 1000 && rowsOf(r.db).length === 1000 && sameRows(r), [rowsOf(r.fake).length, rowsOf(r.db).length]);
   r = await both("GET", "/rest/v1/settings?select=doc&id=eq.restore_log");

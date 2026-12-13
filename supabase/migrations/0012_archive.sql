@@ -36,11 +36,20 @@
 --       DD002  the record is already in the trash
 --       DD003  no such record (or no such trash entry)
 --       DD004  restore refused: a record with one of the same ids is in the tracker; nothing changed
---       DD005  a note added to a deal or banker that is in the trash
+--       DD005  a note added to, or moved onto, a deal or banker that is in the trash
 --       DD006  a record written with an id that is in the trash (restore it instead)
+--       DD007  a change to a deal's, banker's or note's id (never allowed, for any login, the service key or the owner)
 --   * A delete of a deal or banker by a Corp Dev login (an old copy of the page that still deletes) now moves it to the
 --     trash instead, with everything attached (the trash entry says it came from a delete). Deletes by the service role
 --     (the restore script's --remove-extra) are real deletes, as before. Notes deleted one at a time are unchanged.
+--   * A record's id never changes once written (DD007). The page never changes one; without this, changing a live
+--     deal's id to one in the trash and then deleting it made the deal vanish with no trash entry and no history.
+--   * A note on both a deal and a banker comes back only when both are in the tracker: restoring one while the other
+--     is in the trash hands the note to the other's trash entry (it comes back with that one; the answer says how many,
+--     as notesKeptInTrash). A note can't be added to, or moved onto, a deal or banker in the trash (DD005).
+--   * The service key (the backup and restore scripts, the functions) reads the trash and writes the trash's records
+--     when a restore puts a backup's trash back, but can't call the inner functions (trash_archive, trash_restore) or
+--     write archived_history directly (a restore writes it through restore_trash_history, which marks every row).
 --   * updated_at on restore: kept as it was when the record was moved. updated_at is the record's version for the
 --     page's compare-and-set saves; nobody can change a record while it is in the trash, so the restored row is exactly
 --     the version anyone saw before, and a save or a trash confirmation made against that version is still correct.
@@ -67,12 +76,13 @@
 --          (select count(*) from public.archives where restored_at is null) as in_trash;
 --   Expect: true, true, true, 0 (until someone moves something to the trash).
 --
--- HOW TO ROLL IT BACK (SQL editor, as one script). Records in the trash at that moment are put back into the tracker
--- first (there would be nowhere else for them); if one can't be put back cleanly, the whole rollback stops and changes
+-- HOW TO ROLL IT BACK (SQL editor, as one paste: it is wrapped in begin and commit, so it applies whole or not at
+-- all). Records in the trash at that moment are put back into the tracker first (there would be nowhere else for them); if one can't be put back cleanly, the whole rollback stops and changes
 -- nothing, with the reason. History lines "moved to the trash" / "restored" stay, as ordinary 'update' lines
 -- ("In the trash: no -> yes"). Then everything this file added is removed and stamp_update(), log_change() and
 -- history_restored_guard() are put back exactly as 0010 made them: the project is as it was after 0011.
 /*
+begin;
 do $rb$ declare e record; begin
   for e in select id from public.archives where restored_at is null order by archived_at loop
     perform public.trash_restore(e.id, null);
@@ -147,6 +157,10 @@ drop trigger if exists trash_bankers on public.bankers;
 drop trigger if exists trash_ids_deals on public.deals;
 drop trigger if exists trash_ids_bankers on public.bankers;
 drop trigger if exists trash_ids_notes on public.notes;
+drop trigger if exists keep_id_deals on public.deals;
+drop trigger if exists keep_id_bankers on public.bankers;
+drop trigger if exists keep_id_notes on public.notes;
+drop function if exists public.refuse_id_change();
 drop function if exists public.archive_deal(text, timestamptz);
 drop function if exists public.archive_banker(text, timestamptz);
 drop function if exists public.restore_archive(text);
@@ -162,10 +176,14 @@ drop function if exists public.restore_trash_history(uuid, text, jsonb);
 update public.history set op = 'update' where op in ('archive', 'restore');
 alter table public.history drop constraint if exists history_op_check;
 alter table public.history add constraint history_op_check check (op in ('insert', 'update', 'delete'));
+commit;
 */
 -- WHAT THE PAGE DOES BEFORE THIS IS RUN: it notices the functions are missing and keeps "Delete" (permanent), with its
 -- confirmation saying it can't be undone until this file is run; it deletes the notes first and the record last, finds
 -- the notes in the database, and checks nobody saved the record since it was opened.
+
+-- One transaction: the whole file applies, or none of it does (with the commit at the end).
+begin;
 
 -- ---------- 0010 first ----------
 do $req$ begin
@@ -246,6 +264,9 @@ create table if not exists public.archived_history (
 create index if not exists archived_history_archive on public.archived_history (archive_id);
 alter table public.archived_history enable row level security;
 revoke all on public.archived_history from anon, authenticated;
+-- The service key reads it (the backup) but never writes it: trash_archive() and trash_restore() do, as its owner, and a
+-- restore writes a backup's trash history through restore_trash_history(), which marks every row it adds.
+revoke insert, update, delete, truncate on public.archived_history from service_role;
 
 alter table public.archives enable row level security;
 drop policy if exists "archives: corp dev reads" on public.archives;
@@ -436,7 +457,7 @@ begin
   end if;
   return jsonb_build_object('archive_id', aid, 'kind', p_kind, 'record_id', p_id, 'name', nm, 'archived_at', v_at, 'counts', cnt, 'links', lnk);
 end $$;
-revoke all on function public.trash_archive(text, text, timestamptz, uuid, text) from public, anon, authenticated;
+revoke all on function public.trash_archive(text, text, timestamptz, uuid, text) from public, anon, authenticated, service_role;
 
 create or replace function public.archive_deal(deal_id text, expected_updated_at timestamptz)
 returns jsonb
@@ -473,7 +494,7 @@ language plpgsql security definer
 set search_path = public
 as $$
 declare
-  e record; clash text[]; v_at timestamptz := now(); flags jsonb := '{}'::jsonb; bids jsonb;
+  e record; clash text[]; v_at timestamptz := now(); flags jsonb := '{}'::jsonb; bids jsonb; kept jsonb;
 begin
   select * into e from public.archives a where a.id = p_entry for update;
   if not found then raise exception using errcode = 'DD003', message = 'That trash entry doesn''t exist.'; end if;
@@ -481,6 +502,32 @@ begin
     return jsonb_build_object('status', 'already_restored', 'archive_id', e.id, 'kind', e.kind, 'record_id', e.record_id, 'name', e.name,
       'restored_at', e.restored_at, 'restored_by', e.restored_by, 'counts', e.counts, 'flags', coalesce(e.restore_note, '{}'::jsonb));
   end if;
+
+  -- A note whose other parent (the deal of a banker's note, the banker of a deal's note) is in the trash stays in the
+  -- trash: it is handed to that record's trash entry and comes back when that one is restored. First a key share lock
+  -- on each such parent that is still in the tracker: a move to the trash under way (trash_archive() holds the row for
+  -- update and deletes it) makes this wait until it commits, so the check below sees its trash entry; and a move that
+  -- starts after this waits for this restore to commit, and then finds these notes in the tracker and takes them with it.
+  perform 1 from public.deals d where d.id in (select n.doc->>'dealId' from public.archived_notes n where n.archive_id = e.id) order by d.id for key share;
+  perform 1 from public.bankers b where b.id in (select n.doc->>'bankerId' from public.archived_notes n where n.archive_id = e.id) order by b.id for key share;
+  with handed as (
+    update public.archived_notes n set archive_id = o.id
+      from public.archives o
+     where n.archive_id = e.id and o.restored_at is null and o.id <> e.id
+       and ((o.kind = 'deal' and o.record_id = n.doc->>'dealId') or (o.kind = 'banker' and o.record_id = n.doc->>'bankerId'))
+    returning o.id, o.kind, o.record_id)
+  select coalesce(jsonb_agg(jsonb_build_object('archiveId', h.id, 'kind', h.kind, 'recordId', h.record_id, 'count', h.c) order by h.id), '[]'::jsonb) into kept
+    from (select id, kind, record_id, count(*)::int as c from handed group by 1, 2, 3) h;
+  -- the receiving entries now hold more notes: their counts say so
+  update public.archives o set counts = o.counts || (
+      select jsonb_build_object(
+        'notes',     count(*) filter (where coalesce(n.doc->>'kind', '') not in ('Question', 'Answer', 'Alert')),
+        'questions', count(*) filter (where n.doc->>'kind' = 'Question' and not (n.doc ? 'replyTo')),
+        'qa',        count(*) filter (where n.doc->>'kind' in ('Question', 'Answer')),
+        'alerts',    count(*) filter (where n.doc->>'kind' = 'Alert'),
+        'allNotes',  count(*))
+      from public.archived_notes n where n.archive_id = o.id)
+   where o.id in (select x->>'archiveId' from jsonb_array_elements(kept) x);
 
   -- Refuse, changing nothing, if any id that would come back is already in use in the tracker.
   select array_agg(x) into clash from (
@@ -533,11 +580,12 @@ begin
       left join public.archives a on a.kind = 'deal' and a.record_id = l.v and a.restored_at is null;
     flags := coalesce(flags, '{}'::jsonb);
   end if;
+  flags := flags || jsonb_build_object('notesKeptInTrash', kept);
   update public.archives set restored_at = v_at, restored_by = p_actor, restore_note = flags where id = e.id;
   return jsonb_build_object('status', 'restored', 'archive_id', e.id, 'kind', e.kind, 'record_id', e.record_id, 'name', e.name,
     'restored_at', v_at, 'restored_by', p_actor, 'counts', e.counts, 'flags', flags);
 end $$;
-revoke all on function public.trash_restore(text, uuid) from public, anon, authenticated;
+revoke all on function public.trash_restore(text, uuid) from public, anon, authenticated, service_role;
 
 create or replace function public.restore_archive(entry_id text)
 returns jsonb
@@ -605,7 +653,7 @@ begin
   perform public.trash_archive(case tg_table_name when 'deals' then 'deal' else 'banker' end, old.id, null, auth.uid(), 'delete');
   return old;
 end $$;
-revoke all on function public.trash_on_delete() from public, anon, authenticated;
+revoke all on function public.trash_on_delete() from public, anon, authenticated, service_role;
 drop trigger if exists trash_deals on public.deals;
 create trigger trash_deals before delete on public.deals for each row execute function public.trash_on_delete();
 drop trigger if exists trash_bankers on public.bankers;
@@ -617,37 +665,70 @@ returns trigger
 language plpgsql security definer
 set search_path = public
 as $$
-declare parent text;
+declare parent text; check_deal boolean := tg_op = 'INSERT'; check_banker boolean := tg_op = 'INSERT';
+  outcome text := case tg_op when 'INSERT' then 'nothing was added' else 'nothing was saved' end;
 begin
   if exists (select 1 from deal_desk_private.trash_restoring t where t.txid = txid_current()) then return new; end if;   -- restore_archive() itself
-  if (tg_table_name = 'deals' and exists (select 1 from public.archived_deals a where a.id = new.id))
+  if tg_op = 'INSERT' and ((tg_table_name = 'deals' and exists (select 1 from public.archived_deals a where a.id = new.id))
      or (tg_table_name = 'bankers' and exists (select 1 from public.archived_bankers a where a.id = new.id))
-     or (tg_table_name = 'notes' and exists (select 1 from public.archived_notes a where a.id = new.id)) then
+     or (tg_table_name = 'notes' and exists (select 1 from public.archived_notes a where a.id = new.id))) then
     raise exception using errcode = 'DD006', message = 'This record is in the trash. Restore it from the trash instead.';
   end if;
   if tg_table_name = 'notes' then
+    -- A note added, or one moved to another deal or banker (an update that changes dealId or bankerId).
+    if tg_op = 'UPDATE' then
+      check_deal := (new.doc->>'dealId') is distinct from (old.doc->>'dealId');
+      check_banker := (new.doc->>'bankerId') is distinct from (old.doc->>'bankerId');
+    end if;
     -- Wait for a move to the trash already under way (key share on the deal or banker row), then check again.
     parent := new.doc->>'dealId';
-    if parent is not null then
+    if check_deal and parent is not null then
       perform 1 from public.deals d where d.id = parent for key share;
       if not found and exists (select 1 from public.archived_deals a where a.id = parent) then
-        raise exception using errcode = 'DD005', message = 'This deal is no longer in the tracker, so nothing was added.';
+        raise exception using errcode = 'DD005', message = format('This deal is no longer in the tracker, so %s.', outcome);
       end if;
     end if;
     parent := new.doc->>'bankerId';
-    if parent is not null then
+    if check_banker and parent is not null then
       perform 1 from public.bankers b where b.id = parent for key share;
       if not found and exists (select 1 from public.archived_bankers a where a.id = parent) then
-        raise exception using errcode = 'DD005', message = 'This banker is no longer in the tracker, so nothing was added.';
+        raise exception using errcode = 'DD005', message = format('This banker is no longer in the tracker, so %s.', outcome);
       end if;
     end if;
   end if;
   return new;
 end $$;
-revoke all on function public.trash_ids() from public, anon, authenticated;
+revoke all on function public.trash_ids() from public, anon, authenticated, service_role;
 drop trigger if exists trash_ids_deals on public.deals;
 create trigger trash_ids_deals before insert on public.deals for each row execute function public.trash_ids();
 drop trigger if exists trash_ids_bankers on public.bankers;
 create trigger trash_ids_bankers before insert on public.bankers for each row execute function public.trash_ids();
 drop trigger if exists trash_ids_notes on public.notes;
-create trigger trash_ids_notes before insert on public.notes for each row execute function public.trash_ids();
+create trigger trash_ids_notes before insert or update on public.notes for each row execute function public.trash_ids();
+
+-- ---------- a record's id never changes ----------
+-- Nothing changes an id: not the page, the restore script (its upserts name the same id), restore_rows() (on conflict
+-- it updates doc and created_at only) or restore_archive() (it inserts). The trash and its history follow records by
+-- id, so a changed id could take a record round the trash (it vanished on delete, with no trash entry or history).
+-- Refused for every login, the service key and the owner alike.
+create or replace function public.refuse_id_change()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  raise exception using errcode = 'DD007', message = 'A record''s id can''t be changed, so nothing was saved.';
+end $$;
+revoke all on function public.refuse_id_change() from public, anon, authenticated, service_role;
+drop trigger if exists keep_id_deals on public.deals;
+create trigger keep_id_deals before update on public.deals for each row when (new.id is distinct from old.id) execute function public.refuse_id_change();
+drop trigger if exists keep_id_bankers on public.bankers;
+create trigger keep_id_bankers before update on public.bankers for each row when (new.id is distinct from old.id) execute function public.refuse_id_change();
+drop trigger if exists keep_id_notes on public.notes;
+create trigger keep_id_notes before update on public.notes for each row when (new.id is distinct from old.id) execute function public.refuse_id_change();
+
+-- Ask the API to read the new functions and tables now (it keeps a list, refreshed on this signal as the commit lands),
+-- so a page open at this moment doesn't find them missing for a few seconds. Harmless where nothing is listening.
+notify pgrst, 'reload schema';
+
+commit;

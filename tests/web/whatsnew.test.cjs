@@ -19,8 +19,8 @@ const SEED=[
   ["bankers","b2",{name:"Old Banker"}],
   ["notes","n1",{dealId:"d1",kind:"Call",text:"Spoke to the seller.",createdAt:now-DAY}],
 ];
-const CORP=["Weekly pipeline snapshots","Trash","Stalled means no real activity","Last contact follows real contact","Every note counts","Quick find","Diligence workstreams","Pipeline insights","Tidy up","Compare deals","Key dates","Board view","Follow-ups","One-pager and call sheet","Watchlist"];
-const CEO=["Weekly pipeline snapshots","Stalled means no real activity","Every note counts","Quick find","Diligence workstreams","Compare deals","Key dates","Look again on parked deals","One-pager for a deal"];
+const CORP=["Weekly pipeline snapshots","Which version you're using","Trash","Stalled means no real activity","Last contact follows real contact","Every note counts","Quick find","Diligence workstreams","Pipeline insights","Tidy up","Compare deals","Key dates","Board view","Follow-ups","One-pager and call sheet","Watchlist"];
+const CEO=["Weekly pipeline snapshots","Which version you're using","Stalled means no real activity","Every note counts","Quick find","Diligence workstreams","Compare deals","Key dates","Look again on parked deals","One-pager for a deal"];
 
 (async()=>{
   fs.mkdirSync(SHOTS,{recursive:true});

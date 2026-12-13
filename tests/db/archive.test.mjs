@@ -279,7 +279,7 @@ try {
   // ---------- 0010's rollback while 0012 is in place ----------
   { const h = readFileSync(join(ROOT, "supabase", "migrations", "0010_restore_provenance.sql"), "utf8"), blk = h.slice(h.indexOf("-- ROLLBACK BEGIN\n") + 18, h.indexOf("-- ROLLBACK END"));
     const before = db.schemaDump();
-    const rb = db.psql(`begin; set role postgres;\n${blk.split("\n").map((l) => l.replace(/^-- ?/, "")).join("\n")}\ncommit;`);
+    const rb = db.psql(`set role postgres;\n${blk.split("\n").map((l) => l.replace(/^-- ?/, "")).join("\n")}`);   // its own begin and commit
     ok("0010's rollback while 0012 is in place refuses (roll 0012 back first) and changes nothing", !rb.ok && /Roll back 0012_archive\.sql first/.test(rb.error.message) && db.schemaDump() === before, rb.error); }
 } finally {
   db.close();
@@ -311,14 +311,14 @@ try {
     ok("rollback with a record that can't be put back cleanly: stops with the reason, changes nothing", !rb.ok && rb.error.code === "DD004" && after.schemaDump() === schemaTrash && after.rows(`select count(*)::int n from public.archives where restored_at is null`)[0].n === 2, rb.error);
     after.sql(`set session_replication_role = replica; delete from public.notes where id = 'q1';`, "supabase_admin");
     rb = after.applyFile(file);
-    ok("rollback runs", rb.ok, rb.error);
+    ok("rollback runs, as one paste between its own begin and commit, with no warning", rb.ok && rb.ownTransaction && !rb.warnings.length, rb.error || rb.warnings);
     ok("rollback puts every record in the trash back into the tracker (nothing lost): Harbor, its 1,200 notes, Ann Lee", after.rows(`select count(*)::int n from public.deals where id = 'harbor'`)[0].n === 1 && after.rows(`select count(*)::int n from public.bankers where id = 'b2'`)[0].n === 1 && after.rows(`select count(*)::int n from public.notes`)[0].n === live0 + 1200);
     ok("rollback keeps the history, the trash lines as ordinary updates (\"In the trash: no -> yes\")", after.rows(`select count(*)::int n from public.history where op in ('archive','restore')`)[0].n === 0 && after.rows(`select count(*)::int n from public.history where changes ? 'In the trash' and op = 'update'`)[0].n >= 4 && after.rows(`select count(*)::int n from public.history where record_id = 'harbor' and op = 'insert'`)[0].n === 1);
     void e1;
     const schemaAfter = after.schemaDump();
     ok("rollback returns the schema exactly to what it was after 0011 (tables, functions, triggers, policies, grants, publication, the private schema)", schemaAfter === schemaBefore, firstDiff(schemaBefore, schemaAfter));
     ok("after the rollback, 0010's own rollback runs again (it refused only while 0012 was there)", (() => { const h = readFileSync(join(ROOT, "supabase", "migrations", "0010_restore_provenance.sql"), "utf8"), blk = h.slice(h.indexOf("-- ROLLBACK BEGIN\n") + 18, h.indexOf("-- ROLLBACK END"));
-      return after.psql(`begin; set role postgres;\n${blk.split("\n").map((l) => l.replace(/^-- ?/, "")).join("\n")}\nrollback;`).ok; })());
+      return after.psql(`set role postgres;\n${blk.split("\n").map((l) => l.replace(/^-- ?/, "")).join("\n").replace(/^commit;$/m, "rollback;")}`).ok; })());
   } finally { before.close(); after.close(); }
 }
 done();

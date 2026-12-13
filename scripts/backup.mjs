@@ -46,7 +46,8 @@ try { envPass = passphraseFromEnv(); } catch (e) { fail(e.message); }
 
 const sb = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
 console.log("Reading the tracker…");
-const { tables, skipped } = await dump(sb, TABLES).catch((e) => fail(e.message));
+const { tables, skipped, attempts } = await dump(sb, TABLES).catch((e) => fail(e.message));
+if (attempts > 1) console.log(`  (someone moved a record to the trash or restored one while it was reading, so it read everything again: ${attempts} reads)`);
 const auth = await dumpAuth(sb);
 const c = counts(tables);
 console.log(Object.entries(c).map(([t, n]) => `  ${t}: ${n}`).join("\n") + (skipped.length ? `\n  (not set up yet, skipped: ${skipped.join(", ")})` : ""));

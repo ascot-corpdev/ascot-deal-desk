@@ -128,21 +128,49 @@ export function writeBackup(dir, name, payload, passphrase) {
 
 export const missing = (e) => e && (e.code === "PGRST205" || e.code === "42P01" || /does not exist|schema cache/i.test(e.message || ""));
 
-/** Read every row of each table, 1,000 at a time. Tables that don't exist yet (history, settings, restore_runs) are
-    skipped. */
-export async function dump(sb, tables = TABLES) {
-  const out = {}, skipped = [];
-  for (const t of tables) {
-    const rows = [];
-    for (let from = 0; ; from += 1000) {
-      const { data, error } = await sb.from(t).select("*").order("id", { ascending: true }).range(from, from + 999);
-      if (error) { if (missing(error) && !rows.length) { skipped.push(t); break; } throw new Error(`Couldn't read ${t}: ${error.message}`); }
-      rows.push(...(data || []));
-      if (!data || data.length < 1000) break;
-    }
-    if (!skipped.includes(t)) out[t] = rows;
+/** Every table's key, for reading it in key order (one page after another by "key greater than the last one read").
+    All of them are "id" today (text for the tracker and the trash, a number for history and archived_history, a uuid
+    for profiles and restore_runs); a table with another key says so in COVERAGE (key). */
+export const keyOf = (t) => (COVERAGE[t] && COVERAGE[t].key) || "id";
+export const PAGE = 1000;
+/** How many times a backup reads everything again when the trash changed while it was reading. */
+export const ATTEMPTS = 3;
+
+/** Every row of one table, 1,000 at a time in key order: each page starts after the last key read, so a row deleted or
+    moved away meanwhile never makes a later page skip a row that is still there. null when the table doesn't exist. */
+async function readTable(sb, t, cols = "*") {
+  const key = keyOf(t), rows = [];
+  for (let last = null; ;) {
+    let q = sb.from(t).select(cols).order(key, { ascending: true });
+    if (last !== null) q = q.gt(key, last);
+    const { data, error } = await q.limit(PAGE);
+    if (error) { if (missing(error) && !rows.length && last === null) return null; throw new Error(`Couldn't read ${t}: ${error.message}`); }
+    rows.push(...(data || []));
+    if (!data || data.length < PAGE) return rows;
+    last = data[data.length - 1][key];
   }
-  return { tables: out, skipped };
+}
+
+/** The trash's entries as a fingerprint: each entry's id, whether it is open or restored, and its times. A move to the
+    trash or a restore changes it. null when the project has no trash (0012 not run). */
+async function trashFingerprint(sb) {
+  const rows = await readTable(sb, "archives", "id,archived_at,restored_at");
+  return rows ? JSON.stringify(rows.map((r) => [r.id, r.archived_at, r.restored_at])) : null;
+}
+
+/** Read every row of each table. Tables that don't exist yet (history, settings, restore_runs, the trash) are skipped.
+    A record moved to the trash or restored while the tables are read would be in neither part of the file (or in both),
+    so the trash is fingerprinted before and after: if it changed, the read is thrown away and done again, up to
+    ATTEMPTS times; then it fails, and no file is written from an inconsistent read. */
+export async function dump(sb, tables = TABLES, { attempts = ATTEMPTS } = {}) {
+  for (let i = 1; i <= attempts; i++) {
+    const before = await trashFingerprint(sb);
+    const out = {}, skipped = [];
+    for (const t of tables) { const rows = await readTable(sb, t); if (rows === null) skipped.push(t); else out[t] = rows; }
+    const after = await trashFingerprint(sb);
+    if (before === after) return { tables: out, skipped, attempts: i };
+  }
+  throw new Error(`Someone moved records to the trash or restored them while the tables were being read, ${attempts} times in a row, so nothing was saved. Try again in a few minutes.`);
 }
 
 /**

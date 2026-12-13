@@ -45,6 +45,7 @@ header.top{border-bottom:1px solid var(--grid);background:var(--surface)}
 .whomenu .wm-n b{display:block}.whomenu .wm-n span{font-size:12px;color:var(--muted)}
 .whomenu button{all:unset;cursor:pointer;padding:9px 14px;font-weight:bold;font-size:13px}
 .whomenu button:hover,.whomenu button:focus-visible{background:var(--tile)}
+.whomenu .wm-v{padding:8px 14px 4px;margin-top:4px;border-top:1px solid var(--grid);font-size:11px;line-height:1.4;color:var(--muted);overflow-wrap:anywhere}
 nav.tabs{display:flex;gap:4px;flex-basis:100%;overflow-x:auto}
 nav.tabs a{padding:10px 16px;text-decoration:none;color:var(--ink);border-bottom:3px solid transparent;font-weight:bold;white-space:nowrap}
 nav.tabs a[aria-current="page"]{border-bottom-color:var(--magenta);color:var(--magenta)}
@@ -961,7 +962,7 @@ table.cs-t{font-size:12px}.cs-t th{white-space:normal}.cs-t td{padding:5px 8px}.
       <button class="btn sm ghost" id="pwBtn" data-act="change-pw" hidden>Change password</button>
       <button class="btn sm" id="signoutBtn" data-act="signout" hidden>Sign out</button>
       <div class="whomenu" id="whoMenu" role="menu" hidden><div class="wm-n" id="whoMenuName"></div>
-        <button role="menuitem" data-act="change-pw">Change password</button><a role="menuitem" class="wm-lk" id="lookupMenu" data-act="menu-link" target="_blank" rel="noopener noreferrer" hidden>SNL lookup ↗</a><a role="menuitem" class="wm-lk" id="benchMenu" data-act="menu-link" target="_blank" rel="noopener noreferrer" hidden title="Opens Performance Benchmarking, a separate site, in a new tab">Benchmarking ↗</a><button role="menuitem" data-act="wn-open" id="wnMenu">What's new</button><button role="menuitem" data-act="signout">Sign out</button></div>
+        <button role="menuitem" data-act="change-pw">Change password</button><a role="menuitem" class="wm-lk" id="lookupMenu" data-act="menu-link" target="_blank" rel="noopener noreferrer" hidden>SNL lookup ↗</a><a role="menuitem" class="wm-lk" id="benchMenu" data-act="menu-link" target="_blank" rel="noopener noreferrer" hidden title="Opens Performance Benchmarking, a separate site, in a new tab">Benchmarking ↗</a><button role="menuitem" data-act="wn-open" id="wnMenu">What's new</button><button role="menuitem" data-act="signout">Sign out</button><div class="wm-v" id="whoMenuVer"></div></div>
     </div>
     <nav class="tabs" aria-label="Views" id="tabs" hidden>
       <a href="#ceo" data-view="ceo">CEO<span class="tx"> view</span><span class="tag">read only</span></a>
@@ -1136,7 +1137,7 @@ function stagePill(st){
 const DAY_MS=86400000, STALL_DAYS=30;
 const ACT_QUIET_KINDS=["Question","Alert"];
 const actNum = v => { const x=Number(v); return Number.isFinite(x) && x>0 ? x : 0; };
-const noteIsActivity = n => !!n && !ACT_QUIET_KINDS.includes(n.kind);
+const noteIsActivity = n => !!n && !ACT_QUIET_KINDS.includes(String(n.kind ?? ""));
 const actEditAt = d => actNum(d.activityAt) || actNum(d.updatedAt);
 function actNotesByDeal(notes){ const m=new Map();
   for(const n of notes||[]){ if(!n || n.dealId==null || n.dealId==="" || !noteIsActivity(n)) continue; const k=String(n.dealId); m.set(k, Math.max(m.get(k)||0, actNum(n.createdAt))); }
@@ -1255,6 +1256,34 @@ function keepInputs(ids){
   return ()=>{ for(const [i,[v,t,pos]] of Object.entries(vals)){ const e=document.getElementById(i); if(e){ e.value=v;  } }
     if(a&&vals[a]){ const e=document.getElementById(a); if(e){ e.focus(); try{ e.setSelectionRange(vals[a][2],vals[a][2]); }catch{} } } };
 }
+/* ---------- version line (the foot of the account menu) ----------
+   Which copy of the site this is and which commit it runs, from config.js's build {host, commit, date, localChanges?,
+   branch?}: written by scripts/pages-config.mjs when the Tests workflow publishes GitHub Pages ("built"), or by the
+   Worker from the stamp scripts/worker-stamp.mjs writes before `npx wrangler deploy` ("deployed"). The two copies are
+   published separately, so the line names its copy: the owner can open both and compare. Without build (a copy run
+   on someone's own computer, or the example data) it says "Development copy". Nothing is guessed: a commit that isn't
+   a full id, or a date that isn't a date, is left out ("Version unknown"). Shown to every login; nothing is stored. */
+const VER_MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+function versionBuild(){
+  const b=CFG.build; if(!b || typeof b!=="object" || Array.isArray(b)) return null;
+  const t=typeof b.date==="string" ? Date.parse(b.date) : NaN;
+  return { host: b.host==="cloudflare" ? "cloudflare" : b.host==="github-pages" ? "github-pages" : "",
+    commit: typeof b.commit==="string" && /^[0-9a-f]{40}$/.test(b.commit) ? b.commit : "",
+    at: Number.isFinite(t) ? new Date(t) : null, localChanges: b.localChanges===true,
+    branch: typeof b.branch==="string" ? b.branch.trim().slice(0,100) : "" };
+}
+function versionLine(){
+  const b=versionBuild(); if(!b) return "Development copy";
+  let v = b.commit ? `Version ${b.commit.slice(0,7)}` : "Version unknown";
+  if(b.commit && b.branch && b.branch!=="main") v += ` from branch ${b.branch}`;
+  if(b.commit && b.localChanges) v += " with local changes";
+  if(b.at) v += `, ${b.host==="cloudflare"?"deployed":"built"} ${b.at.getUTCDate()} ${VER_MONTHS[b.at.getUTCMonth()]} ${b.at.getUTCFullYear()}`;
+  return v + (b.host==="cloudflare" ? " · Cloudflare copy" : b.host==="github-pages" ? " · GitHub Pages copy" : "");
+}
+function versionDetail(){
+  const b=versionBuild(); if(!b) return "This copy wasn't published from GitHub or deployed to Cloudflare.";
+  return [b.commit ? `Commit ${b.commit}` : "Commit not known", b.at ? `${b.host==="cloudflare"?"Deployed":"Built"} ${b.at.toISOString().replace("T"," ").slice(0,16)} UTC` : ""].filter(Boolean).join(". ");
+}
 function render(){
   const v0=document.getElementById("view");
   document.getElementById("tabs").hidden = !S.session;
@@ -1268,6 +1297,7 @@ function render(){
   const wn=document.getElementById("whoName"); wn.textContent = S.session ? S.session.name : ""; wn.title = S.session ? `${who} · ${ROLES[S.session.role]||""}` : "";
   document.getElementById("whoMenuName").innerHTML = S.session ? `<b>${esc(S.session.name)}</b><span>${esc(who)} · ${esc(ROLES[S.session.role]||"")}</span>` : "";
   const dot=document.getElementById("whoDot"); if(S.session) dot.setAttribute("aria-label", `Account: ${S.session.name}`);
+  const ver=document.getElementById("whoMenuVer"); ver.textContent=versionLine(); ver.title=versionDetail();
   if(!S.session) setMenu(false);
   renderLookupBtn();
   qfSync();   // quick find: the header button, and the open panel's results
@@ -6726,6 +6756,7 @@ document.addEventListener("change", e=>{
 const WHATS_NEW = [
   {date:"2026-12-13", title:"Weekly pipeline snapshots", text:"The pipeline is saved each week while the tracker is open, and Capture baseline saves it for a meeting. The report shows opening and closing EV, new deals, stage moves, valuation changes, exits by reason and stalled deals, and stays the same after later edits.", where:"The Insights tab, under Weekly pipeline snapshots.", roles:["corpdev"], show:"snapshots"},
   {date:"2026-12-13", title:"Weekly pipeline snapshots", text:"Corp Dev now saves the pipeline each week. The report shows opening and closing EV, new deals, stage moves, valuation changes, exits by reason and stalled deals, and stays the same after later edits.", where:"The Insights tab, once the first snapshot is saved.", roles:["ceo"], show:"snapshots"},
+  {date:"2026-12-13", title:"Which version you're using", text:"The account menu now ends with the version of the tracker you're using, when it was published and which copy it is (GitHub Pages or Cloudflare), so it's easy to tell whether a copy is up to date.", where:"The account menu, behind your initials.", roles:["ceo","corpdev"]},
   {date:"2026-12-13", title:"Trash", text:"Deleting a deal or banker now moves it to the trash with everything that went with it: notes, questions and answers, alert records and history. Undo puts it straight back, and Restore in the trash returns it exactly as it was. Nothing in the trash counts or shows anywhere else.", where:"Move to trash at the foot of a deal or banker; the Trash link on the Deals tab.", roles:["corpdev"]},
   {date:"2026-12-13", title:"Stalled means no real activity", text:"A deal now counts as active only when someone edits it, adds a team note or answers a question. Sending its opportunity alert, a CEO question and bookkeeping such as Later on Look again no longer reset the 30-day clock, so some quiet deals will newly show as stalled.", where:"Stalled tags on the Deals tab, Board and Team tab, Tidy up, the board pack and the weekly digest.", roles:["corpdev"]},
   {date:"2026-12-13", title:"Stalled means no real activity", text:"A deal now counts as active only when Corp Dev edits it, adds a note or answers a question. A question you ask doesn't reset the 30-day clock, so some quiet deals may newly show as stalled.", where:"Needs attention and the stalled tags on your view.", roles:["ceo"]},
@@ -6857,12 +6888,19 @@ function wnSync(){
    in the tracker (the CEO), and offers Restore. The trash view (#trash; Corp Dev only, from a quiet link on the Deals
    tab) lists what is in the trash, newest first, with search and Restore. There is no deleting for good: that waits
    for the owner's retention decision (README). The CEO never sees the trash (0012's policy, not only the page).
-   Before 0012 is run (trashMissingErr on the trash read or a call), Delete stays permanent and the confirmation says
+   Before 0012 is run (trashMissingErr on the trash read, or on a call when the trash read says so too: trashNotSetUp), Delete stays permanent and the confirmation says
    so, but it checks the version first, finds the notes in the database, deletes them first and the record last
    (trashDeleteFallback). State: S.trash {rows, loaded, missing, err, q}, S.trashUndo; cleared by forgetSession(). */
 const TRASH_MIG="supabase/migrations/0012_archive.sql", TRASH_UNDO_MS=8000;
 const trashMissingErr = e => !!e && (/^(PGRST202|PGRST205|42P01|42883)$/.test(String(e.code||"")) || /could not find the (function|table) .*(archive|restore_archive)|relation "public\.archives" does not exist/i.test(String(e.message||"")));
 function trashS(){ return S.trash || (S.trash={rows:[], loaded:false, missing:false, err:null, q:""}); }
+/* A trash call answered "function not found" (PGRST202): 0012 not run, or run a moment ago with PostgREST's schema
+   cache not yet reloaded (it takes up to a minute or so). Only when the trash entries can't be read either is the trash
+   really not set up; otherwise it isn't ready yet, and nothing falls back to deleting for good. */
+async function trashNotSetUp(error){
+  if(String(error&&error.code||"")!=="PGRST202" && !/could not find the function/i.test(String(error&&error.message||""))) return true;
+  try{ const {error:e}=await S.sb.from("archives").select("id").limit(1); return !!e && trashMissingErr(e); }catch(e){ return trashMissingErr(e); }
+}
 const trashOk = () => !!S.session && S.session.role==="corpdev";   // the trash is Corp Dev's; 0012's policy shows the CEO nothing
 const trashEntry = (kind, id) => trashOk() && S.trash ? S.trash.rows.find(e=>e.kind===kind && e.record_id===id) || null : null;
 /* "A. Chen (in trash)" for Corp Dev, from the trash list; "" when the record isn't known to be in the trash. */
@@ -6981,7 +7019,10 @@ async function trashMove(kind){
   const {data, error}=await S.sb.rpc(kind==="deal"?"archive_deal":"archive_banker", {[kind+"_id"]:id, expected_updated_at:exp});
   if(S.drawer!==dr) return;
   if(error){
-    if(trashMissingErr(error)){ trashS().missing=true; dr.confirmDelete=true; rerenderDrawer(); toast(`The trash isn't set up yet, so this would delete the ${trashNoun(kind)} for good. Check the wording and confirm again.`); return; }
+    if(trashMissingErr(error)){
+      const notSetUp=await trashNotSetUp(error); if(S.drawer!==dr) return;
+      if(!notSetUp){ dr.confirmDelete=false; rerenderDrawer(); toast("The trash isn't ready yet. Nothing was moved or deleted. Try again in a minute."); return; }
+      trashS().missing=true; dr.confirmDelete=true; rerenderDrawer(); toast(`The trash isn't set up yet, so this would delete the ${trashNoun(kind)} for good. Check the wording and confirm again.`); return; }
     if(error.code==="DD001"){ let who="Someone"; try{ const d=JSON.parse(error.details||"{}"); if(d.updated_by) who=nameOf(d.updated_by); }catch{} dr.confirmDelete=false; dr.trashStale={who}; rerenderDrawer(); return; }
     if(error.code==="DD002"||error.code==="DD003"){ dr.confirmDelete=false; rerenderDrawer(); toast(error.message); await refetch(table,[id]); return; }   // trashWatch says the rest
     await guard(()=>{ throw error; }); return;
@@ -7030,7 +7071,9 @@ async function trashRestore(entryId){
   try{ res=await S.sb.rpc("restore_archive", {entry_id:entryId}); }finally{ T.restoring=null; }
   const {data, error}=res;
   if(error){
-    if(trashMissingErr(error)){ T.missing=true; render(); toast(`The trash isn't set up: run ${TRASH_MIG} in Supabase.`); return null; }
+    if(trashMissingErr(error)){
+      if(!(await trashNotSetUp(error))){ toast("The trash isn't ready yet. Nothing was restored. Try again in a minute."); return null; }
+      T.missing=true; render(); toast(`The trash isn't set up: run ${TRASH_MIG} in Supabase.`); return null; }
     toast(error.code==="DD004" ? error.message : "Couldn't restore: "+(error.message||"try again")); trashLoad(); if(S.view==="trash") render(); return null;
   }
   T.rows=T.rows.filter(e=>e.id!==entryId);

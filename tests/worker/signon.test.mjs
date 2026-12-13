@@ -51,7 +51,11 @@ async function fakeFetch(input, init = {}) {
   throw new Error("unexpected fetch " + r.url);
 }
 const assetCalls = [];
-const ASSETS = { async fetch(req) { assetCalls.push(new URL(req.url).pathname); return new Response("<!doctype html><title>Deal desk</title>", { headers: { "content-type": "text/html", "cache-control": "public, max-age=0, must-revalidate", etag: '"abc"' } }); } };
+// The deploy's version stamp (scripts/worker-stamp.mjs writes it before `wrangler deploy`), read apart from the files.
+const STAMP_SHA = "0123456789abcdef0123456789abcdef01234567";
+let stampBody = JSON.stringify({ commit: STAMP_SHA, branch: "main", localChanges: false, stampedAt: "2026-12-13T09:30:00.000Z" }), stampReads = 0;
+const ASSETS = { async fetch(req) { if (new URL(req.url).pathname === "/worker-build.json") { stampReads++; return stampBody === null ? new Response("Not found", { status: 404 }) : new Response(stampBody, { headers: { "content-type": "application/json" } }); }
+  assetCalls.push(new URL(req.url).pathname); return new Response("<!doctype html><title>Deal desk</title>", { headers: { "content-type": "text/html", "cache-control": "public, max-age=0, must-revalidate", etag: '"abc"' } }); } };
 const PAGE_VARS = { USERNAME_DOMAIN: "logins.example.test", COPILOT_CLIENT_ID: "00000000-0000-4000-8000-00000000000a", COPILOT_TENANT_ID: "00000000-0000-4000-8000-00000000000b", TEAMS_CHAT_ID: "19:made-up@thread.v2", TEAMS_CHAT_NAME: "Made-up chat", MS_CLIENT_ID: "00000000-0000-4000-8000-00000000000c", MS_TENANT_ID: "00000000-0000-4000-8000-00000000000d" };
 const ENV = { TEAM_DOMAIN: TEAM, POLICY_AUD: AUD, SUPABASE_URL: SB, SUPABASE_PUBLISHABLE_KEY: "sb_publishable_made_up", ...PAGE_VARS, ASSETS };
 let worker = createWorker({ fetch: fakeFetch, now: () => clock.now });
@@ -164,17 +168,17 @@ ok("without the static files attached: a plain page, not a crash", noAssets.stat
 
 // ---- /config.js: every key the Pages workflow writes, plus the flag
 const run = (src) => { const w = {}; new Function("window", src)(w); return w.DEALDESK_CONFIG; };
-const yml = readFileSync(join(here, "../../.github/workflows/pages.yml"), "utf8");
-const pagesKeys = [...(yml.match(/const c=\{(.*?)\};require/) || ["", ""])[1].matchAll(/(\w+):/g)].map((m) => m[1]);
-ok("(the Pages workflow's keys are read from pages.yml)", pagesKeys.length === 9 && pagesKeys[0] === "supabaseUrl", pagesKeys);
+const { PAGE_KEYS, pagesConfig } = await import("../../scripts/pages-config.mjs");
+const pagesKeys = Object.keys(pagesConfig({ SUPABASE_URL: SB, SUPABASE_PUBLISHABLE_KEY: "sb_publishable_x" }).config).filter((k) => k !== "build");
+ok("(the Pages workflow's keys are read from scripts/pages-config.mjs, which it runs)", pagesKeys.length === 9 && pagesKeys[0] === "supabaseUrl" && JSON.stringify(pagesKeys) === JSON.stringify(PAGE_KEYS), pagesKeys);
 assetCalls.length = 0;
 const cfg = await go("/config.js", { tok: good });
-const want = { supabaseUrl: SB, supabaseAnonKey: "sb_publishable_made_up", usernameDomain: "logins.example.test", copilotClientId: PAGE_VARS.COPILOT_CLIENT_ID, copilotTenantId: PAGE_VARS.COPILOT_TENANT_ID, teamsChatId: "19:made-up@thread.v2", teamsChatName: "Made-up chat", msClientId: PAGE_VARS.MS_CLIENT_ID, msTenantId: PAGE_VARS.MS_TENANT_ID, signOn: "cloudflare", msRedirectAdded: false };
-ok("/config.js: exactly every key the Pages workflow writes, from the Worker's settings, plus the Cloudflare sign-on flag", cfg.status === 200 && JSON.stringify(run(cfg.text)) === JSON.stringify(want) && assetCalls.length === 0, cfg.text);
-ok("/config.js: its keys are the Pages workflow's, in the same order, then signOn and msRedirectAdded", JSON.stringify(Object.keys(run(cfg.text))) === JSON.stringify([...pagesKeys, "signOn", "msRedirectAdded"]), Object.keys(run(cfg.text)));
+const want = { supabaseUrl: SB, supabaseAnonKey: "sb_publishable_made_up", usernameDomain: "logins.example.test", copilotClientId: PAGE_VARS.COPILOT_CLIENT_ID, copilotTenantId: PAGE_VARS.COPILOT_TENANT_ID, teamsChatId: "19:made-up@thread.v2", teamsChatName: "Made-up chat", msClientId: PAGE_VARS.MS_CLIENT_ID, msTenantId: PAGE_VARS.MS_TENANT_ID, signOn: "cloudflare", msRedirectAdded: false, build: { host: "cloudflare", commit: STAMP_SHA, date: "2026-12-13T09:30:00.000Z" } };
+ok("/config.js: exactly every key the Pages workflow writes, from the Worker's settings, plus the Cloudflare sign-on flag and this deploy's version", cfg.status === 200 && JSON.stringify(run(cfg.text)) === JSON.stringify(want) && assetCalls.length === 0, cfg.text);
+ok("/config.js: its keys are the Pages workflow's, in the same order, then signOn, msRedirectAdded and build (as on Pages)", JSON.stringify(Object.keys(run(cfg.text))) === JSON.stringify([...pagesKeys, "signOn", "msRedirectAdded", "build"]), Object.keys(run(cfg.text)));
 ok("/config.js: a script, never cached, never the uploaded file", cfg.h("content-type") === "application/javascript; charset=utf-8" && cfg.h("cache-control") === "no-store");
 ok("/config.js: MS_REDIRECT_ADDED=yes tells the page the Microsoft app knows this address", run(configScript({ ...ENV, MS_REDIRECT_ADDED: "yes" })).msRedirectAdded === true && run(configScript({ ...ENV, MS_REDIRECT_ADDED: "no" })).msRedirectAdded === false);
-ok("/config.js: missing optional settings are blank, the username domain defaults as on Pages", JSON.stringify(run(configScript({ SUPABASE_URL: SB, SUPABASE_PUBLISHABLE_KEY: "sb_publishable_x" }))) === JSON.stringify({ supabaseUrl: SB, supabaseAnonKey: "sb_publishable_x", usernameDomain: "deal-desk.local", copilotClientId: "", copilotTenantId: "", teamsChatId: "", teamsChatName: "", msClientId: "", msTenantId: "", signOn: "cloudflare", msRedirectAdded: false }));
+ok("/config.js: missing optional settings are blank, the username domain defaults as on Pages", JSON.stringify(run(configScript({ SUPABASE_URL: SB, SUPABASE_PUBLISHABLE_KEY: "sb_publishable_x" }))) === JSON.stringify({ supabaseUrl: SB, supabaseAnonKey: "sb_publishable_x", usernameDomain: "deal-desk.local", copilotClientId: "", copilotTenantId: "", teamsChatId: "", teamsChatName: "", msClientId: "", msTenantId: "", signOn: "cloudflare", msRedirectAdded: false, build: { host: "cloudflare", commit: "", date: "" } }));
 ok("/config.js: the legacy SUPABASE_ANON_KEY name works too, as on Pages", run(configScript({ SUPABASE_URL: SB, SUPABASE_ANON_KEY: "sb_publishable_old" })).supabaseAnonKey === "sb_publishable_old");
 const hostile = configScript({ SUPABASE_URL: SB, SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_x"};alert(1);//', TEAMS_CHAT_NAME: '</script><script>alert(1)</script>\u2028x"\\' });
 ok("/config.js: hostile values can't break out of the string or the script", !hostile.includes("</script") && !hostile.includes("<") && !/\u2028/.test(hostile) && run(hostile).teamsChatName === '</script><script>alert(1)</script>\u2028x"\\' && run(hostile).supabaseAnonKey === 'sb_publishable_x"};alert(1);//' && hostile.split("\n").filter(Boolean).length === 1, hostile);
@@ -187,6 +191,34 @@ for (const k of ["sb_secret_made_up", legacyService]) {
   ok(`/config.js: a secret key set by mistake (${k.slice(0, 10)}...) is never served, and the page is told why`, s.supabaseAnonKey === "" && s.configProblem === "secret_key" && !configScript({ SUPABASE_URL: SB, SUPABASE_PUBLISHABLE_KEY: k }).includes(k));
 }
 ok("pageSettings never holds Access settings", !JSON.stringify(pageSettings(ENV)).includes(AUD) && !JSON.stringify(pageSettings(ENV)).includes(TEAM));
+
+// ---- the version line's part: which commit this copy runs and when it was deployed
+{
+  const B = (st) => run(configScript(ENV, st)).build;
+  ok("version: the stamp's commit and time, and that this is the Cloudflare copy", JSON.stringify(B({ commit: STAMP_SHA, branch: "main", localChanges: false, stampedAt: "2026-12-13T09:30:00Z" })) === JSON.stringify({ host: "cloudflare", commit: STAMP_SHA, date: "2026-12-13T09:30:00.000Z" }));
+  ok("version: deployed with uncommitted changes, or from another branch: said so", JSON.stringify(B({ commit: STAMP_SHA, branch: "try-out", localChanges: true, stampedAt: "2026-12-13T09:30:00Z" })) === JSON.stringify({ host: "cloudflare", commit: STAMP_SHA, date: "2026-12-13T09:30:00.000Z", localChanges: true, branch: "try-out" }));
+  ok("version: no stamp at all (deployed by an older checkout, or the file is gone): commit and date blank, nothing guessed", JSON.stringify(B(null)) === JSON.stringify({ host: "cloudflare", commit: "", date: "" }) && JSON.stringify(B(undefined)) === JSON.stringify(B(null)));
+  ok("version: a stamp from a deploy where git couldn't say: blank commit, but the date it was deployed", JSON.stringify(B({ commit: "", branch: "", localChanges: false, stampedAt: "2026-12-13T09:30:00Z" })) === JSON.stringify({ host: "cloudflare", commit: "", date: "2026-12-13T09:30:00.000Z" }));
+  for (const bad of ["abc1234", STAMP_SHA.toUpperCase(), STAMP_SHA + "0", "<script>", 42]) ok(`version: a commit that isn't a full id (${String(bad).slice(0, 12)}) is left blank`, B({ commit: bad, stampedAt: "2026-12-13T09:30:00Z", localChanges: true, branch: "x" }).commit === "" && !("branch" in B({ commit: bad, branch: "x" })) && !("localChanges" in B({ commit: bad, localChanges: true })));
+  ok("version: a time that isn't a time is left blank", B({ commit: STAMP_SHA, stampedAt: "soon" }).date === "" && B({ commit: STAMP_SHA, stampedAt: 1765618200000 }).date === "");
+  ok("version: only localChanges === true counts, and a long branch is cut short", !("localChanges" in B({ commit: STAMP_SHA, localChanges: "yes" })) && B({ commit: STAMP_SHA, branch: "b".repeat(300) }).branch.length === 100);
+  const hostile = configScript(ENV, { commit: STAMP_SHA, branch: "</script><script>alert(1)</script>", stampedAt: "2026-12-13T09:30:00Z" });
+  ok("version: a hostile branch name can't break out of config.js", !hostile.includes("<") && run(hostile).build.branch === "</script><script>alert(1)</script>");
+  // through the Worker: the stamp is read from the uploaded files once, and a missing one says unknown
+  stampBody = null; stampReads = 0;
+  let w2 = createWorker({ fetch: fakeFetch, now: () => clock.now });
+  const tok2 = await token();
+  const goW = async (wk) => { const r = await wk.fetch(new Request("https://deal-desk.example.test/config.js", { headers: { "Cf-Access-Jwt-Assertion": tok2 } }), ENV); return run(await r.text()); };
+  ok("version through the Worker: no stamp uploaded, the page is told nothing about its version", JSON.stringify((await goW(w2)).build) === JSON.stringify({ host: "cloudflare", commit: "", date: "" }) && stampReads === 1);
+  stampBody = "not json"; ok("version through the Worker: an unreadable stamp, the same", (await goW(w2)).build.commit === "" && stampReads === 2);
+  stampBody = JSON.stringify({ commit: STAMP_SHA, stampedAt: "2026-12-13T09:30:00Z" });
+  ok("version through the Worker: once the stamp reads, its commit", (await goW(w2)).build.commit === STAMP_SHA && stampReads === 3);
+  ok("version through the Worker: read once, then kept (the files can't change without a new deploy)", (await goW(w2)).build.commit === STAMP_SHA && stampReads === 3);
+  const head = await w2.fetch(new Request("https://deal-desk.example.test/config.js", { method: "HEAD", headers: { "Cf-Access-Jwt-Assertion": tok2 } }), ENV);
+  ok("version through the Worker: HEAD still answers with no body", head.status === 200 && (await head.text()) === "");
+  ok("version through the Worker: without the files attached, config.js still answers, version unknown", (await (async () => { const r = await w2.fetch(new Request("https://deal-desk.example.test/config.js", { headers: { "Cf-Access-Jwt-Assertion": tok2 } }), { ...ENV, ASSETS: undefined }); return r.status === 200 && run(await r.text()).build.commit === ""; })()));
+  stampBody = JSON.stringify({ commit: STAMP_SHA, branch: "main", localChanges: false, stampedAt: "2026-12-13T09:30:00.000Z" });
+}
 
 // ---- /auth/session
 calls.length = 0;

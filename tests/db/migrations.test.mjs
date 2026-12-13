@@ -108,6 +108,55 @@ try {
 } finally {
   db.close();
 }
+
+// ---------- 0010 to 0013 are one transaction each, as pasted into the SQL editor ----------
+// Each file's body sits between its own begin and commit, so a paste applies whole or not at all whatever the editor
+// does with several statements. The harness applies such a file as it is pasted (no transaction of its own around it,
+// so a stray begin or commit would show as a warning, and none may), and a failure at the very end leaves nothing.
+{
+  const OWN = ["0010_restore_provenance.sql", "0011_permission_hardening.sql", "0012_archive.sql", "0013_snapshots.sql"];
+  const statements = (text) => text.replace(/\/\*[\s\S]*?\*\//g, "").split("\n").filter((l) => l.trim() && !/^\s*--/.test(l)).map((l) => l.trim());
+  for (const f of OWN) {
+    const st = statements(readFileSync(join(ROOT, "supabase", "migrations", f), "utf8"));
+    ok(`${f}: its first statement is begin and its last is commit (one transaction when pasted)`, st[0] === "begin;" && st[st.length - 1] === "commit;" && st.filter((l) => l === "begin;").length === 1 && st.filter((l) => l === "commit;").length === 1, [st[0], st[st.length - 1]]);
+  }
+  const d = startDb();
+  try {
+    const all = d.applyMigrations();
+    ok("every migration applies with no WARNING from the server (nothing swallowed)", all.every((r) => r.ok && !(r.warnings || []).length), all.filter((r) => !r.ok || (r.warnings || []).length).map((r) => [r.file, r.warnings, r.error]));
+    ok("the harness applies 0010, 0011 and 0012 as pasted (their own transaction), the others in one transaction of its own", all.every((r) => !!r.ownTransaction === OWN.includes(r.file)), all.map((r) => [r.file, r.ownTransaction]));
+    const again = d.applyMigrations();
+    ok("and again, with no WARNING", again.every((r) => r.ok && !(r.warnings || []).length), again.filter((r) => (r.warnings || []).length).map((r) => [r.file, r.warnings]));
+  } finally { d.close(); }
+  // A copy of each with a failing statement just before its commit: on a project about to run it for the first time,
+  // and on one that has it already (a re-run), with data. Nothing may change either way.
+  for (const f of OWN) {
+    const n = parseInt(f, 10);
+    for (const when of ["first run", "re-run"]) {
+      const d = startDb();
+      try {
+        d.applyMigrations({ upTo: when === "first run" ? n - 1 : Infinity });
+        d.seedLogins();
+        d.q("service").count(`insert into public.deals (id, doc) values ('harbor', '{"codename":"Harbor","stage":"LOI"}')`);
+        const s0 = d.schemaDump(), d0 = d.dataDump();
+        const text = readFileSync(join(ROOT, "supabase", "migrations", f), "utf8"), at = text.lastIndexOf("\ncommit;");
+        const copy = join(d.base, "failing-" + f);
+        writeFileSync(copy, text.slice(0, at) + "\ndo $$ begin raise exception 'injected failure at the end of the file'; end $$;" + text.slice(at));
+        const r = d.applyFile(copy);
+        ok(`${f}, ${when}: a copy that fails at its last statement stops with that error and leaves the schema and every row exactly as before`, !r.ok && /injected failure/.test(r.error.message) && d.schemaDump() === s0 && d.dataDump() === d0, r.error);
+        if (when === "first run") {
+          // the same copy without its begin and commit, pasted: the statements before the failure would stay applied
+          // (the reason for the wrapping), shown here so the check above can't pass for the wrong reason
+          const bare = join(d.base, "bare-" + f);
+          const c = readFileSync(copy, "utf8"), end = c.lastIndexOf("\ncommit;");
+          writeFileSync(bare, (c.slice(0, end) + c.slice(end + "\ncommit;".length)).replace(/(-- One transaction[^\n]*\n)begin;\n/, "$1"));
+          const p = d.psql(null, { user: "postgres", file: bare });
+          ok(`${f}: without its begin and commit, the same failing copy run statement by statement would have left part of it applied`, !p.ok && d.schemaDump() !== s0);
+        }
+      } finally { d.close(); }
+    }
+  }
+}
 done();
 
 function firstDiff(a, b) {

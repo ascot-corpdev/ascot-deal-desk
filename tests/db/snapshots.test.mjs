@@ -171,7 +171,7 @@ try {
   ok("without 0013: every other table's permissions are the matrix's (its tables are empty here, so a read or write touching rows finds none)", diff.length === 0, diff);
 
   // ---------- the rollback in the header, run as written ----------
-  const rb = db.psql(ROLLBACK, { user: "postgres", single: true });
+  const rb = db.psql(ROLLBACK, { user: "postgres" });   // as pasted: the block carries its own begin and commit
   ok("the rollback runs", rb.ok, rb.error);
   ok("...and the project is exactly as before 0013 (schema dump)", db.schemaDump() === ref12);
   ok("...the verify query now says no table", db.rows(`select to_regclass('public.snapshots') is null as gone, to_regprocedure('public.snapshot_save(text,jsonb)') is null as fn_gone`).every((x) => x.gone && x.fn_gone));

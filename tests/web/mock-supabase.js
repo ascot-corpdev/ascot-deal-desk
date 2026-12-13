@@ -189,6 +189,7 @@
         const bump = M.bumpBeforeNextUpdate;
         if(bump && idEq!=null && bump.table===table && bump.id===idEq){ M.bumpBeforeNextUpdate=null; M.otherSave(table, bump.id, bump.patch, {notify:false}); }
         const rows = Object.values(T).filter(match);
+        { const g = trashMove(table, rows, st.vals.doc); if(g) return g; }   // section "the trash"
         log.push({op:"update", table, id:idEq, matched:rows.length, cas:!!st.cas});
         rows.forEach(r=>{ const old=r.doc; r.doc = clone(st.vals.doc); r.updated_at = stamp(); r.updated_by = ME; hist(table, r.id, "update", old, r.doc, ME); });
         rows.forEach(r=>M.change(table, "UPDATE", r.id));
@@ -212,8 +213,8 @@
      rpc("archive_deal", {deal_id, expected_updated_at}), rpc("archive_banker", {banker_id, expected_updated_at}) and
      rpc("restore_archive", {entry_id}) answer as PostgREST answers for the real functions (tests/db/postgrest_trash.test.mjs
      compares the two): the same data, and errors {code, details, hint, message} with the functions' codes (DD001 stale,
-     DD002 already in the trash, DD003 not there, DD004 a clash on restore, DD005 a note on a trashed record, DD006 a
-     trashed id written again) and 42501 for any login but Corp Dev (the mock's one login is u1; a test makes it the CEO
+     DD002 already in the trash, DD003 not there, DD004 a clash on restore, DD005 a note added to, or moved onto, a trashed
+     record, DD006 a trashed id written again) and 42501 for any login but Corp Dev (the mock's one login is u1; a test makes it the CEO
      by changing its profile's role). A record, its notes (found in the store, with replies) and its history move to
      the archived_* tables in one step; restore puts every row back as it was (updated_at and updated_by too) and adds
      the "restore" history line. A Corp Dev delete of a deal or banker goes to the trash, as the delete trigger does.
@@ -233,9 +234,19 @@
   function trashGuard(table, list){
     if(!trashOn() || !["deals","bankers","notes"].includes(table)) return null;
     if(list.some(r=>store["archived_"+table][r.id])) return {data:null, error:pgErr("DD006", "This record is in the trash. Restore it from the trash instead."), status:400};
-    if(table==="notes") for(const r of list){ const d=r.doc||{};
-      if(d.dealId!=null && !store.deals[d.dealId] && store.archived_deals[d.dealId]) return {data:null, error:pgErr("DD005", "This deal is no longer in the tracker, so nothing was added."), status:400};
-      if(d.bankerId!=null && !store.bankers[d.bankerId] && store.archived_bankers[d.bankerId]) return {data:null, error:pgErr("DD005", "This banker is no longer in the tracker, so nothing was added."), status:400}; }
+    if(table==="notes") for(const r of list){ const g = trashParent(r.doc||{}, {dealId:true, bankerId:true}, "nothing was added"); if(g) return g; }
+    return null;
+  }
+  // A note added, or moved (an update changing dealId or bankerId), onto a deal or banker in the trash: DD005.
+  function trashParent(d, which, outcome){
+    if(which.dealId && d.dealId!=null && !store.deals[d.dealId] && store.archived_deals[d.dealId]) return {data:null, error:pgErr("DD005", `This deal is no longer in the tracker, so ${outcome}.`), status:400};
+    if(which.bankerId && d.bankerId!=null && !store.bankers[d.bankerId] && store.archived_bankers[d.bankerId]) return {data:null, error:pgErr("DD005", `This banker is no longer in the tracker, so ${outcome}.`), status:400};
+    return null;
+  }
+  function trashMove(table, rows, doc){
+    if(!trashOn() || table!=="notes") return null;
+    const d = doc||{}, s = v => v==null ? null : String(v);
+    for(const r of rows){ const g = trashParent(d, {dealId:s(d.dealId)!==s(r.doc.dealId), bankerId:s(d.bankerId)!==s(r.doc.bankerId)}, "nothing was saved"); if(g) return g; }
     return null;
   }
   // a trash entry's time as PostgREST writes a timestamptz (the page reads it as a date): now, to the microsecond
@@ -277,9 +288,18 @@
     const e = store.archives[entry];
     if(!e) return {error:pgErr("DD003", "That trash entry doesn't exist.")};
     if(e.restored_at) return {data:{status:"already_restored", archive_id:e.id, kind:e.kind, record_id:e.record_id, name:e.name, restored_at:e.restored_at, restored_by:e.restored_by, counts:clone(e.counts), flags:clone(e.restore_note||{})}};
-    const parts = [["deals","deal"],["bankers","banker"],["notes","note"],["history","history"]].map(([t,w])=>[t,w,Object.values(store["archived_"+t]).filter(x=>x.archive_id===e.id)]);
+    // a note whose other parent is in the trash is handed to that record's trash entry (it comes back with that one)
+    const open = (k, id) => id==null ? null : Object.values(store.archives).find(a=>a.kind===k && a.record_id===String(id) && !a.restored_at && a.id!==e.id);
+    const handTo = new Map(Object.values(store.archived_notes).filter(x=>x.archive_id===e.id).map(n=>[n, open("deal", n.doc.dealId) || open("banker", n.doc.bankerId)]).filter(([,o])=>o));
+    const parts = [["deals","deal"],["bankers","banker"],["notes","note"],["history","history"]].map(([t,w])=>[t,w,Object.values(store["archived_"+t]).filter(x=>x.archive_id===e.id && !handTo.has(x))]);
     const clash = parts.flatMap(([t,w,rows])=>rows.filter(x=>store[t][x.id]).map(x=>w+" "+x.id));
     if(clash.length) return {error:pgErr("DD004", `${e.name} can't be restored: ${clash.length===1?"a record is":clash.length+" records are"} already in the tracker with the same id. Nothing was changed.`, clash.slice(0,20).join(", "))};
+    const handed = {};
+    for(const [n,o] of handTo){ n.archive_id = o.id; handed[o.id] = (handed[o.id]||0) + 1; }
+    const kept = Object.keys(handed).sort().map(id=>({kind:store.archives[id].kind, count:handed[id], recordId:store.archives[id].record_id, archiveId:id}));
+    for(const id of Object.keys(handed)){ const ns = Object.values(store.archived_notes).filter(x=>x.archive_id===id).map(x=>x.doc), k = n => n.kind==null ? "" : String(n.kind);
+      Object.assign(store.archives[id].counts, {notes:ns.filter(n=>!["Question","Answer","Alert"].includes(k(n))).length, questions:ns.filter(n=>k(n)==="Question" && !("replyTo" in n)).length,
+        qa:ns.filter(n=>["Question","Answer"].includes(k(n))).length, alerts:ns.filter(n=>k(n)==="Alert").length, allNotes:ns.length}); }
     const at = pgNow(), strip = x => { const o=clone(x); delete o.archive_id; return o; };
     for(const [t,,rows] of parts.slice().sort((a,b)=>["history","bankers","deals","notes"].indexOf(a[0])-["history","bankers","deals","notes"].indexOf(b[0]))){
       for(const x of rows.sort((a,b)=>t==="history" ? a.id-b.id : 0)){ store[t][x.id] = strip(x); delete store["archived_"+t][x.id];
@@ -290,6 +310,7 @@
     else { const ds = (e.links && e.links.deals) || [];
       flags = {dealsInTrash:ds.map(id=>Object.values(store.archives).find(a=>a.kind==="deal" && a.record_id===id && !a.restored_at)).filter(Boolean).map(a=>({name:a.name, dealId:a.record_id, archiveId:a.id})),
         dealsUnlinked:ds.filter(id=>store.deals[id] && !Object.values(store.archives).some(a=>a.kind==="deal" && a.record_id===id && !a.restored_at) && !(Array.isArray(store.deals[id].doc.bankerIds) && store.deals[id].doc.bankerIds.includes(e.record_id)))}; }
+    flags.notesKeptInTrash = kept;
     Object.assign(e, {restored_at:at, restored_by:actor, restore_note:flags});
     log.push({op:"restore", archive:e.id});
     parts.forEach(([t,,rows])=>{ if(t!=="history") rows.forEach(x=>M.change(t, "INSERT", x.id)); }); M.change("archives", "UPDATE", e.id);
