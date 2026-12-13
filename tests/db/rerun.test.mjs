@@ -4,11 +4,13 @@
 //   - every migration run again on its own, on a project that has them all, changes nothing (the matrix);
 //   - a project left at any point in the sequence (after 0001 only, after 0004, 0005, 0009, ...) that then runs
 //     everything in order ends exactly where a new project does, whether it got there with today's files or with the
-//     files as they were before 0011 (tests/db/before-0011/: 0001, 0004 and 0005 as the live project ran them);
-//   - a new project built in order ends exactly as one built with those earlier files does (then 0011 on top).
-// Until 0011's change to 0001, 0004 and 0005, running one of them again on its own put back an older, broader policy
-// that a later migration had narrowed (0009's Alert notes and alerts row, 0011's profiles and questions): the earlier
-// files are run that way here too, to show what the change fixed.
+//     files as they were before 0011 (tests/db/before-0011/: 0001, 0003, 0004 and 0005 as the live project ran them);
+//   - a new project built in order ends exactly as one built with those earlier files does.
+// Until the change to those files, running one of them again on its own put back an older, broader policy that a later
+// migration had narrowed (0009's Alert notes and alerts row, 0011's profiles and questions), or (0001, 0003) the plain
+// stamp_update() / log_change() that 0010 replaces with versions honouring a restore's mark, silently switching
+// restore provenance off. The earlier files are run that way here too: they still do it, which no edit to today's files
+// can prevent (an old copy is not today's file), and running 0010 again repairs the functions.
 import { readdirSync } from "node:fs";
 import { join, basename, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,6 +21,7 @@ const { ok, done } = checker();
 const BEFORE = join(dirname(fileURLToPath(import.meta.url)), "before-0011");
 const earlier = new Set(readdirSync(BEFORE).filter((f) => f.endsWith(".sql")));
 
+const functions = (db) => db.rows(`select p.proname, md5(p.prosrc) as src, p.prosecdef, coalesce(array_to_string(p.proconfig, ','), '') as cfg from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' order by 1`);
 const policies = (db) => db.rows(`select tablename, policyname, cmd, roles::text, qual, with_check from pg_policies where schemaname = 'public' order by 1, 2`);
 const seed = (db) => {
   db.seedLogins();
@@ -42,7 +45,7 @@ let REF, FILES, NAMES, PREF;
   } finally { db.close(); }
 }
 const old = (f) => (earlier.has(basename(f)) ? join(BEFORE, basename(f)) : f);
-ok("the earlier copies are of files that exist (0001, 0004, 0005)", [...earlier].every((f) => NAMES.includes(f)) && earlier.size === 3, [...earlier]);
+ok("the earlier copies are of files that exist (0001, 0003, 0004, 0005)", [...earlier].every((f) => NAMES.includes(f)) && earlier.size === 4, [...earlier]);
 
 // ---------- a new project built with the earlier files, then 0011: the same as with today's ----------
 {
@@ -66,16 +69,22 @@ ok("the earlier copies are of files that exist (0001, 0004, 0005)", [...earlier]
       ok(`run again on its own: ${basename(f)} applies and changes nothing (schema, policies and rows)`, r.ok && same && kept, r.ok ? { schema: firstDiff(REF, db.schemaDump()), rowsKept: kept } : r.error);
       if (!same) applyAll(db, FILES);   // so one failure doesn't hide the next
     }
-    // The defect, with the files as they were: each puts back a broader policy that a later migration narrowed.
-    const ceo = db.q("ceo");
+    // The defect, with the files as they were: each puts back a broader policy that a later migration narrowed, or
+    // (0001, 0003) the plain trigger function 0010 replaced.
+    const ceo = db.q("ceo"), PFUN = functions(db);
     for (const f of [...earlier].sort()) {
       db.applyFile(join(BEFORE, f));
       const diff = policies(db).filter((p, i) => JSON.stringify(p) !== JSON.stringify(PREF[i])).map((p) => `${p.tablename}: ${p.policyname}`);
+      const fdiff = functions(db).filter((p, i) => JSON.stringify(p) !== JSON.stringify(PFUN[i])).map((p) => p.proname);
       const seen = { alertNote: ceo.rows(`select id from public.notes where id = 'alert1'`).rows.length, alertsRow: ceo.rows(`select id from public.settings where id = 'alerts'`).rows.length, noProfileReads: db.q("noprofile").rows(`select id from public.profiles`).rows.length };
-      const expect = { "0001_deal_desk.sql": "notes: read: any login,profiles: profiles: signed-in read", "0004_settings.sql": "settings: read: any login", "0005_ceo_questions.sql": "notes: insert: questions from any login" }[f];
-      ok(`before the fix: ${f} run again on its own put back an older policy (${expect})`, diff.join(",") === expect, { diff, seen });
+      const expect = { "0001_deal_desk.sql": ["notes: read: any login,profiles: profiles: signed-in read", "stamp_update"], "0003_history.sql": ["", "log_change"], "0004_settings.sql": ["settings: read: any login", ""], "0005_ceo_questions.sql": ["notes: insert: questions from any login", ""] }[f];
+      ok(`an earlier copy of ${f} run again on its own still puts back the older rules (policies: ${expect[0] || "none"}; functions: ${expect[1] || "none"})`, diff.join(",") === expect[0] && fdiff.join(",") === expect[1], { diff, fdiff, seen });
+      if (expect[1]) {
+        const r10 = db.applyFile(FILES.find((x) => basename(x).startsWith("0010_")));
+        ok(`...and running 0010 again puts ${expect[1]}() back`, r10.ok && JSON.stringify(functions(db)) === JSON.stringify(PFUN), r10.error);
+      }
       applyAll(db, FILES);
-      ok(`...and running every migration in order (today's files) puts it right`, db.schemaDump() === REF && db.dataDump() === data);
+      ok(`...and running every migration in order (today's files) puts it all right`, db.schemaDump() === REF && db.dataDump() === data);
     }
   } finally { db.close(); }
 }

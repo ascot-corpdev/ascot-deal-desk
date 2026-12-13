@@ -70,8 +70,12 @@ begin
   end loop;
 end $$;
 
--- Stamp who changed what, server side.
-create or replace function public.stamp_update()
+-- Stamp who changed what, server side. Created only when missing, so running this file again on its own keeps the
+-- version 0010 puts in its place (it honours a restore's mark). On a new project it is created as before, and 0010
+-- replaces it. A change to this function goes in a new migration, not here.
+do $do$ begin
+if to_regprocedure('public.stamp_update()') is null then
+create function public.stamp_update()
 returns trigger
 language plpgsql
 as $$
@@ -80,6 +84,8 @@ begin
   new.updated_by := auth.uid();
   return new;
 end $$;
+end if;
+end $do$;
 
 drop trigger if exists stamp_deals on public.deals;
 create trigger stamp_deals before insert or update on public.deals for each row execute function public.stamp_update();
