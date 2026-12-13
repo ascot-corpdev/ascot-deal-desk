@@ -109,12 +109,12 @@ try {
   db.close();
 }
 
-// ---------- 0010, 0011 and 0012 are one transaction each, as pasted into the SQL editor ----------
+// ---------- 0010, 0011, 0012 and 0014 are one transaction each, as pasted into the SQL editor ----------
 // Each file's body sits between its own begin and commit, so a paste applies whole or not at all whatever the editor
 // does with several statements. The harness applies such a file as it is pasted (no transaction of its own around it,
 // so a stray begin or commit would show as a warning, and none may), and a failure at the very end leaves nothing.
 {
-  const OWN = ["0010_restore_provenance.sql", "0011_permission_hardening.sql", "0012_archive.sql"];
+  const OWN = ["0010_restore_provenance.sql", "0011_permission_hardening.sql", "0012_archive.sql", "0014_decisions.sql"];
   const statements = (text) => text.replace(/\/\*[\s\S]*?\*\//g, "").split("\n").filter((l) => l.trim() && !/^\s*--/.test(l)).map((l) => l.trim());
   for (const f of OWN) {
     const st = statements(readFileSync(join(ROOT, "supabase", "migrations", f), "utf8"));
@@ -124,7 +124,7 @@ try {
   try {
     const all = d.applyMigrations();
     ok("every migration applies with no WARNING from the server (nothing swallowed)", all.every((r) => r.ok && !(r.warnings || []).length), all.filter((r) => !r.ok || (r.warnings || []).length).map((r) => [r.file, r.warnings, r.error]));
-    ok("the harness applies 0010, 0011 and 0012 as pasted (their own transaction), the others in one transaction of its own", all.every((r) => !!r.ownTransaction === OWN.includes(r.file)), all.map((r) => [r.file, r.ownTransaction]));
+    ok("the harness applies 0010, 0011, 0012 and 0014 as pasted (their own transaction), the others in one transaction of its own", all.every((r) => !!r.ownTransaction === OWN.includes(r.file)), all.map((r) => [r.file, r.ownTransaction]));
     const again = d.applyMigrations();
     ok("and again, with no WARNING", again.every((r) => r.ok && !(r.warnings || []).length), again.filter((r) => (r.warnings || []).length).map((r) => [r.file, r.warnings]));
   } finally { d.close(); }
