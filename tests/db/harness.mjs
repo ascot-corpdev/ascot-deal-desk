@@ -89,12 +89,13 @@ export const LOGINS = {
 };
 export const EMAIL_DOMAIN = "example.test";
 
-/** The role and JWT claims PostgREST would use for a request from this login. */
+/** The role and JWT claims PostgREST would use for a request from this login: a name from LOGINS, "anon", "service",
+ *  or any other signed-in user by id ({ id, username }), e.g. in a project seeded with its own logins. */
 export function claimsFor(who) {
   if (who === "anon") return { role: "anon", claims: { role: "anon", iss: "supabase-test" } };
   if (who === "service") return { role: "service_role", claims: { role: "service_role", iss: "supabase-test" } };
-  const u = LOGINS[who];
-  if (!u) throw new Error(`Unknown login "${who}": use ${[...Object.keys(LOGINS), "anon", "service"].join(", ")}`);
+  const u = who && typeof who === "object" && typeof who.id === "string" ? { username: "user", ...who } : LOGINS[who];
+  if (!u) throw new Error(`Unknown login "${who}": use ${[...Object.keys(LOGINS), "anon", "service"].join(", ")}, or { id }`);
   return { role: "authenticated", claims: { sub: u.id, role: "authenticated", aud: "authenticated", email: `${u.username}@${EMAIL_DOMAIN}`, app_metadata: { provider: "email" }, user_metadata: { username: u.username }, is_anonymous: false, iss: "supabase-test" } };
 }
 
