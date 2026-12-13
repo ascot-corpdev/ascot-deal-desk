@@ -53,6 +53,13 @@ const many=()=>{ const st=["Screening","NDA signed","LOI","Diligence","On hold",
   const txt=(p,sel)=>p.textContent(sel).then(t=>(t||"").replace(/\s+/g," ").trim()).catch(()=>"");
   const doc=(p,id)=>p.evaluate(i=>window.__mock.doc("deals",i),id);
   const writes=p=>p.evaluate(()=>window.__mock.log.filter(l=>["insert","update","upsert","delete"].includes(l.op)).length);
+  // Waits until the page has finished catching up with its own last save. A save comes back as a live update, and the
+  // page re-reads that row about a quarter of a second later (S.sync[table].seq counts its requests). A test that then
+  // changes a row behind the page's back must wait for that re-read first, or a slow machine lets the re-read pick up
+  // the hidden change and there is no conflict left to test.
+  const settle=async p=>{ let last="", same=0;
+    for(let i=0;i<100;i++){ const s=await p.evaluate(()=>["deals","bankers","notes"].map(t=>S.sync[t].seq+":"+S.sync[t].busy).join(","));
+      if(s===last){ if(++same>=5) return; } else { same=0; last=s; } await p.waitForTimeout(100); } };
   const noScroll=p=>p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth);
   const shot=async(p,name,full)=>{ await p.waitForTimeout(150); await p.screenshot({path:path.join(OUTDIR,name), fullPage:!!full}); fs.copyFileSync(path.join(OUTDIR,name), path.join(SHOTS,name)); };
   const col=(p,st)=>p.$$eval(`[data-bdcol="${st}"] li.bdcard`,x=>x.map(e=>e.dataset.id));
@@ -270,6 +277,7 @@ const many=()=>{ const st=["Screening","NDA signed","LOI","Diligence","On hold",
   ok("restored data layer: undo saved", (await doc(p,"d1")).stage==="Screening");
 
   // ---- 13. Someone else changed the stage first: the editor's conflict panel decides
+  await settle(p);
   await p.evaluate(()=>window.__mock.otherSave("deals","d1",{stage:"LOI"},{notify:false}));
   await p.evaluate(()=>window.__mock.log.length=0);
   await menuMove(p,"d1","Diligence");
@@ -289,6 +297,7 @@ const many=()=>{ const st=["Screening","NDA signed","LOI","Diligence","On hold",
   await menuMove(p,"d1","LOI");
   ok("other field changed meanwhile: moved, their change kept", (await doc(p,"d1")).stage==="LOI" && (await doc(p,"d1")).nextStep==="Their new step");
   // already where it was dropped
+  await settle(p);
   await p.evaluate(()=>window.__mock.otherSave("deals","d1",{stage:"Diligence"},{notify:false}));
   await p.evaluate(()=>{ window.__mock.bumpBeforeNextUpdate=null; window.__mock.log.length=0; });
   await p.evaluate(()=>{ S.deals.find(x=>x.id==="d1").stage="LOI"; render(); });
