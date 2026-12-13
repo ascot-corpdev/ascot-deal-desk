@@ -1,42 +1,79 @@
 #!/usr/bin/env node
-// Restore a backup made by `npm run backup`.
+// Restore a backup made by `npm run backup`. Without --apply it only shows what a restore would do, and writes nothing.
 //
-//   npm run restore -- <file.enc>
+//   npm run restore -- <file.enc>                               preview: counts, conflicts, users, what stops it
+//   npm run restore -- <file.enc> --draft-map <map.json>        also writes a proposed user mapping to check
+//   npm run restore -- <file.enc> --map <map.json>              preview with your confirmed mapping
+//   npm run restore -- <file.enc> --map <map.json> --apply      restore (asks you to type "restore" first)
 //
-// Needs SUPABASE_URL and SUPABASE_SECRET_KEY for the project to restore into. Asks for the backup's passphrase,
-// shows what's in it, and writes only after you type "restore". Rows are upserted by id: records in the backup
-// replace the ones with the same id, and records added since the backup are left alone (nothing is deleted).
-// The database stamps restored rows as updated now, and the change history records the restore. The history
-// table itself is kept in the backup for reference but not written back (it's the audit log).
+// Other options with --apply: --keep-newer or --overwrite-newer (records saved here after the backup was taken),
+// --remove-extra (also remove deals, bankers and notes that aren't in the backup; off by default),
+// --operator "<your name>" (recorded with the restore), --yes (don't ask to type "restore"; for scripted drills).
+//
+// Needs SUPABASE_URL and SUPABASE_SECRET_KEY for the project to restore into. The passphrase is asked for (not
+// shown), or read from BACKUP_PASSPHRASE; never put it on the command line. Logins (profiles) are never created,
+// changed or removed: make them first with `npm run logins`. The change history stays in the file. README, section 10.
 
 import { createClient } from "@supabase/supabase-js";
-import { readFileSync } from "node:fs";
-import { decrypt, restore, counts } from "./backup-lib.mjs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { basename, dirname, resolve } from "node:path";
+import { userInfo } from "node:os";
+import { decrypt, dump, checkOutDir, cleanUrl, hostOf, passphraseFromEnv } from "./backup-lib.mjs";
+import { plan, preview, apply, draftMap, readDestination, RestoreStopped } from "./restore-lib.mjs";
 import { ask, askHidden } from "./prompt.mjs";
 
-const file = process.argv[2];
-if (!file) { console.error("Usage: npm run restore -- <backup file>"); process.exit(1); }
-const url = (process.env.SUPABASE_URL || "").trim().replace(/\/+$/, "").replace(/\/(rest|auth)\/v1$/, "");
+const args = process.argv.slice(2), VALUED = ["--map", "--draft-map", "--operator"];
+const flag = (f) => args.includes(f), value = (f) => { const i = args.indexOf(f); return i > -1 ? args[i + 1] : undefined; };
+const file = args.find((a, i) => !a.startsWith("--") && !VALUED.includes(args[i - 1]));
+const known = ["--apply", "--yes", "--keep-newer", "--overwrite-newer", "--remove-extra", ...VALUED];
+const fail = (m) => { console.error(m); process.exit(1); };
+if (!file) fail("Usage: npm run restore -- <backup file> [--draft-map <file>] [--map <file>] [--apply]");
+const odd = args.filter((a) => a.startsWith("--") && !known.includes(a));
+if (odd.length) fail(`Unknown option ${odd[0]}. Options: ${known.join(", ")}.`);
+for (const f of VALUED) if (flag(f) && (!value(f) || value(f).startsWith("--"))) fail(`${f} needs a value.`);
+if (flag("--keep-newer") && flag("--overwrite-newer")) fail("Choose one of --keep-newer and --overwrite-newer.");
+const url = cleanUrl(process.env.SUPABASE_URL);
 const key = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
-if (!url || !key) { console.error("Set SUPABASE_URL and SUPABASE_SECRET_KEY first, as for npm run logins."); process.exit(1); }
+if (!url || !key) fail("Set SUPABASE_URL and SUPABASE_SECRET_KEY first, as for npm run logins.");
 
-let text;
-try { text = readFileSync(file, "utf8"); } catch (e) { console.error(`Can't read ${file}: ${e.message}`); process.exit(1); }
-let b;
-try { b = decrypt(text, await askHidden("Backup passphrase: ")); } catch (e) { console.error(e.message); process.exit(1); }
-
-console.log(`Backup of ${b.project}, made ${b.createdAt}:`);
-console.log(Object.entries(counts(b.tables)).map(([t, n]) => `  ${t}: ${n}`).join("\n"));
-if (b.tables.history) console.log("(The change history stays in the file for reference; it isn't written back.)");
-if (b.project !== url) console.log(`Note: you're restoring into a different project (${url}).`);
-if ((await ask('Type "restore" to write these rows to Supabase: ')).trim() !== "restore") { console.log("Nothing was changed."); process.exit(0); }
+// Everything that can be checked without the database is checked first: the file, the passphrase, the mapping.
+let text, b, map = null, draftTo = null;
+try { text = readFileSync(file, "utf8"); } catch (e) { fail(`Can't read ${file}: ${e.message}`); }
+if (flag("--map")) {
+  try { map = JSON.parse(readFileSync(value("--map"), "utf8")); } catch (e) { fail(`Can't read the mapping ${value("--map")}: ${e instanceof SyntaxError ? "it isn't valid JSON" : e.message}. Nothing was written.`); }
+}
+if (flag("--draft-map")) { try { draftTo = resolve(checkOutDir(dirname(resolve(value("--draft-map")))), basename(value("--draft-map"))); } catch (e) { fail(e.message.replace("Backups", "Mapping files")); } }
+let pass;
+try { pass = passphraseFromEnv() ?? await askHidden("Backup passphrase: "); } catch (e) { fail(e.message); }
+try { b = decrypt(text, pass); } catch (e) { fail(`${e.message} Nothing was written.`); }
 
 const sb = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
-const { done, errors } = await restore(sb, b.tables);
-console.log("Restored:\n" + Object.entries(done).map(([t, n]) => `  ${t}: ${n}`).join("\n"));
-if (Object.keys(errors).length) {
-  console.error("Some tables failed:\n" + Object.entries(errors).map(([t, m]) => `  ${t}: ${m}`).join("\n"));
-  console.error("(profiles fail if the logins don't exist in this project yet: create them with npm run logins, then restore again.)");
-  process.exit(1);
+const destHost = hostOf(url), name = basename(file);
+let dest;
+try { dest = await readDestination(sb, dump); } catch (e) { fail(`Couldn't read the project to restore into: ${e.message}. Nothing was written.`); }
+const p = plan(b, dest, { map, file: name, destHost });
+console.log(preview(p));
+
+if (draftTo) {
+  writeFileSync(draftTo, JSON.stringify(draftMap(b, dest, { file: name, destHost }), null, 2) + "\n", { mode: 0o600 });
+  console.log(`\nWrote a proposed mapping to ${draftTo}. Check every line, set "status" to "confirmed", then run again with --map ${draftTo}.`);
 }
+if (!flag("--apply")) { console.log("\nNothing was written (this was a preview). Add --apply to restore."); process.exit(0); }
+if (p.errors.length) fail("\nNothing was written: fix the points above, then run again.");
+if (p.conflicts.length && !flag("--keep-newer") && !flag("--overwrite-newer")) fail("\nNothing was written: decide about the conflicts above with --keep-newer or --overwrite-newer.");
+if (!flag("--yes") && (await ask(`\nType "restore" to write to ${destHost}: `)).trim() !== "restore") { console.log("Nothing was written."); process.exit(0); }
+
+const operator = value("--operator") || (() => { try { return userInfo().username; } catch { return ""; } })();
+console.log("Restoring…");
+try {
+  const { done, removed } = await apply(sb, p, { keepNewer: flag("--keep-newer"), overwriteNewer: flag("--overwrite-newer"), removeExtra: flag("--remove-extra"), operator, say: (s) => console.log(s) });
+  console.log("Restored: " + (Object.entries(done).map(([t, n]) => `${t} ${n}`).join(", ") || "nothing needed writing") + (Object.keys(removed).length ? `; removed: ${Object.entries(removed).map(([t, n]) => `${t} ${n}`).join(", ")}` : "") + ".");
+} catch (e) { fail(e instanceof RestoreStopped ? e.message : `Stopped: ${e.message}. Run the same command again to finish; rows already restored will show as unchanged.`); }
+
+// Check: read the project again; nothing from the backup should be left to add or change.
+const again = plan(b, await readDestination(sb, dump), { map, file: name, destHost });
+const left = Object.entries(again.rows).map(([t, r]) => [t, r.add.length + r.change.length + (flag("--overwrite-newer") ? r.conflict.length : 0)]).filter(([, n]) => n);
+if (left.length) fail(`Check failed: still different from the backup: ${left.map(([t, n]) => `${t} ${n}`).join(", ")}. Run the same command again.`);
+console.log("Check: read back, every restored record matches the backup. The database logged these writes in the change history with no person (shown as \"Someone\"); settings row restore_log records this restore.");
+console.log("Next: sign in as each role and compare the counts above with the tracker (README, recovery drill).");
 process.exit(0);

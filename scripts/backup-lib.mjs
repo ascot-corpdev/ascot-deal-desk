@@ -1,4 +1,4 @@
-// Shared by backup.mjs and restore.mjs: export and import the tracker tables, and encrypt the backup file.
+// Shared by backup.mjs and restore.mjs: what the backup covers, reading the tables, and the encrypted file.
 // Encryption: AES-256-GCM with a key derived from your passphrase by scrypt (N=2^17, r=8, p=1, 16-byte salt).
 // The file holds only the salt, IV, tag and ciphertext; without the passphrase it can't be read or changed.
 // The file format (the outer JSON, "v": 1) has not changed since the first version: every backup made so far still
@@ -9,11 +9,41 @@ import { homedir } from "node:os";
 import { join, resolve, relative, isAbsolute, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const TABLES = ["profiles", "deals", "bankers", "notes", "history", "settings"];
+/**
+ * Every table the migrations create, and what the backup does with it. THE single list: a migration that adds a
+ * table must add it here, backed up or excluded with a reason, or tests/scripts/backup_coverage.test.mjs fails.
+ *   backup:  read into the file;
+ *   restore: "rows" (written back, user ids mapped), "identities" (read to map user ids; never written: logins are
+ *            made with npm run logins), "kept" (stays in the file for reference; not written back);
+ *   why:     in plain words, for the README table and the preview.
+ */
+export const COVERAGE = {
+  profiles: { backup: true, restore: "identities", why: "Each login's username, name and role. Used to match people between projects; a restore never creates, changes or removes a login." },
+  deals: { backup: true, restore: "rows", why: "The deals." },
+  bankers: { backup: true, restore: "rows", why: "The Banker CRM." },
+  notes: { backup: true, restore: "rows", why: "Notes, CEO questions and answers, and the record of sent opportunity alerts." },
+  history: { backup: true, restore: "kept", why: "The change history (audit log). Kept in the file; not written back, because only the database's own trigger writes it." },
+  settings: { backup: true, restore: "rows", why: "Shared settings: site links, league table companies, Valuation settings, alert recipients, Tidy up dismissals, the Watchlist." },
+  kensho_store: { backup: false, why: "Saved S&P Global results from Kensho: fetched again with Refresh, and Ascot's Kensho / S&P licence may not allow keeping copies." },
+};
+/** Not tables, but worth saying in the same place. */
+export const NOT_IN_TABLES = {
+  "auth.users": "Logins themselves (passwords, sessions, email addresses). Supabase keeps them; only each login's id, whether its access was removed, and the username/name/role saved for a removed login are recorded, to help match people.",
+  "storage": "The deal desk stores no files in Supabase Storage (documents are SharePoint links, which are backed up as links).",
+  "functions and secrets": "Edge Function code is in this repository; their secrets (Resend, Kensho, Cloudflare) are not backed up: keep them in your password manager.",
+};
+export const TABLES = Object.keys(COVERAGE).filter((t) => COVERAGE[t].backup);
+/** Written back by a restore, in this order: referenced records before the ones that point at them (deals name
+    bankers, notes name deals and bankers), settings last. */
+export const RESTORE_TABLES = ["bankers", "deals", "notes", "settings"];
+
 export const FORMAT = "ascot-deal-desk-backup";
+/** What's inside the encrypted part. 1: {project, createdAt, counts, tables}. 2 adds contents, projectHost, auth, coverage. */
+export const CONTENTS_VERSION = 2;
 const KDF = { N: 2 ** 17, r: 8, p: 1, maxmem: 256 * 1024 * 1024 };
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const DEFAULT_DIR = join(homedir(), "Documents", "ascot-deal-desk-backups");
+export const MIN_PASSPHRASE = 12;
 
 export function encrypt(obj, passphrase) {
   const salt = randomBytes(16), iv = randomBytes(12);
@@ -62,7 +92,15 @@ export function checkOutDir(dir) {
   return abs;
 }
 
-const missing = (e) => e && (e.code === "PGRST205" || e.code === "42P01" || /does not exist|schema cache/i.test(e.message || ""));
+/** The passphrase from BACKUP_PASSPHRASE (scheduled runs), never from the command line. null when it isn't set. */
+export function passphraseFromEnv(env = process.env) {
+  const p = env.BACKUP_PASSPHRASE;
+  if (p == null || p === "") return null;
+  if (p.length < MIN_PASSPHRASE) throw new Error(`BACKUP_PASSPHRASE is shorter than ${MIN_PASSPHRASE} characters. Use a longer one.`);
+  return p;
+}
+
+export const missing = (e) => e && (e.code === "PGRST205" || e.code === "42P01" || /does not exist|schema cache/i.test(e.message || ""));
 
 /** Read every row of each table, 1,000 at a time. Tables that don't exist yet (history, settings) are skipped. */
 export async function dump(sb, tables = TABLES) {
@@ -80,24 +118,30 @@ export async function dump(sb, tables = TABLES) {
   return { tables: out, skipped };
 }
 
-/** Tables a restore writes back. History is kept in the backup as a record but not written back: it is the
-    audit log (append-only, ids generated by the database), so a restore adds its own entries instead. */
-export const RESTORE_TABLES = TABLES.filter((t) => t !== "history");
-
-/** Upsert rows by id, 500 at a time, in the order of RESTORE_TABLES. Returns counts and any table errors. */
-export async function restore(sb, tables) {
-  const done = {}, errors = {};
-  for (const t of RESTORE_TABLES) {
-    const rows = tables[t]; if (!rows || !rows.length) continue;
-    done[t] = 0;
-    for (let i = 0; i < rows.length; i += 500) {
-      const { error } = await sb.from(t).upsert(rows.slice(i, i + 500), { onConflict: "id" });
-      if (error) { errors[t] = error.message; break; }
-      done[t] += Math.min(500, rows.length - i);
+/**
+ * The logins Supabase Auth holds, reduced to what helps match people in another project: the id, whether the
+ * Cloudflare sign-on function removed its access (and the username, name and role it saved then), and whether it
+ * signs in through Cloudflare. Never an email address, password or token. Returns null if Auth can't be listed.
+ */
+export async function dumpAuth(sb) {
+  const out = [];
+  try {
+    for (let page = 1; page < 1000; page++) {
+      const { data, error } = await sb.auth.admin.listUsers({ page, perPage: 200 });
+      if (error) return null;
+      const users = data?.users || [];
+      for (const u of users) {
+        const m = u.app_metadata || {}, p = m.dealdesk_profile;
+        out.push({ id: String(u.id), cloudflare: m.dealdesk_signon === "cloudflare", removed: !!m.dealdesk_removed,
+          ...(p && typeof p === "object" ? { saved: { username: String(p.username || ""), display_name: String(p.display_name || ""), role: String(p.role || "") } } : {}) });
+      }
+      if (users.length < 200) break;
     }
-  }
-  return { done, errors };
+  } catch { return null; }
+  return out;
 }
 
 export const counts = (tables) => Object.fromEntries(Object.entries(tables).map(([t, r]) => [t, r.length]));
 export const stamp = (d = new Date()) => d.toISOString().slice(0, 16).replace("T", "-").replace(":", "");
+export const cleanUrl = (u) => String(u || "").trim().replace(/\/+$/, "").replace(/\/(rest|auth)\/v1$/, "");
+export const hostOf = (u) => { try { return new URL(cleanUrl(u)).host; } catch { return ""; } };
