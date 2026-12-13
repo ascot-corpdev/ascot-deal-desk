@@ -50,7 +50,12 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
       if(u.startsWith(SB+"/rest/v1/")){ const auth=req.headers()["authorization"], tbl=new URL(u).pathname.split("/").pop(); t.rest.push({path:u.slice(SB.length), table:tbl, method:req.method(), auth, apikey:req.headers()["apikey"]});
         if(t.restAuth401.has(auth)) return J(401,{code:"PGRST301",message:"JWT expired"});
         if(req.method()==="GET"){ const single=(req.headers()["accept"]||"").includes("vnd.pgrst.object"); const list=rows[tbl]||[];
-          const id=new URL(u).searchParams.get("id"); const hit=id?list.filter(x=>"eq."+x.id===id):list;
+          // id=eq.x and id=in.(x,y) pick rows; or=(updated_at.gt."t",and(updated_at.eq."t",id.gt."i")) is the page after
+          // (t, i) when the page reads a table in pages, as PostgREST answers it
+          const sp=new URL(u).searchParams, id=sp.get("id"), or=sp.get("or"), unq=v=>v.replace(/^"|"$/g,"");
+          let hit=!id ? list : id.startsWith("in.(") ? list.filter(x=>id.slice(4,-1).split(",").map(unq).includes(x.id)) : list.filter(x=>"eq."+x.id===id);
+          const k=or && /^\(updated_at\.gt\.("[^"]*"),and\(updated_at\.eq\.("[^"]*"),id\.gt\.("[^"]*")\)\)$/.exec(or);
+          if(k){ const at=unq(k[1]), after=unq(k[3]); hit=hit.filter(x=>x.updated_at>at || (x.updated_at===at && x.id>after)); }
           return single ? (hit[0]?J(200,hit[0]):J(406,{code:"PGRST116",message:"0 rows"})) : J(200,hit); }
         return J(200,[]); }
       if(/supabase\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:real?REAL_SB:MOCK});

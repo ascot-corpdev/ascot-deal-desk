@@ -27,18 +27,46 @@ const history = [
   { tbl: "deals", record_id: "dz", op: "delete", changes: { doc: { codename: "Zulu" } }, changed_at: new Date(now - 1 * DAY).toISOString() },
 ];
 
-function fakeDb(opts: { noHistory?: boolean; failDeals?: boolean } = {}) {
-  const tables: Record<string, any[]> = { deals, bankers, notes, history };
+// A stand-in for PostgREST as Supabase runs it: at most 1,000 rows a request whatever limit() asks, order() on several
+// columns with ties in no particular order (shuffled), and the filters the digest uses (gte, or with and(), quoted
+// values). A fake kinder than the real thing would hide a digest built from the first 1,000 rows.
+const MAX_ROWS = 1000;
+const STAMP = (i: number) => new Date(Date.UTC(2026, 9, 1) + i * 1000).toISOString();
+function fakeDb(opts: { noHistory?: boolean; failDeals?: boolean; tables?: Record<string, any[]>; fail?: (t: string, page: number) => boolean; reads?: string[] } = {}) {
+  const src: Record<string, any[]> = opts.tables ?? { deals, bankers, notes, history };
+  // rows as stored: every table row has updated_at (history has its own id and changed_at)
+  const tables: Record<string, any[]> = Object.fromEntries(Object.entries(src).map(([t, rows]) => [t, rows.map((r, i) => t === "history" ? { id: r.id ?? i + 1, ...r } : { updated_at: STAMP(i), ...r })]));
+  const pages: Record<string, number> = {};
+  let seed = 11; const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  const cmp = (a: any, b: any) => typeof a === "number" && !isNaN(+b) ? a - +b : String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0;
+  const unq = (v: string) => /^".*"$/.test(v) ? v.slice(1, -1).replace(/\\(.)/g, "$1") : v;
+  function split(s: string) { const out: string[] = []; let d = 0, q = false, cur = "";
+    for (let i = 0; i < s.length; i++) { const ch = s[i];
+      if (q) { cur += ch; if (ch === "\\") cur += s[++i] ?? ""; else if (ch === '"') q = false; continue; }
+      if (ch === '"') { q = true; cur += ch; continue; } if (ch === "(") d++; if (ch === ")") d--;
+      if (ch === "," && !d) { out.push(cur); cur = ""; continue; } cur += ch; }
+    if (cur) out.push(cur); return out; }
+  function cond(s: string): (r: any) => boolean {
+    const g = /^(and|or)\((.*)\)$/s.exec(s);
+    if (g) { const parts = split(g[2]).map(cond); return g[1] === "and" ? (r) => parts.every((f) => f(r)) : (r) => parts.some((f) => f(r)); }
+    const m = /^(\w+)\.(eq|gt|gte|lt|lte)\.(.*)$/s.exec(s); if (!m) throw new Error("fake: can't read " + s);
+    const v = unq(m[3]); return (r) => { const k = cmp(r[m[1]], v); return m[2] === "eq" ? k === 0 : m[2] === "gt" ? k > 0 : m[2] === "gte" ? k >= 0 : m[2] === "lt" ? k < 0 : k <= 0; };
+  }
   return { from(t: string) {
-    const st: any = { gte: null };
+    const conds: ((r: any) => boolean)[] = [], ord: [string, boolean][] = []; let lim = Infinity;
     const q: any = {
-      select() { return q; }, gte(c: string, v: string) { st.gte = [c, v]; return q; }, order() { return q; }, limit() { return q; },
+      select() { return q; }, gte(c: string, v: string) { conds.push(cond(`${c}.gte.${v}`)); return q; },
+      or(s: string) { conds.push(cond(`or(${s})`)); return q; },
+      order(c: string, o?: { ascending?: boolean }) { ord.push([c, o?.ascending !== false]); return q; }, limit(n: number) { lim = n; return q; },
       then(res: any) {
-        if (t === "history" && opts.noHistory) return res({ data: null, error: { message: "Could not find the table 'public.history'" } });
+        pages[t] = (pages[t] ?? 0) + 1; opts.reads?.push(t);
+        if (t === "history" && opts.noHistory) return res({ data: null, error: { code: "PGRST205", message: "Could not find the table 'public.history' in the schema cache" } });
         if (t === "deals" && opts.failDeals) return res({ data: null, error: { message: "boom" } });
-        let rows = tables[t];
-        if (st.gte) rows = rows.filter((r: any) => String(r[st.gte[0]]) >= st.gte[1]);
-        return res({ data: rows, error: null });
+        if (opts.fail?.(t, pages[t])) return res({ data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } });
+        const salt = new Map<any, number>();
+        const rows = tables[t].filter((r) => conds.every((f) => f(r))).sort((a, b) => { for (const [c, asc] of ord) { const k = cmp(a[c], b[c]); if (k) return asc ? k : -k; }
+          if (!salt.has(a)) salt.set(a, rnd()); if (!salt.has(b)) salt.set(b, rnd()); return salt.get(a)! - salt.get(b)!; });
+        return res({ data: rows.slice(0, Math.min(lim, MAX_ROWS)), error: null });
       } };
     return q;
   } } as any;
@@ -88,6 +116,37 @@ ok("Resend failure surfaced", br.status === 502 && (await br.json()).error.inclu
 // empty tracker
 const empty = buildDigest({ deals: [], bankers: [], notes: [], history: [], now });
 ok("empty tracker", empty.subject === "Deal desk weekly: 0 active deals, nothing overdue or stalled", empty.subject);
+
+// ---- every row, past Supabase's 1,000-row cap (the owner's acceptance test, for the digest)
+// 2,300 notes: 1,200 stamped with one time (a bulk import) across the first page boundary; the only recent note on a
+// quiet deal is the oldest row of all. 1,000 bankers before the one cold banker. 800 history rows in the week, a
+// deal's move the oldest of them, 30 rows sharing its time.
+{
+  const bigDeals = [{ id: "e1", doc: { codename: "Tern", stage: "LOI", updatedAt: now - 60 * DAY } }, { id: "e2", doc: { codename: "Pike", stage: "Screening", updatedAt: now - 60 * DAY } }];
+  const bigNotes: any[] = [{ id: "n0", doc: { dealId: "e1", kind: "Call", text: "Sponsor call", createdAt: now - 3 * DAY } }];
+  for (let i = 0; i < 2300; i++) bigNotes.push({ id: "m" + String(i).padStart(4, "0"), doc: { dealId: "elsewhere", kind: "Update", text: "Routine " + i, createdAt: now - 40 * DAY }, ...(i < 1200 ? { updated_at: STAMP(5000) } : {}) });
+  const bigBankers: any[] = []; for (let i = 0; i < 1000; i++) bigBankers.push({ id: "k" + i, doc: { name: "Banker " + i, firm: "Example Advisory", lastContact: iso(now - 5 * DAY) } });
+  bigBankers.push({ id: "kz", doc: { name: "Zed Cold", firm: "Sample Partners", lastContact: iso(now - 200 * DAY) } });
+  const t = (h: number) => new Date(now - 6 * DAY + h * 60_000).toISOString();
+  const bigHist: any[] = []; for (let i = 0; i < 30; i++) bigHist.push({ id: 10 + i, tbl: "deals", record_id: "e2", op: i ? "update" : "update", changes: i ? { nextStep: { from: "a", to: "b" } } : { stage: { from: "Screening", to: "LOI" } }, changed_at: t(0) });
+  for (let i = 0; i < 770; i++) bigHist.push({ id: 100 + i, tbl: "bankers", record_id: "k" + i, op: "update", changes: { context: { from: "", to: "x" } }, changed_at: t(10 + i) });
+  const tables = { deals: bigDeals, bankers: bigBankers, notes: bigNotes, history: bigHist };
+  const reads: string[] = [];
+  const big = await (await handle(req(undefined, "https://x/?dry=1"), { env: env(), fetch: fakeFetch, db: fakeDb({ tables, reads }), now: () => now })).json();
+  ok("2,301 notes: the quiet deal's only recent note is the oldest row, and it still counts (Tern not stalled; Pike is)", big.counts.stalled === 1 && big.text.includes("Pike (Screening): quiet") && !big.text.includes("Tern (LOI): quiet"), big.counts);
+  ok("1,001 bankers: the cold one after the first 1,000 is found", big.counts.coldBankers === 1 && big.text.includes("Zed Cold"), big.counts);
+  ok("800 history rows: the deal's move, the oldest of them, is in What changed", big.counts.changes === 1 && big.text.includes("Pike moved Screening to LOI"), big.text);
+  ok("read in pages: notes 3 (two full and a short one), bankers 2, history 2 (800 rows, then an empty page)", reads.filter((r) => r === "notes").length === 3 && reads.filter((r) => r === "bankers").length === 2 && reads.filter((r) => r === "history").length === 2, reads);
+
+  sent = [];
+  const failed = await handle(req(), { env: env(), fetch: fakeFetch, db: fakeDb({ tables, fail: (tb, page) => tb === "notes" && page === 2 }), now: () => now });
+  const fb = await failed.json();
+  ok("a failed second page of notes: no email, a loud error naming it", failed.status === 500 && sent.length === 0 && /notes \(page 2\)/.test(fb.error), fb);
+  const hfail = await handle(req(), { env: env(), fetch: fakeFetch, db: fakeDb({ tables, fail: (tb) => tb === "history" }), now: () => now });
+  ok("history failing for a reason other than a missing table: no email", hfail.status === 500 && sent.length === 0, await hfail.json());
+  const lower = await (await handle(req(undefined, "https://x/?dry=1"), { env: env(), fetch: fakeFetch, db: (() => { const d = fakeDb({ tables }); return d; })(), now: () => now })).json();
+  ok("the same digest again (ties shuffled differently): same counts", JSON.stringify(lower.counts) === JSON.stringify(big.counts));
+}
 
 await Deno.writeTextFile(new URL("../out/digest_preview.html", import.meta.url), dry.html);
 console.log(`${pass} passed, ${fail} failed`); if (fail) Deno.exit(1);
