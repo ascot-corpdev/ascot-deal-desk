@@ -364,6 +364,28 @@ th[aria-sort="none"] .sorth:is(:hover,:focus-visible) .ar::before{content:"↕";
 .insz{color:var(--muted);font-variant-numeric:tabular-nums;padding:0 3px}
 .inscopy textarea{width:100%;font-size:12px}
 @media (max-width:480px){.instbl .insopt{display:none}.instbl th,.instbl td{padding:6px 5px;font-size:12px}}
+/* Watchlist (Deals > Watchlist, Corp Dev): companies worth knowing before they are deals (section "watchlist") */
+#wlBtn{text-decoration:none}#wlBtn .wln{font-weight:normal;color:var(--muted);font-variant-numeric:tabular-nums}
+.wlshared{margin-top:6px}
+.wlsort{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:bold}.wlsort select{width:auto;max-width:100%}
+.wllive{margin:0;font-size:13px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;overflow-wrap:anywhere}.wllive:empty{display:none}
+table.wltbl td .t1{overflow-wrap:anywhere}
+.pill.wlk-likely{color:var(--magenta)}.pill.wlk-possible{color:var(--blue)}.pill.wlk-unlikely{color:var(--muted)}.pill.wlk-unknown{color:var(--muted);border-style:dashed}
+.wlfold{display:flex;flex-direction:column;gap:8px;min-width:0}
+.wlfh{margin:0}
+.wlfh button{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:8px;width:100%;padding:6px 0 4px;border-bottom:2px solid var(--ink);font-size:14px;font-weight:bold;color:var(--ink)}
+.wlfh button b{font-weight:normal;color:var(--muted)}.wlfh button span{margin-left:auto;font-size:15px}
+.wlfh button:focus-visible,.wlgo:focus-visible{outline:2px solid var(--magenta);outline-offset:2px}
+.wll{list-style:none;margin:0;padding:0}
+.wll li{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:6px 0;border-bottom:1px solid var(--grid);font-size:13px;min-width:0;overflow-wrap:anywhere}
+.wlgo{all:unset;cursor:pointer;font-weight:bold;color:var(--ink)}.wlgo:hover{text-decoration:underline}
+.wldup{font-size:12px;background:var(--alt);border-left:3px solid var(--purple);padding:6px 10px;display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere;min-width:0}
+.wldup p{margin:0}.wldup:empty{display:none}
+.wlrev span{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.wlrev input{flex:1 1 140px;min-width:0}.wlrev label{font-size:12px;font-weight:bold}
+.addnote.wladd{display:flex;flex-direction:column;align-items:stretch}.addnote.wladd .btn{align-self:flex-start}
+.wlolder summary{cursor:pointer;font-size:12px;font-weight:bold;padding:8px 0}
+.wlbecame{margin:0;padding:8px 12px;border-left:4px solid var(--teal);background:var(--tile);font-size:13px}
+@media print{#wlBtn{display:none!important}}
 .mailbox{display:flex;flex-direction:column;gap:10px}
 .mailbox .to{font-size:13px}
 .mailbox .acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -1114,13 +1136,14 @@ function parseHash(){ let h=(location.hash||"").replace(/^#/,""); try{ h=decodeU
 function route(){
   const r=parseHash();
   if(r.kind){
-    S.view = r.kind==="banker" ? "bankers" : (S.routed && ["ceo","team","valuation","insights","compare"].includes(S.view)) ? S.view : isCEO() ? "ceo" : "deals";
+    S.view = r.kind==="banker" ? "bankers" : (S.routed && ["ceo","team","valuation","insights","compare","watchlist"].includes(S.view)) ? S.view : isCEO() ? "ceo" : "deals";
     S.routed=true; render(); openRoute(r); return;
   }
   S.pushed=false;
   if(r.view==="deals/board"){ r.view="deals"; bd().mode="board"; }   // the board view of the Deals tab (section "board view")
-  if(S.drawer && S.drawer.id && ["deal","view-deal","banker","alert"].includes(S.drawer.kind)) S.drawer=null;
+  if(S.drawer && S.drawer.id && ["deal","view-deal","banker","alert","watch"].includes(S.drawer.kind)) S.drawer=null;
   if(/^compare(\/|$)/.test(r.view||"")){ S.compsMoved=false; cmpRoute(); return; }   // section "compare deals"
+  if(/^watchlist(\/|$)/.test(r.view||"")){ S.compsMoved=false; wlRoute(r.view); return; }   // section "watchlist"
   if(r.view==="comps"){ S.compsMoved=true; r.view="valuation"; history.replaceState(null,"","#valuation"); }
   let v = ["ceo","deals","bankers","team","valuation","insights"].includes(r.view) ? r.view : "ceo";
   if(v!=="valuation") S.compsMoved=false;
@@ -1172,7 +1195,7 @@ function render(){
   document.getElementById("pwBtn").hidden = !S.session || CF_SIGNON;
   if(CF_SIGNON) document.querySelectorAll('#whoMenu [data-act="change-pw"]').forEach(b=>{ b.hidden=true; });   // Cloudflare signs people in: no password here
   document.getElementById("tabDeals").hidden = isCEO();
-  document.getElementById("tabInsights").hidden = isCEO(); if(S.view==="insights" && isCEO()) S.view="ceo";   // Corp Dev only
+  document.getElementById("tabInsights").hidden = isCEO(); if((S.view==="insights"||S.view==="watchlist") && isCEO()) S.view="ceo";   // Corp Dev only
   const who = S.session ? (S.session.email||S.session.username||"") : "";   // the email address on the Cloudflare route
   const wn=document.getElementById("whoName"); wn.textContent = S.session ? S.session.name : ""; wn.title = S.session ? `${who} · ${ROLES[S.session.role]||""}` : "";
   document.getElementById("whoMenuName").innerHTML = S.session ? `<b>${esc(S.session.name)}</b><span>${esc(who)} · ${esc(ROLES[S.session.role]||"")}</span>` : "";
@@ -1182,10 +1205,10 @@ function render(){
   qfSync();   // quick find: the header button, and the open panel's results
   csSync();   // banker call sheet: redrawn with live data, closed on sign-out
   if(!S.session){ const keep=keepInputs(["li_user","li_pw"]); v0.innerHTML = loginHTML(); keep(); renderDrawer(); renderAI(); renderCP(); return; }
-  document.querySelectorAll("nav.tabs a[data-view]").forEach(a => a.setAttribute("aria-current", a.dataset.view===S.view ? "page" : "false"));
+  document.querySelectorAll("nav.tabs a[data-view]").forEach(a => a.setAttribute("aria-current", a.dataset.view===(S.view==="watchlist"?"deals":S.view) ? "page" : "false"));   // the Watchlist is part of Deals
   document.getElementById("tagDeals").textContent = canEditNow() ? "production" : "view only";
   const v=document.getElementById("view");
-  const html = S.view==="ceo" ? renderCEO() : S.view==="deals" ? renderDeals() : S.view==="team" ? renderTeam() : S.view==="insights" ? renderInsights() : S.view==="valuation" ? renderValuation() : S.view==="compare" ? renderCompare() : renderBankers();
+  const html = S.view==="ceo" ? renderCEO() : S.view==="deals" ? renderDeals() : S.view==="team" ? renderTeam() : S.view==="insights" ? renderInsights() : S.view==="watchlist" ? renderWatchlist() : S.view==="valuation" ? renderValuation() : S.view==="compare" ? renderCompare() : renderBankers();
   v.innerHTML = statusBanner() + (S.view==="valuation" ? compsMovedHTML() : "") + html;
   const sq=document.getElementById("q"); if(sq){ sq.value=S.q; } const bq=document.getElementById("bq"); if(bq){ bq.value=S.bq; }
   renderDrawer(); renderAI(); renderCP();
@@ -1431,7 +1454,7 @@ function renderDeals(){
   <section><h2 class="action-title">Deal tracker</h2><p class="sub">${edit?"Add, edit and close out deals. Changes save to the shared tracker and show in the CEO view straight away.":"You have view access. Ask the tracker owner for Contributor access to edit."}</p></section>
   <section class="toolbar">
     <div class="grow"><input type="search" id="q" placeholder="Search deals and their notes" aria-label="Search deals and their notes"></div>
-    ${tdBtnHTML()}
+    ${tdBtnHTML()}${wlBtnHTML()}
     ${S.downloads?`<button class="btn" data-act="export">Export CSV</button>`:""}
     ${edit&&S.downloads?`<button class="btn" data-act="ics-all" title="Every coming key date and next step of the active deals, for Outlook">All key dates (.ics)</button>`:""}
     ${edit?`<button class="btn" data-act="lookup-settings" title="Set the addresses of SNL lookup, Performance Benchmarking and the AGL financials">Site links</button>`:""}
@@ -1497,7 +1520,7 @@ async function loadSettings(){
       if(!S.session || S.session.role!=="corpdev") delete S.settings.alerts; } }   // the alert list is Corp Dev's (and RLS, 0009)
   catch{ S.settingsMissing=true; }
   renderLookupBtn(); refreshLookupDeal();
-  if(["ceo","valuation","bankers"].includes(S.view) && S.session) render();
+  if(["ceo","valuation","bankers","watchlist"].includes(S.view) && S.session){ render(); wlOpenPending(); }
 }
 /* Saved Kensho results (table kensho_store, migration 0007): the league table and Valuation tab open from the
    last fetch, which every login can read. Kensho is asked only when someone clicks Refresh, when nothing is saved yet,
@@ -2858,6 +2881,521 @@ function setFold(k,open){ loadFolds()[k]=!!open; saveFolds(); }
 function firmKeysShown(){ return [...new Set(D().bankers.map(b=>firmKey(b.firm)||"~"))]; }
 function allFirmsOpen(){ const ks=firmKeysShown(); return ks.length>0 && ks.every(firmOpen); }
 
+/* ---------- watchlist: companies worth knowing before they are deals (Corp Dev only) ----------
+   The Watchlist view (#watchlist, opened from Watchlist in the Deals toolbar; the Deals tab stays marked as current,
+   since a sixth tab doesn't fit the phone layout). Corp Dev only: the CEO login gets no link and no view, and
+   #watchlist falls back to the CEO view as #insights does. Entries are kept apart from deals: nothing here is counted
+   in the pipeline, the CEO view, Insights, the board pack, the pipeline slide, the digest, the CSV, the opportunity
+   alert or the Copilot brief.
+   Storage, with no table of its own: one settings row, "watchlist" = {items:[entry], removed:[entry + rm:{d, by}]}.
+   Any login can read a settings row (so the CEO login can read the list from the database, and the page says it's
+   shared); Corp Dev can insert and update it; nobody can delete it. An entry, empty fields left out to save space:
+   {id, name, what, why, own, hq, lik ("likely" | "possible" | "unlikely"; none = Unknown), fol: [login ids], bk: banker
+   id, web, rev: "YYYY-MM-DD" last reviewed, notes: [{d, by, t}] newest first (at most WL_NOTES; older ones fold into the
+   text "older"), deal: {id, cn, d} once it became a deal, add: date added, upd and by: last saved (date, name), v: a
+   counter bumped on every save of the fields}.
+   One row for the whole list: wlWrite() re-reads it and writes with a compare-and-set on updated_at (insert when
+   missing, retry on a miss), as tdWrite does, and each change is applied to the list as it is then, entry by entry
+   (by id), so two people adding, editing or removing different entries both keep theirs. An entry edited by both
+   keeps the later save field by field (fields only the other person changed are kept) and the page says so.
+   Size: the settings table refuses a doc of 64 KB or more (0004_settings.sql), so on top of WL_MAX entries and the
+   caps on each field, wlFit() keeps the estimated stored size (wlBytes, on the generous side) under WL_BYTES, dropping
+   the oldest "recently removed" entries first; past that, a save that would grow the row is refused politely.
+   The last WL_REMOVED removed entries stay in the row, so Undo and Recently removed work for everyone.
+   State S.wl (search, sort, filter, folds, the Undo line) is never saved. With no entries yet, wlExamples() shows
+   made-up companies, marked Example, that are never written. */
+const WL_ID="watchlist", WL_MAX=300, WL_NOTES=30, WL_REMOVED=20, WL_BYTES=60000, WL_STALE_MONTHS=6;
+const WL_CAP={name:100, what:160, why:800, own:100, hq:80, web:300, note:500, older:1500};
+const WL_LIKELY=[["","Unknown"],["unlikely","Unlikely soon"],["possible","Possible"],["likely","Likely within a year"]];
+const WL_LIK_ORDER={likely:0, possible:1, unlikely:2, "":3};
+const WL_SORTS=[["name","Name"],["likely","Likelihood"],["reviewed","Last reviewed (oldest first)"],["follower","Follower"]];
+const WL_FILTERS=[["all","All"],["likely","Likely within a year"],["possible","Possible"],["unlikely","Unlikely soon"],["unknown","Unknown"],["stale","Not reviewed in 6 months"],["mine","I follow"]];
+const WL_FIELDS=["name","what","why","own","hq","lik","web","rev","fol","bk"];
+const WL_LABELS={name:"Company name",what:"What it is",why:"Why it's interesting",own:"Owner or ownership",hq:"HQ",lik:"How likely it is to come up",web:"Website",rev:"Last reviewed",fol:"Followed by",bk:"Closest banker or contact"};
+const WL_SHARED="Shared with everyone who has a login to the deal desk.";
+const wlOk = () => !!S.session && !isCEO();   // who sees the Watchlist: Corp Dev
+const wlEdit = () => wlOk() && canEditNow() && !!S.settings && !S.settingsMissing;
+const wlStr = (v,max) => (typeof v==="string" ? v : typeof v==="number" && isFinite(v) ? String(v) : "").trim().slice(0, max||10000);
+const wlDate = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v||"")) ? String(v) : "";
+const wlName = e => wlStr(e.name) || "Unnamed company";
+const wlLik = e => WL_LIKELY.some(([k])=>k && k===e.lik) ? e.lik : "";
+const wlLikLabel = e => WL_LIKELY.find(([k])=>k===wlLik(e))[1];
+const wlFol = e => Array.isArray(e.fol) ? [...new Set(e.fol.filter(x=>typeof x==="string" && x))] : [];
+const wlFolNames = e => e.ex ? (e.exFol||[]) : wlFol(e).map(id=>nameOf(id));
+const wlNotes = e => Array.isArray(e.notes) ? e.notes.filter(n=>n && typeof n==="object" && wlStr(n.t)) : [];
+const wlDeal = e => e.deal && typeof e.deal==="object" && typeof e.deal.id==="string" && e.deal.id ? e.deal : null;
+const wlSeen = e => wlDate(e.rev) || wlDate(e.add);
+function wlStaleCut(){ const t=new Date(); t.setMonth(t.getMonth()-WL_STALE_MONTHS); return iso(t); }
+const wlStale = e => !wlDeal(e) && (!wlSeen(e) || wlSeen(e) < wlStaleCut());
+function wlBanker(e){ if(e.ex) return e.exBk ? {name:e.exBk} : null; const id=typeof e.bk==="string"?e.bk:""; if(!id) return null;
+  const b=S.bankers.find(x=>x.id===id); return b ? b : {id, gone:true}; }
+const wlBankerName = e => { const b=wlBanker(e); return !b ? "" : b.gone ? "A banker no longer in the CRM" : b.firm ? `${b.name||"Unnamed banker"} (${b.firm})` : (b.name||"Unnamed banker"); };
+const wlDealName = cn => { const c=wlStr(cn); return !c ? "a deal" : /^project\b/i.test(c) ? c : "Project "+c; };
+const wlDay = s => { const d=wlDate(s); return d ? fmtDate(d) : "n/d"; };
+function wlDocOf(doc){
+  const d = doc && typeof doc==="object" && !Array.isArray(doc) ? doc : {};
+  const list = a => Array.isArray(a) ? a.filter(e=>e && typeof e==="object" && !Array.isArray(e) && typeof e.id==="string" && e.id) : [];
+  return {...d, items:list(d.items), removed:list(d.removed)};
+}
+const wlDoc = () => wlDocOf((S.settings||{})[WL_ID]);
+const wlReady = () => !!S.settings || !!S.settingsMissing;
+function wlState(){
+  if(S.wl && S.wl.me!==S.meId) S.wl=null;   // a new login starts afresh
+  return S.wl || (S.wl={me:S.meId, q:"", sort:"name", filter:"all", fold:{}, undo:null, live:"", busy:false});
+}
+/* Made-up companies for an empty list: shown, marked Example, never written */
+function wlExamples(){
+  const t=new Date(), d=n=>{ const x=new Date(t); x.setDate(x.getDate()+n); return iso(x); };
+  return [
+    {id:"xw1", ex:true, name:"Calloway Specialty Underwriters", what:"E&S casualty MGA, about $150M premium", why:"Founder is nearing retirement with no obvious successor. The book fits our E&S casualty appetite and the carrier panel is up for renewal next year.", own:"Founder-owned", hq:"US Midwest", lik:"possible", exFol:["A. Chen"], exBk:"Jordan Avery (Example Partners)", rev:d(-21), add:d(-240),
+      notes:[{d:d(-21), by:"A. Chen", t:"Met the founder at a conference; succession is on his mind but nothing is planned."},{d:d(-120), by:"M. Okafor", t:"Heard a second carrier has joined the panel."}]},
+    {id:"xw2", ex:true, name:"Tarrow Mutual", what:"Regional specialty carrier, about $400M premium", why:"Example Capital has held it for six years; a sale or recapitalisation is likely before the fund ends.", own:"Example Capital since 2019", hq:"US Northeast", lik:"likely", exFol:["M. Okafor","S. Patel"], rev:d(-45), add:d(-400)},
+    {id:"xw3", ex:true, name:"Northwind Program Partners", what:"Program administrator, transportation", why:"Strong loss history in a class we want more of; would add distribution rather than balance sheet.", own:"Illustrative Equity since 2021", hq:"US South", lik:"unlikely", exFol:["S. Patel"], rev:d(-230), add:d(-500)},
+    {id:"xw4", ex:true, name:"Summit Marine Book", what:"Marine cargo book a competitor may shed", why:"Could come up if its owner exits marine. Small, but adds a London presence.", own:"Part of a larger carrier", hq:"London", lik:"", add:d(-30), rev:d(-30)}
+  ];
+}
+/* What the view lists: the saved entries, or the examples while there are none */
+function wlItems(){ const doc=wlDoc(); return doc.items.length ? {list:doc.items, ex:false} : {list:wlExamples(), ex:true}; }
+/* The stored size of the doc as Postgres keeps jsonb, estimated on the generous side (headers, entries and padding) */
+const wlUtf8 = s => new TextEncoder().encode(s).length;
+function wlBytes(v, top){
+  const pad = top ? 4 : 3;
+  if(typeof v==="string") return wlUtf8(v);
+  if(typeof v==="number") return 3+10+2*Math.ceil(String(Math.abs(Math.trunc(v))).length/4)+4;
+  if(v==null || typeof v==="boolean") return 0;
+  if(Array.isArray(v)) return pad+4+4*v.length+v.reduce((s,x)=>s+wlBytes(x),0);
+  const ks=Object.keys(v).filter(k=>v[k]!==undefined);
+  return pad+4+8*ks.length+ks.reduce((s,k)=>s+wlUtf8(k)+wlBytes(v[k]),0);
+}
+/* Keep the row under the table's limit: drop the oldest recently removed entries first. A write that still doesn't
+   fit is refused unless it makes the row smaller (so a removal always goes through). */
+function wlFit(doc, was){
+  const out={...doc, removed:doc.removed.slice(0,WL_REMOVED)};
+  while(wlBytes(out,true)>WL_BYTES && out.removed.length) out.removed=out.removed.slice(0,-1);
+  const n=wlBytes(out,true); return n<=WL_BYTES || n<=wlBytes(was,true) ? out : null;
+}
+const wlUsed = () => Math.min(100, Math.round(wlBytes(wlDoc(),true)/WL_BYTES*100));
+/* One write: read the row, apply the change to the list as it is now, compare-and-set; again if someone saved between */
+async function wlWrite(change){
+  for(let i=0;i<4;i++){
+    const {data,error}=await S.sb.from("settings").select("doc,updated_at").eq("id",WL_ID).maybeSingle(); if(error) throw error;
+    const was=wlDocOf(data&&data.doc), doc=wlDocOf(JSON.parse(JSON.stringify((data&&data.doc)||{}))), r=change(doc)||{stop:true};
+    if(r.stop || r.refuse) return r;
+    const out=wlFit(r.doc, was); if(!out) return {...r, full:true};
+    let done=false;
+    if(!data){ const {error:e}=await S.sb.from("settings").insert({id:WL_ID, doc:out}); if(e && e.code!=="23505") throw e; done=!e; }
+    else { const {data:u,error:e}=await S.sb.from("settings").update({doc:out}).eq("id",WL_ID).eq("updated_at",data.updated_at).select("id"); if(e) throw e; done=!!(u && u.length); }
+    if(done){ if(S.settings) S.settings[WL_ID]=out; return {...r, ok:true}; }
+  }
+  throw {message:"someone else keeps changing the watchlist. Wait a moment and try again"};
+}
+const WL_FULL=`The watchlist is full. It's kept in one shared settings row, which holds about ${Math.round(WL_BYTES/1000)} KB: remove companies you no longer need, or shorten long notes, then try again.`;
+async function wlRun(change){
+  const st=wlState(); if(!wlEdit()){ toast(S.settingsMissing?"The watchlist needs the settings table: run supabase/migrations/0004_settings.sql in Supabase first.":"Your login can't change the watchlist."); return null; }
+  if(st.busy){ toast("Still saving. Try again in a moment."); return null; }
+  st.busy=true;
+  try{
+    const r=await wlWrite(change);
+    if(r.refuse){ toast(r.refuse); return null; }
+    if(r.full){ toast(WL_FULL); return null; }
+    return r.stop ? null : r;
+  }catch(e){
+    const m=String(e&&e.code||"")+" "+String(e&&e.message||"");
+    toast(/settings|PGRST205|42P01/i.test(m) ? "Run supabase/migrations/0004_settings.sql in Supabase first, then try again." : e&&e.code==="42501" ? "Your login can't change the watchlist." : /23514|check constraint/i.test(m) ? WL_FULL : "Couldn't save: "+((e&&e.message)||"try again"));
+    return null;
+  }finally{ st.busy=false; }
+}
+/* An entry's fields as the form shows them (trimmed, capped), so what changed can be compared */
+function wlVals(e){
+  const w=wlStr(e.web,WL_CAP.web), c=w?cleanWebsite(w):{url:""};
+  return {name:wlStr(e.name,WL_CAP.name), what:wlStr(e.what,WL_CAP.what), why:wlStr(e.why,WL_CAP.why), own:wlStr(e.own,WL_CAP.own), hq:wlStr(e.hq,WL_CAP.hq),
+    lik:wlLik(e), web:c.error?w:c.url, rev:wlDate(e.rev), fol:wlFol(e).sort(), bk:typeof e.bk==="string"?e.bk:""};
+}
+function wlFormValues(){
+  const w=val("w_web"), c=cleanWebsite(w);
+  return {name:val("w_name").slice(0,WL_CAP.name), what:val("w_what").slice(0,WL_CAP.what), why:val("w_why").slice(0,WL_CAP.why), own:val("w_own").slice(0,WL_CAP.own), hq:val("w_hq").slice(0,WL_CAP.hq),
+    lik:WL_LIKELY.some(([k])=>k && k===val("w_lik")) ? val("w_lik") : "", web:c.error?w:c.url, rev:wlDate(val("w_rev")),
+    fol:[...document.querySelectorAll('#drawerRoot input[name=wlfol]:checked')].map(x=>x.value).sort(), bk:val("w_bk"), webErr:c.error||""};
+}
+/* Put values on an entry: empty ones are left out of the stored entry */
+function wlPut(e, v, keys){ for(const k of keys){ const x=v[k]; if(x==null || x==="" || (Array.isArray(x) && !x.length)) delete e[k]; else e[k]=Array.isArray(x)?[...x]:x; } return e; }
+const wlMe = () => S.session?.name || "Corp Dev";
+function wlStamp(e){ e.v=(+e.v||0)+1; e.upd=TODAY(); e.by=wlMe(); return e; }
+/* A note that no longer fits the latest WL_NOTES goes, as a dated line, to the top of the entry's older notes */
+function wlFold(n, older){
+  const d=wlDate(n.d), when=d ? new Date(d+"T00:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"}) : "Undated";
+  return (`${when}, ${wlStr(n.by)||"Someone"}: ${wlStr(n.t)}`+(wlStr(older)?"\n"+wlStr(older):"")).slice(0,WL_CAP.older);
+}
+
+/* ----- the view ----- */
+function wlHay(e){ return qfFold([e.name,e.what,e.why,e.own,e.hq,wlLikLabel(e),...wlFolNames(e),wlBankerName(e),...wlNotes(e).map(n=>n.t),e.older].map(v=>wlStr(v)).join(" \u0001 ")); }
+const WL_FILTER_FN = {all:()=>true, likely:e=>wlLik(e)==="likely", possible:e=>wlLik(e)==="possible", unlikely:e=>wlLik(e)==="unlikely", unknown:e=>!wlLik(e), stale:wlStale, mine:e=>!!S.meId && wlFol(e).includes(S.meId)};
+function wlSorted(list, k){
+  const byName=(a,b)=>wlName(a).localeCompare(wlName(b));
+  const first=e=>wlFolNames(e).slice().sort((x,y)=>x.localeCompare(y))[0]||"";
+  const cmp = k==="likely" ? (a,b)=>WL_LIK_ORDER[wlLik(a)]-WL_LIK_ORDER[wlLik(b)] || byName(a,b)
+    : k==="reviewed" ? (a,b)=>String(wlSeen(a)).localeCompare(String(wlSeen(b))) || byName(a,b)
+    : k==="follower" ? (a,b)=>(!first(a))-(!first(b)) || first(a).localeCompare(first(b)) || byName(a,b) : byName;
+  return [...list].sort(cmp);
+}
+function wlShown(){
+  const st=wlState(), {list,ex}=wlItems(), words=qfWords(st.q);
+  const live=list.filter(e=>!wlDeal(e)), found=words.length ? live.filter(e=>words.every(w=>wlHay(e).includes(w))) : live;
+  const f=WL_FILTER_FN[st.filter]||WL_FILTER_FN.all;
+  return {ex, live, found, rows:wlSorted(found.filter(f), st.sort), became:list.filter(wlDeal), words};
+}
+const wlLikPill = e => `<span class="pill wlk wlk-${wlLik(e)||"unknown"}">${esc(wlLikLabel(e))}</span>`;
+const wlStaleTag = e => wlStale(e) ? `<span class="stall" title="${wlSeen(e)?`Last reviewed ${esc(wlDay(wlSeen(e)))}`:"Never reviewed"}">Not reviewed in 6 months</span>` : "";
+function wlChipsHTML(sh){
+  const st=wlState();
+  return `<div class="fchips" id="wlChips" role="group" aria-label="Filter the watchlist">${WL_FILTERS.map(([v,label])=>{
+    const n=sh.found.filter(WL_FILTER_FN[v]).length, on=st.filter===v; if(!on && !n && v!=="all") return "";
+    return `<button type="button" class="fchip${v==="stale"?" stale":""}" data-act="wl-filter" data-v="${v}" aria-pressed="${on}">${esc(label)}<b>${n}</b></button>`; }).join("")}</div>`;
+}
+function wlListHTML(sh){
+  const X=sh.ex?`<span class="ex">Example</span>`:"";
+  if(!sh.rows.length) return `<div class="empty"><p>${sh.live.length?"No companies match this search or filter.":"No companies on the watchlist."}</p></div>`;
+  return `<div class="tbl-wrap cardwrap"><table class="cards wltbl"><thead><tr><th>Company</th><th>How likely</th><th>Followed by</th><th>Closest contact</th><th>Last reviewed</th></tr></thead><tbody>
+  ${sh.rows.map(e=>{ const fol=wlFolNames(e), bk=wlBankerName(e), sub=[wlStr(e.own),wlStr(e.hq)].filter(Boolean).join(" · ");
+    const mob=[fol.length?"Followed by "+fol.join(", "):"", bk?"Contact: "+bk:""].filter(Boolean).join(" · ");
+    return `<tr class="click" data-act="wl-open" data-id="${esc(e.id)}" tabindex="0" aria-label="${esc(wlName(e))}">
+    <td><div class="t1">${esc(wlName(e))}${X}${wlStaleTag(e)}</div>${wlStr(e.what)?`<div class="t2">${esc(wlStr(e.what))}</div>`:""}${sub?`<div class="t2">${esc(sub)}</div>`:""}${mob?`<div class="t2 mob">${esc(mob)}</div>`:""}</td>
+    <td class="c-side">${wlLikPill(e)}</td>
+    <td class="c-hide">${fol.length?esc(fol.join(", ")):`<span class="t2">No one yet</span>`}</td>
+    <td class="c-hide">${bk?esc(bk):`<span class="t2">None</span>`}</td>
+    <td class="c-full" data-label="Last reviewed">${wlDate(e.rev)?esc(fmtDate(e.rev)):`<span class="t2">Not reviewed</span>`}</td></tr>`; }).join("")}
+  </tbody></table></div>`;
+}
+function wlFoldHTML(k, title, n, body){
+  const open=!!wlState().fold[k];
+  return `<section class="wlfold" aria-label="${esc(title)}"><h3 class="wlfh"><button type="button" data-act="wl-fold" data-k="${k}" aria-expanded="${open}">${esc(title)} <b>${n}</b><span aria-hidden="true">${open?"−":"+"}</span></button></h3>${open?body:""}</section>`;
+}
+function wlBecameHTML(sh){
+  if(!sh.became.length) return "";
+  const ids=new Set(D().deals.map(d=>d.id));
+  const list=[...sh.became].sort((a,b)=>String(wlDeal(b).d||"").localeCompare(String(wlDeal(a).d||"")) || wlName(a).localeCompare(wlName(b)));
+  return wlFoldHTML("became","Became deals",list.length,`<ul class="wll">${list.map(e=>{ const dl=wlDeal(e), nm=wlDealName(dl.cn);
+    return `<li><button type="button" class="wlgo" data-act="wl-open" data-id="${esc(e.id)}">${esc(wlName(e))}</button><span>Became ${ids.has(dl.id)?`<a href="#deal/${esc(encodeURIComponent(dl.id))}">${esc(nm)}</a>`:`${esc(nm)} <span class="t2">(no longer in the tracker)</span>`}${wlDate(dl.d)?` on ${esc(fmtDate(dl.d))}`:""}</span></li>`; }).join("")}</ul>`);
+}
+function wlRemovedHTML(){
+  const rm=wlDoc().removed; if(!rm.length) return "";
+  const edit=wlEdit();
+  return wlFoldHTML("removed","Recently removed",rm.length,`<ul class="wll">${rm.map(e=>{ const r=e.rm&&typeof e.rm==="object"?e.rm:{};
+    return `<li><span><b>${esc(wlName(e))}</b> <span class="t2">removed${wlDate(r.d)?` ${esc(fmtDate(r.d))}`:""}${wlStr(r.by)?` by ${esc(wlStr(r.by))}`:""}</span></span>${edit?`<button type="button" class="btn sm" data-act="wl-restore" data-id="${esc(e.id)}" aria-label="Put ${esc(wlName(e))} back on the watchlist">Put back</button>`:""}</li>`; }).join("")}</ul><p class="lknote">The last ${WL_REMOVED} removed companies are kept here for everyone.</p>`);
+}
+function wlLiveHTML(){
+  const st=wlState(), u=st.undo;
+  return u ? `Removed ${esc(u.name)}. <button type="button" class="btn sm" id="wlUndo" data-act="wl-undo" data-id="${esc(u.id)}">Undo</button>` : esc(st.live||"");
+}
+function renderWatchlist(){
+  const st=wlState(), edit=wlEdit();
+  const head=`<section><p class="kicker"><a href="#deals">Deals</a></p><h2 class="action-title" id="wlTitle" tabindex="-1">Watchlist</h2>
+    <p class="sub">Companies worth knowing before they are deals: who owns them, why they matter and how likely they are to come up. Kept apart from deals, so they never count in the pipeline, the CEO view, Insights, the board pack or the digest.</p>
+    <p class="lknote wlshared">${esc(WL_SHARED)} It isn't private.</p></section>`;
+  if(!wlReady()) return head+`<div class="banner"><span>Loading the watchlist…</span></div>`;
+  const sh=wlShown();
+  const banner = S.settingsMissing ? `<div class="banner" id="wlBanner"><span><b>The watchlist needs the settings table.</b> Run supabase/migrations/0004_settings.sql in Supabase. Rows marked <span class="ex">Example</span> show how the list fills in.</span></div>`
+    : sh.ex ? `<div class="banner" id="wlBanner"><span><b>No companies yet.</b> Rows marked <span class="ex">Example</span> show how the list fills in. They are not saved and disappear once you add your first company.</span>${edit?`<button class="btn primary sm" data-act="wl-new">Add first company</button>`:""}</div>` : "";
+  return head+banner+`
+  <section class="toolbar">
+    <div class="grow"><input type="search" id="wl_q" value="${esc(st.q)}" placeholder="Search names, reasons, owners and notes" aria-label="Search the watchlist" maxlength="200" autocomplete="off"></div>
+    <label class="wlsort">Sort by <select id="wl_sort">${WL_SORTS.map(([v,l])=>`<option value="${v}"${st.sort===v?" selected":""}>${esc(l)}</option>`).join("")}</select></label>
+    ${edit?`<button class="btn primary" data-act="wl-new">Add company</button>`:""}
+  </section>
+  ${wlChipsHTML(sh)}
+  <p class="wllive" id="wlLive" role="status" aria-live="polite">${wlLiveHTML()}</p>
+  <section id="wlList">${wlListHTML(sh)}</section>
+  ${wlBecameHTML(sh)}${wlRemovedHTML()}
+  <p class="source" id="wlSource">${esc(wlSourceText(sh))}</p>`;
+}
+function wlSourceText(sh){
+  const n=wlDoc().items.length, b=sh.became.length;
+  return `Source: Corp Dev watchlist${sh.ex?" (example rows)":""}. ${sh.rows.length} of ${sh.live.length} compan${sh.live.length===1?"y":"ies"} shown${b?`; ${b} became ${b===1?"a deal":"deals"}`:""}.${n?` ${n} of ${WL_MAX} entries; about ${wlUsed()}% of the shared row's space used.`:""}`;
+}
+/* Draw the list again without touching the search box (typing keeps the cursor) */
+function wlListRefresh(){
+  const sh=wlShown(), l=document.getElementById("wlList"), c=document.getElementById("wlChips"), s=document.getElementById("wlSource");
+  if(l) l.innerHTML=wlListHTML(sh); if(c) c.outerHTML=wlChipsHTML(sh);
+  if(s) s.textContent=wlSourceText(sh);
+}
+function wlRender(prefer){
+  if(S.view!=="watchlist") return;
+  const a=document.activeElement, sel = prefer || (a && a.id ? "#"+CSS.escape(a.id) : a && a.dataset && a.dataset.act ? `[data-act="${a.dataset.act}"]${a.dataset.v!=null?`[data-v="${CSS.escape(a.dataset.v)}"]`:""}${a.dataset.k!=null?`[data-k="${CSS.escape(a.dataset.k)}"]`:""}${a.dataset.id!=null?`[data-id="${CSS.escape(a.dataset.id)}"]`:""}` : null);
+  render();
+  for(const s of [].concat(sel||[])){ const el=s && document.querySelector("#view "+s); if(el){ el.focus({preventScroll:true}); return; } }
+}
+function wlBtnHTML(){
+  if(!wlOk()) return "";
+  const n=wlDoc().items.filter(e=>!wlDeal(e)).length;
+  return `<a class="btn" href="#watchlist" id="wlBtn" title="Companies worth knowing before they are deals">Watchlist${n?` <b class="wln"><span class="sr">: </span>${n}</b>`:""}</a>`;
+}
+/* #watchlist, or #watchlist/<entry id> to open one (Quick find, the note on the new deal form) */
+function wlRoute(view){
+  if(isCEO()){ S.view="ceo"; S.routed=true; render(); return; }   // as #insights: the CEO view
+  const raw=String(view||"").replace(/^watchlist\/?/,""); let id=""; try{ id=decodeURIComponent(raw); }catch{ id=raw; }
+  S.view="watchlist"; S.routed=true; render();
+  if(id){ history.replaceState(null,"","#watchlist"); wlState().pending=id; }
+  wlOpenPending(); if(!S.drawer) focusBack();
+  wlLoad();
+}
+function wlOpenPending(){
+  const st=wlState(), id=st.pending; if(!id || !wlReady() || S.view!=="watchlist") return; st.pending=null;
+  const e=wlItems().list.find(x=>x.id===id); if(e) wlOpen(id); else toast("That company isn't on the watchlist. It may have been removed.");
+}
+/* Read the row again (opening the view, coming back to the tab): other people's changes show without a reload */
+async function wlLoad(){
+  if(!S.sb || !wlOk() || !S.settings || S.settingsMissing) return;
+  try{ const {data,error}=await S.sb.from("settings").select("doc").eq("id",WL_ID).maybeSingle(); if(error || !S.settings) return;
+    const doc=data&&data.doc||null, cur=S.settings[WL_ID]||null; if(JSON.stringify(doc)===JSON.stringify(cur)) return;
+    if(doc) S.settings[WL_ID]=doc; else delete S.settings[WL_ID];
+    wlRender(); wlNotesRefresh(); }catch{}
+}
+window.addEventListener("focus", ()=>{ if(S.view==="watchlist") wlLoad(); });
+document.addEventListener("visibilitychange", ()=>{ if(!document.hidden && S.view==="watchlist") wlLoad(); });
+
+/* ----- one entry: the drawer (editor for Corp Dev, read only for examples) ----- */
+function wlOpen(id){
+  const e=wlItems().list.find(x=>x.id===id); if(!e) return;
+  const edit=wlEdit() && !e.ex;
+  S.lastFocusId=id;
+  S.drawer={kind:"watch", id, edit, orig:JSON.parse(JSON.stringify(e))}; if(edit) S.drawer.base=wlVals(e);
+  renderDrawer();
+  if(!edit){ const h=document.querySelector("#drawerRoot .drawer-h h2"); if(h){ h.tabIndex=-1; h.focus({preventScroll:true}); } }
+}
+function wlNew(){ if(!wlEdit()) return; S.drawer={kind:"watch", id:null, edit:true, orig:{}, base:null}; renderDrawer(); }
+function wlNotesHTML(e){
+  const ns=wlNotes(e), older=wlStr(e.older);
+  return (ns.length ? `<div class="notes">${ns.map(n=>`<div class="note"><div class="h"><span class="k">${esc(wlDay(n.d))}</span><span class="m">${esc(wlStr(n.by)||"Someone")}</span></div><p>${esc(wlStr(n.t))}</p></div>`).join("")}</div>` : `<p class="t2">No notes yet.</p>`)
+    + (older ? `<details class="wlolder"><summary>Older notes</summary><p class="prose">${esc(older)}</p></details>` : "");
+}
+function wlNotesRefresh(){
+  const dr=S.drawer, el=document.getElementById("wlNotes"); if(!dr || dr.kind!=="watch" || !el) return;
+  const e=wlItems().list.find(x=>x.id===dr.id); if(e) el.innerHTML=wlNotesHTML(e);
+}
+function wlFootHTML(dr){
+  const e=dr.orig||{};
+  if(!dr.edit) return `<span class="sp"></span><button class="btn" data-act="close">Close</button>`;
+  if(dr.confirm) return `<span class="over">Remove ${esc(wlName(e))} from the watchlist?</span><button class="btn danger sm" data-act="wl-rm-yes">Remove</button><button class="btn sm" data-act="wl-rm-no">Keep</button>`;
+  return `${dr.id?`<button class="btn danger" data-act="wl-rm">Remove</button>${wlDeal(e)?"":`<button class="btn" data-act="wl-deal" title="Opens the new deal form filled in from this entry; nothing is saved until you create the deal">Start a deal</button>`}`:""}
+    <span class="sp"></span><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="wl-save">${dr.id?"Save changes":"Add company"}</button>`;
+}
+function wlDrawerHTML(dr){
+  const e=dr.id ? (wlItems().list.find(x=>x.id===dr.id) || dr.orig) : {rev:TODAY()};
+  const X=e.ex?`<span class="ex">Example</span>`:"", dl=wlDeal(e), dIds=new Set(D().deals.map(d=>d.id));
+  const became = dl ? `<p class="wlbecame">Became ${dIds.has(dl.id)?`<a href="#deal/${esc(encodeURIComponent(dl.id))}">${esc(wlDealName(dl.cn))}</a>`:`${esc(wlDealName(dl.cn))} <span class="t2">(no longer in the tracker)</span>`}${wlDate(dl.d)?` on ${esc(fmtDate(dl.d))}`:""}.</p>` : "";
+  const saved = e.upd||e.by ? `<div class="lastsaved">Last saved${wlDate(e.upd)?" "+esc(fmtDate(e.upd)):""}${wlStr(e.by)?" by "+esc(wlStr(e.by)):""}</div>` : "";
+  const lk = dr.id && wlStr(e.name) ? `<div class="lkdeal" id="wlLk">${lookupDealHTML({target:wlStr(e.name)})}</div>` : "";
+  const head=`<div class="drawer-h"><div style="flex:1;min-width:0"><div class="kicker">${dr.id?"Watchlist":"Add to the watchlist"}</div><h2 id="drTitle">${esc(dr.id?wlName(e):"New company")}${X}</h2>${saved}${lk}</div><button class="btn ghost" data-act="close" aria-label="Close">Close</button></div>`;
+  const notesSec = dr.id ? `<div><h3 class="sec">Notes</h3>${dr.edit?`<div class="addnote wladd"><label class="f full">New note <em>(dated and signed with your name; up to ${WL_CAP.note} characters)</em><textarea id="w_note" rows="2" maxlength="${WL_CAP.note}" placeholder="What you heard, from whom"></textarea></label><button type="button" class="btn sm primary" data-act="wl-note">Add note</button></div>`:""}<div id="wlNotes">${wlNotesHTML(e)}</div></div>` : "";
+  if(!dr.edit){
+    const fol=wlFolNames(e), web=safeUrl(wlStr(e.web));
+    return head+`<div class="drawer-b">${X?`<p class="t2">An example: not saved anywhere.</p>`:""}${became}
+      <dl class="kv"><dt>What it is</dt><dd>${esc(wlStr(e.what)||"n/d")}</dd><dt>Ownership</dt><dd>${esc(wlStr(e.own)||"n/d")}</dd><dt>HQ</dt><dd>${esc(wlStr(e.hq)||"n/d")}</dd><dt>How likely</dt><dd>${wlLikPill(e)}</dd>
+      <dt>Followed by</dt><dd>${esc(fol.join(", ")||"No one yet")}</dd><dt>Closest contact</dt><dd>${esc(wlBankerName(e)||"None")}</dd><dt>Website</dt><dd>${web?`<a href="${esc(web)}" target="_blank" rel="noopener noreferrer">${esc(web)}</a>`:"n/d"}</dd><dt>Last reviewed</dt><dd>${esc(wlDay(e.rev))}${wlStaleTag(e)}</dd></dl>
+      <div><h3 class="sec">Why it's interesting</h3><p class="prose">${esc(wlStr(e.why)||"Not written yet.")}</p></div>
+      ${notesSec}</div><div class="drawer-f">${wlFootHTML(dr)}</div>`;
+  }
+  const v=wlVals(e), team=teamMembers(), extra=v.fol.filter(id=>!team.some(m=>m.id===id));
+  const bks=[...S.bankers].sort((a,b)=>String(a.name||"").localeCompare(String(b.name||""))), bkGone=v.bk && !bks.some(b=>b.id===v.bk);
+  const inp=(id,k,label,hint,ph,full)=>`<label class="f${full?" full":""}">${label}${hint?` <em>(${hint})</em>`:""}<input type="text" id="${id}" value="${esc(v[k])}" maxlength="${WL_CAP[k]}"${ph?` placeholder="${esc(ph)}"`:""}></label>`;
+  return head+`<form class="drawer-b" id="wlForm" novalidate>
+    ${became}
+    <div><h3 class="sec">Company</h3><div class="fgrid">
+      ${inp("w_name","name","Company name","required","Calloway Insurance Co",true)}
+      <div class="wldup full" id="wlSame" aria-live="polite"></div>
+      ${inp("w_what","what","What it is","one line","E&S casualty MGA, about $150M premium",true)}
+      <label class="f full">Why it's interesting <em>(a few lines)</em><textarea id="w_why" rows="4" maxlength="${WL_CAP.why}">${esc(v.why)}</textarea></label>
+      ${inp("w_own","own","Owner or ownership","","Founder-owned; Example Capital since 2019")}
+      ${inp("w_hq","hq","HQ","","City, state or country")}
+      <label class="f">How likely it is to come up<select id="w_lik">${WL_LIKELY.map(([k,l])=>`<option value="${k}"${v.lik===k?" selected":""}>${esc(l)}</option>`).join("")}</select></label>
+      <label class="f">Website<input type="url" id="w_web" value="${esc(v.web)}" maxlength="${WL_CAP.web}" placeholder="https://company.com" autocapitalize="none" spellcheck="false"></label>
+      <div class="f wlrev"><label for="w_rev">Last reviewed</label><span><input type="date" id="w_rev" value="${esc(v.rev)}"><button type="button" class="btn sm" data-act="wl-today">Reviewed today</button></span></div>
+      <label class="f">Closest banker or contact <em>(from the Banker CRM)</em><select id="w_bk"><option value="">None</option>${bkGone?`<option value="${esc(v.bk)}" selected>A banker no longer in the CRM</option>`:""}${bks.map(b=>`<option value="${esc(b.id)}"${b.id===v.bk?" selected":""}>${esc(b.name||"Unnamed banker")}${b.firm?` (${esc(b.firm)})`:""}</option>`).join("")}</select></label>
+      ${team.length||extra.length?`<div class="f full"><span>Followed by <em>(who on the team keeps an eye on it)</em></span><div class="checks">${team.map(m=>`<label><input type="checkbox" name="wlfol" value="${esc(m.id)}"${v.fol.includes(m.id)?" checked":""}><span>${esc(m.name)}${m.id===S.meId?` <span class="t2">(you)</span>`:""}</span></label>`).join("")}${extra.map(id=>`<label><input type="checkbox" name="wlfol" value="${esc(id)}" checked><span>${esc(nameOf(id))}</span></label>`).join("")}</div></div>`:""}
+    </div></div>
+    ${notesSec}
+    <p class="lknote">${esc(WL_SHARED)} Nothing here goes into the deals, the CEO view or anything sent out.</p>
+  </form>
+  <div class="drawer-f">${wlFootHTML(dr)}</div>`;
+}
+/* "Already on the watchlist" / "already a deal" under the name in the form (never blocks) */
+function wlSameShow(){
+  const dr=S.drawer, el=document.getElementById("wlSame"); if(!el || !dr || dr.kind!=="watch") return;
+  const t=tdNorm(val("w_name"),false);
+  const ws=t ? wlDoc().items.filter(e=>e.id!==dr.id && tdSame(t, tdNorm(e.name,false))) : [];
+  const ds=t && !demoMode() && !S.dbMissing ? S.deals.filter(d=>tdSame(t, tdNorm(d.target,false))) : [];
+  el.innerHTML = ws.slice(0,3).map(e=>`<p>Already on the watchlist: <b>${esc(wlName(e))}</b>${wlDeal(e)?` (became ${esc(wlDealName(wlDeal(e).cn))})`:""}.</p>`).join("")
+    + ds.slice(0,3).map(d=>`<p>Already a deal: <b>${esc(tdName(d))}</b> (${esc(tdAbout(d))}).</p>`).join("");
+}
+async function wlSave(){
+  const dr=S.drawer; if(!dr || dr.kind!=="watch" || !dr.edit) return;
+  const v=wlFormValues();
+  if(!v.name){ toast("Give the company a name."); document.getElementById("w_name")?.focus(); return; }
+  if(v.webErr){ toast(v.webErr); document.getElementById("w_web")?.focus(); return; }
+  if(!dr.id){
+    const id="w"+uid();
+    const r=await wlRun(doc=>{ if(doc.items.some(x=>x.id===id)) return {doc};
+      if(doc.items.length>=WL_MAX) return {refuse:`The watchlist holds up to ${WL_MAX} companies. Remove some you no longer need first.`};
+      doc.items.push(wlStamp(wlPut({id, add:TODAY()}, v, WL_FIELDS))); return {doc}; });
+    if(!r) return;
+    const st=wlState(); st.undo=null; st.live=`Added ${v.name}.`; st.filter="all";
+    if(S.drawer===dr){ S.lastFocusEl=null; S.lastFocusId=id; closeDrawer(); }
+    toast("Added to the watchlist"); wlRender(`tr[data-id="${CSS.escape(id)}"]`); return;
+  }
+  const changed=WL_FIELDS.filter(k=>!same(v[k], dr.base[k]));
+  if(!changed.length){ toast("No changes to save"); closeDrawer(); return; }
+  const r=await wlRun(doc=>{
+    let e=doc.items.find(x=>x.id===dr.id), back=false;
+    if(!e){ if(doc.items.length>=WL_MAX) return {refuse:`Someone removed this company, and the watchlist is full (${WL_MAX}), so it can't go back.`};
+      const i=doc.removed.findIndex(x=>x.id===dr.id); e = i>=0 ? doc.removed.splice(i,1)[0] : JSON.parse(JSON.stringify(dr.orig)); delete e.rm; delete e.ex; doc.items.push(e); back=true; }
+    const cur=wlVals(e), who=wlStr(e.by)||"Someone";
+    const theirs = !back && (+e.v||0)!==(+dr.orig.v||0) ? WL_FIELDS.filter(k=>!same(cur[k], dr.base[k])) : [];
+    const overlap = changed.filter(k=>theirs.includes(k) && !same(cur[k], v[k]));
+    wlPut(e, v, changed); wlStamp(e);
+    return {doc, back, theirs, overlap, who};
+  });
+  if(!r) return;
+  const st=wlState(), nm=v.name;
+  st.undo=null;
+  st.live = r.back ? `${nm}: someone had removed it while you were editing; your save put it back on the watchlist.`
+    : r.overlap.length ? `${nm}: ${r.who} also changed ${tdOr(r.overlap.map(k=>WL_LABELS[k].toLowerCase()))} while you had it open. Your later save is kept for ${r.overlap.length===1?"that field":"those fields"}; their other changes are kept too.`
+    : r.theirs.length ? `${nm}: ${r.who} had also edited it; their changes are kept with yours.` : `Saved ${nm}.`;
+  toast(r.back||r.overlap.length||r.theirs.length ? st.live : "Saved");
+  if(S.drawer===dr) closeDrawer(); wlRender();
+}
+async function wlAddNote(){
+  const dr=S.drawer; if(!dr || dr.kind!=="watch" || !dr.id || !dr.edit) return;
+  const t=val("w_note").slice(0,WL_CAP.note); if(!t){ toast("Write the note first."); document.getElementById("w_note")?.focus(); return; }
+  const r=await wlRun(doc=>{ const e=doc.items.find(x=>x.id===dr.id); if(!e) return {refuse:"Someone has removed this company from the watchlist. The note wasn't saved."};
+    const ns=wlNotes(e); ns.unshift({d:TODAY(), by:wlMe(), t});
+    while(ns.length>WL_NOTES){ e.older=wlFold(ns.pop(), e.older); }
+    e.notes=ns; return {doc}; });
+  if(!r) return;
+  const box=document.getElementById("w_note"); if(box){ box.value=""; box.defaultValue=""; }
+  wlNotesRefresh(); toast("Note added"); if(S.view==="watchlist") wlListRefresh();
+}
+async function wlRemove(){
+  const dr=S.drawer; if(!dr || dr.kind!=="watch" || !dr.id || !dr.edit) return;
+  const id=dr.id; let name=wlName(dr.orig);
+  const r=await wlRun(doc=>{ const i=doc.items.findIndex(x=>x.id===id); if(i<0) return {stop:true};
+    const [e]=doc.items.splice(i,1); name=wlName(e); doc.removed=[{...e, rm:{d:TODAY(), by:wlMe()}}, ...doc.removed.filter(x=>x.id!==id)].slice(0,WL_REMOVED); return {doc}; });
+  if(!r){ await wlLoad(); if(wlReady() && !wlDoc().items.some(x=>x.id===id)){ toast("Someone else had already removed it."); if(S.drawer===dr) closeDrawer(); wlRender(); } return; }
+  const st=wlState(); st.undo={id, name}; st.live="";
+  if(S.drawer===dr){ S.lastFocusEl=null; S.lastFocusId=null; S.drawer=null; renderDrawer(); }
+  wlRender("#wlUndo");
+}
+async function wlRestore(id, undo){
+  let name="";
+  const r=await wlRun(doc=>{
+    if(doc.items.some(x=>x.id===id)){ doc.removed=doc.removed.filter(x=>x.id!==id); return {doc}; }
+    const i=doc.removed.findIndex(x=>x.id===id); if(i<0) return {refuse:"That company is no longer in Recently removed."};
+    if(doc.items.length>=WL_MAX) return {refuse:`The watchlist holds up to ${WL_MAX} companies. Remove one first.`};
+    const [e]=doc.removed.splice(i,1); delete e.rm; name=wlName(e); doc.items.push(e); return {doc}; });
+  if(!r) return;
+  const st=wlState(); st.undo=null; st.live=`${name||"The company"} is back on the watchlist.`;
+  wlRender(`tr[data-id="${CSS.escape(id)}"]`);
+  if(undo) toast("Put back");
+}
+
+/* ----- Start a deal from an entry: the new deal form, filled in; nothing is saved until the deal is ----- */
+/* The deal type from "what it is", only where the words say it plainly; the sector only as "<line> MGA" */
+function wlTypeOf(what){
+  const s=" "+String(what||"").toLowerCase().replace(/[^a-z0-9&]+/g," ")+" ";
+  const mga=/ (mga|mgas|mgu|mgus|managing general (agent|agency|underwriter)s?|program administrators?|program manager|program business) /.test(s);
+  const re=/ (reinsurance|reinsurer|sidecar|capacity provider) /.test(s);
+  return mga && !re ? "MGA / program" : re && !mga ? "Reinsurance / capacity" : "";
+}
+function wlSectorOf(what){
+  const first=String(what||"").split(/[,;(]/)[0].trim(), m=/^(.{2,40}?)\s+(MGAs?|MGUs?)\b/i.exec(first);
+  return m && wlTypeOf(what)==="MGA / program" ? m[1].trim() : "";
+}
+function wlSeed(e){
+  const v=wlVals(e), type=wlTypeOf(v.what);
+  return {target:v.name, ...(type?{type}:{}), sector:wlSectorOf(v.what), ownership:v.own, hq:v.hq, website:v.web, business:v.what, ceoSummary:v.why,
+    bankerIds: v.bk && S.bankers.some(b=>b.id===v.bk) ? [v.bk] : []};
+}
+function wlStartDeal(){
+  const dr=S.drawer; if(!dr || dr.kind!=="watch" || !dr.id || !dr.edit || !canEditNow()) return;
+  const e=wlDoc().items.find(x=>x.id===dr.id); if(!e){ toast("That company isn't on the watchlist any more."); return; }
+  const now=wlFormValues(); if(WL_FIELDS.some(k=>!same(now[k], dr.base[k])) || val("w_note")){ toast("Save or cancel your changes to this entry first."); return; }
+  S.drawer={kind:"deal", id:null, links:[{label:"",url:"",type:"profile"}], seed:wlSeed(e), wl:{id:e.id, name:wlName(e)}};
+  renderDrawer(); wlDealNote(true);
+}
+/* After the deal is created (saveRecord): mark the entry, which moves it to "Became deals" */
+async function wlMarkBecame(wl, dealId, codename){
+  try{
+    const r=await wlWrite(doc=>{ const e=doc.items.find(x=>x.id===wl.id); if(!e) return {stop:true};
+      e.deal={id:dealId, cn:wlStr(codename,120), d:TODAY()}; wlStamp(e); return {doc}; });
+    if(r && r.full) toast(`The deal was created, but the watchlist is full, so ${wl.name} couldn't be marked. Remove something from the watchlist, then mark it by starting again.`);
+    else if(r && r.stop) toast(`The deal was created. ${wl.name} had been removed from the watchlist, so there was nothing to mark.`);
+    if(S.view==="watchlist") wlRender();
+  }catch(err){ toast(`The deal was created, but ${wl.name} couldn't be marked on the watchlist: ${(err&&err.message)||"try again"}.`); }
+}
+/* The new deal form: "On the watchlist: <why>" when the target looks like an entry (Tidy up's name matching), and
+   where the form came from when it was started from an entry. Never blocks saving. */
+function wlMatches(target){
+  const t=tdNorm(target,false); if(!t) return [];
+  return wlDoc().items.filter(e=>!wlDeal(e) && tdSame(t, tdNorm(e.name,false))).sort((a,b)=>wlName(a).localeCompare(wlName(b)));
+}
+function wlDealNote(now){
+  const dr=S.drawer; if(!dr || dr.kind!=="deal" || dr.id || !wlOk() || !canEditNow()) return;
+  let el=document.getElementById("wlDup");
+  if(!el){ const lab=document.getElementById("f_target")?.closest("label"); if(!lab) return;
+    el=document.createElement("div"); el.id="wlDup"; el.className="wldup full"; el.setAttribute("aria-live","polite"); (document.getElementById("tdDup")||lab).after(el);
+    const x=document.getElementById("f_target"), d=(x&&x.getAttribute("aria-describedby"))||""; if(x && !d.split(" ").includes("wlDup")) x.setAttribute("aria-describedby",(d+" wlDup").trim()); }
+  const from=dr.wl||null, hits=wlMatches(val("f_target")).filter(e=>!from || e.id!==from.id);
+  const sig=(from?from.id:"")+"|"+hits.map(e=>e.id).join("|"); if(!now && el.dataset.sig===sig) return; el.dataset.sig=sig;
+  const base=location.pathname+location.search;
+  el.innerHTML=(from?`<p>Started from the watchlist entry <b>${esc(from.name)}</b>. Nothing is saved until you create the deal; then the entry moves to Became deals.</p>`:"")
+    + hits.slice(0,3).map(e=>`<p>On the watchlist: <b>${esc(wlName(e))}</b>: ${esc(clip(wlStr(e.why),220)||"no reason written yet")} <a href="${esc(base+"#watchlist/"+encodeURIComponent(e.id))}" target="_blank" rel="noopener noreferrer">Open it<span class="sr"> in a new tab</span></a></p>`).join("")
+    + (hits.length>3?`<p class="t2">And ${hits.length-3} more on the watchlist.</p>`:"");
+}
+
+/* ----- Quick find: a fourth group, Corp Dev only ----- */
+const WL_QF_OTHER=[["why","Why"],["own","Ownership"],["hq","HQ"],["notes","Note"],["older","Older notes"]];
+function wlQfHits(words, phrase){
+  if(!wlOk() || !words.length) return [];
+  return wlDoc().items.filter(e=>words.every(w=>wlHay(e).includes(w))).map(e=>({e, r:qfRank([wlStr(e.name)],words,phrase)}))
+    .sort((a,b)=>a.r-b.r || wlName(a.e).localeCompare(wlName(b.e)));
+}
+function wlQfGroup(ws, words, {opt, group, cap, more}){
+  return group("watch","Watchlist",cap("watch",ws).map(({e})=>{
+    const shown=qfFold([e.name,e.what].map(x=>wlStr(x)).join(" \u0001 ")), rec={why:wlStr(e.why), own:wlStr(e.own), hq:wlStr(e.hq), notes:wlNotes(e).map(n=>wlStr(n.t)).join(" · "), older:wlStr(e.older)};
+    const k=words.every(w=>shown.includes(w)) ? null : qfWhere(rec, WL_QF_OTHER.map(x=>x[0]), words), lab=k&&WL_QF_OTHER.find(x=>x[0]===k)[1];
+    const dl=wlDeal(e);
+    return opt({watch:e.id, label:wlName(e)}, `<div class="qf-t"><b>${qfMarks(wlName(e),words)}</b>${dl?`<span class="pill st-done">Became ${esc(wlDealName(dl.cn))}</span>`:wlLikPill(e)}</div>${wlStr(e.what)?`<div class="t2">${qfMarks(wlStr(e.what),words)}</div>`:""}${k?`<div class="t2 qf-w">${esc(lab)}: ${qfSnip(rec[k],words)}</div>`:""}`); }),
+    ws.length, more("watch",ws.length,"watchlist companies"));
+}
+const wlQfSearched = () => wlOk() ? " Also the watchlist (name, what it is, why, ownership, HQ, followers, contact and notes)." : "";
+function wlGoto(id){
+  if(S.drawer){ S.drawer=null; renderDrawer(); }
+  const h="#watchlist/"+encodeURIComponent(id);
+  if(location.hash===h) route(); else location.hash=h;
+}
+
+function wlAct(a, t){
+  const st=wlState(), id=t.dataset.id;
+  if(a==="wl-new"){ S.lastFocusEl=t; wlNew(); }
+  else if(a==="wl-open"){ S.lastFocusEl = t.tagName==="TR" ? null : t; wlOpen(id); }
+  else if(a==="wl-filter"){ st.filter=t.dataset.v; wlListRefresh(); document.querySelector(`#wlChips [data-v="${CSS.escape(t.dataset.v)}"]`)?.focus(); }
+  else if(a==="wl-fold"){ st.fold[t.dataset.k]=!st.fold[t.dataset.k]; wlRender(); }
+  else if(a==="wl-today"){ const el=document.getElementById("w_rev"); if(el){ el.value=TODAY(); el.focus(); } }
+  else if(a==="wl-save") return wlSave();
+  else if(a==="wl-note") return wlAddNote();
+  else if(a==="wl-deal") wlStartDeal();
+  else if(a==="wl-rm" || a==="wl-rm-no"){ const dr=S.drawer; if(!dr||dr.kind!=="watch") return; dr.confirm=a==="wl-rm"; const f=document.querySelector("#drawerRoot .drawer-f"); if(f){ f.innerHTML=wlFootHTML(dr); f.querySelector(dr.confirm?'[data-act="wl-rm-no"]':'[data-act="wl-rm"]')?.focus(); } }
+  else if(a==="wl-rm-yes") return wlRemove();
+  else if(a==="wl-undo") return wlRestore(id, true);
+  else if(a==="wl-restore") return wlRestore(id, false);
+}
+document.addEventListener("input", e=>{
+  const id=e.target && e.target.id;
+  if(id==="wl_q"){ const st=wlState(); st.q=e.target.value; wlListRefresh(); return; }
+  if(id==="w_name"){ clearTimeout(wlSameShow.t); wlSameShow.t=setTimeout(wlSameShow, 250); return; }
+  if(id==="f_target"){ const dr=S.drawer; if(!dr || dr.kind!=="deal" || dr.id) return; clearTimeout(wlDealNote.t); wlDealNote.t=setTimeout(()=>wlDealNote(false), 250); }
+});
+document.addEventListener("change", e=>{ if(e.target && e.target.id==="wl_sort"){ wlState().sort=e.target.value; wlListRefresh(); } });
+
 /* ---------- pipeline insights: how the pipeline behaves (Corp Dev only) ----------
    The Insights tab (#insights, tab link #tabInsights). Corp Dev only: the CEO login has no tab, and #insights falls back
    to the CEO view (route() and render()). Everything is worked out in the browser from the deals and bankers already
@@ -3246,6 +3784,7 @@ function renderDrawer(){
   else if(dr.kind==="alert") body=alertPanelHTML(dr);
   else if(dr.kind==="alert-prompt") body=alertPromptHTML(dr);
   else if(dr.kind==="alert-recipients") body=alertRecipientsHTML(dr);
+  else if(dr.kind==="watch") body=wlDrawerHTML(dr);
   else body=bankerFormHTML(dr);
   // The read-only deal drawer is rebuilt when data changes: keep the scroll position, anything half-typed
   // (question boxes) and the cursor, and don't replay the slide-in animation.
@@ -3391,7 +3930,7 @@ function qfNotesShown(){
   return out.sort((x,y)=>(y.n.createdAt||0)-(x.n.createdAt||0));
 }
 function qfSearched(){
-  return `Searched deals (codename, target, sector, type, ownership, HQ, sell-side advisor, lead, next step, CEO summary and key risks), bankers (name, firm, title, coverage and relationship context) and ${qfEditor()?"the notes on deals and bankers":"the notes and questions you can see on each deal"}.`; }
+  return `Searched deals (codename, target, sector, type, ownership, HQ, sell-side advisor, lead, next step, CEO summary and key risks), bankers (name, firm, title, coverage and relationship context) and ${qfEditor()?"the notes on deals and bankers":"the notes and questions you can see on each deal"}.${wlQfSearched()}`; }
 const qfN = (n,w) => `${n} ${w}${n===1?"":"s"}`;
 function qfBodyHTML(){
   const st=S.qf, words=qfWords(st.q), phrase=qfFold(st.q).trim().replace(/\s+/g," ");
@@ -3414,8 +3953,8 @@ function qfBodyHTML(){
     .sort((a,b)=>a.r-b.r || defaultDealOrder(a.d,b.d));
   const bs=bankers.filter(b=>qfHas(qfHay(b,QF_BANKER_FIELDS),words)).map(b=>({b, r:qfRank([b.name],words,phrase)}))
     .sort((a,b)=>a.r-b.r || defaultBankerOrder(a.b,b.b));
-  const ns=qfNotesShown().filter(x=>qfHas(qfHay(x.n,["text"]),words));
-  if(!ds.length && !bs.length && !ns.length)
+  const ns=qfNotesShown().filter(x=>qfHas(qfHay(x.n,["text"]),words)), ws=wlQfHits(words, phrase);
+  if(!ds.length && !bs.length && !ns.length && !ws.length)
     return {html:loading+`<div class="qf-none"><p><b>Nothing found for “${esc(st.q.trim())}”.</b></p><p class="t2">${esc(qfSearched())} Every word typed has to appear in the same deal, banker or note.</p></div>`, say:"Nothing found."};
   const cap=(key,list)=>st.all[key] ? list : list.slice(0,QF_MAX);
   const more=(key,n,noun)=>n>QF_MAX && !st.all[key] ? opt({more:key}, `<span class="qf-more">Show all ${n} ${noun}</span>`) : "";
@@ -3434,7 +3973,8 @@ function qfBodyHTML(){
     const whose = d ? (d.codename||"Untitled deal") : `${b.name||"Unnamed banker"}${b.firm?` (${b.firm})`:""}`;
     return opt({kind:d?"deal":"banker", id:(d||b).id, label:d?(d.codename||"this deal"):(b.name||"this banker")},
       `<div class="t2"><span>${n.createdAt?esc(fmtDate(iso(new Date(n.createdAt)))):"n/d"}</span> · <b>${esc(n.kind||"Update")}</b> · ${d?"Deal":"Banker"}: ${esc(whose)}${X}</div><div class="qf-w">${qfSnip(n.text,words)}</div>`); }), ns.length, more("notes",ns.length,"notes")));
-  const parts=[ds.length&&qfN(ds.length,"deal"), bs.length&&qfN(bs.length,"banker"), ns.length&&qfN(ns.length,"note")].filter(Boolean);
+  if(ws.length) out.push(wlQfGroup(ws, words, {opt, group, cap, more}));   // section "watchlist"
+  const parts=[ds.length&&qfN(ds.length,"deal"), bs.length&&qfN(bs.length,"banker"), ns.length&&qfN(ns.length,"note"), ws.length&&`${ws.length} on the watchlist`].filter(Boolean);
   return {html:loading+`<div id="qfList" role="listbox" aria-label="Results">${out.join("")}</div>`, say:`Found ${parts.length>1?parts.slice(0,-1).join(", ")+" and "+parts[parts.length-1]:parts[0]}.`};
 }
 function qfMark(scroll){
@@ -3507,6 +4047,7 @@ function qfGo(i){
   const ret=st.returnTo; qfClose(false);
   const fb=document.getElementById("findBtn"), drRoot=document.getElementById("drawerRoot");
   const back = ret && ret.isConnected && !drRoot.contains(ret) ? ret : (fb && !fb.hidden ? fb : null);
+  if(o.watch){ wlGoto(o.watch); S.lastFocusEl=back; return; }   // section "watchlist"
   if(o.kind==="banker" && !qfEditor()){ qfToBanker(o.id); return; }
   S.lastFocusEl=back;
   const h="#"+o.kind+"/"+encodeURIComponent(o.id), now=!!parseHash().kind || location.hash===h;
@@ -5887,6 +6428,7 @@ async function saveRecord(kind){
     // A new deal by Corp Dev: the alert prompt says "Deal created" itself (a toast would cover its buttons on a phone)
     const prompt = kind==="deal" && alertAllowed();
     if(await guard(()=>S.db.collection(table).doc(id).set(body), kind==="deal"?(prompt?null:"Deal created"):"Banker added")){
+      if(dr.wl) wlMarkBecame(dr.wl, id, body.codename);   // started from the watchlist: mark the entry
       // A new deal: offer the opportunity alert, once, for this save. Nothing opens or sends by itself.
       if(prompt && S.drawer===dr && S.deals.some(x=>x.id===id)){ S.drawer={kind:"alert-prompt", id}; renderDrawer(); }
       else closeDrawer(); }
@@ -7061,6 +7603,7 @@ document.addEventListener("click", async e=>{
     case "ceo-fold": { const k=t.dataset.k; S.ceoFold[k] = t.getAttribute("aria-expanded")!=="true"; render(); document.querySelector(`button[data-act="ceo-fold"][data-k="${CSS.escape(k)}"]`)?.focus(); break; }
     case "ceo-next-all": S.nextAll=!S.nextAll; render(); break;
     case "qf-open": case "qf-close": case "qf-go": case "qf-back": qfAct(a,t); break;
+    case "wl-new": case "wl-open": case "wl-filter": case "wl-fold": case "wl-today": case "wl-save": case "wl-note": case "wl-deal": case "wl-rm": case "wl-rm-no": case "wl-rm-yes": case "wl-undo": case "wl-restore": if(wlOk()){ t.disabled=t.tagName==="BUTTON"&&["wl-save","wl-note","wl-rm-yes","wl-undo","wl-restore"].includes(a); await wlAct(a,t); if(t.isConnected) t.disabled=false; } break;
     case "td-toggle": case "td-fold": case "td-more": case "td-showdis": case "td-go": case "td-dismiss": case "td-back": if(tdOk()) tdAct(a,t); break;
     case "cmp-pick": case "cmp-go": case "cmp-clear": case "cmp-back": case "cmp-rm": case "cmp-diff": case "cmp-more": case "cmp-copy": case "cmp-pptx": await cmpAct(a,t); break;
     case "op-pptx": case "cs-open": case "cs-close": case "cs-print": case "cs-copy": await opAct(a,t); break;
