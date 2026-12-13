@@ -56,7 +56,7 @@ const exReqs=[];
   // ---- 1. Nothing set: no Comps tab, no Benchmarking link, no peer strip
   let p=await pg({hash:"#ceo"});
   ok("no Comps tab in the navigation", (await p.$$('nav.tabs a[data-view="comps"], nav.tabs a[href="#comps"]')).length===0 && !(await txt(p,"nav.tabs")).includes("Comps"));
-  ok("navigation without an address: CEO, Deals, Banker CRM, Team, Valuation", JSON.stringify(await views(p))==='["ceo","deals","bankers","team","valuation"]', await views(p));
+  ok("navigation without an address: CEO, Deals, Insights, Banker CRM, Team, Valuation", JSON.stringify(await views(p))==='["ceo","deals","insights","bankers","team","valuation"]', await views(p));
   ok("no address: Benchmarking link hidden, no href", !(await p.isVisible("#benchTab")) && (await p.getAttribute("#benchTab","href"))===null && (await p.getAttribute("#benchMenu","href"))===null);
   ok("CEO view: no peer strip, no median tiles, no benchmarking line", !(await p.$('h3.sec:text-is("Peer benchmarks")')) && !(await p.$(".benchrow")) && !(await p.$("#benchLine")) && !(await txt(p,"main")).includes("Performance Benchmarking"));
   const ceoGone=async q=>{ const m=await txt(q,"main"); return !m.includes("What changed") && !m.includes("Outcomes in") && !(await q.$("#chgDays, .chgbar, .mlist.chg, .outc, .reasons")) && (await q.$$eval('button[data-act="ceo-fold"]',b=>b.map(x=>x.dataset.k).join(","))).split(",").every(k=>["stage","next","deals",""].includes(k)); };
@@ -115,7 +115,7 @@ const exReqs=[];
   ok("navigation: Benchmarking link, opens the address in a new tab without a referrer", await p.isVisible("#benchTab") && nav.href===BM && nav.text.startsWith("Benchmarking ↗") && relOk(nav), nav);
   ok("navigation: a link out, not a view (no data-view, never current)", nav.view===null && nav.cur!=="page" && nav.act===null);
   ok("navigation: where Comps was, between Team and Valuation", await p.evaluate(()=>{ const a=document.getElementById("benchTab"); return a.previousElementSibling.dataset.view==="team" && a.nextElementSibling.dataset.view==="valuation"; }));
-  ok("navigation order with the address set", JSON.stringify(await views(p))==='["ceo","deals","bankers","team","out:Benchmarking ↗ (opens another site in a new tab)","valuation"]', await views(p));
+  ok("navigation order with the address set", JSON.stringify(await views(p))==='["ceo","deals","insights","bankers","team","out:Benchmarking ↗ (opens another site in a new tab)","valuation"]', await views(p));
   const style=await p.evaluate(()=>{ const a=getComputedStyle(document.getElementById("benchTab")), c=getComputedStyle(document.querySelector('nav.tabs a[aria-current="page"]')); return {aw:a.fontWeight, cw:c.fontWeight, ab:a.borderBottomColor, cb:c.borderBottomColor, ac:a.color, cc:c.color}; });
   ok("navigation: not styled as the current tab", style.ab!==style.cb && style.ac!==style.cc, style);
   await p.screenshot({path:OUTDIR+"/benchlink-nav-desk.png",clip:{x:0,y:0,width:1440,height:160}});

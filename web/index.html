@@ -318,6 +318,25 @@ th[aria-sort="none"] .sorth:is(:hover,:focus-visible) .ar::before{content:"↕";
 .tcard .dot{width:36px;height:36px;font-size:13px;cursor:default;flex:none}
 .tcard .dot.muted{background:var(--muted)}
 .tcard table{font-size:13px}
+/* Pipeline insights (Insights tab, Corp Dev): counts are buttons that list their deals; bars are plain HTML */
+.insctl{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}.insctl .seg{flex-wrap:wrap}.insctl .grow{flex:1 1 0}
+.insstat{margin:0;padding:8px 12px;border-left:4px solid var(--blue);background:var(--tile);font-size:13px}
+.insgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:26px 32px;align-items:start}
+.inssec{min-width:0;display:flex;flex-direction:column;gap:10px}.inssec.wide{grid-column:1/-1}.inssec .sec{margin:0}
+.insread{margin:0;font-size:15px;font-weight:bold;overflow-wrap:anywhere}
+.insh{margin:0 0 6px;font-size:13px}
+.insfrom{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}.insfrom>div{min-width:0}
+.instbl th{white-space:normal;vertical-align:bottom}.instbl td{vertical-align:middle;overflow-wrap:break-word}
+.insfrom.four{grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr))}
+.instbl tr.insunk td{color:var(--muted);font-style:italic}.instbl tr.instot td{font-weight:bold;border-top:2px solid var(--ink)}
+.insf td:nth-child(3){width:45%}
+.insbar{display:block;height:12px;background:var(--tile);min-width:40px}.insbar i{display:block;height:100%;background:var(--ink)}
+.insn{all:unset;cursor:pointer;font-weight:bold;color:var(--blue);text-decoration:underline;text-underline-offset:3px;font-variant-numeric:tabular-nums;padding:0 3px}
+.insn:hover{color:var(--magenta)}.insn:focus-visible{outline:2px solid var(--magenta);outline-offset:2px}
+.insn[aria-pressed="true"]{background:var(--ink);color:#fff;text-decoration:none}
+.insz{color:var(--muted);font-variant-numeric:tabular-nums;padding:0 3px}
+.inscopy textarea{width:100%;font-size:12px}
+@media (max-width:480px){.instbl .insopt{display:none}.instbl th,.instbl td{padding:6px 5px;font-size:12px}}
 .mailbox{display:flex;flex-direction:column;gap:10px}
 .mailbox .to{font-size:13px}
 .mailbox .acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -699,6 +718,7 @@ tr.qf-flash>td{background:#FFF6B3!important}
     <nav class="tabs" aria-label="Views" id="tabs" hidden>
       <a href="#ceo" data-view="ceo">CEO<span class="tx"> view</span><span class="tag">read only</span></a>
       <a href="#deals" data-view="deals" id="tabDeals">Deals<span class="tag" id="tagDeals">production</span></a>
+      <a href="#insights" data-view="insights" id="tabInsights">Insights</a>
       <a href="#bankers" data-view="bankers">Banker<span class="tx"> CRM</span><span class="tp">s</span></a>
       <a href="#team" data-view="team">Team</a>
       <a class="tabout" id="benchTab" target="_blank" rel="noopener noreferrer" hidden title="Opens Performance Benchmarking, a separate site, in a new tab">Benchmarking<span aria-hidden="true"> ↗</span><span class="sr"> (opens another site in a new tab)</span></a>
@@ -904,15 +924,15 @@ function parseHash(){ let h=(location.hash||"").replace(/^#/,""); try{ h=decodeU
 function route(){
   const r=parseHash();
   if(r.kind){
-    S.view = r.kind==="banker" ? "bankers" : (S.routed && ["ceo","team","valuation"].includes(S.view)) ? S.view : isCEO() ? "ceo" : "deals";
+    S.view = r.kind==="banker" ? "bankers" : (S.routed && ["ceo","team","valuation","insights"].includes(S.view)) ? S.view : isCEO() ? "ceo" : "deals";
     S.routed=true; render(); openRoute(r); return;
   }
   S.pushed=false;
   if(S.drawer && S.drawer.id && ["deal","view-deal","banker","alert"].includes(S.drawer.kind)) S.drawer=null;
   if(r.view==="comps"){ S.compsMoved=true; r.view="valuation"; history.replaceState(null,"","#valuation"); }
-  let v = ["ceo","deals","bankers","team","valuation"].includes(r.view) ? r.view : "ceo";
+  let v = ["ceo","deals","bankers","team","valuation","insights"].includes(r.view) ? r.view : "ceo";
   if(v!=="valuation") S.compsMoved=false;
-  if(v==="deals" && isCEO()) v="ceo"; S.view=v; S.routed=true; render(); focusBack();
+  if((v==="deals"||v==="insights") && isCEO()) v="ceo"; S.view=v; S.routed=true; render(); focusBack();
 }
 function openRoute(r){
   const tbl = r.kind==="deal" ? "deals" : "bankers";
@@ -960,6 +980,7 @@ function render(){
   document.getElementById("pwBtn").hidden = !S.session || CF_SIGNON;
   if(CF_SIGNON) document.querySelectorAll('#whoMenu [data-act="change-pw"]').forEach(b=>{ b.hidden=true; });   // Cloudflare signs people in: no password here
   document.getElementById("tabDeals").hidden = isCEO();
+  document.getElementById("tabInsights").hidden = isCEO(); if(S.view==="insights" && isCEO()) S.view="ceo";   // Corp Dev only
   const who = S.session ? (S.session.email||S.session.username||"") : "";   // the email address on the Cloudflare route
   const wn=document.getElementById("whoName"); wn.textContent = S.session ? S.session.name : ""; wn.title = S.session ? `${who} · ${ROLES[S.session.role]||""}` : "";
   document.getElementById("whoMenuName").innerHTML = S.session ? `<b>${esc(S.session.name)}</b><span>${esc(who)} · ${esc(ROLES[S.session.role]||"")}</span>` : "";
@@ -971,7 +992,7 @@ function render(){
   document.querySelectorAll("nav.tabs a[data-view]").forEach(a => a.setAttribute("aria-current", a.dataset.view===S.view ? "page" : "false"));
   document.getElementById("tagDeals").textContent = canEditNow() ? "production" : "view only";
   const v=document.getElementById("view");
-  const html = S.view==="ceo" ? renderCEO() : S.view==="deals" ? renderDeals() : S.view==="team" ? renderTeam() : S.view==="valuation" ? renderValuation() : renderBankers();
+  const html = S.view==="ceo" ? renderCEO() : S.view==="deals" ? renderDeals() : S.view==="team" ? renderTeam() : S.view==="insights" ? renderInsights() : S.view==="valuation" ? renderValuation() : renderBankers();
   v.innerHTML = statusBanner() + (S.view==="valuation" ? compsMovedHTML() : "") + html;
   const sq=document.getElementById("q"); if(sq){ sq.value=S.q; } const bq=document.getElementById("bq"); if(bq){ bq.value=S.bq; }
   renderDrawer(); renderAI(); renderCP();
@@ -2417,6 +2438,376 @@ function firmOpen(k){
 function setFold(k,open){ loadFolds()[k]=!!open; saveFolds(); }
 function firmKeysShown(){ return [...new Set(D().bankers.map(b=>firmKey(b.firm)||"~"))]; }
 function allFirmsOpen(){ const ks=firmKeysShown(); return ks.length>0 && ks.every(firmOpen); }
+
+/* ---------- pipeline insights: how the pipeline behaves (Corp Dev only) ----------
+   The Insights tab (#insights, tab link #tabInsights). Corp Dev only: the CEO login has no tab, and #insights falls back
+   to the CEO view (route() and render()). Everything is worked out in the browser from the deals and bankers already
+   loaded, plus the change history (history table, migration 0003) when it's there: insLoadHist() reads the deals'
+   insert and update rows once per load of the deals, 1,000 at a time. Every figure still works without it and says
+   what it can't know. Nothing is saved, stored or sent. State S.ins (period, track, open list, history) lasts for the
+   page and the login only. insModel() works out every figure once; renderInsights() and insText() ("Copy as text")
+   both read it, so the page and the copied text always agree. Each count is a button (data-act "ins-drill") that
+   lists its deals under its section. A share needs INS_MIN deals behind it, or only the counts show. None of this goes
+   in the board pack, CSV, digest, pipeline slide or Copilot brief. With example data, insExample() adds made-up past
+   deals and a made-up history for this tab only. */
+const INS_FUNNEL = ["Screening","NDA signed","LOI","Diligence","Closed"];
+const INS_STAY = ["Screening","NDA signed","LOI","Diligence","On hold"];
+const INS_PERIODS = [["all","All time"],["12m","Last 12 months"],["year","This year"],["last","Last year"]];
+const INS_TRACKS = [["all","All deals"],["acquire","Acquire"],["add","Add"]];
+const INS_MIN = 5;                       // fewer deals than this behind a share: counts only
+const INS_PAGE = 1000, INS_PAGES = 50;   // history rows per read (Supabase's usual cap), and the most reads
+function insState(){
+  if(S.ins && S.ins.me!==S.meId) S.ins=null;   // a new login starts afresh
+  return S.ins || (S.ins = {me:S.meId, period:"all", track:"all", drill:null, hist:null, copy:null});
+}
+function insOk(){ return !!S.session && !isCEO(); }
+/* Why deals were dropped: the board pack's grouping and wording (exportBoardPack uses this too) */
+function dropReasons(list){ return Object.entries(list.reduce((m,d)=>{ const r=d.deadReason||"No reason recorded"; m[r]=(m[r]||0)+1; return m; },{})).sort((a,b)=>b[1]-a[1]); }
+const insStage = s => STAGE_ALIAS[s] || s || "";
+const insDay = s => { const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(s||"")); if(!m) return null; const t=new Date(+m[1],+m[2]-1,+m[3]).getTime(); return isNaN(t)?null:t; };
+const insMs = v => (typeof v==="number" && v>1e11) ? v : null;
+const insPct = (n,of) => Math.round(n/of*100);
+const insPl = (n,one,many) => `${n} ${n===1?one:(many||one+"s")}`;
+const insDate = ms => fmtDate(iso(new Date(ms)));
+const insAtStage = st => st==="On hold" ? "on hold" : "at "+st;
+function insMedian(a){ if(!a.length) return null; const s=[...a].sort((x,y)=>x-y), m=s.length>>1; return s.length%2 ? s[m] : Math.round((s[m-1]+s[m])/2); }
+/* "3 of the 12 deals (25%)"; the share only with INS_MIN or more deals behind it */
+function insOf(n, of, after){ return `${n} of ${of===1?"1 deal":`the ${of} deals`}${after||""}${of>=INS_MIN?` (${insPct(n,of)}%)`:""}`; }
+const insJoin = a => a.length<2 ? a.join("") : a.slice(0,-1).join(", ")+" and "+a[a.length-1];
+function insRange(k){
+  const now=new Date(), y=now.getFullYear();
+  if(k==="12m") return {k, from:+new Date(y-1,now.getMonth(),now.getDate()), to:Infinity, label:"the last 12 months", now:true};
+  if(k==="year") return {k, from:+new Date(y,0,1), to:Infinity, label:String(y), now:true};
+  if(k==="last") return {k, from:+new Date(y-1,0,1), to:+new Date(y,0,1), label:String(y-1), now:false};
+  return {k:"all", all:true, from:-Infinity, to:Infinity, label:"all time", now:true};
+}
+const insIn = (R,ms) => !!R.all || (ms!=null && ms>=R.from && ms<R.to);
+/* History rows to each deal's stage moves, oldest first: {added, moves:[{at, from, to}]}. Retired stages read as their
+   replacement; a deal deleted and made again starts from its last insert. */
+function insHistIndex(rows){
+  const H={};
+  for(const r of rows||[]){
+    const at=Date.parse(r&&r.changed_at); if(!r||isNaN(at)||!r.record_id) continue;
+    const h=H[r.record_id]||(H[r.record_id]={added:null, moves:[]});
+    if(r.op==="insert"){ const st=insStage(r.changes&&r.changes.doc&&r.changes.doc.stage); h.moves.push({at, from:null, to:st, insert:true}); }
+    else if(r.op==="update" && r.changes && r.changes.stage){ const f=insStage(r.changes.stage.from), t=insStage(r.changes.stage.to); if(t && f!==t) h.moves.push({at, from:f||null, to:t}); }
+  }
+  for(const k in H){ const h=H[k]; h.moves.sort((a,b)=>a.at-b.at);
+    const i=h.moves.map(m=>!!m.insert).lastIndexOf(true); if(i>=0){ h.added=h.moves[i].at; h.moves=h.moves.slice(i); }
+    h.moves=h.moves.filter(m=>m.to); }
+  return H;
+}
+/* One deal: when it was added, the furthest funnel stage it is known to have reached (null: not known), the stage it
+   was dropped at, when it closed or was dropped (the board pack's order: the date on the deal, else when its stage
+   last changed, else its last save), and its finished stays in a stage. */
+function insFacts(d, h){
+  const moves=(h&&h.moves)||[];
+  let reach=INS_FUNNEL.indexOf(d.stage);
+  for(const m of moves) reach=Math.max(reach, INS_FUNNEL.indexOf(m.to), INS_FUNNEL.indexOf(m.from));
+  let dropAt=null;
+  if(d.stage==="Dead"){ const seq=[]; moves.forEach(m=>{ if(m.from) seq.push(m.from); seq.push(m.to); });
+    for(let j=seq.lastIndexOf("Dead")-1; j>=0; j--) if(ACTIVE.includes(seq[j])){ dropAt=seq[j]; break; } }
+  const lastInto = st => { for(let i=moves.length-1;i>=0;i--) if(moves[i].to===st) return moves[i].at; return null; };
+  const outAt = (d.stage==="Closed"||d.stage==="Dead") ? (insDay(d.outcomeDate) ?? insMs(d.stageSince) ?? lastInto(d.stage) ?? insMs(d.updatedAt)) : null;
+  const stays=[];
+  for(let i=0;i+1<moves.length;i++){ const a=moves[i], b=moves[i+1];
+    if(b.from===a.to && INS_STAY.includes(a.to)) stays.push({stage:a.to, start:a.at, end:b.at, days:Math.floor((b.at-a.at)/DAY_MS)}); }
+  return {added: insMs(d.createdAt) ?? (h&&h.added) ?? null, reach: reach>=0 ? reach : null, dropAt, outAt, stays};
+}
+/* Example data: the example deals with made-up dates, six made-up past deals (closed, dropped, on hold) and a made-up
+   change history, for this tab only. Past deals can't be opened (they aren't in the tracker's example data). */
+function insExample(){
+  const now=Date.now(), at=n=>now-n*DAY_MS;
+  const T={xd1:[["Screening",200],["NDA signed",170],["LOI",120],["Diligence",45]], xd2:[["Screening",150],["NDA signed",120],["LOI",60]],
+    xd3:[["Screening",100],["NDA signed",80],["LOI",20]], xd4:[["Screening",25]], xd5:[["Screening",90],["NDA signed",40]]};
+  const past=[
+    {id:"xe1",codename:"Project Willow",target:"Regional E&S wholesaler",type:"Acquisition",origin:"Banker-led",process:"Bank-led auction",bankerIds:["xb1"],ev:180,
+      t:[["Screening",520],["NDA signed",480],["LOI",420],["Diligence",380],["Closed",300]]},
+    {id:"xe2",codename:"Project Quarry",target:"Specialty property MGA",type:"MGA / program",origin:"Inbound",process:"Bilateral",bankerIds:[],deadReason:"Price / valuation",
+      t:[["Screening",400],["NDA signed",370],["LOI",330],["Dead",310]]},
+    {id:"xe3",codename:"Project Fjord",target:"Marine cargo program",type:"MGA / program",origin:"Banker-led",process:"Bank-led auction",bankerIds:["xb3"],deadReason:"Lost to another buyer",
+      t:[["Screening",260],["NDA signed",230],["Dead",200]]},
+    {id:"xe4",codename:"Project Meadow",target:"Crop reinsurance quota share",type:"Reinsurance / capacity",origin:"Proprietary",process:"Proprietary",bankerIds:["xb2"],deadReason:"Strategic fit",
+      t:[["Screening",330],["Dead",310]]},
+    {id:"xe5",codename:"Project Ridge",target:"Workers' compensation carrier",type:"Acquisition",origin:"Auction",process:"Bank-led auction",bankerIds:["xb1"],deadReason:"Price / valuation",
+      t:[["Screening",160],["NDA signed",140],["LOI",100],["Diligence",70],["Dead",30]]},
+    {id:"xe6",codename:"Project Beacon",target:"Cyber MGA",type:"Minority investment",origin:"Banker-led",process:"Bilateral",bankerIds:["xb4"],
+      t:[["Screening",220],["NDA signed",190],["On hold",150]]}];
+  const rows=[]; let n=0;
+  const hist=(id,t)=>t.forEach(([st,ago],i)=>rows.push({id:"x"+(++n), record_id:id, op:i?"update":"insert", changes:i?{stage:{from:t[i-1][0],to:st}}:{doc:{stage:st}}, changed_at:new Date(at(ago)).toISOString()}));
+  const deals=DEMO.deals.map(d=>{ const t=T[d.id]; if(!t) return d; hist(d.id,t); return {...d, createdAt:at(t[0][1]), stageSince:at(t[t.length-1][1])}; });
+  for(const p of past){ const {t,...d}=p, last=t[t.length-1]; hist(d.id,t);
+    deals.push(normDeal({...d, stage:last[0], createdAt:at(t[0][1]), stageSince:at(last[1]), updatedAt:at(last[1]), outcomeDate:["Closed","Dead"].includes(last[0])?iso(new Date(at(last[1]))):"", _insEx:true}, true)); }
+  return {deals, bankers:DEMO.bankers, rows};
+}
+async function insLoadHist(force){
+  const I=insState();
+  if(demoMode() || S.dbMissing || !S.sb || !S.loaded.deals) return;
+  if(!force && I.hist && I.hist.src===S.deals) return;
+  const h=I.hist={src:S.deals, loading:true, rows:(I.hist&&I.hist.rows)||null};
+  const rows=[], seen=new Set(); let after=null, err=null, partial=false;
+  try{
+    for(let i=0;;i++){
+      if(i>=INS_PAGES){ partial=true; break; }
+      let q=S.sb.from("history").select("id,record_id,op,changes,changed_at").eq("tbl","deals").in("op",["insert","update"]);
+      if(after) q=q.gte("changed_at",after);
+      const {data,error}=await q.order("changed_at",{ascending:true}).limit(INS_PAGE);
+      if(error){ err=historyErr(error); break; }
+      let added=0; for(const r of data||[]) if(!seen.has(r.id)){ seen.add(r.id); rows.push(r); added++; }
+      if(!data || data.length<INS_PAGE || !added) break;
+      after=data[data.length-1].changed_at;
+    }
+  }catch(e){ err=historyErr(e); }
+  if(S.ins!==I || I.hist!==h) return;
+  I.hist = err ? {src:h.src, err} : {src:h.src, rows, partial};
+  if(S.view==="insights") render();
+}
+function insModel(){
+  const I=insState(), ex=demoMode()||S.dbMissing;
+  const src = ex ? insExample() : {deals:D().deals, bankers:D().bankers, rows:(I.hist&&I.hist.rows)||null};
+  const hs = ex ? "example" : (!I.hist || (I.hist.loading && !I.hist.rows)) ? "loading" : I.hist.err==="missing" ? "missing" : I.hist.err ? "error" : !src.rows.length ? "empty" : "ok";
+  const hasHist = !!(src.rows && src.rows.length);
+  const tname = I.track==="add" ? "Add" : I.track==="acquire" ? "Acquire" : "";
+  const deals = src.deals.filter(d=>!tname || trackOf(d)===tname);
+  const R = insRange(I.period), H = insHistIndex(src.rows);
+  const F = new Map(deals.map(d=>[d.id, insFacts(d, H[d.id])])), f = d => F.get(d.id);
+  const lists = {};
+  const L = (key, label, items) => { lists[key]={label, items}; return {n:items.length, key}; };
+  const item = (d, note) => ({d, note});
+  const inP = R.all ? "" : ` in ${R.label}`;
+  const M = {I, R, ex, hs, hasHist, partial:!ex&&!!(I.hist&&I.hist.partial), err:I.hist&&I.hist.err, tname, deals, lists, drill:I.drill, inP};
+
+  // 1. Funnel: deals added in the period, by the furthest stage each is known to have reached
+  const cohort = deals.filter(d=>insIn(R, f(d).added));
+  M.cohort = cohort; M.undated = R.all ? 0 : deals.filter(d=>f(d).added==null).length;
+  const known = cohort.filter(d=>f(d).reach!=null), unknown = cohort.filter(d=>f(d).reach==null);
+  const furthest = d => item(d, `Furthest stage known: ${INS_FUNNEL[f(d).reach]}`);
+  M.funnel = INS_FUNNEL.map((st,k)=>({st, ...L("f:"+k, k===0?"Screened":st==="Closed"?"Closed":"Reached "+st, known.filter(d=>f(d).reach>=k).map(furthest))}));
+  M.unknown = L("f:unknown", "Dropped or on hold, furthest stage not known", unknown.map(d=>item(d, d.stage==="Dead"?"Dropped":"On hold")));
+  M.known = known.length;
+
+  // 2. Time in stage: finished stays (from the history) that ended in the period; open deals now (stageAge)
+  M.time = INS_STAY.map(st=>{
+    const done=[]; deals.forEach(d=>f(d).stays.forEach(s=>{ if(s.stage===st && insIn(R,s.end)) done.push({d,s}); }));
+    const dd=done.map(x=>x.s.days);
+    const cur=[], noAge=[];
+    if(R.now) deals.filter(d=>d.stage===st).forEach(d=>{ const a=stageAge(d); if(a && a.n!=null) cur.push({d,a}); else noAge.push(d); });
+    const cd=cur.map(x=>x.a.n), top=cur.reduce((m,x)=>!m||x.a.n>m.a.n?x:m, null);
+    return {st,
+      done:{...L("t:done:"+st, `Left ${st==="On hold"?"on hold":st}`, done.map(({d,s})=>item(d, `${insPl(s.days,"day")} ${insAtStage(st)}, left ${insDate(s.end)}`))), med:insMedian(dd), max:dd.length?Math.max(...dd):null},
+      cur:{...L("t:now:"+st, `Now ${insAtStage(st)}`, cur.map(({d,a})=>item(d, `${a.n}${a.exact?"":"+"} ${a.n===1&&a.exact?"day":"days"} so far`))), med:insMedian(cd), max:top?top.a.n:null, maxExact:top?top.a.exact:true, exact:cur.every(x=>x.a.exact)},
+      noAge:noAge.length};
+  });
+
+  // 3. Where deals come from: the same deals as the funnel, by origin, process, track and type, with where each is now
+  const now = d => isActive(d) ? "active" : d.stage==="On hold" ? "hold" : d.stage==="Closed" ? "closed" : d.stage==="Dead" ? "dropped" : "";
+  const NOW = [["active","Active"],["hold","On hold"],["closed","Closed"],["dropped","Dropped"]];
+  M.from = [["origin","Origin",ORIGINS,d=>d.origin],["process","Process",PROCESSES,d=>d.process],["track","Add or Acquire",TRACKS,trackOf],["type","Deal type",TYPES,d=>d.type]].map(([k,title,order,get])=>{
+    const g=new Map(); cohort.forEach(d=>{ const v=String(get(d)||"").trim()||"Not set"; if(!g.has(v)) g.set(v,[]); g.get(v).push(d); });
+    const rank=v=>v==="Not set"?1e4:order.includes(v)?order.indexOf(v):1e3;
+    const rows=[...g.entries()].sort((a,b)=>b[1].length-a[1].length || rank(a[0])-rank(b[0]) || a[0].localeCompare(b[0])).map(([v,ds])=>({v,
+      ...L(`o:${k}:${v}`, `${title}: ${v}`, ds.map(d=>item(d, d.stage))),
+      by:NOW.map(([o,lab])=>L(`o:${k}:${v}:${o}`, `${title}: ${v}, ${lab.toLowerCase()}`, ds.filter(d=>now(d)===o).map(d=>item(d, d.stage))))}));
+    return {k, title, rows};
+  });
+  M.NOW = NOW;
+
+  // 4. Why deals are dropped: deals dropped in the period, by reason (as the board pack) and by the stage they were at
+  const dead = deals.filter(d=>d.stage==="Dead" && insIn(R, f(d).outAt));
+  const deadNote = d => `Dropped${f(d).outAt!=null?` ${insDate(f(d).outAt)}`:""}${f(d).dropAt?` ${insAtStage(f(d).dropAt)}`:""}${d.deadReason?`: ${d.deadReason}`:""}`;
+  M.dead = L("x:all", "Dropped", dead.map(d=>item(d, deadNote(d))));
+  M.reasons = dropReasons(dead).map(([r])=>({r, ...L("x:r:"+r, `Dropped: ${r}`, dead.filter(d=>(d.deadReason||"No reason recorded")===r).map(d=>item(d, deadNote(d))))}));
+  M.dropAt = ACTIVE.map(st=>({st, ...L("x:s:"+st, `Dropped ${insAtStage(st)}`, dead.filter(d=>f(d).dropAt===st).map(d=>item(d, deadNote(d))))}))
+    .concat([{st:"Not known", ...L("x:s:unknown", "Dropped, stage not known", dead.filter(d=>!f(d).dropAt).map(d=>item(d, deadNote(d))))}]);
+
+  // 5. By banker firm: the funnel's deals with a banker linked, by firm (a deal counts once for each firm on it)
+  const bk = new Map(src.bankers.map(b=>[b.id,b]));
+  const firmName = k => k==="~" ? "No firm recorded" : ((src.bankers.find(b=>(firmKey(b.firm)||"~")===k)||{}).firm || k);
+  const firms = new Map(); let linked=0;
+  cohort.forEach(d=>{ const ks=new Set(); (d.bankerIds||[]).forEach(id=>{ const b=bk.get(id); if(b) ks.add(firmKey(b.firm)||"~"); });
+    if(ks.size) linked++; ks.forEach(k=>{ if(!firms.has(k)) firms.set(k,[]); firms.get(k).push(d); }); });
+  M.linked = linked;
+  M.firms = [...firms.entries()].map(([k,ds])=>{ const name=firmName(k);
+    const loi=ds.filter(d=>f(d).reach!=null && f(d).reach>=2), closed=ds.filter(d=>d.stage==="Closed"), unk=ds.filter(d=>f(d).reach==null);
+    return {k, name, brought:L("b:"+k, `${name}: deals brought`, ds.map(furthestOr)), loi:L("b:"+k+":loi", `${name}: reached LOI or later`, loi.map(furthest)), closed:L("b:"+k+":closed", `${name}: closed`, closed.map(furthest)), unknown:unk.length}; })
+    .sort((a,b)=>b.brought.n-a.brought.n || b.loi.n-a.loi.n || b.closed.n-a.closed.n || a.name.localeCompare(b.name));
+  function furthestOr(d){ return f(d).reach!=null ? furthest(d) : item(d, `${d.stage==="Dead"?"Dropped":"On hold"}, furthest stage not known`); }
+
+  // 6. By year: deals added, closed and dropped in each calendar year of the period
+  const ev = {added:[], closed:[], dropped:[]};
+  deals.forEach(d=>{ const x=f(d);
+    if(insIn(R,x.added)) ev.added.push([x.added,d]);
+    if(d.stage==="Closed" && insIn(R,x.outAt)) ev.closed.push([x.outAt,d]);
+    if(d.stage==="Dead" && insIn(R,x.outAt)) ev.dropped.push([x.outAt,d]); });
+  const yr = ms => ms==null ? null : new Date(ms).getFullYear();
+  const ys = [...ev.added, ...ev.closed, ...ev.dropped].map(([ms])=>yr(ms)).filter(y=>y!=null);
+  const years = []; if(ys.length){ for(let y=Math.min(...ys); y<=Math.max(...ys); y++) years.push(y); }
+  const yNote = {added:(ms,d)=>`Added ${ms!=null?insDate(ms):"(date not known)"}`, closed:(ms)=>`Closed ${insDate(ms)}`, dropped:(ms)=>`Dropped ${insDate(ms)}`};
+  const yRow = (y,label) => ({y, label, ...Object.fromEntries(["added","closed","dropped"].map(k=>[k, L(`y:${y}:${k}`, `${label}: ${k}`, ev[k].filter(([ms])=>yr(ms)===y).map(([ms,d])=>item(d, ms!=null?yNote[k](ms,d):"Date not known")))]))});
+  M.years = years.map(y=>yRow(y, String(y)));
+  if(ev.added.some(([ms])=>ms==null) || ev.closed.some(([ms])=>ms==null) || ev.dropped.some(([ms])=>ms==null)) M.years.push(yRow(null, "Date not known"));
+  M.yearTotals = {added:ev.added.length, closed:ev.closed.length, dropped:ev.dropped.length};
+  return M;
+}
+/* The one-line readings above each section's figures (plain text; the page escapes them) */
+function insReadings(M){
+  const r={}, inP=M.inP, n0=M.funnel[0].n;
+  if(!M.cohort.length) r.funnel = M.R.all ? "No deals in the tracker yet." : `No deals were added${inP}.`;
+  else if(!n0) r.funnel = `The furthest stage isn't known for any of the ${insPl(M.cohort.length,"deal")}${inP ? " added"+inP : ""}.`;
+  else { const nl=M.funnel[2].n, nc=M.funnel[4].n;
+    r.funnel = `${insOf(nl, n0, inP?" added"+inP:"")} reached an LOI; ${nc?`${nc} closed`:"none has closed"}.`; }
+  const done=M.time.filter(t=>t.done.n), cur=M.time.filter(t=>t.cur.n);
+  if(done.length){ const top=done.reduce((m,t)=>t.done.med>m.done.med?t:m);
+    r.time = `Deals that moved on spent longest ${insAtStage(top.st)}: a median of ${insPl(top.done.med,"day")} (${insPl(top.done.n,"deal")}).`; }
+  else if(cur.length){ const top=cur.reduce((m,t)=>t.cur.med>m.cur.med?t:m);
+    r.time = `${M.hasHist?`No deal left a stage${inP}`:"Times for deals that left a stage need the change history"}; open deals ${insAtStage(top.st)} have been there a median of ${top.cur.med}${top.cur.exact?"":"+"} days.`; }
+  else r.time = M.hasHist||M.ex ? `No deal left a stage${inP}, and there are no open deals to time.` : "Times for deals that left a stage need the change history, and there are no open deals to time.";
+  const og=M.from[0].rows.filter(x=>x.v!=="Not set");
+  if(!M.cohort.length) r.from = M.R.all ? "No deals in the tracker yet." : `No deals were added${inP}.`;
+  else if(!og.length) r.from = `No origin is recorded for the ${insPl(M.cohort.length,"deal")}${inP ? " added"+inP : ""}.`;
+  else { const top=og.filter(x=>x.n===og[0].n).map(x=>x.v);
+    r.from = top.length===1 ? `${top[0]} is the biggest source: ${insOf(og[0].n, M.cohort.length)}.` : `${insJoin(top)} are the biggest sources, with ${og[0].n} deal${og[0].n===1?"":"s"} each.`; }
+  const dn=M.dead.n;
+  if(!dn) r.dead = `No deals were dropped${inP}.`;
+  else { const rec=M.reasons.filter(x=>x.r!=="No reason recorded");
+    const tops=rec.filter(x=>rec.length && x.n===rec[0].n).map(x=>x.r);
+    r.dead = `${insPl(dn,"deal")} dropped${inP}; ` + (!tops.length ? (dn===1?"no reason was recorded.":"none has a reason recorded.") : tops.length===1 ? `the most common reason was ${tops[0]} (${rec[0].n}).` : `the most common reasons were ${insJoin(tops)} (${rec[0].n} each).`); }
+  if(!M.firms.length) r.firms = M.cohort.length ? `None of the ${insPl(M.cohort.length,"deal")}${inP ? " added"+inP : ""} has a banker linked.` : (M.R.all ? "No deals in the tracker yet." : `No deals were added${inP}.`);
+  else { const t=M.firms[0];
+    r.firms = `${t.name} brought the most deals: ${t.brought.n}, of which ${t.loi.n} reached LOI or later. ${M.linked} of ${M.cohort.length} deals came with a banker linked.`; }
+  const T=M.yearTotals, yrs=M.years.filter(y=>y.y!=null);
+  if(!T.added && !T.closed && !T.dropped) r.years = `No deals were added, closed or dropped${inP}.`;
+  else { const span = yrs.length===1 ? `In ${yrs[0].y}` : yrs.length ? `From ${yrs[0].y} to ${yrs[yrs.length-1].y}` : "So far";
+    r.years = `${span}: ${insPl(T.added,"deal")} added, ${T.closed} closed and ${T.dropped} dropped.`; }
+  return r;
+}
+function insHistLine(M){
+  if(M.hs==="example") return "Example deals with a made-up change history, so you can see how the page reads. Nothing here is saved.";
+  if(M.hs==="loading") return "Loading the change history… Until it arrives, the figures use where deals are now.";
+  const only = "so only where deals are now is known; each section says what that leaves out.";
+  if(M.hs==="missing") return `The change history isn't switched on (supabase/migrations/0003_history.sql), ${only}`;
+  if(M.hs==="error") return `Couldn't load the change history (${M.err}), ${only}`;
+  if(M.hs==="empty") return `The change history has no records yet, ${only}`;
+  return `Uses the change history as well as where deals are now${M.partial?` (its first ${(INS_PAGE*INS_PAGES).toLocaleString("en-US")} changes only)`:""}.`;
+}
+function insN(M, fig, text){
+  if(!fig || !fig.n) return `<span class="insz">0</span>`;
+  const l=M.lists[fig.key];
+  return `<button type="button" class="insn" data-act="ins-drill" data-k="${esc(fig.key)}" aria-pressed="${M.drill===fig.key}" aria-label="${esc(`${l.label}: ${insPl(fig.n,"deal")}. Show the list`)}" title="Show these deals below">${text??fig.n}</button>`;
+}
+function insDrillHTML(M, prefix){
+  const k=M.drill; if(!k || !M.lists[k] || !prefix.some(p=>k.startsWith(p))) return "";
+  const {label, items}=M.lists[k];
+  return `<div class="insdrill"><p class="drillbar" role="status"><span>Showing <b>${esc(label)}</b>: ${insPl(items.length,"deal")}</span><button type="button" class="btn sm" data-act="ins-drill-clear">Hide list</button></p>
+    <div class="tbl-wrap cardwrap"><table class="cards insdl"><thead><tr><th>Deal</th><th>Stage</th><th>Detail</th><th><span class="sr">Open</span></th></tr></thead><tbody>
+    ${items.map(({d,note})=>`<tr class="${TRACK_CLASS[trackOf(d)]}"><td><div class="t1">${esc(d.codename||"Untitled deal")}${M.ex?`<span class="ex">Example</span>`:""}</div><div class="t2">${esc(d.target||"")}</div></td><td class="c-side">${stagePill(d.stage)}</td><td class="c-full" data-label="Detail">${note?esc(note):`<span class="t2">n/d</span>`}</td><td class="c-full">${d._insEx?`<span class="t2">Example only: not in the tracker</span>`:`<button type="button" class="btn sm" data-act="view-deal" data-id="${esc(d.id)}" aria-label="Open ${esc(d.codename||"the deal")}">Open deal</button>`}</td></tr>`).join("")}
+    </tbody></table></div></div>`;
+}
+function renderInsights(){
+  insLoadHist(false);
+  const M=insModel(), I=M.I, rd=insReadings(M), inP=M.inP;
+  const days = (v, exact) => v==null ? "n/d" : `${v}${exact===false?"+":""} ${v===1&&exact!==false?"day":"days"}`;
+  const sec = (id, title, read, body, note, drill, cls) => `<section class="inssec${cls?" "+cls:""}" id="${id}" aria-labelledby="${id}H"><h3 class="sec" id="${id}H">${esc(title)}</h3><p class="insread">${esc(read)}</p>${body}${note?`<p class="source">${note}</p>`:""}${insDrillHTML(M, drill)}</section>`;
+  const n0=M.funnel[0].n;
+  const funnel = `<div class="tbl-wrap"><table class="instbl insf"><thead><tr><th>Stage</th><th class="num">Deals</th><th class="insopt"><span class="sr">Share of screened deals</span></th><th class="num">Went on to the next stage</th></tr></thead><tbody>
+    ${M.funnel.map((r,k)=>{ const nx=M.funnel[k+1]; const on = !nx ? "" : !r.n ? `<span class="t2">n/d</span>` : r.n>=INS_MIN ? `${insPct(nx.n,r.n)}%` : `${nx.n} of ${r.n}`;
+      return `<tr><td>${stagePill(r.st)}</td><td class="num">${insN(M,r)}</td><td class="insopt"><span class="insbar" aria-hidden="true"><i style="width:${n0?r.n/n0*100:0}%"></i></span></td><td class="num">${on}</td></tr>`; }).join("")}
+    ${M.unknown.n?`<tr class="insunk"><td>Dropped or on hold, furthest stage not known</td><td class="num">${insN(M,M.unknown)}</td><td class="insopt"></td><td></td></tr>`:""}
+    </tbody></table></div>`;
+  const funnelNote = (M.hasHist ? "A deal counts for a stage if it is there now, is further on, or the change history shows it was there."
+      : "Without the change history only where deals are now is known: a deal counts for its stage and every stage before it. Dropped and on-hold deals count only when the history shows how far they got, so they're listed separately.")
+    + (M.R.all ? "" : ` Deals added in ${esc(M.R.label)}; how far each got is as of today.`) + " Deals still open may yet go further.";
+  const timeCell = (t, which) => {
+    const x=t[which];
+    if(which==="done" && !M.hasHist && !M.ex) return `<span class="t2">Needs the change history</span>`;
+    if(which==="cur" && !M.R.now) return `<span class="t2">Not shown for a past year</span>`;
+    if(!x.n) return `<span class="t2">None</span>${which==="cur"&&t.noAge?`<div class="t2">${t.noAge} with no start date</div>`:""}`;
+    const exact = which==="cur" ? x.exact : true, maxExact = which==="cur" ? x.maxExact : true;
+    return `${insN(M,x)} ${x.n===1?"deal":"deals"}<div class="t2">median ${days(x.med, exact)}, longest ${days(x.max, maxExact)}</div>${which==="cur"&&t.noAge?`<div class="t2">${t.noAge} more with no start date</div>`:""}`;
+  };
+  const time = `<div class="tbl-wrap"><table class="instbl"><thead><tr><th>Stage</th><th>Moved on${esc(inP)}</th><th>Open now</th></tr></thead><tbody>
+    ${M.time.map(t=>`<tr><td>${stagePill(t.st)}</td><td>${timeCell(t,"done")}</td><td>${timeCell(t,"cur")}</td></tr>`).join("")}</tbody></table></div>`;
+  const anyInexact = M.time.some(t=>t.cur.n && !t.cur.exact);
+  const timeNote = `Moved on: time from entering a stage to leaving it, for stays that ended${esc(inP)}, from the change history${M.hasHist||M.ex?"":" (not available, so not shown)"}. Open now: deals in the stage today${anyInexact?"; a + means the stage start wasn't recorded, so it's counted from when the deal was added":""}.`;
+  const tot=M.cohort.length, share=tot>=INS_MIN;
+  const from = `<div class="insfrom four">${M.from.map(g=>`<div><h4 class="insh">${esc(g.title)}</h4>${g.rows.length?`<div class="tbl-wrap"><table class="instbl"><thead><tr><th>${esc(g.title)}</th><th class="num">Deals</th>${share?`<th class="num insopt">Share</th>`:""}${M.NOW.map(([,l])=>`<th class="num">${esc(l)}</th>`).join("")}</tr></thead><tbody>
+    ${g.rows.map(r=>`<tr><td>${esc(r.v)}</td><td class="num">${insN(M,r)}</td>${share?`<td class="num insopt">${insPct(r.n,tot)}%</td>`:""}${r.by.map(b=>`<td class="num">${insN(M,b)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`:`<p class="t2">No deals.</p>`}</div>`).join("")}</div>`;
+  const fromNote = `${M.R.all?"Every deal":`Deals added in ${esc(M.R.label)}`}, and where each is today. Dropped means marked dead.${share?"":` Shares show once there are ${INS_MIN} or more deals.`}`;
+  const dead = M.dead.n ? `<div class="insfrom"><div><h4 class="insh">By reason</h4><div class="tbl-wrap"><table class="instbl"><thead><tr><th>Reason</th><th class="num">Deals</th>${M.dead.n>=INS_MIN?`<th class="num">Share</th>`:""}</tr></thead><tbody>
+    ${M.reasons.map(r=>`<tr><td>${esc(r.r)}</td><td class="num">${insN(M,r)}</td>${M.dead.n>=INS_MIN?`<td class="num">${insPct(r.n,M.dead.n)}%</td>`:""}</tr>`).join("")}
+    <tr class="instot"><td>All dropped</td><td class="num">${insN(M,M.dead)}</td>${M.dead.n>=INS_MIN?`<td></td>`:""}</tr></tbody></table></div></div>
+    <div><h4 class="insh">Stage when dropped</h4><div class="tbl-wrap"><table class="instbl"><thead><tr><th>Stage</th><th class="num">Deals</th></tr></thead><tbody>
+    ${M.dropAt.filter(r=>r.n||r.st!=="Not known").map(r=>`<tr${r.st==="Not known"?` class="insunk"`:""}><td>${r.st==="Not known"?"Not known":stagePill(r.st)}</td><td class="num">${insN(M,r)}</td></tr>`).join("")}</tbody></table></div></div></div>` : "";
+  const deadNote = `Deals marked dead${esc(inP)}, dated by the date dropped on the deal, else when its stage last changed. Reasons grouped as in the board pack. ${M.hasHist||M.ex?"The stage when dropped is the last active stage the change history shows; deals with no record of it are not known.":"The stage when dropped needs the change history, so it's not known for any deal."}`;
+  const firms = M.firms.length ? `<div class="tbl-wrap"><table class="instbl"><thead><tr><th>Firm</th><th class="num">Deals brought</th><th class="num">Reached LOI or later</th><th class="num">Closed</th></tr></thead><tbody>
+    ${M.firms.map(r=>`<tr><td>${esc(r.name)}</td><td class="num">${insN(M,r.brought)}</td><td class="num">${insN(M,r.loi)}${r.brought.n>=INS_MIN?` <span class="t2">(${insPct(r.loi.n,r.brought.n)}%)</span>`:""}</td><td class="num">${insN(M,r.closed)}</td></tr>`).join("")}</tbody></table></div>` : "";
+  const firmUnknown = M.firms.reduce((s,r)=>s+r.unknown,0);
+  const firmsNote = `Only deals in this tracker, not everything a firm has shown the market. ${M.R.all?"":`Deals added in ${esc(M.R.label)}. `}A deal with bankers from two firms counts for each.${firmUnknown?` Dropped and on-hold deals count towards LOI only when the change history shows how far they got.`:""}`;
+  const years = M.years.length ? `<div class="tbl-wrap"><table class="instbl"><thead><tr><th>Year</th><th class="num">Added</th><th class="num">Closed</th><th class="num">Dropped</th></tr></thead><tbody>
+    ${M.years.map(y=>`<tr${y.y==null?` class="insunk"`:""}><td>${esc(y.label)}</td><td class="num">${insN(M,y.added)}</td><td class="num">${insN(M,y.closed)}</td><td class="num">${insN(M,y.dropped)}</td></tr>`).join("")}</tbody></table></div>` : "";
+  const yearsNote = `Added: when the deal was created in the tracker${M.hasHist||M.ex?" (or first recorded in the change history)":""}. Closed and dropped: the date on the deal, else when its stage last changed, else its last save.`;
+  const pressed = (v,cur) => `aria-pressed="${v===cur}"`;
+  return `
+  <section class="inshead"><div><h2 class="action-title">Pipeline insights</h2><p class="sub">How far deals get, how long they take, where they come from and why they're dropped. Worked out in your browser from the tracker; nothing is saved or sent.</p></div></section>
+  <section class="insctl" aria-label="Insight filters">
+    <div class="seg" role="group" aria-label="Period">${INS_PERIODS.map(([v,l])=>`<button type="button" class="btn sm" data-act="ins-period" data-v="${v}" ${pressed(v,I.period)}>${l}</button>`).join("")}</div>
+    <div class="seg ceotrack" role="group" aria-label="Show deals">${INS_TRACKS.map(([v,l])=>`<button type="button" class="btn sm" data-act="ins-track" data-v="${v}" ${pressed(v,I.track)}>${v==="all"?"":`<span class="sw ${v==="add"?"trk-add":"trk-acq"}" aria-hidden="true"></span>`}${l}</button>`).join("")}</div>
+    <span class="grow"></span><button type="button" class="btn sm" data-act="ins-copy">Copy as text</button>
+  </section>
+  ${I.copy!=null?`<section class="inscopy"><label class="f">Your browser didn't allow copying. Select this text and copy it.<textarea id="insCopyText" readonly rows="10">${esc(I.copy)}</textarea></label></section>`:""}
+  <p class="insstat" role="status">${esc(insHistLine(M))}${M.undated?` ${esc(`${insPl(M.undated,"deal")} with no date added ${M.undated===1?"is":"are"} left out of this period.`)}`:""}${M.tname?` ${esc(`Showing ${M.tname} deals only.`)}`:""}</p>
+  <div class="insgrid">
+    ${sec("insFunnel","Funnel",rd.funnel,funnel,funnelNote,["f:"])}
+    ${sec("insTime","Time in stage",rd.time,time,timeNote,["t:"])}
+    ${sec("insFrom","Where deals come from",rd.from,tot?from:"",fromNote,["o:"],"wide")}
+    ${sec("insDead","Why deals are dropped",rd.dead,dead,deadNote,["x:"])}
+    ${sec("insFirms","By banker firm",rd.firms,firms,firmsNote,["b:"])}
+    ${sec("insYears","By year",rd.years,years,yearsNote,["y:"])}
+  </div>
+  <p class="source">Source: Corp Dev deal tracker${M.ex?" (example rows)":""}, ${M.R.all?"all time":esc(M.R.label)}${M.tname?`, ${esc(M.tname)} deals only`:""}. Counts are buttons: click one to list its deals.</p>`;
+}
+/* "Copy as text": the readings and figures as plain text for an email or a slide (from the same model as the page) */
+function insText(){
+  const M=insModel(), rd=insReadings(M), out=[];
+  const asOf=new Date().toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"});
+  out.push(`Pipeline insights: ${M.R.all?"all time":M.R.label}, ${M.tname?M.tname+" deals":"all deals"} (as of ${asOf})`);
+  out.push(insHistLine(M) + (M.undated?` ${insPl(M.undated,"deal")} with no date added ${M.undated===1?"is":"are"} left out of this period.`:""));
+  out.push("", "Funnel", rd.funnel);
+  M.funnel.forEach((r,k)=>{ const p=M.funnel[k-1]; out.push(`${r.st}: ${r.n}${k&&p.n?`, ${p.n>=INS_MIN?`${insPct(r.n,p.n)}%`:`${r.n} of ${p.n}`} of ${p.st}`:""}`); });
+  if(M.unknown.n) out.push(`Dropped or on hold, furthest stage not known: ${M.unknown.n}`);
+  out.push("", "Time in stage", rd.time);
+  const tl=(x,exact,maxExact)=>`${x.n}, median ${x.med}${exact?"":"+"} days, longest ${x.max}${maxExact?"":"+"} days`;
+  M.time.forEach(t=>out.push(`${t.st}: moved on ${M.hasHist||M.ex ? (t.done.n?tl(t.done,true,true):"none") : "n/d (needs the change history)"}; open now ${!M.R.now?"not shown":t.cur.n?tl(t.cur,t.cur.exact,t.cur.maxExact):"none"}`));
+  out.push("", "Where deals come from", rd.from);
+  const tot=M.cohort.length;
+  M.from.forEach(g=>{ if(!g.rows.length) return; out.push(`${g.title}:`);
+    g.rows.forEach(r=>out.push(`  ${r.v}: ${r.n}${tot>=INS_MIN?` (${insPct(r.n,tot)}%)`:""}; ${M.NOW.map(([,l],i)=>`${l.toLowerCase()} ${r.by[i].n}`).join(", ")}`)); });
+  out.push("", "Why deals are dropped", rd.dead);
+  M.reasons.forEach(r=>out.push(`${r.r}: ${r.n}${M.dead.n>=INS_MIN?` (${insPct(r.n,M.dead.n)}%)`:""}`));
+  if(M.dead.n) out.push("Stage when dropped: "+M.dropAt.filter(r=>r.n).map(r=>`${r.st} ${r.n}`).join(", "));
+  out.push("", "By banker firm", rd.firms);
+  M.firms.forEach(r=>out.push(`${r.name}: ${r.brought.n} brought, ${r.loi.n} reached LOI or later${r.brought.n>=INS_MIN?` (${insPct(r.loi.n,r.brought.n)}%)`:""}, ${r.closed.n} closed`));
+  if(M.firms.length) out.push("Only deals in this tracker.");
+  out.push("", "By year", rd.years);
+  M.years.forEach(y=>out.push(`${y.label}: ${y.added.n} added, ${y.closed.n} closed, ${y.dropped.n} dropped`));
+  out.push("", `Source: Corp Dev deal tracker${M.ex?" (example data)":""}.`);
+  return out.join("\n");
+}
+async function insCopy(){
+  const I=insState(), text=insText();
+  try{ await navigator.clipboard.writeText(text); I.copy=null; render(); toast("Copied as text"); }
+  catch{ I.copy=text; render(); document.getElementById("insCopyText")?.select(); }
+  document.querySelector('[data-act="ins-copy"]')?.focus();
+}
+async function insAct(a, t){
+  if(!insOk()) return; const I=insState(); let focus=null;
+  if(a==="ins-copy"){ await insCopy(); return; }
+  if(a==="ins-period"){ if(!INS_PERIODS.some(p=>p[0]===t.dataset.v)) return; I.period=t.dataset.v; I.drill=null; I.copy=null; focus=`[data-act="ins-period"][data-v="${I.period}"]`; }
+  else if(a==="ins-track"){ if(!INS_TRACKS.some(p=>p[0]===t.dataset.v)) return; I.track=t.dataset.v; I.drill=null; I.copy=null; focus=`[data-act="ins-track"][data-v="${I.track}"]`; }
+  else if(a==="ins-drill"){ const k=t.dataset.k; I.drill = I.drill===k ? null : k; focus=`[data-act="ins-drill"][data-k="${CSS.escape(k)}"]`; }
+  else if(a==="ins-drill-clear"){ const k=I.drill; I.drill=null; if(k) focus=`[data-act="ins-drill"][data-k="${CSS.escape(k)}"]`; }
+  render(); if(focus) document.querySelector(focus)?.focus();
+}
 
 /* ---------- drawer: deal / banker ---------- */
 function renderDrawer(){
@@ -4266,7 +4657,7 @@ async function exportBoardPack(){
   const upcoming=active.filter(d=>d.nextStepDate && daysUntil(d.nextStepDate)>=0 && daysUntil(d.nextStepDate)<=30).sort((a,b)=>a.nextStepDate.localeCompare(b.nextStepDate));
   const yr=new Date().getFullYear(); const outYear=d=>d.outcomeDate?+String(d.outcomeDate).slice(0,4):new Date(d.stageSince||d.updatedAt||0).getFullYear();
   const closedY=deals.filter(d=>d.stage==="Closed"&&outYear(d)===yr), deadY=deals.filter(d=>d.stage==="Dead"&&outYear(d)===yr);
-  const reasons=Object.entries(deadY.reduce((m,d)=>{ const r=d.deadReason||"No reason recorded"; m[r]=(m[r]||0)+1; return m; },{})).sort((a,b)=>b[1]-a[1]);
+  const reasons=dropReasons(deadY);
   const asOf=new Date().toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"});
   const month=new Date().toLocaleDateString("en-GB",{month:"long",year:"numeric"});
   const C={navy:"262166",mag:"EB008C",blue:"00539E",lblue:"0081C3",teal:"00857C",purple:"944599",tile:"EEEEF5",alt:"F5F5FA",grid:"D9DCE6",grey:"666666",white:"FFFFFF"}, F="Arial";
@@ -5187,6 +5578,7 @@ document.addEventListener("click", async e=>{
     case "vi-open": document.getElementById("vi_file")?.click(); break;
     case "vi-clear": S.valIn={}; render(); toast("Ascot figures cleared from this tab"); break;
     case "team-closed": S.teamClosed=!S.teamClosed; render(); document.querySelector('[data-act="team-closed"]')?.focus(); break;
+    case "ins-period": case "ins-track": case "ins-drill": case "ins-drill-clear": case "ins-copy": await insAct(a, t); break;
     case "bmode": setBankerMode(t.dataset.v); render(); document.querySelector(`[data-act="bmode"][data-v="${bankerMode()}"]`)?.focus(); break;
     case "lg-side": S.lgSide=t.dataset.v; S.lgOpen=null; render(); document.querySelector(`[data-act="lg-side"][data-v="${t.dataset.v}"]`)?.focus(); break;
     case "lg-kind": S.lgKind=t.dataset.v; S.lgOpen=null; render(); document.querySelector(`[data-act="lg-kind"][data-v="${t.dataset.v}"]`)?.focus(); break;
