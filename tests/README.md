@@ -46,7 +46,7 @@ npm test
 | `scripts/signon_logins.test.mjs` | `npm run logins -- retire-passwords` and `unlink`, with and without `--apply`, against a stand-in for Supabase. |
 | `db/harness.test.mjs` | The disposable database itself: where it finds PostgreSQL, refusing to run while `SUPABASE_URL`, `DATABASE_URL`, `PGHOST` or the like is set, no network listener, never running the server as root, and the cluster stopped and its folder removed however the test ends (normally, a thrown error, Ctrl-C, killed outright). |
 | `db/migrations.test.mjs` | Every migration applied in order to an empty database, then again: both runs succeed and the second changes nothing (schema dump and row counts); a third run with data in every table keeps every row; what 0002 rewrites; re-running 0001 or 0004 on its own after 0009 keeps 0009's rules; `supabase/digest_schedule.sql` against stand-ins for pg_cron, pg_net and Vault, run twice, with a new secret, and where Vault would allow duplicate names. |
-| `db/rerun.test.mjs` | Re-running by hand, by full schema and data dumps: every migration run again on its own on a project that has them all changes nothing; a project at every point in the sequence, built with today's files or with 0001, 0004 and 0005 as the live project ran them (`db/before-0011/`), then running everything ends exactly as a new project; and those earlier files still show what the fix changed. |
+| `db/rerun.test.mjs` | Re-running by hand, by full schema and data dumps: every migration run again on its own on a project that has them all changes nothing; a project at every point in the sequence, built with today's files or with 0001, 0003, 0004 and 0005 as the live project ran them (`db/before-0011/`), then running everything ends exactly as a new project; and those earlier files still put back older policies and (0001, 0003) the plain trigger functions 0010 replaces, which running 0010 again repairs. |
 | `db/hardening.test.mjs` | `0011_permission_hardening.sql` as the owner uses it: the verify query in its header (all false before, all true after), a second run, the roll back statements in its header (run as written; back to the policies and grants before), and a project without 0003 or 0005. |
 | `db/ceo_payloads.test.mjs` | The page's own requests, replayed against the database: the page runs in Chromium against `web/mock-supabase.js` with a recorder around the client, as the CEO (asks, follows up), Corp Dev (marks answered, answers) and a login with no profile; every recorded request is then run as that login, with and without 0011. Proves the CEO can still ask, Corp Dev can still answer and close, and a login with no profile still gets the plain message. |
 | `db/permissions.test.mjs` | What each login (Corp Dev, CEO, a login with no profile, anonymous, and the service role) may select, insert, update and delete in every table, on the real policies; who reads profiles; the CEO's questions (each field the page sends, and everything else refused); Alert notes and the alerts settings row; the history trigger; `updated_at` / `updated_by` stamping; the size limits; the functions and grants. |
@@ -176,7 +176,11 @@ software Supabase puts in front of Postgres. It proves the request the page actu
 `(updated_at, id)`, its quoting, the two-column order, the 1,000-row cap) is accepted and returns every row once, for
 Corp Dev and the CEO. It needs a PostgREST binary and downloads nothing: set `POSTGREST_BIN` to the path of a static
 release from the PostgREST project's releases page (12.2.3 was used when this was written); without it the suite
-prints one "skipped" line and passes.
+prints one "skipped" line and passes, `REQUIRE_DB_TESTS=1` or not, and `npm test`'s "Database tests:" line counts it
+as skipped for want of PostgREST. With `POSTGREST_BIN` set but nothing there, it fails. The GitHub workflow fetches
+PostgREST v12.2.3 (`postgrest-v12.2.3-linux-static-x64.tar.xz`), checks its SHA-256 against the one pinned in
+`.github/workflows/tests.yml` (a different file stops the run) and sets `POSTGREST_BIN`, so both PostgREST suites run
+there.
 
 ### The backup and restore scripts against the database
 
