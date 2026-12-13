@@ -15,6 +15,8 @@
 //          without it (an insert), return=minimal (201, empty) or return=representation (201, the rows).
 //   DELETE /rest/v1/<table>?<filters>  (204). Without a filter it is refused (400, 21000 "DELETE requires a WHERE
 //          clause") as Supabase's PostgREST does with pg-safeupdate.
+//   POST   /rest/v1/rpc/<function>  named arguments as a JSON object: the function's result (200), or 204 for one
+//          returning void (fairly sure that is PostgREST's answer; supabase-js reads both as data null / the value).
 //   GET    /auth/v1/admin/users?page=&per_page=  the harness's auth.users, in GoTrue's shape (users, aud; X-Total-Count).
 // Each REST request is one transaction as the service role (the secret key's role: row-level security bypassed,
 // auth.uid() null), through tests/db/postgrest.mjs and harness.mjs q("service"). Errors come back in PostgREST's
@@ -27,6 +29,9 @@
 // (a unix socket in the harness's private folder); it refuses any request without its own made-up key. The scripts
 // learn its address only through the environment of the child process the test starts (childEnv): this process never
 // sets SUPABASE_URL or SUPABASE_SECRET_KEY, so harness.mjs's refusal to start while they are set stays true here.
+//
+// With { upstream: { url, token } } the REST requests go instead to a real PostgREST (tests/db/postgrest-real.mjs) in
+// front of the same database, with the service role's token, and the bridge answers only Auth's user list.
 //
 // For interrupted-restore tests: { killAfter: n } serves n requests and then dies at the next one (the connection is
 // dropped and the server stops listening, as if the network or the laptop went away); { killAfter: n, killMode:
@@ -69,7 +74,7 @@ export function shapeOf(method, url, prefer = "") {
  * Starts the bridge in front of `db` (a harness database with the migrations applied).
  * @returns {Promise<{url, key, port, log, served, close, reloadSchema, childEnv, killed}>}
  */
-export async function startBridge(db, { key = BRIDGE_KEY, maxRows = 1000, killAfter = null, killMode = "before" } = {}) {
+export async function startBridge(db, { key = BRIDGE_KEY, maxRows = 1000, killAfter = null, killMode = "before", upstream = null } = {}) {
   const state = { log: [], served: 0, killed: false, schema: null };
   const reloadSchema = () => {
     const rows = db.rows(`select c.relname as t, a.attname as c from pg_attribute a join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace
@@ -143,7 +148,7 @@ export async function startBridge(db, { key = BRIDGE_KEY, maxRows = 1000, killAf
       if (prefs.includes("return=representation")) b = b.select("*");
       const r = b.run();
       if (r.error) return error(r.status, r.error.code, r.error.message);
-      return { status: 201, body: r.data == null ? "" : r.data };
+      return { status: r.status, body: r.data == null ? "" : r.data };
     }
     if (method === "DELETE") {
       if (!filters.length) return error(400, "21000", "DELETE requires a WHERE clause");
@@ -166,7 +171,7 @@ export async function startBridge(db, { key = BRIDGE_KEY, maxRows = 1000, killAf
   server = http.createServer((req, res) => {
     let raw = "";
     req.on("data", (c) => (raw += c));
-    req.on("end", () => {
+    req.on("end", async () => {
       if (state.killed) { req.socket.destroy(); return; }
       const n = ++state.served;
       const u = new URL(req.url, "http://127.0.0.1");
@@ -177,7 +182,26 @@ export async function startBridge(db, { key = BRIDGE_KEY, maxRows = 1000, killAf
       const bearer = String(req.headers.authorization || "").replace(/^Bearer /, "");
       if (req.headers.apikey !== key || bearer !== key) out = error(401, "401", "Invalid API key");
       else if (req.method === "GET" && u.pathname === "/auth/v1/admin/users") out = authUsers(u);
-      else {
+      else if (upstream && u.pathname.startsWith("/rest/v1/")) {
+        // REST answered by a real PostgREST in front of the same database (tests/db/postgrest-real.mjs), as the
+        // service role; only Auth stays with the bridge.
+        const fwd = {};
+        for (const h of ["prefer", "content-type", "accept", "accept-profile", "content-profile", "range"]) if (req.headers[h]) fwd[h] = req.headers[h];
+        try {
+          const up = await fetch(upstream.url + u.pathname.slice("/rest/v1".length) + u.search, { method: req.method, headers: { ...fwd, authorization: `Bearer ${upstream.token}` }, body: ["GET", "HEAD"].includes(req.method) ? undefined : raw });
+          const text = await up.text();
+          let body = text; try { body = text ? JSON.parse(text) : ""; } catch { /* as is */ }
+          out = { status: up.status, body, headers: up.headers.get("content-range") ? { "content-range": up.headers.get("content-range") } : {} };
+        } catch (e) { out = error(502, "BRIDGE", `bridge: PostgREST didn't answer: ${e.message}`); }
+        const m = /^\/rest\/v1\/(rpc\/)?([a-z_]+)$/.exec(u.pathname);
+        if (m) entry[m[1] ? "rpc" : "table"] = m[2];
+      }
+      else if (req.method === "POST" && /^\/rest\/v1\/rpc\/[a-z_]+$/.test(u.pathname)) {
+        let args = null; try { args = JSON.parse(raw || "{}"); } catch { /* below */ }
+        if (!args || typeof args !== "object" || Array.isArray(args)) out = error(400, "PGRST102", "Empty or invalid json");
+        else { const x = rest.rpc(u.pathname.slice("/rest/v1/rpc/".length), args).run(); out = x.error ? error(x.status, x.error.code, x.error.message) : { status: x.status, body: x.status === 204 ? "" : x.data }; }
+        entry.rpc = u.pathname.slice("/rest/v1/rpc/".length);
+      } else {
         const m = /^\/rest\/v1\/([a-z_]+)$/.exec(u.pathname);
         out = m ? restRequest(req.method, m[1], u, raw, req.headers.prefer) : error(404, "404", `bridge: no route for ${req.method} ${u.pathname}`);
         if (m) entry.table = m[1];
@@ -191,6 +215,7 @@ export async function startBridge(db, { key = BRIDGE_KEY, maxRows = 1000, killAf
   });
   server.on("connection", (s) => { sockets.add(s); s.on("close", () => sockets.delete(s)); });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  server.unref();   // a bridge a test forgot to close never keeps the test process (and its database) alive
   const port = server.address().port, url = `http://127.0.0.1:${port}`;
   if (server.address().address !== "127.0.0.1") { server.close(); throw new Error("bridge: not bound to 127.0.0.1 only"); }
   return {
