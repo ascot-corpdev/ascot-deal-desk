@@ -6,8 +6,9 @@
 
 import { scryptSync, randomBytes, createCipheriv, createDecipheriv } from "node:crypto";
 import { homedir } from "node:os";
-import { join, resolve, relative, isAbsolute, dirname } from "node:path";
+import { join, resolve, relative, isAbsolute, dirname, basename } from "node:path";
 import { fileURLToPath } from "node:url";
+import { writeFileSync, renameSync, unlinkSync, readFileSync } from "node:fs";
 
 /**
  * Every table the migrations create, and what the backup does with it. THE single list: a migration that adds a
@@ -100,6 +101,18 @@ export function passphraseFromEnv(env = process.env) {
   return p;
 }
 
+/** Writes the file whole or not at all: to a ".partial" name first, then renamed. Then opens it again to check it. */
+export function writeBackup(dir, name, payload, passphrase) {
+  const file = join(dir, name), tmp = file + ".partial";
+  try {
+    writeFileSync(tmp, encrypt(payload, passphrase), { mode: 0o600 });
+    const back = decrypt(readFileSync(tmp, "utf8"), passphrase);
+    for (const t of Object.keys(payload.tables)) if ((back.tables[t] || []).length !== payload.tables[t].length) throw new Error(`the saved file didn't read back the same (${t})`);
+    renameSync(tmp, file);
+  } catch (e) { try { unlinkSync(tmp); } catch {} throw new Error(`Couldn't save the backup: ${e.message}`); }
+  return file;
+}
+
 export const missing = (e) => e && (e.code === "PGRST205" || e.code === "42P01" || /does not exist|schema cache/i.test(e.message || ""));
 
 /** Read every row of each table, 1,000 at a time. Tables that don't exist yet (history, settings) are skipped. */
@@ -145,3 +158,10 @@ export const counts = (tables) => Object.fromEntries(Object.entries(tables).map(
 export const stamp = (d = new Date()) => d.toISOString().slice(0, 16).replace("T", "-").replace(":", "");
 export const cleanUrl = (u) => String(u || "").trim().replace(/\/+$/, "").replace(/\/(rest|auth)\/v1$/, "");
 export const hostOf = (u) => { try { return new URL(cleanUrl(u)).host; } catch { return ""; } };
+
+/** Backup files in a folder, newest first, by the time in their name (UTC, as written by stamp()). */
+export function backupFiles(names) {
+  return names.map((n) => ({ n, m: /^ascot-deal-desk-(\d{4})-(\d{2})-(\d{2})-(\d{2})(\d{2})(?:-(\d+))?\.enc$/.exec(basename(n)) }))
+    .filter((x) => x.m).map(({ n, m }) => ({ name: n, at: new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5])), seq: +(m[6] || 1) }))
+    .sort((a, b) => b.at - a.at || b.seq - a.seq);   // two in the same minute: "-2" is the later one
+}
