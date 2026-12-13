@@ -22,3 +22,11 @@ directory = "./web"
 binding = "ASSETS"
 # The Worker runs first for every request, so nothing is served before the sign-in is checked.
 run_worker_first = true
+
+# Which commit this copy runs and when it was deployed, for the version line in the account menu. Before every deploy wrangler runs this
+# small script itself (the command stays `npx wrangler deploy`): it writes web/worker-build.json, not committed, which
+# is uploaded with the site's files. It never stops a deploy; without git the page says "Version unknown".
+# watch_dir: during `wrangler dev`, only a change to the Worker reruns it (not the file it writes).
+[build]
+command = "node scripts/worker-stamp.mjs"
+watch_dir = "worker"
