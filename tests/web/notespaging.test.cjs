@@ -251,6 +251,20 @@ function seedOld(extra){
     await p.context().close();
   }
 
+  // ---- Part 7: the history readers: Insights (1,500 rows with one time, from a bulk import) and the board pack's
+  // "What changed" (a deal's move, then 400 banker edits in the same week)
+  p=await pg({seed:seedBig(), hash:"#deals"});
+  const ins=await p.evaluate(async()=>{ const at=new Date(Date.now()-30*86400e3).toISOString();
+    for(let i=0;i<1500;i++) __mock.hist("deals","h"+i,"insert",null,{codename:"Imported "+i,stage:"Screening"},"u2",at);
+    __mock.reads.length=0; await insLoadHist(true); const h=S.ins.hist; return {n:h.rows?h.rows.length:-1, partial:h.partial, err:h.err||null, reads:__mock.reads.filter(r=>r.table==="history").length}; });
+  ok("Insights reads all 1,500 history rows that share one time, in two pages", ins.n===1500 && !ins.partial && !ins.err && ins.reads===2, ins);   // the old reader re-read tied rows (gte) and stopped when a read added nothing
+  const chg=await p.evaluate(async()=>{ const t=m=>new Date(Date.now()-6*86400e3+m*60000).toISOString();
+    __mock.hist("deals","d1","update",{stage:"Screening"},{stage:"LOI"},"u2",t(0));
+    for(let i=0;i<400;i++) __mock.hist("bankers","b1","update",{context:"a"+i},{context:"b"+i},"u2",t(10+i));
+    S.changes=null; await loadChanges(); return {rows:S.changes.rows?S.changes.rows.length:-1, items:changeItems().map(x=>x.html)}; });
+  ok("the board pack's What changed sees a deal's move behind 400 banker edits in the week", chg.items.some(h=>h.includes("Project Harbor") && h.includes("moved")) && chg.rows>=401, chg.rows);
+  await p.context().close();
+
   ok("no page errors", errs.length===0, errs.slice(0,5));
   await b.close();
   console.log(`${pass} passed, ${fail} failed`); process.exit(fail?1:0);

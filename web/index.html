@@ -3438,7 +3438,7 @@ const INS_STAY = ["Screening","NDA signed","LOI","Diligence","On hold"];
 const INS_PERIODS = [["all","All time"],["12m","Last 12 months"],["year","This year"],["last","Last year"]];
 const INS_TRACKS = [["all","All deals"],["acquire","Acquire"],["add","Add"]];
 const INS_MIN = 5;                       // fewer deals than this behind a share: counts only
-const INS_PAGE = 1000, INS_PAGES = 50;   // history rows per read (Supabase's usual cap), and the most reads
+const INS_PAGES = 50;   // the most reads of history (1,000 rows each: readPaged)
 function insState(){
   if(S.ins && S.ins.me!==S.meId) S.ins=null;   // a new login starts afresh
   return S.ins || (S.ins = {me:S.meId, period:"all", track:"all", drill:null, hist:null, copy:null});
@@ -3528,19 +3528,11 @@ async function insLoadHist(force){
   if(demoMode() || S.dbMissing || !S.sb || !S.loaded.deals) return;
   if(!force && I.hist && I.hist.src===S.deals) return;
   const h=I.hist={src:S.deals, loading:true, rows:(I.hist&&I.hist.rows)||null};
-  const rows=[], seen=new Set(); let after=null, err=null, partial=false;
-  try{
-    for(let i=0;;i++){
-      if(i>=INS_PAGES){ partial=true; break; }
-      let q=S.sb.from("history").select("id,record_id,op,changes,changed_at").eq("tbl","deals").in("op",["insert","update"]);
-      if(after) q=q.gte("changed_at",after);
-      const {data,error}=await q.order("changed_at",{ascending:true}).limit(INS_PAGE);
-      if(error){ err=historyErr(error); break; }
-      let added=0; for(const r of data||[]) if(!seen.has(r.id)){ seen.add(r.id); rows.push(r); added++; }
-      if(!data || data.length<INS_PAGE || !added) break;
-      after=data[data.length-1].changed_at;
-    }
-  }catch(e){ err=historyErr(e); }
+  // in pages on (changed_at, id) (readPaged), so a run of rows with one time (a bulk import) never ends the read early
+  let rows=[], err=null, partial=false;
+  try{ const r=await readPaged(()=>S.sb.from("history").select("id,record_id,op,changes,changed_at").eq("tbl","deals").in("op",["insert","update"]), "changed_at", {maxPages:INS_PAGES});
+    rows=r.rows; partial=r.partial; }
+  catch(e){ err=historyErr(e); }
   if(S.ins!==I || I.hist!==h) return;
   I.hist = err ? {src:h.src, err} : {src:h.src, rows, partial};
   if(S.view==="insights") render();
@@ -3671,7 +3663,7 @@ function insHistLine(M){
   if(M.hs==="missing") return `The change history isn't switched on (supabase/migrations/0003_history.sql), ${only}`;
   if(M.hs==="error") return `Couldn't load the change history (${M.err}), ${only}`;
   if(M.hs==="empty") return `The change history has no records yet, ${only}`;
-  return `Uses the change history as well as where deals are now${M.partial?` (its first ${(INS_PAGE*INS_PAGES).toLocaleString("en-US")} changes only)`:""}.`;
+  return `Uses the change history as well as where deals are now${M.partial?` (its first ${(DATA_PAGE*INS_PAGES).toLocaleString("en-US")} changes only)`:""}.`;
 }
 function insN(M, fig, text){
   if(!fig || !fig.n) return `<span class="insz">0</span>`;
@@ -6526,8 +6518,10 @@ function renderHistory(){
 async function loadChanges(){
   const days=S.chgDays; S.changes={days, loading:true};
   const since=new Date(Date.now()-days*DAY_MS).toISOString(); let res;
-  try{ const {data,error}=await S.sb.from("history").select("tbl,record_id,op,changes,changed_at,changed_by").gte("changed_at",since).order("changed_at",{ascending:false}).limit(300);
-    res = error ? {days, err:historyErr(error)} : {days, rows:data||[]}; }catch(e){ res={days, err:historyErr(e)}; }
+  // every change in the window, in pages (readPaged), newest first: a busy week of banker edits can't push a deal's move out
+  try{ const {rows}=await readPaged(()=>S.sb.from("history").select("id,tbl,record_id,op,changes,changed_at,changed_by").gte("changed_at",since), "changed_at");
+    rows.sort((a,b)=>a.changed_at<b.changed_at?1:a.changed_at>b.changed_at?-1:(+b.id||0)-(+a.id||0));
+    res={days, rows}; }catch(e){ res={days, err:historyErr(e)}; }
   if(!S.changes || S.changes.days!==days) return;
   S.changes=res;
 }
