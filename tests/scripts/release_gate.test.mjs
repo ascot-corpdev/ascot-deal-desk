@@ -63,7 +63,7 @@ ok("manual release when the comparison couldn't be made: refused", d.publish ===
 d = decide({ ...man, sha: OLD, compare: "identical" });
 ok("contradictory answers from GitHub: refused", d.publish === false && d.level === "error", d);
 d = decide({ ...man, ref: "refs/heads/feature" });
-ok("manual run from another branch: refused, says to run it from main", d.publish === false && d.level === "error" && d.reason.includes("Run the workflow from main"), d);
+ok("manual run from another branch (a branch's tests run by hand): never published, and not shown as a failure", d.publish === false && d.level === "notice" && d.reason.includes("run the workflow from main"), d);
 d = decide({ ...man, ref: "refs/tags/v1", sha: OLD, compare: "behind", rollback: true });
 ok("manual run from a tag: refused (rollbacks run from main, naming the commit)", d.publish === false && d.reason.includes("main only"), d);
 d = decide({ ...man, testsResult: "failure", rollback: true });

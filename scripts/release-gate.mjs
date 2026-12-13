@@ -37,7 +37,8 @@ export function decide({ event, ref, sha, testsResult, mainSha, compare = "", ro
   if (event !== "push" && event !== "workflow_dispatch") return no("notice", `Nothing is published from a ${event || "run"} event: pull requests are tested only. The site is published after the merge to main.`);
   if (testsResult !== "success") return no("error", `Nothing was published: the tests did not pass (${testsResult || "no result"}). Open the test job of this run to see which suite failed.`);
   if (!SHA.test(String(sha || ""))) return no("error", "Nothing was published: the test job didn't say which commit it tested.");
-  if (ref !== "refs/heads/main") return no("error", `Nothing was published: releases run from main only, and this run is on ${ref || "an unknown branch"}. Run the workflow from main; to publish an older commit of main, give its full commit id and tick rollback.`);
+  // A manual run on another branch is how a branch's tests are run by hand before a pull request: not a failure, and never a release.
+  if (ref !== "refs/heads/main") return no(event === "workflow_dispatch" ? "notice" : "error", `Nothing was published: releases run from main only, and this run is on ${ref || "an unknown branch"}. The tests passed. To publish, run the workflow from main; to publish an older commit of main, give its full commit id and tick rollback.`);
   if (!SHA.test(String(mainSha || ""))) return no("error", "Nothing was published: GitHub didn't say which commit is newest on main, so this run couldn't check that it isn't older. Run the workflow again from main.");
   if (sha === mainSha) return { publish: true, level: "notice", reason: `Publishing ${short(sha)}, the newest commit on main, which passed every test in this run.` };
   if (event === "push") return no("notice", `Not published: main has moved on to ${short(mainSha)} since ${short(sha)}, so this older commit must not replace it. The run for ${short(mainSha)} publishes it once its tests pass.`);
