@@ -662,6 +662,46 @@ tr.qf-flash>td{background:#FFF6B3!important}
 .tddup{font-size:12px;background:var(--alt);border-left:3px solid var(--lblue);padding:6px 10px;display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere;min-width:0}
 .tddup p{margin:0}.tddup:empty{display:none}
 @media print{#tdBtn,.tidy{display:none!important}}
+/* Compare deals: the tick on a row, the bar under the table, and the comparison (section "compare deals") */
+.cmptick{float:right;display:inline-flex;align-items:center;gap:5px;margin:0 0 4px 8px;padding:3px;border:1px solid var(--grid);background:var(--surface);color:var(--muted);font-size:11px;font-weight:bold;line-height:1.4;cursor:pointer;white-space:nowrap}
+.cmptick i{display:inline-block;width:12px;height:12px;border:1px solid currentColor;background:var(--surface)}
+.cmptx{display:none}
+@media (max-width:700px){.cmptick{padding:2px 7px}.cmptx{display:inline}}
+.cmptick:hover{border-color:var(--ink);color:var(--ink)}
+.cmptick[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:#fff}
+.cmptick[aria-pressed="true"] i{background:transparent;border-color:#fff;position:relative}
+.cmptick[aria-pressed="true"] i::after{content:"";position:absolute;left:3px;top:0;width:3px;height:7px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+@media (hover:hover){.cmpidle .cmptick{opacity:0}.cmpidle tr:is(:hover,:focus-within) .cmptick,.cmpidle .cmptick:focus-visible{opacity:1}}
+.cmpbar{position:sticky;bottom:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between;margin-top:10px;padding:10px 12px;background:var(--ink);color:#fff;font-size:13px;box-shadow:var(--shadow);overflow-wrap:anywhere}
+.cmpbar .cmphint{color:#D9DCE6}.cmpbar .cmpbtns{display:flex;gap:8px}.cmpbar .btn.ghost{color:#fff}.cmpbar .btn.ghost:hover{background:transparent;text-decoration:underline}
+.cmpbar .btn:focus-visible{outline-color:#fff}
+.cmphead{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end;justify-content:space-between}.cmphead .sub{margin-bottom:0}
+.cmpacts{display:flex;flex-wrap:wrap;gap:8px}
+.cmpwrap{max-width:100%}
+table.cmptbl{table-layout:fixed}
+.cmptbl col.cmpcl{width:170px}
+.cmptbl thead th{white-space:normal;vertical-align:top}
+.cmptbl th.cmplab{position:sticky;left:0;z-index:1;box-shadow:inset -1px 0 0 var(--grid)}
+.cmptbl tbody th.cmplab{background:var(--tile);color:var(--ink);font-size:12px;border-top:1px solid var(--grid);vertical-align:top;white-space:normal}
+.cmptbl td{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.cmptbl th.cmpcol{box-shadow:inset 0 4px 0 var(--acq)}.cmptbl th.cmpcol.trk-add{box-shadow:inset 0 4px 0 var(--add)}
+.cmpch{display:flex;align-items:flex-start;gap:6px}.cmpch .ex{margin-left:0}
+.cmpopen{flex:1;min-width:0;padding:0;border:0;background:none;color:#fff;font:inherit;font-size:13px;font-weight:bold;text-align:left;text-decoration:underline;cursor:pointer;overflow-wrap:anywhere}
+.cmprm{flex:none;width:24px;height:24px;padding:0;border:1px solid rgba(255,255,255,.55);background:transparent;color:#fff;font-size:15px;line-height:1;cursor:pointer}
+.cmprm:hover{background:rgba(255,255,255,.15)}
+.cmpopen:focus-visible,.cmprm:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.cmptg{margin-top:3px;font-size:11px;font-weight:normal;color:#D9DCE6;overflow-wrap:anywhere}
+.cmptbl tr.cmpband th{background:var(--surface);color:var(--ink);font-size:11px;letter-spacing:.04em;text-transform:uppercase;padding:14px 10px 4px;border-bottom:2px solid var(--ink)}
+.cmptbl tr.cmpband th span{position:sticky;left:10px}
+.cmptbl tr.cmpsame td{color:var(--muted)}
+.cmpmore{display:flex;margin:4px 0 0 -9px;color:var(--blue)}
+.cmpclamp{-webkit-line-clamp:3}
+.cmpv{white-space:nowrap}.cmphl{font-size:10px;font-weight:bold;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.cmpmeter{display:block;max-width:160px;height:6px;margin-top:5px;background:var(--tile)}
+.cmpmeter i{display:block;height:100%;background:var(--blue)}.cmpmeter i.neg{background:var(--muted)}
+.cmptbl .over{color:var(--magenta)}
+@media (max-width:700px){.cmptbl col.cmpcl{width:112px}.cmptbl{font-size:12px}.cmptbl tbody th.cmplab{font-size:11px}.cmpacts .btn{flex:1 1 auto;justify-content:center}}
+@media print{.cmptick,.cmpbar,.cmpacts,.cmpmore,.cmprm{display:none!important}.cmptbl th.cmplab{position:static}.cmpclamp{display:block;-webkit-line-clamp:unset;overflow:visible}}
 /* Phone: compact header (account actions behind the initials), tabs that fit, tables as cards */
 @media (max-width:700px){
   .top .wrap{align-items:center;gap:6px 12px;padding-block:10px 0}
@@ -940,11 +980,12 @@ function parseHash(){ let h=(location.hash||"").replace(/^#/,""); try{ h=decodeU
 function route(){
   const r=parseHash();
   if(r.kind){
-    S.view = r.kind==="banker" ? "bankers" : (S.routed && ["ceo","team","valuation","insights"].includes(S.view)) ? S.view : isCEO() ? "ceo" : "deals";
+    S.view = r.kind==="banker" ? "bankers" : (S.routed && ["ceo","team","valuation","insights","compare"].includes(S.view)) ? S.view : isCEO() ? "ceo" : "deals";
     S.routed=true; render(); openRoute(r); return;
   }
   S.pushed=false;
   if(S.drawer && S.drawer.id && ["deal","view-deal","banker","alert"].includes(S.drawer.kind)) S.drawer=null;
+  if(/^compare(\/|$)/.test(r.view||"")){ S.compsMoved=false; cmpRoute(); return; }   // section "compare deals"
   if(r.view==="comps"){ S.compsMoved=true; r.view="valuation"; history.replaceState(null,"","#valuation"); }
   let v = ["ceo","deals","bankers","team","valuation","insights"].includes(r.view) ? r.view : "ceo";
   if(v!=="valuation") S.compsMoved=false;
@@ -957,7 +998,7 @@ function openRoute(r){
   const dr=S.drawer;
   if(dr && dr.id===r.id && (r.kind==="banker" ? dr.kind==="banker" : (dr.kind==="deal"||dr.kind==="view-deal"||dr.kind==="alert"))) return;
   const rec=D()[tbl].find(x=>x.id===r.id);
-  if(!rec){ toast(r.kind==="deal" ? "That deal isn't in the tracker. It may have been deleted." : "That banker isn't in the CRM. They may have been deleted."); history.replaceState(null,"","#"+S.view); S.pushed=false; return; }
+  if(!rec){ toast(r.kind==="deal" ? "That deal isn't in the tracker. It may have been deleted." : "That banker isn't in the CRM. They may have been deleted."); history.replaceState(null,"",viewHash()); S.pushed=false; return; }
   const mode=S.wantMode; S.wantMode=null; S.lastFocusId=S.lastFocusId||r.id;
   if(r.kind==="deal"){
     if(mode!=="view" && canEditNow() && !demoMode() && !S.dbMissing) openEditor("deal",r.id);
@@ -1008,7 +1049,7 @@ function render(){
   document.querySelectorAll("nav.tabs a[data-view]").forEach(a => a.setAttribute("aria-current", a.dataset.view===S.view ? "page" : "false"));
   document.getElementById("tagDeals").textContent = canEditNow() ? "production" : "view only";
   const v=document.getElementById("view");
-  const html = S.view==="ceo" ? renderCEO() : S.view==="deals" ? renderDeals() : S.view==="team" ? renderTeam() : S.view==="insights" ? renderInsights() : S.view==="valuation" ? renderValuation() : renderBankers();
+  const html = S.view==="ceo" ? renderCEO() : S.view==="deals" ? renderDeals() : S.view==="team" ? renderTeam() : S.view==="insights" ? renderInsights() : S.view==="valuation" ? renderValuation() : S.view==="compare" ? renderCompare() : renderBankers();
   v.innerHTML = statusBanner() + (S.view==="valuation" ? compsMovedHTML() : "") + html;
   const sq=document.getElementById("q"); if(sq){ sq.value=S.q; } const bq=document.getElementById("bq"); if(bq){ bq.value=S.bq; }
   renderDrawer(); renderAI(); renderCP();
@@ -1168,11 +1209,11 @@ function renderCEO(){
   if(mode==="slide") return head+pipelineSlideHTML(deals, ex);
   const metricCell = v => v==="n/d" ? `<span class="t2">n/d</span>` : esc(v);
   const dealsBody = `${drill?`<p class="drillbar" role="status"><span>Showing <b>${esc(drill.label)}</b>: ${sorted.length} of ${active.length} active deal${active.length===1?"":"s"}</span><button type="button" class="btn sm" data-act="ceo-drill-clear">Show all deals</button></p>`:""}
-    ${sorted.length ? `<div class="tbl-wrap cardwrap"><table class="cards"><thead><tr><th>Deal</th><th>Stage</th><th>Vision 2030</th><th class="num">Valuation ($M)</th><th class="num">GWP ($M)</th><th class="num" title="Valuation / equity">P/BV</th><th>Summary</th><th>Profile</th><th>Other docs</th></tr></thead><tbody>
+    ${sorted.length ? `<div class="tbl-wrap cardwrap"><table class="cards${cmpIdle()}"><thead><tr><th>Deal</th><th>Stage</th><th>Vision 2030</th><th class="num">Valuation ($M)</th><th class="num">GWP ($M)</th><th class="num" title="Valuation / equity">P/BV</th><th>Summary</th><th>Profile</th><th>Other docs</th></tr></thead><tbody>
     ${sorted.map(d=>{ const vis = d.vision2030 && d.vision2030!=="NA" ? `<div class="t2 vis mob">Vision 2030: <span class="${visionClass(d.vision2030)}">${esc(d.vision2030)}</span></div>` : "";
       const pb=multS(dealPB(d),2);
-      return `<tr class="click ${TRACK_CLASS[trackOf(d)]}" data-act="view-deal" data-id="${esc(d.id)}" tabindex="0"><td><div class="t1">${esc(d.codename)}${trackPill(d)}${X}${isOverdue(d)?`<span class="odue" title="Next step was due ${fmtDate(d.nextStepDate)}">Overdue</span>`:""}${stallTag(d)}${qTag(d)}</div><div class="t2">${esc(d.target||"")}</div>${vis}${wsLineHTML(d)}</td><td class="c-side">${stagePill(d.stage)}${ageHTML(d)}</td><td class="c-hide vis">${d.vision2030?`<span class="${visionClass(d.vision2030)}">${esc(d.vision2030)}</span>`:'<span class="t2">Not set</span>'}</td><td class="num c-hide">${metricCell(mnum(d.ev))}</td><td class="num c-hide">${metricCell(mnum(d.gwp))}</td><td class="num c-hide">${metricCell(pb)}</td><td class="summary c-full"><div class="mob t2">Valuation ${esc(money(d.ev))} · GWP ${esc(money(d.gwp))} · P/BV ${esc(pb)}</div>${d.ceoSummary?`<div class="clamp">${esc(d.ceoSummary)}</div>${d.ceoSummary.length>150?`<span class="more">More</span>`:""}`:'<span class="t2">No summary yet</span>'}</td><td class="c-full" data-label="Profile">${links(profileLinks(d.links),"No profile yet")}</td><td class="c-full" data-label="Other docs">${links(otherLinks(d.links),"None")}</td></tr>`; }).join("")}
-    </tbody></table></div>` : `<div class="empty"><p>${drill?"No deals in this group.":"No active deals."}</p></div>`}`;
+      return `<tr class="click ${TRACK_CLASS[trackOf(d)]}" data-act="view-deal" data-id="${esc(d.id)}" tabindex="0"><td>${cmpTickHTML(d)}<div class="t1">${esc(d.codename)}${trackPill(d)}${X}${isOverdue(d)?`<span class="odue" title="Next step was due ${fmtDate(d.nextStepDate)}">Overdue</span>`:""}${stallTag(d)}${qTag(d)}</div><div class="t2">${esc(d.target||"")}</div>${vis}${wsLineHTML(d)}</td><td class="c-side">${stagePill(d.stage)}${ageHTML(d)}</td><td class="c-hide vis">${d.vision2030?`<span class="${visionClass(d.vision2030)}">${esc(d.vision2030)}</span>`:'<span class="t2">Not set</span>'}</td><td class="num c-hide">${metricCell(mnum(d.ev))}</td><td class="num c-hide">${metricCell(mnum(d.gwp))}</td><td class="num c-hide">${metricCell(pb)}</td><td class="summary c-full"><div class="mob t2">Valuation ${esc(money(d.ev))} · GWP ${esc(money(d.gwp))} · P/BV ${esc(pb)}</div>${d.ceoSummary?`<div class="clamp">${esc(d.ceoSummary)}</div>${d.ceoSummary.length>150?`<span class="more">More</span>`:""}`:'<span class="t2">No summary yet</span>'}</td><td class="c-full" data-label="Profile">${links(profileLinks(d.links),"No profile yet")}</td><td class="c-full" data-label="Other docs">${links(otherLinks(d.links),"None")}</td></tr>`; }).join("")}
+    </tbody></table></div>` : `<div class="empty"><p>${drill?"No deals in this group.":"No active deals."}</p></div>`}${cmpBarHTML()}`;
   return head+`
   <section class="tiles" aria-label="Headline numbers">
     ${tileBtn("active",`<b class="c-navy">${active.length}</b><span>Active deals</span><small>${nAcq} Acquire · ${nAdd} Add</small>`)}
@@ -1260,11 +1301,11 @@ function renderDeals(){
   ${tdPanelHTML()}
   ${dealChipsHTML()}
   <section>
-    ${rows.length ? `<div class="tbl-wrap cardwrap"><table class="cards"><thead><tr>${sortTh("Deal","deal")}${sortTh("Stage","stage")}${sortTh("Priority","priority")}${sortTh("EV ($M)","ev","num")}${sortTh("Next step","next")}<th>Bankers</th>${sortTh("Lead","lead","opt")}${sortTh("Updated","updated","opt")}<th><span class="sr">Actions</span></th></tr></thead><tbody>
+    ${rows.length ? `<div class="tbl-wrap cardwrap"><table class="cards${cmpIdle()}"><thead><tr>${sortTh("Deal","deal")}${sortTh("Stage","stage")}${sortTh("Priority","priority")}${sortTh("EV ($M)","ev","num")}${sortTh("Next step","next")}<th>Bankers</th>${sortTh("Lead","lead","opt")}${sortTh("Updated","updated","opt")}<th><span class="sr">Actions</span></th></tr></thead><tbody>
     ${rows.map(d=>{ const late=isOverdue(d); const bk=(d.bankerIds||[]).map(id=>bankers.find(b=>b.id===id)).filter(Boolean);
       const meta=[moneyM(d.ev)&&("EV "+moneyM(d.ev)), stakeNote(d), d.priority&&(d.priority+" priority"), d.lead].filter(Boolean).join(" · ");
       return `<tr class="click ${TRACK_CLASS[trackOf(d)]}${late?" late":""}" data-act="${ex||!edit?"view-deal":"edit-deal"}" data-id="${esc(d.id)}" tabindex="0">
-      <td><div class="t1">${esc(d.codename)}${trackPill(d)}${X}${stallTag(d)}${qTag(d)}</div><div class="t2">${esc(d.target||"")}</div><div class="t2">${esc([d.type,d.sector].filter(Boolean).join(" · "))}</div>${wsLineHTML(d)}${meta?`<div class="t2 mob">${esc(meta)}</div>`:""}${S.noteHits&&S.noteHits[d.id]?`<div class="t2 hit">In a note: ${S.noteHits[d.id]}</div>`:""}</td>
+      <td>${cmpTickHTML(d)}<div class="t1">${esc(d.codename)}${trackPill(d)}${X}${stallTag(d)}${qTag(d)}</div><div class="t2">${esc(d.target||"")}</div><div class="t2">${esc([d.type,d.sector].filter(Boolean).join(" · "))}</div>${wsLineHTML(d)}${meta?`<div class="t2 mob">${esc(meta)}</div>`:""}${S.noteHits&&S.noteHits[d.id]?`<div class="t2 hit">In a note: ${S.noteHits[d.id]}</div>`:""}</td>
       <td class="c-side">${stagePill(d.stage)}${ageHTML(d)}</td><td class="c-hide">${esc(d.priority||"")}</td>
       <td class="num c-hide">${esc(mnum(d.ev))}${stakeNote(d)?`<div class="t2">${esc(stakeNote(d))}</div>`:""}</td>
       <td class="c-full" data-label="Next step">${esc(d.nextStep||"")||'<span class="t2">None set</span>'}${d.nextStepDate?`<div class="t2${late?" over":""}">${late?"Overdue: ":""}${fmtDate(d.nextStepDate)}</div>`:""}</td>
@@ -1272,7 +1313,7 @@ function renderDeals(){
       <td class="c-hide opt" style="white-space:nowrap">${esc(d.lead||"")}</td>
       <td class="t2 c-hide opt" style="white-space:nowrap">${d.updatedAt?`${esc(new Date(d.updatedAt).toLocaleDateString("en-GB",{day:"numeric",month:"short"}))}<br>${esc(nameOf(d.updatedBy,d.updatedByName))}`:""}</td>
       <td class="c-hide"><div class="rowacts">${edit&&!ex?`<button class="btn sm" data-act="edit-deal" data-id="${esc(d.id)}">Edit</button>`:""}</div></td></tr>`; }).join("")}
-    </tbody></table></div>` : `<div class="empty"><p>No deals match this filter.</p>${edit?`<button class="btn primary" data-act="new-deal">New deal</button>`:""}</div>`}
+    </tbody></table></div>` : `<div class="empty"><p>No deals match this filter.</p>${edit?`<button class="btn primary" data-act="new-deal">New deal</button>`:""}</div>`}${cmpBarHTML()}
   </section>
   <p class="source">Source: Corp Dev deal tracker. ${rows.length} deal${rows.length===1?"":"s"} shown.</p>
   ${tcSectionHTML()}`;
@@ -3605,6 +3646,230 @@ function wsPackAdd(sl, d, L, {sec, tbl, head, cellOpts, C, F}){
   tbl(sl, rows, {x:0.52,y:4.45,w:7.6,colW:[1.72,0.98,1.1,1.72,0.98,1.1],fontSize:9,margin:[2,4,2,4]});
 }
 
+/* ---------- compare deals: two to four deals side by side ----------
+   Every login. Pick with the Compare tick on a Deals table row (Corp Dev) or a CEO view deal summary (cmpTickHTML), then
+   Compare in the bar under the table (cmpBarHTML). State S.cmp (cmpS(): ids in the order picked, diff, open, note, from);
+   the comparison is the view "compare" at #compare/<id>,<id> (cmpRoute, called from route()), so it can be bookmarked and
+   sent; ids that aren't in the tracker are dropped with a note (cmpPrune), and only the first CMP_MAX are kept. It reads
+   what is in memory (D()) and shows only what each login already sees in the deal view, through the page's own helpers
+   (money, multS, dealPB, dealPE, stagePill, wsSummary...), so numbers match the rest of the site. Nothing is stored or
+   sent: Copy as table goes to the clipboard (copyRich) and Download slide is built in the browser (PptxGenJS, as
+   exportPipelineSlide). Not in the board pack, digest, CSV, pipeline slide or Copilot brief.
+   Key dates hook: when the page has a global function nextKeyDate(deal) (the key dates feature), its answer (a
+   "YYYY-MM-DD" string, or {date, label}) is the "Next key date" row; without it the row is the deal view's Key dates. */
+const CMP_MAX=4;
+function cmpS(){ return S.cmp || (S.cmp={ids:[], diff:false, open:{}, note:"", from:""}); }
+const cmpHash = () => "#compare/"+cmpS().ids.map(encodeURIComponent).join(",");
+function cmpLive(msg){
+  let el=document.getElementById("cmpLive");
+  if(!el){ el=document.createElement("div"); el.id="cmpLive"; el.className="sr"; el.setAttribute("aria-live","polite"); document.body.appendChild(el); }
+  if(msg!=null){ el.textContent=""; setTimeout(()=>{ el.textContent=msg; },40); }
+}
+/* Drops picked ids that aren't in the tracker (once it has loaded); says so on the comparison */
+function cmpPrune(){
+  const c=cmpS(); if(!c.ids.length || !(S.loaded.deals || S.dbMissing)) return;
+  const have=new Set(D().deals.map(d=>d.id)), keep=c.ids.filter(id=>have.has(id)), n=c.ids.length-keep.length;
+  if(!n) return;
+  c.ids=keep;
+  if(S.view==="compare"){ c.note=`${n===1?"One deal":n+" deals"} in this comparison ${n===1?"isn't":"aren't"} in the tracker any more (deleted, or the link is wrong), so ${n===1?"it's":"they're"} left out.`;
+    if(/^#compare/.test(location.hash)) history.replaceState(null,"",cmpHash()); }
+}
+function cmpDeals(){ cmpPrune(); const all=D().deals; return cmpS().ids.map(id=>all.find(d=>d.id===id)).filter(Boolean); }
+/* The tick on a row, and the class that keeps rows clean while nothing is picked */
+function cmpTickHTML(d){ const on=cmpS().ids.includes(d.id);
+  return `<button type="button" class="cmptick" data-act="cmp-pick" data-id="${esc(d.id)}" aria-pressed="${on}" aria-label="Compare ${esc(d.codename||"this deal")}" title="${on?"Picked to compare: click to untick":"Pick to compare with other deals"}"><i aria-hidden="true"></i><span class="cmptx" aria-hidden="true">Compare</span></button>`; }
+const cmpIdle = () => cmpS().ids.length ? "" : " cmpidle";
+function cmpBarHTML(){
+  cmpLive(); const list=cmpDeals(); if(!list.length) return "";
+  const names=list.map(d=>esc(d.codename||"Untitled deal")).join(", "), one=list.length<2;
+  return `<div class="cmpbar"><span><b>${list.length} picked:</b> ${names}.${one?` <span class="cmphint">Pick one more to compare.</span>`:""}</span>
+    <span class="cmpbtns"><button type="button" class="btn sm" data-act="cmp-go"${one?" disabled":""}>Compare</button><button type="button" class="btn sm ghost" data-act="cmp-clear">Clear</button></span></div>`;
+}
+/* The rows: one per item, by section. Each cell is {t: plain text (compared, copied, on the slide), h: html, n: number} */
+const cmpHas = v => v!=="" && v!=null && !isNaN(+v) && isFinite(+v);
+const cmpTxt = v => { const s=String(v??"").replace(/\s+/g," ").trim(); return s || "n/d"; };
+const cmpDay = s => /^\d{4}-\d{2}-\d{2}$/.test(String(s||"")) ? fmtDate(s) : "";
+function cmpKeyDate(d){
+  const f=typeof window.nextKeyDate==="function" ? window.nextKeyDate : null;
+  if(f){ let r=null; try{ r=f(d); }catch{ r=null; }
+    if(!r) return "";
+    if(typeof r==="string") return cmpDay(r) || r;
+    const day=cmpDay(r.date), what=r.label||r.name||r.what||r.kind||"";
+    return [what, day].filter(Boolean).join(" "); }
+  return KEY_DATES.filter(([k])=>cmpDay(d[k])).map(([k,l])=>`${l} ${fmtDate(d[k])}`).join(" · ");
+}
+function cmpRows(){
+  const {bankers}=D(), money_=v=>cmpHas(v)?{t:money(v),n:+v}:{t:"n/d"}, txt=v=>({t:cmpTxt(v)});
+  const hook=typeof window.nextKeyDate==="function";
+  return [
+    ["Company",[
+      ["target","Target",d=>txt(d.target)],
+      ["track","Add or Acquire",d=>({t:trackOf(d), h:trackPill(d)})],
+      ["type","Deal type",d=>txt(d.type)],
+      ["sector","Sector",d=>txt(d.sector)],
+      ["ownership","Ownership",d=>txt(d.ownership)],
+      ["hq","HQ",d=>txt(d.hq)]]],
+    ["Status",[
+      ["stage","Stage",d=>({t:cmpTxt(d.stage), h:d.stage?stagePill(d.stage):""})],
+      ["age","Time in stage",d=>{ const a=isActive(d)&&stageAge(d); return a&&a.n!=null ? {t:`${a.n}${a.exact?"":"+"} day${a.n===1?"":"s"}`, tip:a.exact?"":"Stage start not recorded; counted from when the deal was added"} : {t:"n/d"}; }],
+      ["priority","Priority",d=>txt(d.priority)],
+      ["vision","Vision 2030 type",d=>txt(d.vision2030)],
+      ["origin","Origin",d=>txt(d.origin)],
+      ["process","Process",d=>txt(PROCESSES.includes(d.process)?d.process:"")],
+      ["lead","Deal lead",d=>txt(d.lead)]]],
+    ["Economics",[
+      ["ev","Valuation ($M, 100%)",d=>money_(d.ev)],
+      ["gwp","GWP ($M)",d=>money_(d.gwp)],
+      ["equity","Equity ($M)",d=>money_(d.equity)],
+      ["netIncome","Net income ($M, LTM)",d=>money_(d.netIncome)],
+      ["stake","Stake",d=>cmpHas(d.stake)?{t:(+d.stake)+"%",n:+d.stake}:{t:"n/d"}],
+      ["cor","Combined ratio",d=>cmpHas(d.cor)?{t:(+d.cor).toFixed(1)+"%",n:+d.cor}:{t:"n/d"},true],
+      ["pb","P/BV (derived)",d=>{ const v=dealPB(d); return {t:multS(v,2), n:v==null?undefined:v}; }],
+      ["pe","P/E (derived)",d=>{ const v=dealPE(d); return {t:multS(v,1), n:v==null?undefined:v}; }]]],
+    ["Next",[
+      ["next","Next step",d=>{ const day=cmpDay(d.nextStepDate), late=isOverdue(d);
+        if(!d.nextStep && !day) return {t:"n/d"};
+        return {t:`${cmpTxt(d.nextStep)}${day?` (${late?"overdue, ":""}${day})`:""}`, h:`${esc(cmpTxt(d.nextStep))}${day?`<div class="t2${late?" over":""}">${late?"Overdue: ":""}${esc(day)}</div>`:""}`}; }],
+      hook ? ["keydate","Next key date",d=>txt(cmpKeyDate(d)),true] : ["keydate","Key dates",d=>txt(cmpKeyDate(d)),true],
+      ["ws","Diligence",d=>{ const l=wsList(d); if(!l.length) return {t:"n/d"}; const c=wsCounts(l); return {t:wsSummary(l)+(c.late?`; ${c.late} late`:"")}; },true]]],
+    ["Commentary",[
+      ["risks","Key risks",d=>txt(d.keyRisks),false,true],
+      ["summary","CEO summary",d=>txt(d.ceoSummary),false,true]]],
+    ["Advisors",[
+      ["sellside","Sell-side advisor",d=>txt(d.sellsideAdvisor)],
+      ["bankers","Bankers",d=>txt((d.bankerIds||[]).map(i=>bankers.find(b=>b.id===i)).filter(Boolean).map(b=>`${b.name||"Unnamed"}${b.firm?` (${b.firm})`:""}`).join(", "))]]]
+  ].map(([sec,rows])=>({sec, rows:rows.map(([k,label,get,opt,long])=>({k,label,get,opt:!!opt,long:!!long}))}));
+}
+/* The comparison as data: sections of rows with a cell per deal, the rows a reader has hidden left out */
+function cmpTable(list){
+  const c=cmpS();
+  return cmpRows().map(s=>({sec:s.sec, rows:s.rows.map(r=>{
+    const cells=list.map(d=>{ const v=r.get(d)||{}; return {...v, t:cmpTxt(v.t)}; });
+    const nums=cells.map(x=>x.n).filter(n=>typeof n==="number" && isFinite(n));
+    const same=list.length>1 && cells.every(x=>x.t===cells[0].t);
+    return {...r, cells, nums, same, none:cells.every(x=>x.t==="n/d")}; })
+    .filter(r=>!(r.opt && r.none) && !(c.diff && r.same))})).filter(s=>s.rows.length);
+}
+function cmpSource(ex){
+  const asOf=new Date().toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"});
+  return `Source: Corp Dev deal tracker${ex?" (example rows)":""} as of ${asOf}. Valuation (100%), GWP, equity and net income in $M as entered by deal teams; P/BV (valuation / equity) and P/E (valuation / net income) are derived.${cmpS().diff?" Rows where every deal is the same are left out.":""}`;
+}
+function cmpCellHTML(r, x){
+  if(x.t==="n/d") return `<span class="t2">n/d</span>`;
+  let h = x.h!=null && x.h!=="" ? x.h : esc(x.t);
+  if(r.long) h=`<div class="${cmpS().open[r.k]?"":"clamp cmpclamp"}">${h}</div>`;
+  if(typeof x.n==="number" && isFinite(x.n) && r.nums.length){
+    const hi=Math.max(...r.nums), lo=Math.min(...r.nums), top=Math.max(...r.nums.map(Math.abs));
+    const mark = r.nums.length>1 && hi!==lo ? (x.n===hi?"Highest":x.n===lo?"Lowest":"") : "";
+    const w = top ? Math.max(x.n?2:0, Math.round(Math.abs(x.n)/top*100)) : 0;
+    h=`<span class="cmpv">${h}${mark?` <span class="cmphl">${mark}</span>`:""}</span><span class="cmpmeter" aria-hidden="true"><i class="${x.n<0?"neg":""}" style="width:${w}%"></i></span>`;
+  }
+  return x.tip ? `<span title="${esc(x.tip)}">${h}</span>` : h;
+}
+function renderCompare(){
+  const c=cmpS(), ex=demoMode()||S.dbMissing, list=cmpDeals(), n=list.length;
+  if(!c.from) c.from = isCEO() ? "ceo" : "deals";
+  const back = isCEO() || c.from==="ceo" ? ["ceo","Back to the CEO view"] : ["deals","Back to Deals"];
+  const where = isCEO() ? "the CEO view's deal summaries" : "the Deals tab or the CEO view";
+  const head=`<section class="cmphead"><div><h2 class="action-title" id="cmpTitle" tabindex="-1">Compare deals</h2><p class="sub">${n>1?`${n} deals side by side, in the order picked. Click a deal's name to open it.`:`Pick two to four deals with the Compare tick on ${where}.`}</p></div>
+    <div class="cmpacts"><button type="button" class="btn sm" data-act="cmp-back" data-v="${back[0]}">${back[1]}</button>${n?`<button type="button" class="btn sm" data-act="cmp-diff" aria-pressed="${!!c.diff}"${n<2?" disabled":""}>Differences only</button>
+      <button type="button" class="btn sm" data-act="cmp-copy"${n<2?" disabled":""}>Copy as table</button><button type="button" class="btn sm" data-act="cmp-pptx"${n<2?" disabled":""}>Download slide (.pptx)</button>`:""}</div></section>`;
+  const note = c.note ? `<p class="drillbar" role="status"><span>${esc(c.note)}</span></p>` : "";
+  if(!S.loaded.deals && !S.dbMissing) return head;
+  if(!n) return head+note+`<div class="empty"><p>No deals picked. Pick two to four deals with the Compare tick on ${where}, then click Compare.</p><button type="button" class="btn primary" data-act="cmp-back" data-v="${back[0]}">${back[1]}</button></div>`;
+  const one = n<2 ? `<p class="drillbar" role="status"><span>A comparison needs two deals. Pick another with the Compare tick on ${where}.</span></p>` : "";
+  const X = ex ? `<span class="ex">Example</span>` : "";
+  const secs=cmpTable(list);
+  const th=list.map(d=>`<th scope="col" class="cmpcol ${TRACK_CLASS[trackOf(d)]}"><div class="cmpch"><button type="button" class="cmpopen" data-act="view-deal" data-id="${esc(d.id)}" title="Open ${esc(d.codename||"this deal")}">${esc(d.codename||"Untitled deal")}</button>${X}
+    <button type="button" class="cmprm" data-act="cmp-rm" data-id="${esc(d.id)}" aria-label="Remove ${esc(d.codename||"this deal")} from the comparison" title="Remove from the comparison"><span aria-hidden="true">×</span></button></div>${d.target?`<div class="cmptg">${esc(d.target)}</div>`:""}</th>`).join("");
+  const body=secs.map(s=>`<tr class="cmpband"><th colspan="${n+1}" scope="colgroup"><span>${esc(s.sec)}</span></th></tr>`+s.rows.map(r=>{
+    const more = r.long && r.cells.some(x=>x.t.length>110) ? `<button type="button" class="btn sm ghost cmpmore" data-act="cmp-more" data-k="${r.k}" aria-expanded="${!!c.open[r.k]}">${c.open[r.k]?"Less":"More"}<span class="vh"> of ${esc(r.label)}</span></button>` : "";
+    return `<tr data-k="${r.k}"${r.same&&n>1?' class="cmpsame"':""}><th scope="row" class="cmplab">${esc(r.label)}${more}</th>${r.cells.map(x=>`<td>${cmpCellHTML(r,x)}</td>`).join("")}</tr>`; }).join("")).join("");
+  const table = secs.length ? `<div class="tbl-wrap cmpwrap" role="region" aria-label="Comparison of ${n} deals" tabindex="0"><table class="cmptbl" style="min-width:${120+n*170}px"><colgroup><col class="cmpcl">${list.map(()=>"<col>").join("")}</colgroup>
+      <thead><tr><th scope="col" class="cmplab">Item</th>${th}</tr></thead><tbody>${body}</tbody></table></div>`
+    : `<div class="empty"><p>Every row is the same for these deals.</p><button type="button" class="btn" data-act="cmp-diff" aria-pressed="true">Show all rows</button></div>`;
+  return head+note+one+table+`<p class="source">${esc(cmpSource(ex))} Highest and lowest mark the range only; bars are relative to the largest figure in the row.</p>`;
+}
+/* #compare/<id>,<id> (route() sends it here). A bare #compare keeps the current picks. */
+function cmpRoute(){
+  const c=cmpS(), raw=String(location.hash||"").replace(/^#compare\/?/,"");
+  if(raw){ const ids=[...new Set(raw.split(",").map(x=>{ try{ return decodeURIComponent(x).trim(); }catch{ return x.trim(); } }).filter(Boolean))];
+    if(ids.join()!==c.ids.join()) c.note = ids.length>CMP_MAX ? `A comparison holds up to ${CMP_MAX} deals, so only the first ${CMP_MAX} in this link are shown.` : "";
+    c.ids=ids.slice(0,CMP_MAX); }
+  if(S.view!=="compare") c.from = S.routed && ["ceo","deals"].includes(S.view) ? S.view : (c.from||"");
+  S.view="compare"; S.routed=true; render();
+  if(!raw && c.ids.length) history.replaceState(null,"",cmpHash());
+  if(c.focusTitle){ c.focusTitle=false; document.getElementById("cmpTitle")?.focus(); } else focusBack();
+}
+const viewHash = () => S.view==="compare" ? cmpHash() : "#"+S.view;
+function cmpFocus(sel){ const el=document.querySelector(sel); if(el) el.focus(); return !!el; }
+async function cmpAct(a, t){
+  const c=cmpS(), id=t.dataset.id, d=id&&D().deals.find(x=>x.id===id), nm=(d&&d.codename)||"The deal";
+  if(a==="cmp-pick"){
+    const i=c.ids.indexOf(id);
+    if(i>=0){ c.ids.splice(i,1); cmpLive(`${nm} unticked. ${c.ids.length} picked.`); }
+    else if(c.ids.length>=CMP_MAX){ toast(`You can compare up to ${CMP_MAX} deals. Untick one first.`); return; }
+    else { c.ids.push(id); cmpLive(`${nm} picked to compare. ${c.ids.length} picked${c.ids.length<2?": pick one more":""}.`); }
+    render(); cmpFocus(`[data-act="cmp-pick"][data-id="${CSS.escape(id)}"]`); return; }
+  if(a==="cmp-clear"){ c.ids=[]; render(); cmpLive("Picks cleared."); cmpFocus('[data-act="cmp-pick"]'); return; }
+  if(a==="cmp-go"){ if(cmpDeals().length<2) return; c.from=S.view; c.note=""; c.open={}; c.focusTitle=true; S.lastFocusEl=null; S.lastFocusId=null;
+    if(location.hash===cmpHash()) cmpRoute(); else location.hash=cmpHash(); return; }
+  if(a==="cmp-back"){ c.note=""; location.hash="#"+(t.dataset.v==="ceo"||isCEO()?"ceo":"deals"); return; }
+  if(a==="cmp-rm"){ const i=c.ids.indexOf(id); if(i<0) return; c.ids.splice(i,1); c.note="";
+    history.replaceState(null,"",cmpHash()); render();
+    cmpLive(`${nm} removed from the comparison.${c.ids.length===1?" A comparison needs two deals.":""}`);
+    const next=c.ids[Math.min(i,c.ids.length-1)];
+    if(!(next && cmpFocus(`[data-act="cmp-rm"][data-id="${CSS.escape(next)}"]`))) cmpFocus("#cmpTitle"); return; }
+  if(a==="cmp-diff"){ c.diff=!c.diff; render(); cmpFocus('.cmpacts [data-act="cmp-diff"]'); cmpLive(c.diff?"Showing differences only.":"Showing every row."); return; }
+  if(a==="cmp-more"){ const k=t.dataset.k; c.open[k]=!c.open[k]; render(); cmpFocus(`[data-act="cmp-more"][data-k="${CSS.escape(k)}"]`); return; }
+  if(a==="cmp-copy"){ await cmpCopy(); return; }
+  if(a==="cmp-pptx"){ t.disabled=true; try{ await cmpPptx(); }catch(e){ toast("Couldn't build the slide: "+((e&&e.message)||"try again")); } if(t.isConnected) t.disabled=false; return; }
+}
+/* Copy as table: HTML with inline styles (Outlook, Word) plus tab-separated text (Excel, plain editors) */
+async function cmpCopy(){
+  if(demoMode()||S.dbMissing){ toast("Add your first deal before exporting. Example rows aren't exported."); return; }
+  const list=cmpDeals(); if(list.length<2) return;
+  const secs=cmpTable(list), src=cmpSource(false), n=list.length;
+  const cs="border:1px solid #D9DCE6;padding:4px 8px;vertical-align:top;text-align:left;font-family:Arial,sans-serif;font-size:10pt;color:#262166";
+  const hd=cs+";background:#262166;color:#FFFFFF;font-weight:bold";
+  const html=`<table style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:10pt;color:#262166"><thead><tr><th style="${hd}">Item</th>${list.map(d=>`<th style="${hd}">${esc(d.codename||"Untitled deal")}</th>`).join("")}</tr></thead><tbody>`
+    + secs.map(s=>`<tr><td colspan="${n+1}" style="${cs};background:#EEEEF5;font-weight:bold">${esc(s.sec)}</td></tr>`
+      + s.rows.map(r=>`<tr><td style="${cs};font-weight:bold">${esc(r.label)}</td>${r.cells.map(x=>`<td style="${cs}${x.t==="n/d"?";color:#666666":""}">${esc(x.t)}</td>`).join("")}</tr>`).join("")).join("")
+    + `</tbody></table><p style="font-family:Arial,sans-serif;font-size:8pt;font-style:italic;color:#666666">${esc(src)}</p>`;
+  const cell=v=>String(v).replace(/[\t\r\n]+/g," ");
+  const text=[["Item",...list.map(d=>d.codename||"Untitled deal")], ...secs.flatMap(s=>[[s.sec], ...s.rows.map(r=>[r.label,...r.cells.map(x=>x.t)])]), [], [src]]
+    .map(r=>r.map(cell).join("\t")).join("\n");
+  if(await copyRich(html, text)) toast("Comparison copied as a table. Paste it into Outlook, Word or Excel.");
+  else toast("Your browser didn't allow copying. Try again, or use Download slide.");
+}
+/* Download slide: one 16:9 slide in house style, as the pipeline slide */
+async function cmpPptx(){
+  if(demoMode()||S.dbMissing){ toast("Add your first deal before exporting. Example rows aren't exported."); return; }
+  const list=cmpDeals(); if(list.length<2) return;
+  toast("Building the slide…");
+  if(!window.PptxGenJS) await loadScript(PPTX_SRC);
+  const n=list.length, secs=cmpTable(list);
+  const C={navy:"262166",mag:"EB008C",blue:"00539E",lblue:"0081C3",teal:"00857C",purple:"944599",grey:"666666",tile:"EEEEF5",alt:"F5F5FA",grid:"D9DCE6",white:"FFFFFF"}, F="Arial";
+  const yr=new Date().getFullYear();
+  const pptx=new window.PptxGenJS(); pptx.layout="LAYOUT_WIDE"; pptx.author=S.session?.name||"Corp Dev"; pptx.title="Deal comparison";
+  const stripe=[C.navy,C.purple,C.mag,C.lblue,C.blue,C.teal].map((c,i)=>({rect:{x:i*13.333/6,y:0,w:13.333/6+0.01,h:0.09,fill:{color:c},line:{color:c}}}));
+  pptx.defineSlideMaster({title:"CMP",background:{color:C.white},objects:[...stripe,{text:{text:yr+" Ascot Group",options:{x:0.52,y:7.02,w:4,h:0.3,fontFace:F,fontSize:10,color:C.grey}}}],
+    slideNumber:{x:12.3,y:7.02,w:0.5,h:0.3,fontFace:F,fontSize:10,color:C.grey,align:"right"}});
+  const sl=pptx.addSlide({masterName:"CMP"});
+  const names=list.map(d=>d.codename||"Untitled deal"), title=`${names.slice(0,-1).join(", ")} and ${names[n-1]} side by side`;
+  sl.addText(clip(title,110),{x:0.52,y:0.32,w:12.28,h:0.8,fontFace:F,fontSize:title.length<=48?28:title.length<=75?22:18,color:C.mag,valign:"middle",margin:0});
+  const LW=2.0, DW=(12.28-LW)/n, long=n===2?260:n===3?170:120, short=n===2?110:n===3?80:60;
+  const rows=[[{text:"",options:{fill:{color:C.navy}}}, ...names.map(t=>({text:clip(t,60),options:{bold:true,color:C.white,fill:{color:C.navy},valign:"middle"}}))]];
+  let i=0;
+  for(const s of secs){   // no section bands on the slide, so the rows fit one slide at four deals
+    for(const r of s.rows){ const o={fill:{color:i++%2?C.alt:C.white},valign:"top"};
+      rows.push([{text:r.label,options:{...o,bold:true}}, ...r.cells.map(x=>({text:clip(x.t, r.long||r.k==="next"||r.k==="bankers"?long:short),options:x.t==="n/d"?{...o,color:C.grey}:o}))]); } }
+  sl.addTable(rows,{x:0.52,y:1.2,w:12.28,colW:[LW,...list.map(()=>DW)],fontFace:F,fontSize:8,color:C.navy,border:{type:"solid",pt:0.5,color:C.grid},margin:[1,4,1,4],autoPage:false});
+  sl.addText(cmpSource(false),{x:0.52,y:6.66,w:12.28,h:0.3,fontFace:F,fontSize:10,italic:true,color:C.grey,margin:0});
+  await pptx.writeFile({fileName:`Ascot-compare-${TODAY()}.pptx`});
+  toast("Slide downloaded");
+}
+
 /* ---------- alert email: the page's copy of the deal-alert function's builder ----------
    The same subject, plain text and HTML as buildAlert in supabase/functions/deal-alert/core.ts, built in the browser
    from the deal as saved, so the alert works with no function deployed. The two copies must not drift:
@@ -4894,7 +5159,7 @@ async function addNote(target, kind, text){
 function closeDrawer(){
   const dr=S.drawer; const rec = dr && dr.id && ["deal","view-deal","banker","alert"].includes(dr.kind);
   S.drawer=null; renderDrawer();
-  if(rec && parseHash().kind){ if(S.pushed){ S.pushed=false; history.back(); return; } history.replaceState(null,"","#"+S.view); }
+  if(rec && parseHash().kind){ if(S.pushed){ S.pushed=false; history.back(); return; } history.replaceState(null,"",viewHash()); }
   focusBack();
 }
 
@@ -5801,6 +6066,7 @@ document.addEventListener("click", async e=>{
     case "ceo-next-all": S.nextAll=!S.nextAll; render(); break;
     case "qf-open": case "qf-close": case "qf-go": case "qf-back": qfAct(a,t); break;
     case "td-toggle": case "td-fold": case "td-more": case "td-showdis": case "td-go": case "td-dismiss": case "td-back": if(tdOk()) tdAct(a,t); break;
+    case "cmp-pick": case "cmp-go": case "cmp-clear": case "cmp-back": case "cmp-rm": case "cmp-diff": case "cmp-more": case "cmp-copy": case "cmp-pptx": await cmpAct(a,t); break;
     case "pipeline-pptx": t.disabled=true; try{ await exportPipelineSlide(); }catch(e){ toast("Couldn't build the slide: "+((e&&e.message)||"try again")); } t.disabled=false; break;
     case "lookup-settings": if(!canEditNow()) return; S.lastFocusEl=t; S.drawer={kind:"lookup-settings"}; renderDrawer(); break;
     case "lookup-save": t.disabled=true; await saveLookupSettings(); if(t.isConnected) t.disabled=false; break;
