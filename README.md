@@ -41,6 +41,7 @@ For Copilot (and other coding assistants): how the code works and the rules for 
 | `supabase/functions/digest` | Supabase Edge Function | Optional weekly email digest (overdue, stalled, due this week, cold bankers, what changed), sent through Resend on a Supabase Cron schedule (`supabase/digest_schedule.sql`). |
 | `supabase/functions/deal-alert` | Supabase Edge Function | Optional: lets the site send a deal's opportunity alert itself, through Resend, when Corp Dev clicks Send. Not needed for alerts, which the page builds and you send from your own email app. Built from the deal as saved; goes only to people on the alert list. Corp Dev logins only. See section 12. |
 | `supabase/migrations/0009_alerts.sql` | Supabase Postgres | Keeps the alert recipient list and the record of sent alerts to Corp Dev logins (the CEO login can't read them). Run once after 0004 and 0005. See section 12. |
+| `supabase/migrations/0011_permission_hardening.sql` | Supabase Postgres | Tighter permissions, nothing visible: only a login with a profile reads the list of logins, a CEO question holds only what the page sends, no TRUNCATE for logins. Run after the others. See section 5b. |
 | `supabase/functions/comps/` | Shared code (not a function) | The Kensho (kfinance) code the valuation and league functions share: sign-in and requests (`kensho.ts`), ticker lookup (`fetch.ts`), saving to `kensho_store` (`store.ts`) and statement helpers (`core.ts`). The folder keeps its old name; there is no `comps` function any more (section 7). |
 | `supabase/functions/valuation` | Supabase Edge Function | Optional valuation exhibits for the Valuation tab: peer market caps, book and tangible book value, consensus net income, debt to capital, combined ratios and ten years of daily P/TBV, from S&P Global via Kensho (exchange rates from the ECB via Frankfurter). Any login; never receives Ascot's figures. See section 7d. |
 | `supabase/migrations/0008_valuation_store.sql` | Supabase Postgres | Lets the valuation function save its last fetch in `kensho_store` (row `valuation:latest`). Run once after 0007. See section 7d. |
@@ -143,7 +144,7 @@ How it works:
 - **Cloudflare decides who comes in.** This site has its own Access application and policy, listing only the CEO and Corp Dev. The Worker checks Cloudflare's signed sign-in on every request (signature, issuer, this application's audience, expiry) and serves nothing without it: not the page, not `config.js`, including when Access is switched off or a setting is missing. A sign-in for the lookup site doesn't open this one.
 - **The database is tied to the same sign-in.** A sign-in page in front of a static site protects nothing behind it, because the page talks straight to Supabase. So the page asks the Worker for a session, the Worker passes the Cloudflare sign-in to the `signin` function, and `signin` checks it again against Cloudflare's own keys before it gives out a Supabase token. Row-level security is unchanged: it still decides what each login can read and write, and the CEO login is still read only there.
 - **What else can still get a session, and when that stops.** Logins `signin` makes can only be reached through Cloudflare: Supabase holds them under an address no mailbox receives (`cf-` and a hash of the person's address, at the logins' domain), with a password nobody knows, so nobody can get a session for them from Supabase directly with a one-time code, a magic link or a password reset. The person's real address is kept only in data the service key alone can write. Until you retire passwords (step 9), the existing username-and-password logins still sign in on the GitHub Pages copy, as before, and so does anyone who knows one of those passwords. If `USERNAME_DOMAIN` is a real company domain whose mail server accepts any address (a catch-all), a `cf-` address there could receive mail: keep the default `deal-desk.local`, or a domain that doesn't.
-- **Two roles and nobody else.** `DEALDESK_CORPDEV_EMAILS` and `DEALDESK_CEO_EMAILS` decide the role at every sign-in, up and down. An address on both lists is refused with a message saying so, until one list is fixed. Someone Cloudflare lets in who is on neither list sees "You're signed in to Cloudflare, but you don't have a deal desk login. Ask Corp Dev." and nothing else, and a login that has signed in through Cloudflare with their address (their own, or a linked one, whatever `DEALDESK_LINKS` says now) loses its access at that moment (its profile is removed, so row-level security refuses it everything, and it is banned in Supabase). Put back on a list, the same login returns, with the same name. Addresses with characters outside plain ASCII are refused.
+- **Two roles and nobody else.** `DEALDESK_CORPDEV_EMAILS` and `DEALDESK_CEO_EMAILS` decide the role at every sign-in, up and down. An address on both lists is refused with a message saying so, until one list is fixed. Someone Cloudflare lets in who is on neither list sees "You're signed in to Cloudflare, but you don't have a deal desk login. Ask Corp Dev." and nothing else, and a login that has signed in through Cloudflare with their address (their own, or a linked one, whatever `DEALDESK_LINKS` says now) loses its access at that moment (its profile is removed, so row-level security refuses it everything, the list of logins and their roles included once 0011 is run (section 5b), and it is banned in Supabase). Put back on a list, the same login returns, with the same name. Addresses with characters outside plain ASCII are refused.
 - **People keep who they are.** Deals, notes, history and "last updated by" point at the existing logins (`corpdev1`, "Corp Dev 1"). `DEALDESK_LINKS` links a Cloudflare address to an existing username, so that person signs in AS that login: same id, same name, same past work. A link to a username that doesn't exist, or to a login whose role the lists contradict, is refused with a message that says which. One login is one person: a username linked from two addresses stops every linked sign-in until it's fixed, and the first address to sign in as a linked login is recorded, so a different address is refused later (`npm run logins -- unlink USERNAME` clears it, for example when someone's address changes). An address without a link gets a new login named from the address (`jane@yourco.example` becomes `jane`, "Jane"); it never takes over an existing login, even one whose sign-in address happens to match.
 - **The token lasts as long as the Supabase project's JWT expiry setting (Authentication settings; an hour by default) and cannot renew itself.** No refresh token ever leaves Supabase. The page comes back through Cloudflare for a new one before the old one ends, and when the tab wakes from sleep, without losing what's typed in an open form or the live updates. If Cloudflare's own sign-in has ended, the page says so and offers **Sign in again**, which opens Cloudflare's sign-in in a new tab and leaves the page as it is.
 
@@ -304,9 +305,29 @@ In the **SQL editor**, run `supabase/migrations/0003_history.sql` once. From the
 
 ### 5a. CEO questions on deals (recommended)
 
-In the **SQL editor**, run `supabase/migrations/0005_ceo_questions.sql` once. The CEO can then ask a question on any deal from its drawer (and follow up). Corp Dev sees open questions flagged on the Deals tab (an **Open questions** filter and a tag on the deal), replies from the deal, or marks a question answered. The CEO view shows the same tag, and replies appear live. The rule lets any login add only a question, on a deal, in their own name; the CEO still can't edit or delete anything. Until it's run, the CEO sees a message asking Corp Dev to run it.
+In the **SQL editor**, run `supabase/migrations/0005_ceo_questions.sql` once. The CEO can then ask a question on any deal from its drawer (and follow up). Corp Dev sees open questions flagged on the Deals tab (an **Open questions** filter and a tag on the deal), replies from the deal, or marks a question answered. The CEO view shows the same tag, and replies appear live. The rule lets any login add only a question, on a deal, in their own name; the CEO still can't edit or delete anything. With 0011 (section 5b) a question can also hold only what the page sends, so nobody can mark their own question answered. Until it's run, the CEO sees a message asking Corp Dev to run it.
 
 Also on deals: **Add to calendar** next to each next step (in the deal, the editor and Next 30 days) downloads a calendar file that Outlook opens. The board pack has one slide per deal at LOI or in diligence.
+
+### 5b. Tighter permissions (recommended)
+
+`supabase/migrations/0011_permission_hardening.sql` closes four gaps the database tests found. Nothing changes on screen for anyone.
+
+- **The list of logins.** Only a login with a profile can read the usernames, names and roles. Until now a login whose access had just been removed could still read them until its sign-in ran out (up to an hour).
+- **CEO questions.** A question or follow-up can hold only what the page sends: it can't arrive already marked answered, dated more than a day away from now, or under someone else's name. The CEO still chooses the question and the deal. Corp Dev's answers and **Mark answered** are unchanged.
+- **Emptying a table.** Signed-in logins can no longer empty a whole table in one go (TRUNCATE). The site never does; row-level security doesn't cover it.
+- **Anonymous visitors** can no longer call `app_role()`, which only ever told them they had no role.
+
+1. Back up first (section 10, "Make a backup by hand"):
+
+   ```bash
+   npm run backup
+   ```
+
+2. **SQL editor:** paste and run `supabase/migrations/0011_permission_hardening.sql` once, after the others. It's safe to run again.
+3. Check it worked: paste the query under "Verify" at the top of the file into the **SQL editor** and run it. It returns one row, and every column says `true`.
+
+Until it's run, everything works as before. If you run 0005 after it, run 0011 again. To undo it, run the statements under "Roll back" at the top of the file. Running 0001, 0004 or 0005 again on its own is now safe: they no longer put back an older, broader rule that 0009 or 0011 narrowed (before, running 0001 or 0004 again let the CEO login read the alert list and sent alerts until 0009 was run again).
 
 ### 6. Weekly email digest (optional)
 
@@ -332,7 +353,7 @@ Every Monday morning the CEO and Corp Dev get an email with overdue next steps, 
    ```
 
    Drop `?dry=1` to send one now.
-5. Schedule it: open `supabase/digest_schedule.sql`, replace the two placeholders (your project URL and the same `DIGEST_SECRET`), and run it in the SQL editor. It sends on Mondays at 07:17 UTC; edit the schedule line to change that.
+5. Schedule it: open `supabase/digest_schedule.sql`, replace the two placeholders (your project URL and the same `DIGEST_SECRET`), and run it in the SQL editor. It sends on Mondays at 07:17 UTC; edit the schedule line to change that. Running it again (with a new secret, or a new time) updates the saved address, secret and schedule rather than adding a second one.
 
 ### 7. Kensho credentials, Performance Benchmarking and the AGL financials link (optional)
 
@@ -733,7 +754,7 @@ The first line is the subject (the codename, or the target when there's no coden
 
 **Set up (once):**
 
-1. **SQL editor:** run `supabase/migrations/0009_alerts.sql` once (needs 0004 and 0005). It keeps the recipient list and the record of sent alerts to Corp Dev logins.
+1. **SQL editor:** run `supabase/migrations/0009_alerts.sql` once (needs 0004 and 0005). It keeps the recipient list and the record of sent alerts to Corp Dev logins. Running 0001 or 0004 again later no longer undoes this.
 2. On the site, a Corp Dev login opens **Deals**, clicks **Alert recipients** and enters the list, one person a line (`Name <email>` or just the email, up to 50). Alerts can only go to people on this list.
 
 **Each alert:** open it from the prompt after saving a new deal, or from **Opportunity alert** in the deal's drawer, and check the preview and who's ticked. Then:
