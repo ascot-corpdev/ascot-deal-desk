@@ -71,7 +71,9 @@ try {
 } catch (e) { fail(e instanceof RestoreStopped ? e.message : `Stopped: ${e.message}. Run the same command again to finish; rows already restored will show as unchanged.`); }
 
 // Check: read the project again; nothing from the backup should be left to add or change.
-const again = plan(b, await readDestination(sb, dump), { map, file: name, destHost });
+let reread;
+try { reread = await readDestination(sb, dump); } catch (e) { fail(`The restore finished, but reading the project back to check it failed: ${e.message}. Run the same command again: it writes nothing more if everything is there, and checks again.`); }
+const again = plan(b, reread, { map, file: name, destHost });
 const left = Object.entries(again.rows).map(([t, r]) => [t, r.add.length + r.change.length + (flag("--overwrite-newer") ? r.conflict.length : 0)]).filter(([, n]) => n);
 if (left.length) fail(`Check failed: still different from the backup: ${left.map(([t, n]) => `${t} ${n}`).join(", ")}. Run the same command again.`);
 console.log("Check: read back, every restored record matches the backup. The database logged these writes in the change history with no person (shown as \"Someone\"); settings row restore_log records this restore.");
