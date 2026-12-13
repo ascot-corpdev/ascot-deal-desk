@@ -2703,7 +2703,7 @@ async function bdMove(id, to, how, L){
   if(BD_PARKED.includes(to) && how!=="undo"){ if(d.stage!==to) bdEditor(id, to); return; }
   if(d.stage!==expect){ await refetch("deals",[id]); bdEditor(id, to, {theirs:d.stage, who:nameOf(d._by||d.updatedBy, d.updatedByName)}); return; }
   if(to===d.stage) return;
-  const name=d.codename||"The deal", prevSince=d.stageSince;
+  const name=d.codename||"The deal", prevSince=d.stageSince, prevAct=actEditAt(d);
   const meta={updatedAt:Date.now(), updatedBy:S.meId||"", updatedByName:S.session?.name||""};
   let since=null;
   B.pending[id]={to, from:expect}; render();
@@ -2716,6 +2716,8 @@ async function bdMove(id, to, how, L){
       const doc={...stripMeta(latest), stage:to, ...meta};
       if(how==="undo" && same(latest.stageSince, L.since)){ if(L.prevSince==null) delete doc.stageSince; else doc.stageSince=L.prevSince; }
       else doc.stageSince=since=Date.now();
+      // Undo gives the deal's last activity back too, unless someone has edited it since the move
+      if(how==="undo" && actEditAt(latest)===L.at) return {doc, act:L.prevAct};
       return {doc};
     });
   }catch(e){ err=e; }
@@ -2726,7 +2728,7 @@ async function bdMove(id, to, how, L){
     await refetch("deals",[id]); bdEditor(id, to, {theirs:r.theirs, who:r.who}); return; }
   if(S.view==="deals") render();
   if(how==="undo"){ B.last=null; bdToast(`${name} moved back to ${to}`, false); }
-  else { B.last={id, from:expect, to, since, prevSince}; bdToast(`${name} moved from ${expect} to ${to}`, true); }
+  else { B.last={id, from:expect, to, since, prevSince, prevAct, at:meta.updatedAt}; bdToast(`${name} moved from ${expect} to ${to}`, true); }
 }
 /* The deal editor on this deal with the stage chosen and nothing saved (On hold, Closed, Dead), or with the editor's
    own conflict panel when someone else changed the stage first */
@@ -6474,6 +6476,7 @@ async function casWrite(table,id,build){
   for(let i=0;i<2;i++){
     const row=await latestRow(table,id); if(!row){ await refetch(table,[id]); throw {code:"not_found"}; }
     const r=build(row); if(!r||r.stop) return r||{stop:true};
+    if(table==="deals") actStampWrite(row.doc||{}, r);
     const {data,error}=await S.sb.from(table).update({doc:stripMeta(r.doc)}).eq("id",id).eq("updated_at",row.updated_at).select(DATA_COLS);
     if(error) throw error;
     if(data&&data.length){ dataPut(table, dataSeq(table), [id], data); return {ok:true}; }   // the saved row, exactly as stored: no re-read
@@ -6482,6 +6485,24 @@ async function casWrite(table,id,build){
   const now=await latestRow(table,id);
   if(now && last && now.updated_at===last.updated_at) throw {code:"denied"};
   throw {message:"someone else keeps saving this record. Wait a moment and try again"};
+}
+/* Which writes to a deal are activity (the clock is lastActivity(), with the rule block "activity-rule"). Every write
+   still moves updatedAt and updated_at, so concurrent editing is untouched; this only decides activityAt. A write is
+   activity when it changes the deal's substance (actFields(): every editable deal field, the deal team and the outcome,
+   less the look-again bookkeeping) and stamps the deal as updated (its updatedAt moves). Anything else keeps the deal's
+   last activity where it was: Later on Look again, a deleted banker taken off its deals, bankers linked by an import
+   (build returns quiet), and any field added for other bookkeeping. build may also give the time itself (act: Undo
+   on the board puts the old one back). activityAt is stored only while it differs from updatedAt. Every deal write
+   goes through casWrite(); a new deal has its createdAt. */
+const ACT_ADMIN_FIELDS=["lookAgainDate","lookAgainWhy"];
+const actFields = () => DEAL_FIELDS.concat(["teamIds","outcomeDate","deadReason","outcomeNote"]).filter(k=>!ACT_ADMIN_FIELDS.includes(k));
+function actStampWrite(before, r){
+  const doc=r&&r.doc; if(!doc) return;
+  let at;
+  if(r.act!=null) at=actNum(r.act);
+  else if(!r.quiet && actNum(doc.updatedAt)!==actNum(before.updatedAt) && actFields().some(k=>!same(before[k], doc[k]))) at=Math.max(actNum(doc.updatedAt), actEditAt(before));   // never earlier (a clock behind another's)
+  else at=actEditAt(before);
+  if(at && at!==actNum(doc.updatedAt)) doc.activityAt=at; else delete doc.activityAt;
 }
 function whoChanged(row){ const d=row.doc||{}; return (row.updated_by && d.updatedBy && d.updatedBy!==row.updated_by) ? nameOf(row.updated_by) : nameOf(row.updated_by, d.updatedByName); }
 const FIELD_LABELS={codename:"Codename",target:"Target",type:"Deal type",sector:"Sector",stage:"Stage",priority:"Priority",track:"Add / Acquire",ownership:"Ownership",hq:"HQ",keyStats:"Key stats",vision2030:"Vision 2030 type",sellsideAdvisor:"Sell-side advisor",ev:"Valuation",gwp:"Target GWP",equity:"Equity",netIncome:"Net income",stake:"Stake",
@@ -6516,7 +6537,7 @@ function linkChange(from,to){
 function changeLines(kind,row){
   if(row.op==="insert") return [kind==="banker"?"Added the banker":"Created the deal"];
   if(row.op==="delete") return ["Deleted"];
-  return Object.entries(row.changes||{}).map(([k,c])=>{ const L=labelOf(kind,k);
+  return Object.entries(row.changes||{}).filter(([k])=>k!=="activityAt").map(([k,c])=>{ const L=labelOf(kind,k);   // activityAt is the page's own bookkeeping
     if(LONG_FIELDS.includes(k)) return `${L} edited`;
     if(k==="links") return linkChange(c&&c.from, c&&c.to);
     if(k==="workstreams") return wsHistoryLine(c&&c.from, c&&c.to);
@@ -6532,8 +6553,9 @@ function renderHistory(){
   if(!h){ el.innerHTML=`<li><span class="d"></span><p class="t2">Loading history…</p></li>`; return; }
   if(h.err==="missing"){ el.innerHTML=`<li><span class="d"></span><p class="t2">History isn't switched on yet. Run supabase/migrations/0003_history.sql in Supabase to start recording every change.</p></li>`; return; }
   if(h.err){ el.innerHTML=`<li><span class="d"></span><p class="t2">Couldn't load the history: ${esc(h.err)}</p></li>`; return; }
-  if(!h.rows.length){ el.innerHTML=`<li><span class="d"></span><p class="t2">No changes recorded yet.</p></li>`; return; }
-  el.innerHTML=h.rows.map(r=>`<li><span class="d">${esc(fmtWhen(Date.parse(r.changed_at)))}</span><div>${changeLines(kind,r).map(l=>`<p>${esc(l)}</p>`).join("")}<p class="meta">${esc(nameOf(r.changed_by))}</p></div></li>`).join("");
+  const rows=h.rows.filter(r=>changeLines(kind,r).length);
+  if(!rows.length){ el.innerHTML=`<li><span class="d"></span><p class="t2">No changes recorded yet.</p></li>`; return; }
+  el.innerHTML=rows.map(r=>`<li><span class="d">${esc(fmtWhen(Date.parse(r.changed_at)))}</span><div>${changeLines(kind,r).map(l=>`<p>${esc(l)}</p>`).join("")}<p class="meta">${esc(nameOf(r.changed_by))}</p></div></li>`).join("");
 }
 
 /* Recent changes for the board pack's "What changed" slide: from the history table, or from the records themselves
@@ -6664,6 +6686,7 @@ async function recreateRecord(){
   if(kind==="deal"){ const p=dealPayloadFromForm(); if(p.error){ toast(p.error); return; } }
   else if(!val("b_name")){ toast("Add the banker's name."); return; }
   const body={...stripMeta(dr.orig), ...(kind==="deal"?dealFormValues():bankerFormValues()), updatedAt:Date.now(), updatedBy:S.meId||"", updatedByName:S.session?.name||""};
+  if(kind==="deal") actStampWrite(dr.orig||{}, {doc:body});   // activity only if my edits changed the deal, as for a save
   if(await guard(()=>S.db.collection(table).doc(dr.id).set(body), kind==="deal"?"Deal recreated":"Banker recreated")) closeDrawer();
 }
 const saveDeal = () => saveRecord("deal");
@@ -7240,8 +7263,9 @@ async function importSave(){
       catch(e){ if(!(e&&e.code==="not_found")) throw e; }
       p.id=p.target; }
     await refetch("bankers", rows.map(r=>r.id));   // the new rows (casWrite has the updated ones); over DATA_TARGET_MAX, the table
+    // linking the imported bankers to their deals isn't deal activity (quiet: see actStampWrite)
     const byDeal={}; [...add,...upd].forEach(p=>p.deals.forEach(d=>(byDeal[d]=byDeal[d]||[]).push(p.id)));
-    for(const [dealId,ids] of Object.entries(byDeal)){ try{ await casWrite("deals", dealId, row=>({doc:{...row.doc, bankerIds:[...new Set([...(row.doc.bankerIds||[]), ...ids])], ...meta}})); }catch(e){ if(!(e&&e.code==="not_found")) throw e; } }
+    for(const [dealId,ids] of Object.entries(byDeal)){ try{ await casWrite("deals", dealId, row=>({doc:{...row.doc, bankerIds:[...new Set([...(row.doc.bankerIds||[]), ...ids])], ...meta}, quiet:true})); }catch(e){ if(!(e&&e.code==="not_found")) throw e; } }
   }, [add.length?`Added ${add.length} banker${add.length===1?"":"s"}`:"", upd.length?`${add.length?"updated":"Updated"} ${upd.length}`:""].filter(Boolean).join(" and "));
   if(ok){ S.bgroup=true; closeDrawer(); }
 }
