@@ -5,6 +5,8 @@
 //   - a note never comes back live while one of its parents is in the trash (F5): restoring a banker whose note is
 //     also on a deal in the trash hands the note to the deal's trash entry instead; a note can't be moved onto a
 //     trashed deal or banker; and a restore racing a move to the trash (a second connection) waits for it;
+//   - the service key can't plant restore-marked history through the trash (F6): no direct writes to
+//     archived_history, and no calls to the inner trash functions; the backup still reads every trash table.
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { startDb, skipWithoutPostgres, checker, LOGINS, lit, claimsFor } from "./harness.mjs";
@@ -133,6 +135,28 @@ try {
     ok(`F5 race (${order}): restoring the deal then puts everything back as before`, j(live(db)) === j(start2), Object.keys(start2).filter((k) => j(live(db)[k]) !== j(start2[k])));
   }
 
+  // ---------- F6: the service key and the trash's inner workings ----------
+  { const RUN = "11111111-1111-4111-8111-111111111111";
+    must(svc(`select public.restore_begin('${RUN}', '{"mode":"replacement"}')`), "begin");
+    const aid = arch("deal", "d2");
+    const forge = svc(`insert into public.archived_history (id, tbl, record_id, op, changes, changed_at, changed_by, archive_id, restored_from, restored_source, restored_id) values (999999, 'deals', 'd2', 'update', '{"stage":{"from":"A","to":"B"}}', '2020-01-01', ${lit(LOGINS.ceo.id)}, ${lit(aid)}, '${RUN}', 'elsewhere.example.test', 7)`);
+    ok("F6 the service key can't write archived_history directly (no grant)", forge.error?.code === "42501", forge.error);
+    ok("F6 nor change or delete its rows", svc.count(`update public.archived_history set changed_by = null`).error?.code === "42501" && svc.count(`delete from public.archived_history`).error?.code === "42501");
+    const tr = svc.rows(`select public.trash_restore(${lit(aid)}, null) as r`);
+    ok("F6 the service key can't call trash_restore (no grant)", tr.error?.code === "42501", tr.error);
+    const ta = svc.rows(`select public.trash_archive('deal', 'd4', null, null, 'trash') as r`);
+    ok("F6 the service key can't call trash_archive (no grant)", ta.error?.code === "42501", ta.error);
+    ok("F6 nothing planted: no history row carries the forged marks, and the deal is still in the trash", db.rows(`select count(*)::int n from public.history where restored_source = 'elsewhere.example.test'`)[0].n === 0 && db.rows(`select count(*)::int n from public.archives where id = ${lit(aid)} and restored_at is null`)[0].n === 1);
+    ok("F6 the service key still reads every trash table (the backup)", ["archives", "archived_deals", "archived_bankers", "archived_notes", "archived_history"].every((t) => !svc.rows(`select * from public.${t}`).error));
+    ok("F6 the service key still writes the trash's records (the restore script writes a backup's trash back)", ["archives", "archived_deals", "archived_bankers", "archived_notes"].every((t) => ["insert", "update", "delete"].every((p) => db.rows(`select has_table_privilege('service_role', 'public.${t}', '${p}') as x`)[0].x)));
+    ok("F6 and still calls restore_trash_history (the restore script's way to write that history)", db.rows(`select has_function_privilege('service_role', 'public.restore_trash_history(uuid, text, jsonb)', 'execute') as x`)[0].x);
+    const fx = db.rows(`select p.proname, has_function_privilege('anon', p.oid, 'execute') a, has_function_privilege('authenticated', p.oid, 'execute') u, has_function_privilege('service_role', p.oid, 'execute') s
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('trash_archive', 'trash_restore', 'trash_on_delete', 'trash_ids', 'refuse_id_change', 'stamp_update', 'log_change') order by 1`);
+    ok("F6 the inner trash functions and the trigger-only functions: no execute for anon or logins; the trash's for nobody but the owner", fx.length === 7 && fx.every((f) => !f.a && !f.u) && fx.filter((f) => !["stamp_update", "log_change"].includes(f.proname)).every((f) => !f.s), fx);
+    must(svc(`select public.restore_finish('${RUN}', '{}')`), "finish");
+    restore(aid);
+    ok("F6 logins' triggers still run without execute on them: a Corp Dev save is stamped and logged", (() => { const r = cd.count(`update public.deals set doc = doc || '{"stage":"NDA signed"}' where id = 'd2'`); const d = db.rows(`select updated_by from public.deals where id = 'd2'`)[0]; const h = db.rows(`select changed_by, op from public.history where record_id = 'd2' order by id desc limit 1`)[0]; return r.n === 1 && d.updated_by === LOGINS.corpdev.id && h.op === "update" && h.changed_by === LOGINS.corpdev.id; })());
+  }
 } finally {
   db.close();
 }

@@ -47,6 +47,9 @@
 --   * A note on both a deal and a banker comes back only when both are in the tracker: restoring one while the other
 --     is in the trash hands the note to the other's trash entry (it comes back with that one; the answer says how many,
 --     as notesKeptInTrash). A note can't be added to, or moved onto, a deal or banker in the trash (DD005).
+--   * The service key (the backup and restore scripts, the functions) reads the trash and writes the trash's records
+--     when a restore puts a backup's trash back, but can't call the inner functions (trash_archive, trash_restore) or
+--     write archived_history directly (a restore writes it through restore_trash_history, which marks every row).
 --   * updated_at on restore: kept as it was when the record was moved. updated_at is the record's version for the
 --     page's compare-and-set saves; nobody can change a record while it is in the trash, so the restored row is exactly
 --     the version anyone saw before, and a save or a trash confirmation made against that version is still correct.
@@ -256,6 +259,9 @@ create table if not exists public.archived_history (
 create index if not exists archived_history_archive on public.archived_history (archive_id);
 alter table public.archived_history enable row level security;
 revoke all on public.archived_history from anon, authenticated;
+-- The service key reads it (the backup) but never writes it: trash_archive() and trash_restore() do, as its owner, and a
+-- restore writes a backup's trash history through restore_trash_history(), which marks every row it adds.
+revoke insert, update, delete, truncate on public.archived_history from service_role;
 
 alter table public.archives enable row level security;
 drop policy if exists "archives: corp dev reads" on public.archives;
@@ -446,7 +452,7 @@ begin
   end if;
   return jsonb_build_object('archive_id', aid, 'kind', p_kind, 'record_id', p_id, 'name', nm, 'archived_at', v_at, 'counts', cnt, 'links', lnk);
 end $$;
-revoke all on function public.trash_archive(text, text, timestamptz, uuid, text) from public, anon, authenticated;
+revoke all on function public.trash_archive(text, text, timestamptz, uuid, text) from public, anon, authenticated, service_role;
 
 create or replace function public.archive_deal(deal_id text, expected_updated_at timestamptz)
 returns jsonb
@@ -574,7 +580,7 @@ begin
   return jsonb_build_object('status', 'restored', 'archive_id', e.id, 'kind', e.kind, 'record_id', e.record_id, 'name', e.name,
     'restored_at', v_at, 'restored_by', p_actor, 'counts', e.counts, 'flags', flags);
 end $$;
-revoke all on function public.trash_restore(text, uuid) from public, anon, authenticated;
+revoke all on function public.trash_restore(text, uuid) from public, anon, authenticated, service_role;
 
 create or replace function public.restore_archive(entry_id text)
 returns jsonb
@@ -642,7 +648,7 @@ begin
   perform public.trash_archive(case tg_table_name when 'deals' then 'deal' else 'banker' end, old.id, null, auth.uid(), 'delete');
   return old;
 end $$;
-revoke all on function public.trash_on_delete() from public, anon, authenticated;
+revoke all on function public.trash_on_delete() from public, anon, authenticated, service_role;
 drop trigger if exists trash_deals on public.deals;
 create trigger trash_deals before delete on public.deals for each row execute function public.trash_on_delete();
 drop trigger if exists trash_bankers on public.bankers;
@@ -687,7 +693,7 @@ begin
   end if;
   return new;
 end $$;
-revoke all on function public.trash_ids() from public, anon, authenticated;
+revoke all on function public.trash_ids() from public, anon, authenticated, service_role;
 drop trigger if exists trash_ids_deals on public.deals;
 create trigger trash_ids_deals before insert on public.deals for each row execute function public.trash_ids();
 drop trigger if exists trash_ids_bankers on public.bankers;

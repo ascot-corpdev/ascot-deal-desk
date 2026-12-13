@@ -44,7 +44,8 @@ try {
     }
   }
   const svc = Object.fromEntries(Object.keys(EXPECT).filter((t) => t !== "profiles" && t !== "restore_runs").map((t) => [t, cell("service", t)]));
-  ok("the service role (functions, logins script) may do everything on every table, history and kensho_store included", Object.entries(svc).every(([t, c]) => c.select === "rows" && c.insert === "yes" && c.update === "yes" && (c.delete === "yes" || t === "archives")), svc);
+  ok("the service role (functions, logins script) may do everything on every table, history and kensho_store included, except write archived_history", Object.entries(svc).every(([t, c]) => c.select === "rows" && (t === "archived_history" || (c.insert === "yes" && c.update === "yes" && (c.delete === "yes" || t === "archives")))), svc);
+  ok("archived_history (0012): the service key reads it (the backup) but can't write it directly (only the trash functions and restore_trash_history do)", svc.archived_history.insert === "no grant" && svc.archived_history.update === "no grant" && svc.archived_history.delete === "no grant", svc.archived_history);
   ok("0012: Corp Dev reads the seeded trash entries; the CEO and a login with no profile read none", db.q("corpdev").rows(`select id from public.archives`).rows.length === 2 && db.q("ceo").rows(`select id from public.archives`).rows.length === 0 && db.q("noprofile").rows(`select id from public.archives`).rows.length === 0);
   ok("the service role can't delete a trash entry that still holds records (foreign key from the archived rows): nothing in the trash is lost by deleting its entry", svc.archives.delete === "23503", svc.archives);
   const runs = cell("service", "restore_runs");
@@ -231,7 +232,7 @@ try {
   }
   ok("functions (0012): the service key can bring a trash's history back (restore_trash_history); no login or anon can", (() => { const r = db.rows(`select has_function_privilege('service_role', 'public.restore_trash_history(uuid, text, jsonb)', 'execute') s, has_function_privilege('authenticated', 'public.restore_trash_history(uuid, text, jsonb)', 'execute') a, has_function_privilege('anon', 'public.restore_trash_history(uuid, text, jsonb)', 'execute') n`)[0]; return r.s && !r.a && !r.n; })());
   ok("TRUNCATE (0011's rule) on 0012's tables: neither authenticated nor anon holds it", db.rows(`select count(*)::int n from pg_tables where schemaname = 'public' and tablename like 'archive%' and (has_table_privilege('authenticated', format('public.%I', tablename), 'truncate') or has_table_privilege('anon', format('public.%I', tablename), 'truncate'))`)[0].n === 0);
-  ok("functions: a trigger function the default grants left callable (0010's stamp_update is security definer) refuses a direct call", ["stamp_update", "log_change"].every((f) => /trigger/.test(db.q("anon")(`select public.${f}()`).error?.message || "")));
+  ok("functions (0011): the trigger functions stamp_update and log_change can't be called by anon or a login at all (no grant), and a direct call refuses anyway", ["stamp_update", "log_change"].every((f) => ["anon", "corpdev", "ceo"].every((w) => db.q(w)(`select public.${f}()`).error?.code === "42501") && /trigger/.test(db.q("service")(`select public.${f}()`).error?.message || "")));
   for (const who of ["corpdev", "ceo", "noprofile", "anon"]) {
     const r = db.q(who, { rollback: true })(`select public.restore_begin('00000000-0000-4000-8000-0000000000f8', '{"mode":"replacement"}')`);
     ok(`functions: ${who} cannot start a restore (restore_begin refused, 42501)`, r.error?.code === "42501", r);

@@ -311,12 +311,13 @@ Also on deals: **Add to calendar** next to each next step (in the deal, the edit
 
 ### 5b. Tighter permissions (recommended)
 
-`supabase/migrations/0011_permission_hardening.sql` closes four gaps the database tests found. Nothing changes on screen for anyone.
+`supabase/migrations/0011_permission_hardening.sql` closes five gaps the database tests and reviews found. Nothing changes on screen for anyone.
 
 - **The list of logins.** Only a login with a profile can read the usernames, names and roles. Until now a login whose access had just been removed could still read them until its sign-in ran out (up to an hour).
 - **CEO questions.** A question or follow-up can hold only what the page sends: it can't arrive already marked answered, dated more than a day away from now, or under someone else's name. The CEO still chooses the question and the deal. Corp Dev's answers and **Mark answered** are unchanged.
 - **Emptying a table.** Signed-in logins can no longer empty a whole table in one go (TRUNCATE). The site never does; row-level security doesn't cover it.
 - **Anonymous visitors** can no longer call `app_role()`, which only ever told them they had no role.
+- **Trigger functions.** The two functions that stamp each save and write the change history can no longer be called directly by a login or an anonymous visitor. They still run on every save, as before.
 
 1. Back up first (section 10, "Make a backup by hand"):
 

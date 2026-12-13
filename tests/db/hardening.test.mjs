@@ -39,12 +39,17 @@ try {
   const s1 = db.schemaDump(), d1 = db.dataDump(), v1 = verify(db);
   ok("verify, after 0011: one row, every column true", allTrue(v1), v1);
   const vq = db.psql(`set search_path = ''; ${VERIFY}`, { user: "postgres" });
-  ok("verify, after 0011, as postgres with no search path (function names then come back schema-qualified): still every column true", vq.ok && vq.out.trim() === "t|t|t|t", vq);
+  ok("verify, after 0011, as postgres with no search path (function names then come back schema-qualified): still every column true", vq.ok && vq.out.trim() === "t|t|t|t|t", vq);
   ok("0011 changes the profiles read policy and the question insert policy, and no other policy", JSON.stringify(policies(db).filter((p) => !(p.tablename === "profiles" || p.policyname === "insert: questions from any login"))) === JSON.stringify(p0.filter((p) => !(p.tablename === "profiles" || p.policyname === "insert: questions from any login"))));
   ok("0011 keeps every row (a full data dump compares equal)", db.dataDump() === d0);
 
   const r2 = db.applyFile(FILE);
   ok("0011 run a second time: applies, and changes nothing (schema and rows)", r2.ok && db.schemaDump() === s1 && db.dataDump() === d1, r2.error);
+  { const fx = db.rows(`select proname, has_function_privilege('anon', oid, 'execute') a, has_function_privilege('authenticated', oid, 'execute') u, has_function_privilege('service_role', oid, 'execute') s from pg_proc where oid in ('public.stamp_update()'::regprocedure, 'public.log_change()'::regprocedure) order by 1`);
+    ok("5: stamp_update() and log_change() can't be called by anon or a login (the service key keeps what Supabase gives it)", fx.length === 2 && fx.every((f) => !f.a && !f.u && f.s), fx);
+    const w = db.q("corpdev").count(`update public.deals set doc = doc || '{"stage":"Diligence"}' where id = 'harbor'`);
+    const st = db.rows(`select d.updated_by, (select changed_by from public.history h where h.record_id = 'harbor' order by id desc limit 1) as h from public.deals d where d.id = 'harbor'`)[0];
+    ok("5: the triggers still run for a login: a Corp Dev save is stamped and logged in their name", w.n === 1 && st.updated_by === LOGINS.corpdev.id && st.h === LOGINS.corpdev.id, { w, st }); }
 
   // A restore writes with the service key, which row-level security doesn't apply to: a CEO question 0011 would refuse
   // from a login (closed by Corp Dev before the backup, weeks old, by a login that is gone) is written all the same,
@@ -61,15 +66,16 @@ try {
   ok("with 0011: an in-place restore's upsert (service key) of the same question is written", up.n === 1 && db.rows(`select doc->>'closedAt' as c from public.notes where id = 'qplace'`)[0]?.c === String(oldQ.closedAt), up);
   ok("with 0011: the same question from the CEO's login is refused", db.q("ceo", { rollback: true }).count(`insert into public.notes (id, doc) values ('qceo', ${lit(JSON.stringify({ ...oldQ, authorId: LOGINS.ceo.id, authorName: "CEO" }))})`).error?.code === "42501");
 
-  const rb = db.psql(ROLLBACK, { user: "postgres", single: true });
-  ok("roll back: the header's statements run as written", rb.ok, rb.error);
+  // The roll back carries its own begin and commit (one paste, whole or not at all), so it is run as pasted.
+  const rb = db.psql(ROLLBACK, { user: "postgres" });
+  ok("roll back: the header's statements run as written, between their own begin and commit", rb.ok && /^begin;/.test(ROLLBACK) && /commit;$/.test(ROLLBACK.trim()) && !/WARNING/.test(rb.stderr || ""), rb.error);
   // Granting app_role() back to anon puts it last in the function's privilege list, so pg_dump lists the same grants
   // in another order: compare the dump's lines as a set.
   ok("roll back: returns the schema (policies, grants, functions) to what it was before 0011 (the same lines; grant order aside)", sameLines(db.schemaDump(), s0), firstDiff(s0, db.schemaDump()));
   ok("roll back: the policies are as they were", JSON.stringify(policies(db)) === JSON.stringify(p0));
   ok("roll back: verify shows every column false again", Object.values(verify(db)).every((x) => x === false));
   ok("roll back, then 0011 again: as after the first run", db.applyFile(FILE).ok && db.schemaDump() === s1);
-  ok("roll back run twice is harmless", db.psql(ROLLBACK, { user: "postgres", single: true }).ok && db.psql(ROLLBACK, { user: "postgres", single: true }).ok && sameLines(db.schemaDump(), s0));
+  ok("roll back run twice is harmless", db.psql(ROLLBACK, { user: "postgres" }).ok && db.psql(ROLLBACK, { user: "postgres" }).ok && sameLines(db.schemaDump(), s0));
 } finally {
   db.close();
 }
@@ -86,7 +92,7 @@ try {
   ok("without 0005: 0011 does not create the question policy (the CEO still can't ask until 0005 is run)", db2.rows(`select count(*)::int as n from pg_policies where policyname = 'insert: questions from any login'`)[0].n === 0);
   const q = { kind: "Question", text: "Where are we on price?", dealId: "harbor", createdAt: Date.now(), authorId: LOGINS.ceo.id, authorName: "CEO" };
   ok("without 0005: the CEO's question is refused, as before 0011", db2.q("ceo", { rollback: true }).count(`insert into public.notes (id, doc) values ('q1', ${lit(JSON.stringify(q))})`).error?.code === "42501");
-  ok("without 0003: the other three changes are in place", (() => { const v = verify(db2); return v.profiles_need_a_profile && v.anon_cannot_call_app_role && v.no_truncate_for_logins; })());
+  ok("without 0003: the other four changes are in place (stamp_update() only, there being no log_change())", (() => { const v = verify(db2); return v.profiles_need_a_profile && v.anon_cannot_call_app_role && v.no_truncate_for_logins && v.trigger_functions_for_triggers_only; })());
   ok("0005 run afterwards puts in 0005's own rule (run 0011 again after it, as the README says)", db2.applyFile(join(MIGRATIONS_DIR, "0005_ceo_questions.sql")).ok && db2.rows(`select with_check from pg_policies where policyname = 'insert: questions from any login'`)[0]?.with_check.includes("bankerId"));
   ok("...and 0011 again then narrows it", db2.applyFile(FILE).ok && allTrue(verify(db2)));
 } finally {
