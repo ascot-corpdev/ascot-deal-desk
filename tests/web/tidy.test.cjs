@@ -5,7 +5,7 @@
 // empty tracker, old rows without fields, someone else's edit, hundreds of deals, the phone layout, and that nothing
 // is sent or stored but the dismissed list. Every deal, company, person and figure here is made up.
 const OUTDIR=require("path").join(__dirname,"../out"); require("fs").mkdirSync(OUTDIR,{recursive:true});
-const { chromium } = require("playwright"); const fs=require("fs"), path=require("path"), cp=require("child_process");
+const { chromium } = require("playwright"); const fs=require("fs"), path=require("path");
 const WEB=path.join(__dirname,"../../web"); const MOCK=fs.readFileSync(__dirname+"/mock-supabase.js","utf8"); const BASE="http://localhost:8123/";
 const SHOTS="/tmp/claude-0/-workspace/53a3716b-de6d-55ad-8392-70c70b8d61ed/scratchpad/shots/tidy";
 let pass=0, fail=0; const ok=(n,c,x)=>{ if(c) pass++; else { fail++; console.log("FAIL "+n+"  "+JSON.stringify(x)); } };
@@ -43,7 +43,6 @@ const lines=p=>p.evaluate(()=>Object.fromEntries([...document.querySelectorAll("
 
 (async()=>{
   const b=await chromium.launch(); const errs=[], stray=[], reqs=[], logs=[];
-  let ORIG=null; try{ ORIG=cp.execSync("git show origin/main:web/index.html",{cwd:path.join(__dirname,"../.."),maxBuffer:1e8,stdio:["ignore","pipe","ignore"]}).toString(); }catch{}   // the page before this feature, when the checkout has it
   async function pg(opts={}){
     const ctx=await b.newContext({viewport:opts.vp||{width:1440,height:900}});
     const p=await ctx.newPage(); p.on("pageerror",e=>errs.push(String(e))); p.on("console",m=>logs.push(m.text()));
@@ -51,7 +50,7 @@ const lines=p=>p.evaluate(()=>Object.fromEntries([...document.querySelectorAll("
       if(u.includes("/functions/v1/")) return r.fulfill({status:404,contentType:"application/json",body:'{"code":"NOT_FOUND"}'});
       if(/supabase\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:MOCK});
       if(/config\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:'window.DEALDESK_CONFIG={supabaseUrl:"https://a.supabase.co",supabaseAnonKey:"sb_publishable_k"};'});
-      if(u.startsWith(BASE)) return r.fulfill({contentType:"text/html",body:opts.orig?ORIG:fs.readFileSync(WEB+"/index.html","utf8")});
+      if(u.startsWith(BASE)) return r.fulfill({contentType:"text/html",body:fs.readFileSync(WEB+"/index.html","utf8")});
       if(/google\.com\/s2\/favicons/.test(u)) return r.fulfill({status:404,body:""});
       stray.push(u); return r.fulfill({status:404,body:""}); });
     await ctx.addInitScript(s=>{ window.__seed=s; },opts.seed||SEED);
@@ -253,12 +252,8 @@ const lines=p=>p.evaluate(()=>Object.fromEntries([...document.querySelectorAll("
     await tdDismiss("lead:d2",true); return !S.td && window.__mock.log.filter(l=>l.op!=="select").length===0; }));
   const ceoNow=await p.evaluate(()=>document.getElementById("view").innerHTML.replace(/\d+ min ago|just now/g,""));
   await p.close();
-  if(ORIG && /tdBtnHTML/.test(ORIG)) ORIG=null;   // main already has this feature: nothing to compare with
-  if(ORIG){ p=await pg({ceo:true, orig:true});
-    const ceoWas=await p.evaluate(()=>document.getElementById("view").innerHTML.replace(/\d+ min ago|just now/g,""));
-    ok("CEO view: identical to the page before this feature (tiles, needs attention, tables)", ceoNow===ceoWas, {a:ceoNow.length, b:ceoWas.length});
-    await p.close(); }
-  else ok("CEO view: no trace of the feature", !/Tidy|tdDup|tdPanel/.test(ceoNow));
+  // (A comparison with the page on main was dropped: other features change the CEO view too, so it said nothing about this one.)
+  ok("CEO view: no trace of the feature", !/Tidy|tdDup|tdPanel|tdBtn|class="tidy/.test(ceoNow));
 
   // ---- 10. Phone
   p=await pg({vp:{width:390,height:844}});
