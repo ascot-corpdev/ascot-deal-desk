@@ -559,6 +559,33 @@ label.f em{font-weight:normal;font-style:normal;color:var(--muted)}
 .saved{background:var(--tile);border-left:4px solid var(--teal);padding:12px 14px;display:flex;flex-direction:column;gap:6px}
 .inline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 @media (prefers-reduced-motion:no-preference){.drawer,.ai{animation:slide .18s ease-out}@keyframes slide{from{transform:translateX(24px);opacity:.6}}}
+/* Quick find (header Find, Ctrl+K or Cmd+K, or /): a dialog over the page and any drawer; full screen on phones */
+#findBtn .qfkbd{font:inherit;font-size:11px;font-weight:normal;color:var(--muted);border:1px solid var(--grid);padding:0 5px;margin-left:2px}
+.qf-scrim{position:fixed;inset:0;background:var(--overlay);z-index:50}
+.qf{position:fixed;z-index:51;top:8vh;left:50%;transform:translateX(-50%);width:min(680px,calc(100% - 32px));max-height:84vh;display:flex;flex-direction:column;background:var(--surface);box-shadow:var(--shadow);border-top:4px solid var(--magenta)}
+.qf-h{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 8px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--grid)}
+.qf-h label{grid-column:1/-1;font-size:12px;font-weight:bold}
+.qf-h input{font-size:16px;min-width:0}
+#qfMsg{padding:10px 16px 0}#qfMsg:empty{display:none}
+.qf-b{flex:1;min-height:0;overflow:auto;padding:0 0 10px;overscroll-behavior:contain}
+.qf-gh{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:12px 16px 2px;padding-bottom:3px;border-bottom:2px solid var(--ink);font-size:12px;font-weight:bold}
+.qf-gh span{font-weight:normal;color:var(--muted)}
+.qf-o{padding:8px 16px 8px 13px;border-left:3px solid transparent;border-bottom:1px solid var(--grid);cursor:pointer;min-width:0;overflow-wrap:anywhere}
+.qf-o:hover{background:var(--alt)}
+.qf-o.on{background:var(--tile);border-left-color:var(--magenta)}
+.qf-t{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}.qf-t .ex{margin-left:0}
+.qf-w{margin-top:2px}
+.qf-o mark{background:#FFF6B3;color:var(--ink);padding:0}
+.qf-more{font-size:12px;font-weight:bold;color:var(--blue);text-decoration:underline}
+.qf-none{margin:14px 16px 4px;display:flex;flex-direction:column;gap:6px}.qf-none p{margin:0}
+.qf-f{margin:0;padding:8px 16px;border-top:1px solid var(--grid);font-size:11px;color:var(--muted)}
+tr.qf-flash>td{background:#FFF6B3!important}
+@media (max-width:700px){
+  .qf{top:0;left:0;right:0;bottom:0;transform:none;width:100%;max-height:none;border-top-width:6px;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+  .qf-f,#findBtn .qfkbd{display:none}
+  #findBtn{padding:7px 10px}
+}
+@media print{#findBtn,#qfRoot{display:none!important}}
 /* Phone: compact header (account actions behind the initials), tabs that fit, tables as cards */
 @media (max-width:700px){
   .top .wrap{align-items:center;gap:6px 12px;padding-block:10px 0}
@@ -618,6 +645,7 @@ label.f em{font-weight:normal;font-style:normal;color:var(--muted)}
       <h1>M&amp;A pipeline and banker coverage</h1>
     </div>
     <div class="who">
+      <button type="button" class="btn" id="findBtn" data-act="qf-open" hidden aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K /">Find<kbd class="qfkbd" aria-hidden="true">Ctrl K</kbd></button>
       <a class="btn" id="lookupBtn" target="_blank" rel="noopener noreferrer" hidden title="Opens SNL lookup in a new tab">SNL lookup ↗</a>
       <a class="btn" id="teamsBtn" target="_blank" rel="noopener noreferrer" hidden title="Opens the Corp Dev group chat in Microsoft Teams" aria-label="Team chat (opens Microsoft Teams)"><span>Team<span class="tb-x"> chat</span><span class="tb-s">s</span></span> ↗</a>
       <button class="btn accent" id="copilotBtn" data-act="copilot" hidden title="Copies a summary of the tracker and opens Microsoft 365 Copilot">Ask Copilot</button>
@@ -644,6 +672,7 @@ label.f em{font-weight:normal;font-style:normal;color:var(--muted)}
 <div id="drawerRoot"></div>
 <div id="aiRoot"></div>
 <div id="cpRoot"></div>
+<div id="qfRoot"></div>
 <div id="toastRoot"></div>
 
 <script>
@@ -892,6 +921,7 @@ function render(){
   const dot=document.getElementById("whoDot"); if(S.session) dot.setAttribute("aria-label", `Account: ${S.session.name}`);
   if(!S.session) setMenu(false);
   renderLookupBtn();
+  qfSync();   // quick find: the header button, and the open panel's results
   if(!S.session){ const keep=keepInputs(["li_user","li_pw"]); v0.innerHTML = loginHTML(); keep(); renderDrawer(); renderAI(); renderCP(); return; }
   document.querySelectorAll("nav.tabs a[data-view]").forEach(a => a.setAttribute("aria-current", a.dataset.view===S.view ? "page" : "false"));
   document.getElementById("tagDeals").textContent = canEditNow() ? "production" : "view only";
@@ -2436,6 +2466,273 @@ async function postQuestion(dealId, text, replyTo){
   }
   await refetch("notes"); return true;
 }
+
+/* ---------- quick find: one box for deals, bankers and notes ----------
+   Header Find button, Ctrl+K (Cmd+K on a Mac), or / when nothing editable has focus. Every login. It searches what is
+   already in memory (D()): no request is made, and nothing typed is stored, sent or logged (S.qf exists only while the
+   panel is open, and the box starts empty each time). It shows only what the login could read on screen: deals and
+   bankers as their tabs list them, notes as the drawer it would open shows them (qfNotesShown: the editor's full list
+   for Corp Dev; otherwise the read-only drawer's 8 latest per deal, alerts only for Corp Dev, banker notes only where
+   the banker's drawer opens), questions and answers as each deal's Questions section shows them. A result opens
+   through the routes (#deal/<id>, #banker/<id>); where the banker's drawer doesn't open (CEO, example data) it goes
+   to the banker's row in the Banker CRM. With unsaved changes in the drawer nothing is opened: the panel says so and
+   offers the way back to the form, as the opportunity alert does. The Deals and Banker CRM searches are separate. */
+const QF_MAX=8, QF_RECENT=5;
+const QF_MAC=/Mac|iPhone|iPad|iPod/.test(navigator.platform||navigator.userAgent||"");
+const QF_DEAL_FIELDS=["codename","target","sector","type","ownership","hq","sellsideAdvisor","lead","nextStep","ceoSummary","keyRisks"];
+const QF_BANKER_FIELDS=["name","firm","title","coverage","context"];
+/* Case and accents don't count: lower case, accents and other marks taken off (a final sigma reads as any sigma) */
+const qfFold = s => String(s??"").toLowerCase().normalize("NFD").replace(/\p{M}/gu,"").replace(/ς/g,"σ");
+function qfWords(q){ return [...new Set(qfFold(String(q||"").replace(/[\u0000-\u001f]/g," ")).split(/\s+/).filter(Boolean))].slice(0,12); }
+/* Folded text with, for each folded character, where it came from in the original (for highlighting) */
+function qfMapOf(s){ let t=""; const a=[], z=[];
+  for(let i=0;i<s.length;){ const cp=s.codePointAt(i), w=cp>0xffff?2:1, f=qfFold(String.fromCodePoint(cp)); for(let j=0;j<f.length;j++){ a.push(i); z.push(i+w); } t+=f; i+=w; }
+  return {t,a,z}; }
+/* The text, escaped, with every matched word marked */
+function qfMarks(s, words){
+  s=String(s??""); if(!s || !words.length) return esc(s);
+  const {t,a,z}=qfMapOf(s), R=[];
+  for(const w of words){ let i=t.indexOf(w); while(i>=0){ R.push([a[i], z[i+w.length-1]]); i=t.indexOf(w, i+w.length); } }
+  if(!R.length) return esc(s);
+  R.sort((x,y)=>x[0]-y[0]); const M=[]; for(const r of R){ const l=M[M.length-1]; if(l && r[0]<=l[1]) l[1]=Math.max(l[1],r[1]); else M.push([r[0],r[1]]); }
+  let out="", p=0; for(const [x,y] of M){ out+=esc(s.slice(p,x))+"<mark>"+esc(s.slice(x,y))+"</mark>"; p=y; }
+  return out+esc(s.slice(p)); }
+/* A short window of a long text around the first match */
+function qfSnip(s, words, len){
+  s=String(s??"").replace(/\s+/g," ").trim(); len=len||160; if(s.length<=len) return qfMarks(s, words);
+  const {t,a}=qfMapOf(s); let i=-1; for(const w of words){ const k=t.indexOf(w); if(k>=0 && (i<0||k<i)) i=k; }
+  let from = i<0 ? 0 : Math.max(0, a[i]-50); if(from){ const sp=s.lastIndexOf(" ", from); from = sp>from-20 ? sp+1 : from; }
+  const to=Math.min(s.length, from+len);
+  return (from?"…":"")+qfMarks(s.slice(from,to), words)+(to<s.length?"…":""); }
+/* Folded fields of a record, kept while the record is unchanged */
+const qfCache=new WeakMap();
+function qfHay(rec, keys){ const raw=keys.map(k=>String(rec[k]??"")).join("\u0001"); let c=qfCache.get(rec);
+  if(!c || c.raw!==raw){ c={raw, t:qfFold(raw)}; qfCache.set(rec,c); } return c.t; }
+const qfHas = (hay, words) => words.every(w=>hay.includes(w));
+/* 0: a name starts with what was typed; 1: the name holds every word; 2: matched on other fields */
+function qfRank(names, words, phrase){
+  const ns=names.map(qfFold).filter(Boolean);
+  if(ns.some(n=>n.startsWith(phrase) || n.replace(/^project\s+/,"").startsWith(phrase))) return 0;
+  return words.every(w=>ns.some(n=>n.includes(w))) ? 1 : 2; }
+/* The other field holding the most of the words, for the "where it matched" line */
+function qfWhere(rec, keys, words){ let best=null, most=0;
+  for(const k of keys){ const f=qfFold(rec[k]); const n=words.filter(w=>f.includes(w)).length; if(n>most){ most=n; best=k; } }
+  return best; }
+const qfEditor = () => canEditNow() && !demoMode() && !S.dbMissing;   // deals and bankers open in the editor
+/* Notes this login could read in the drawer the result opens (see the section comment) */
+function qfNotesShown(){
+  const {deals,bankers,notes}=D(), ed=qfEditor();
+  const dm=new Map(deals.map(d=>[d.id,d])), bm=new Map(bankers.map(b=>[b.id,b]));
+  const roots=new Set(notes.filter(n=>n.kind==="Question" && !n.replyTo && n.dealId).map(n=>n.id+"|"+n.dealId));
+  const out=[], per={};
+  for(const n of notes){
+    if(n.dealId){ const d=dm.get(n.dealId); if(!d) continue;
+      if(isQA(n)){ if((n.kind==="Question" && !n.replyTo) || roots.has(n.replyTo+"|"+n.dealId)) out.push({n,d}); continue; }
+      if(n.kind==="Alert" && !alertAllowed()) continue;
+      if(ed) out.push({n,d}); else (per[n.dealId]=per[n.dealId]||[]).push(n); }
+    else if(n.bankerId && ed && !isQA(n)){ const b=bm.get(n.bankerId); if(b) out.push({n,b}); }
+  }
+  for(const [id,list] of Object.entries(per)) list.sort((x,y)=>(y.createdAt||0)-(x.createdAt||0)).slice(0,8).forEach(n=>out.push({n,d:dm.get(id)}));
+  return out.sort((x,y)=>(y.n.createdAt||0)-(x.n.createdAt||0));
+}
+function qfSearched(){
+  return `Searched deals (codename, target, sector, type, ownership, HQ, sell-side advisor, lead, next step, CEO summary and key risks), bankers (name, firm, title, coverage and relationship context) and ${qfEditor()?"the notes on deals and bankers":"the notes and questions you can see on each deal"}.`; }
+const qfN = (n,w) => `${n} ${w}${n===1?"":"s"}`;
+function qfBodyHTML(){
+  const st=S.qf, words=qfWords(st.q), phrase=qfFold(st.q).trim().replace(/\s+/g," ");
+  const ex=demoMode()||S.dbMissing, X=ex?`<span class="ex">Example</span>`:"";
+  const {deals,bankers}=D(); const opts=st.opts=[];
+  const opt=(o,inner)=>{ const i=opts.push(o)-1; return `<div class="qf-o" role="option" id="qfo_${i}" aria-selected="false" data-act="qf-go" data-i="${i}">${inner}</div>`; };
+  const dealItem=(d,line)=>opt({kind:"deal", id:d.id, label:d.codename||"this deal"},
+    `<div class="qf-t"><b>${qfMarks(d.codename||"Untitled deal",words)}</b>${X}${trackPill(d)}${stagePill(d.stage)}</div>${d.target?`<div class="t2">${qfMarks(d.target,words)}</div>`:""}${line?`<div class="t2 qf-w">${line}</div>`:""}`);
+  const group=(key,label,items,total,more)=>`<div role="group" aria-labelledby="qfg_${key}"><div class="qf-gh" id="qfg_${key}">${esc(label)}<span>${total}</span></div>${items.join("")}${more||""}</div>`;
+  const loading = !S.loaded.deals && !S.dbMissing ? `<p class="qf-none t2">The shared tracker is still loading; results fill in as it arrives.</p>` : "";
+  if(!words.length){
+    const at=d=>d.updatedAt||(d.createdAt>1e11?d.createdAt:0);
+    const recent=[...deals].sort((a,b)=>at(b)-at(a) || defaultDealOrder(a,b)).slice(0,QF_RECENT);
+    if(!recent.length) return {html:loading+`<p class="qf-none">No deals yet. Type to find a banker or a note.</p>`, say:"No deals yet."};
+    const when=t=>Date.now()-t<DAY_MS ? fmtAgo(t) : fmtDate(iso(new Date(t)));
+    const items=recent.map(d=>dealItem(d, at(d)?`Updated ${esc(when(at(d)))}`:""));
+    return {html:loading+`<div id="qfList" role="listbox" aria-label="Recently updated deals">${group("recent","Recently updated deals",items,"")}</div>`, say:`${qfN(recent.length,"recently updated deal")}. Type to find.`};
+  }
+  const ds=deals.filter(d=>qfHas(qfHay(d,QF_DEAL_FIELDS),words)).map(d=>({d, r:qfRank([d.codename,d.target],words,phrase)}))
+    .sort((a,b)=>a.r-b.r || defaultDealOrder(a.d,b.d));
+  const bs=bankers.filter(b=>qfHas(qfHay(b,QF_BANKER_FIELDS),words)).map(b=>({b, r:qfRank([b.name],words,phrase)}))
+    .sort((a,b)=>a.r-b.r || defaultBankerOrder(a.b,b.b));
+  const ns=qfNotesShown().filter(x=>qfHas(qfHay(x.n,["text"]),words));
+  if(!ds.length && !bs.length && !ns.length)
+    return {html:loading+`<div class="qf-none"><p><b>Nothing found for “${esc(st.q.trim())}”.</b></p><p class="t2">${esc(qfSearched())} Every word typed has to appear in the same deal, banker or note.</p></div>`, say:"Nothing found."};
+  const cap=(key,list)=>st.all[key] ? list : list.slice(0,QF_MAX);
+  const more=(key,n,noun)=>n>QF_MAX && !st.all[key] ? opt({more:key}, `<span class="qf-more">Show all ${n} ${noun}</span>`) : "";
+  const DEAL_NAME=["codename","target"], DEAL_OTHER=QF_DEAL_FIELDS.filter(k=>!DEAL_NAME.includes(k));
+  const out=[];
+  if(ds.length) out.push(group("deals","Deals",cap("deals",ds).map(({d,r})=>{
+    const k=r===2 ? qfWhere(d,DEAL_OTHER,words) : null;
+    return dealItem(d, k?`${esc(labelOf("deal",k))}: ${qfSnip(d[k],words)}`:""); }), ds.length, more("deals",ds.length,"deals")));
+  if(bs.length) out.push(group("bankers","Bankers",cap("bankers",bs).map(({b})=>{
+    const shown=qfFold([b.name,b.firm,b.title].join(" \u0001 "));
+    const k=words.every(w=>shown.includes(w)) ? null : qfWhere(b,["coverage","context"],words);
+    const line = !k ? "" : k==="context" && !qfEditor() ? "Found in their relationship context" : `${esc(labelOf("banker",k))}: ${qfSnip(b[k],words)}`;
+    return opt({kind:"banker", id:b.id, label:b.name||"this banker"},
+      `<div class="qf-t"><b>${qfMarks(b.name||"Unnamed banker",words)}</b>${X}${b.relationship?`<span class="pill rel-${esc(b.relationship)}">${esc(b.relationship)}</span>`:""}</div>${b.firm||b.title?`<div class="t2">${[b.firm,b.title].filter(Boolean).map(v=>qfMarks(v,words)).join(" · ")}</div>`:""}${line?`<div class="t2 qf-w">${line}</div>`:""}`); }), bs.length, more("bankers",bs.length,"bankers")));
+  if(ns.length) out.push(group("notes","Notes",cap("notes",ns).map(({n,d,b})=>{
+    const whose = d ? (d.codename||"Untitled deal") : `${b.name||"Unnamed banker"}${b.firm?` (${b.firm})`:""}`;
+    return opt({kind:d?"deal":"banker", id:(d||b).id, label:d?(d.codename||"this deal"):(b.name||"this banker")},
+      `<div class="t2"><span>${n.createdAt?esc(fmtDate(iso(new Date(n.createdAt)))):"n/d"}</span> · <b>${esc(n.kind||"Update")}</b> · ${d?"Deal":"Banker"}: ${esc(whose)}${X}</div><div class="qf-w">${qfSnip(n.text,words)}</div>`); }), ns.length, more("notes",ns.length,"notes")));
+  const parts=[ds.length&&qfN(ds.length,"deal"), bs.length&&qfN(bs.length,"banker"), ns.length&&qfN(ns.length,"note")].filter(Boolean);
+  return {html:loading+`<div id="qfList" role="listbox" aria-label="Results">${out.join("")}</div>`, say:`Found ${parts.length>1?parts.slice(0,-1).join(", ")+" and "+parts[parts.length-1]:parts[0]}.`};
+}
+function qfMark(scroll){
+  const st=S.qf; if(!st) return; const n=st.opts.length, inp=document.getElementById("qf_q");
+  st.active=Math.max(0, Math.min(st.active, n-1));
+  document.querySelectorAll("#qfBody [role=option]").forEach(o=>{ const on=n>0 && +o.dataset.i===st.active; o.classList.toggle("on",on); o.setAttribute("aria-selected",String(on)); if(on && scroll) o.scrollIntoView({block:"nearest"}); });
+  if(!inp) return;
+  inp.setAttribute("aria-expanded", n?"true":"false");
+  if(n) inp.setAttribute("aria-activedescendant","qfo_"+st.active); else inp.removeAttribute("aria-activedescendant");
+}
+function qfSay(text){ clearTimeout(qfSay.t); qfSay.t=setTimeout(()=>{ const el=document.getElementById("qfLive"); if(el) el.textContent=text; }, 400); }
+function qfRefresh(announce){
+  const st=S.qf, b=document.getElementById("qfBody"); if(!st || !b) return;
+  const r=qfBodyHTML(); b.innerHTML=r.html; qfMark(false); if(announce!==false) qfSay(r.say);
+  const m=document.getElementById("qfMsg");
+  if(m) m.innerHTML = st.blocked ? `<div class="alwarn"><b>The form in the drawer has unsaved changes.</b> Save or cancel them first, then open ${esc(st.blocked)}. Nothing has been lost.<div class="acts"><button type="button" class="btn sm primary" data-act="qf-back">Back to the form</button></div></div>` : "";
+}
+/* Called by render(): the header button for any signed-in login, and the panel's results as data changes */
+function qfSync(){
+  const b=document.getElementById("findBtn");
+  if(b){ b.hidden=!S.session; if(!qfSync.done){ qfSync.done=true; const k=QF_MAC?"⌘K":"Ctrl K"; b.querySelector(".qfkbd").textContent=k; b.title=`Find a deal, banker or note (${QF_MAC?"Cmd+K":"Ctrl+K"}, or /)`; } }
+  if(!S.session){ if(S.qf) qfClose(false); S.qfRow=null; return; }
+  if(S.qf) qfRefresh(false);
+  qfRowKeep();
+}
+function qfOpen(){
+  if(!S.session) return;
+  if(S.qf){ const i=document.getElementById("qf_q"); if(i){ i.focus(); i.select(); } return; }
+  if(S.menuOpen) setMenu(false);
+  const a=document.activeElement;
+  S.qf={q:"", active:0, all:{}, opts:[], blocked:null, returnTo:(a && a!==document.body) ? a : null};
+  document.getElementById("qfRoot").innerHTML=`<div class="qf-scrim" data-act="qf-close"></div><div class="qf" role="dialog" aria-modal="true" aria-labelledby="qfTitle" aria-describedby="qfHint">
+    <div class="qf-h"><label for="qf_q" id="qfTitle">Find a deal, banker or note</label><input type="search" id="qf_q" role="combobox" aria-autocomplete="list" aria-controls="qfList" aria-expanded="false" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" maxlength="200" placeholder="Name, firm or words in a note"><button type="button" class="btn sm ghost" data-act="qf-close">Close</button></div>
+    <div id="qfMsg" role="alert"></div>
+    <div class="qf-b" id="qfBody"></div>
+    <p class="qf-f" id="qfHint">Up and Down move through the results, Enter opens one, Escape closes.</p>
+    <div class="sr" id="qfLive" aria-live="polite" aria-atomic="true"></div></div>`;
+  document.getElementById("findBtn")?.setAttribute("aria-expanded","true");
+  qfRefresh(); document.getElementById("qf_q").focus();
+}
+function qfClose(focus){
+  const st=S.qf; S.qf=null; clearTimeout(qfSay.t);
+  const root=document.getElementById("qfRoot"); if(root) root.innerHTML="";
+  const fb=document.getElementById("findBtn"); fb?.setAttribute("aria-expanded","false");
+  if(!focus || !st) return;
+  const r=st.returnTo; if(r && r.isConnected && r.offsetParent!==null) r.focus(); else if(fb && !fb.hidden) fb.focus();
+}
+/* Unsaved changes in the drawer: the editor's own check (as the opportunity alert makes it), anything typed in a
+   new record, a note, a question or any other box in the drawer, a conflict to settle, or a deleted record's form */
+function qfDirty(){
+  const dr=S.drawer; if(!dr) return false;
+  if(dr.gone || (dr.conflicts && dr.conflicts.length) || (dr.kind==="alert" && dr.dirty)) return true;
+  let byBase=false;   // an open editor: its fields are judged by the page's own check (dr.base), the other boxes below
+  if((dr.kind==="deal"||dr.kind==="banker") && document.getElementById(dr.kind==="deal"?"dealForm":"bankerForm")){
+    if(dr.id && dr.base){ byBase=true; const now=dr.kind==="deal"?dealFormValues():bankerFormValues(); if(Object.keys(now).some(k=>!same(now[k],dr.base[k]))) return true; }
+    if(!dr.id && (dr.links||[]).some(l=>String(l.url||"").trim() || String(l.label||"").trim())) return true; }
+  const root=document.querySelector("#drawerRoot .drawer"); if(!root) return false;
+  return [...root.querySelectorAll("input,textarea,select")].some(el=>{
+    if(byBase && (/^[fb]_/.test(el.id) || el.name==="bk" || el.name==="tm" || el.dataset.li!=null)) return false;
+    if(el.type==="checkbox" || el.type==="radio") return el.checked!==el.defaultChecked;
+    if(el.type==="file") return !!(el.files && el.files.length);
+    if(["button","submit","reset","hidden"].includes(el.type)) return false;
+    if(el.tagName==="SELECT"){ if(el.multiple) return [...el.options].some(o=>o.selected!==o.defaultSelected); const di=[...el.options].findIndex(o=>o.defaultSelected); return el.selectedIndex!==(di<0?0:di); }
+    return el.value!==el.defaultValue; });
+}
+function qfGo(i){
+  const st=S.qf, o=st && st.opts[i]; if(!o) return;
+  if(o.more){ st.all[o.more]=true; st.active=i; qfRefresh(false); qfMark(true); document.getElementById("qf_q")?.focus(); return; }
+  if(qfDirty()){ st.blocked=o.label; qfRefresh(false); document.querySelector('#qfMsg [data-act="qf-back"]')?.focus(); return; }
+  const ret=st.returnTo; qfClose(false);
+  const fb=document.getElementById("findBtn"), drRoot=document.getElementById("drawerRoot");
+  const back = ret && ret.isConnected && !drRoot.contains(ret) ? ret : (fb && !fb.hidden ? fb : null);
+  if(o.kind==="banker" && !qfEditor()){ qfToBanker(o.id); return; }
+  S.lastFocusEl=back;
+  const h="#"+o.kind+"/"+encodeURIComponent(o.id), now=!!parseHash().kind || location.hash===h;
+  S.qfLand=true;
+  // From one record to another, the address is replaced (as "Others at" does), so closing still goes back to the view
+  if(parseHash().kind){ S.wantMode=null; S.lastFocusId=o.id; history.replaceState(null,"",h); route(); }
+  else goRecord(o.kind, o.id);
+  if(now) qfLand();
+}
+/* After a result opens: focus moves into the drawer (its title), so the keyboard is where the reader is looking */
+function qfLand(){
+  if(!S.qfLand) return; S.qfLand=false;
+  const d=document.querySelector("#drawerRoot .drawer"); if(!d || d.contains(document.activeElement)) return;
+  const h=d.querySelector(".drawer-h h2"); if(h){ h.tabIndex=-1; h.focus({preventScroll:true}); }
+}
+/* A banker whose drawer doesn't open for this login: their row in the Banker CRM list, firm unfolded, focused */
+function qfToBanker(id){
+  const b=D().bankers.find(x=>x.id===id); if(!b){ toast("That banker isn't in the CRM. They may have been deleted."); return; }
+  if(S.drawer){ S.drawer=null; renderDrawer(); }
+  if(bankerMode()!=="list") S.bmode="list";
+  const f=(BANKER_FILTERS.find(x=>x[0]===(S.bfilter||"all"))||BANKER_FILTERS[0])[2];
+  if(!searchedBankers().filter(f).some(x=>x.id===id)){ S.bq=""; S.bfilter="all"; }   // the banker would be hidden by the tab's search or filter
+  const k=firmKey(b.firm)||"~"; if(S.bgroup!==false && !firmOpen(k)) setFold(k,true);
+  S.lastFocusEl=null; S.lastFocusId=id;
+  if(location.hash==="#bankers" || parseHash().kind){ if(location.hash!=="#bankers") history.replaceState(null,"","#bankers"); route(); qfFlash(id); }
+  else { S.qfFlash=id; location.hash="#bankers"; }
+}
+const qfRowOf = id => document.querySelector(`#view tr[data-id="${CSS.escape(id)}"]`);
+const qfIdle = () => !document.activeElement || document.activeElement===document.body;
+function qfFlash(id){
+  const r=qfRowOf(id); if(!r) return;
+  if(qfIdle()) r.focus({preventScroll:true});
+  r.scrollIntoView({block:"center"}); r.classList.add("qf-flash"); setTimeout(()=>qfRowOf(id)?.classList.remove("qf-flash"), 2000);
+  // The list is drawn again as data arrives (league table, live updates): for a few seconds, a redraw that drops
+  // the focus puts it back on the row (qfSync), unless the reader has moved on
+  S.qfRow={id, until:Date.now()+4000};
+}
+function qfRowKeep(){
+  const k=S.qfRow; if(!k) return; if(Date.now()>k.until){ S.qfRow=null; return; }
+  setTimeout(()=>{ const r=qfRowOf(k.id); if(r && qfIdle()){ r.focus({preventScroll:true}); r.classList.add("qf-flash"); setTimeout(()=>qfRowOf(k.id)?.classList.remove("qf-flash"), 1500); } }, 0);
+}
+function qfBack(){
+  const st=S.qf; if(!st) return; const r=st.returnTo; qfClose(false);
+  const d=document.querySelector("#drawerRoot .drawer"); if(!d) return;
+  if(r && r.isConnected && d.contains(r)) r.focus(); else { const h=d.querySelector(".drawer-h h2"); if(h){ h.tabIndex=-1; h.focus(); } }
+}
+function qfAct(a,t){
+  if(a==="qf-open") qfOpen(); else if(a==="qf-close") qfClose(true); else if(a==="qf-back") qfBack(); else if(a==="qf-go") qfGo(+t.dataset.i);
+}
+const qfTyping = el => !!el && (el.isContentEditable || ["INPUT","TEXTAREA","SELECT"].includes(el.tagName));
+window.addEventListener("hashchange", ()=>{ qfLand(); if(S.qfFlash){ const id=S.qfFlash; S.qfFlash=null; qfFlash(id); } });
+document.addEventListener("input", e=>{ if(e.target.id!=="qf_q" || !S.qf) return;
+  S.qf.q=e.target.value; S.qf.active=0; S.qf.all={}; S.qf.blocked=null; qfRefresh(); });
+document.addEventListener("mousedown", e=>{ if(e.target.closest && e.target.closest("#qfBody [role=option]")) e.preventDefault(); });   // keep the cursor in the box
+/* Keys: the shortcuts open it; while open, the panel keeps the keyboard (focus stays in it, and the page's own
+   Escape, Tab and Enter handling for drawers and rows doesn't run) */
+document.addEventListener("keydown", e=>{
+  const st=S.qf, k=String(e.key||"");
+  const shortcut = (e.ctrlKey||e.metaKey) && !e.altKey && !e.shiftKey && k.toLowerCase()==="k";
+  if(!st){
+    if(!S.session || e.isComposing || e.defaultPrevented) return;
+    if(shortcut || (k==="/" && !e.ctrlKey && !e.metaKey && !e.altKey && !qfTyping(e.target))){ e.preventDefault(); e.stopPropagation(); qfOpen(); }
+    return;
+  }
+  const panel=document.querySelector("#qfRoot .qf"); if(!panel) return;
+  e.stopPropagation();
+  if(shortcut){ e.preventDefault(); qfOpen(); return; }
+  if(k==="Escape"){ e.preventDefault(); qfClose(true); return; }
+  if(k==="Tab"){
+    const f=[...panel.querySelectorAll('input,button:not([disabled]),a[href]')].filter(x=>x.offsetParent!==null);
+    if(!f.length) return; const first=f[0], last=f[f.length-1], at=document.activeElement;
+    if(!panel.contains(at)){ e.preventDefault(); (e.shiftKey?last:first).focus(); }
+    else if(e.shiftKey && at===first){ e.preventDefault(); last.focus(); }
+    else if(!e.shiftKey && at===last){ e.preventDefault(); first.focus(); }
+    return;
+  }
+  if(e.target.id!=="qf_q" || e.isComposing) return;
+  const n=st.opts.length;
+  if((k==="ArrowDown"||k==="ArrowUp") && n){ e.preventDefault(); st.active=(st.active+(k==="ArrowDown"?1:-1)+n)%n; qfMark(true); return; }
+  if(k==="Enter"){ e.preventDefault(); if(n) qfGo(st.active); }
+}, true);
 
 /* ---------- Add to calendar: a one-event .ics file that Outlook (or any calendar) opens ---------- */
 function icsEsc(v){ return String(v||"").replace(/\\/g,"\\\\").replace(/;/g,"\\;").replace(/,/g,"\\,").replace(/\r?\n/g,"\\n"); }
@@ -4652,6 +4949,7 @@ document.addEventListener("click", async e=>{
     case "ceo-drill-clear": S.ceoDrill=null; render(); break;
     case "ceo-fold": { const k=t.dataset.k; S.ceoFold[k] = t.getAttribute("aria-expanded")!=="true"; render(); document.querySelector(`button[data-act="ceo-fold"][data-k="${CSS.escape(k)}"]`)?.focus(); break; }
     case "ceo-next-all": S.nextAll=!S.nextAll; render(); break;
+    case "qf-open": case "qf-close": case "qf-go": case "qf-back": qfAct(a,t); break;
     case "pipeline-pptx": t.disabled=true; try{ await exportPipelineSlide(); }catch(e){ toast("Couldn't build the slide: "+((e&&e.message)||"try again")); } t.disabled=false; break;
     case "lookup-settings": if(!canEditNow()) return; S.lastFocusEl=t; S.drawer={kind:"lookup-settings"}; renderDrawer(); break;
     case "lookup-save": t.disabled=true; await saveLookupSettings(); if(t.isConnected) t.disabled=false; break;
