@@ -270,6 +270,23 @@ th[aria-sort="none"] .sorth:is(:hover,:focus-visible) .ar::before{content:"↕";
 .pcleft{font-size:12px;margin-top:8px}.pcleft p{margin:0}.pcleft ul{margin:4px 0 0;padding-left:18px;color:var(--muted)}
 .pcpick{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:end;margin-bottom:10px}.pcpick .f{max-width:360px}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+/* Diligence workstreams (deal drawer, the Deals table and CEO view line): the status is always written out, colour only adds to it */
+.wspill.ws-ns{color:var(--muted);border-style:dashed;font-weight:normal}.wspill.ws-ok{color:var(--blue)}.wspill.ws-risk{color:var(--orange)}
+.wspill.ws-block{color:#fff;background:var(--magenta);border-color:var(--magenta)}.wspill.ws-done{color:#fff;background:var(--teal);border-color:var(--teal)}
+.wsline{overflow-wrap:anywhere}.wschip{font-weight:bold;color:var(--ink)}.wswarn{color:var(--magenta)}
+.wssum{margin:-4px 0 8px}
+.wsnone{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.wsrows{list-style:none;margin:0 0 10px;padding:0;display:flex;flex-direction:column;gap:10px}
+.wsrow{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.4fr) minmax(0,1fr);gap:8px 10px;padding:10px 12px;border:1px solid var(--grid);border-left:4px solid var(--grid)}
+.wsrow .wsnote{grid-column:span 2}
+.wsrow .wsrowacts{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;align-items:center}.wsrowacts .sp{flex:1}.wsrowacts .odue{margin-left:0}
+.wsrow.ws-ok,.wslist li.ws-ok{border-left-color:var(--blue)}.wsrow.ws-risk,.wslist li.ws-risk{border-left-color:var(--orange)}
+.wsrow.ws-block,.wslist li.ws-block{border-left-color:var(--magenta)}.wsrow.ws-done,.wslist li.ws-done{border-left-color:var(--teal)}
+@media (max-width:560px){.wsrow{grid-template-columns:minmax(0,1fr)}.wsrow .wsnote{grid-column:auto}}
+.wslist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.wslist li{padding:6px 0 6px 10px;border-left:4px solid var(--grid);min-width:0;overflow-wrap:anywhere}
+.wslist .wsn{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}.wslist .odue{margin-left:0}
+.wslist p{margin:2px 0 0;font-size:13px}
 .tgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,560px),1fr));gap:20px}
 .tcard{border:1px solid var(--grid);padding:14px 16px;display:flex;flex-direction:column;gap:12px;min-width:0}
 .tcard .th{display:flex;gap:12px;align-items:center}
@@ -677,8 +694,11 @@ const PRIORITIES = ["High","Medium","Low"];
 const ORIGINS = ["Banker-led","Proprietary","Inbound","Auction"];
 const RELS = ["Strong","Active","Developing","Dormant"];
 const NOTE_KINDS = ["Update","Call","Email","Meeting","Diligence","Board / IC","Decision"];
-const DEAL_FIELDS = ["codename","target","type","sector","stage","priority","origin","track","ownership","hq","keyStats","vision2030","sellsideAdvisor","ev","gwp","equity","netIncome","stake","lead","nextStep","nextStepDate","ceoSummary","keyRisks","bankerIds","links",...ALERT_FIELDS];
+const DEAL_FIELDS = ["codename","target","type","sector","stage","priority","origin","track","ownership","hq","keyStats","vision2030","sellsideAdvisor","ev","gwp","equity","netIncome","stake","lead","nextStep","nextStepDate","ceoSummary","keyRisks","bankerIds","links","workstreams",...ALERT_FIELDS];
 const BANKER_FIELDS = ["name","firm","title","email","phone","coverage","relationship","lastContact","context"];
+/* Diligence workstreams on a deal (d.workstreams; section "diligence workstreams" below). Here because the example data uses them. */
+const WS_STATUSES = ["Not started","On track","At risk","Blocked","Done"];
+const WS_STANDARD = ["Financial and accounting","Actuarial and reserves","Underwriting and pricing","Claims","Reinsurance","Investments","Legal","Tax","Regulatory approvals","Technology and data","People and culture"];
 
 /* ---------- example data (in memory only, never written) ---------- */
 const DEMO = (() => {
@@ -691,7 +711,8 @@ const DEMO = (() => {
   ];
   const L = (label) => [{label, url:"https://example.sharepoint.com/sites/CorpDev/Shared%20Documents/example.pptx"}];
   const deals = [
-    {id:"xd1",codename:"Project Harbor",target:"US specialty casualty MGA",type:"Acquisition",sector:"Specialty casualty",stage:"Diligence",priority:"High",origin:"Banker-led",ev:310,gwp:185,stake:100,lead:"A. Chen",nextStep:"Actuarial reserve review readout",nextStepDate:d(4),ceoSummary:"Exclusive through LOI at 9.5x EBITDA. Fits E&S casualty strategy; carrier capacity contract renews in Q2.",keyRisks:"Capacity concentration with one carrier; key-person risk on founder.",bankerIds:["xb1"],links:L("IC memo v3")},
+    {id:"xd1",codename:"Project Harbor",target:"US specialty casualty MGA",type:"Acquisition",sector:"Specialty casualty",stage:"Diligence",priority:"High",origin:"Banker-led",ev:310,gwp:185,stake:100,lead:"A. Chen",nextStep:"Actuarial reserve review readout",nextStepDate:d(4),ceoSummary:"Exclusive through LOI at 9.5x EBITDA. Fits E&S casualty strategy; carrier capacity contract renews in Q2.",keyRisks:"Capacity concentration with one carrier; key-person risk on founder.",bankerIds:["xb1"],links:L("IC memo v3"),
+      workstreams:WS_STANDARD.map((name,i)=>({id:"xw"+i, due:i===1?d(4):i===6?d(-1):i===8?d(30):"", name, note:i===1?"Reserve review readout this week":i===4?"Capacity contract renewal terms":i===8?"Form A filing drafted":"", owner:i<2?"A. Chen":i===6?"M. Okafor":"", status:i===0||i===3||i===7?"Done":i===4?"At risk":i===1||i===6||i===8?"On track":"Not started"}))},
     {id:"xd2",codename:"Project Summit",target:"Collateralized reinsurance sidecar",type:"Reinsurance / capacity",sector:"Property cat",stage:"LOI",priority:"High",origin:"Proprietary",ev:150,gwp:0,stake:25,lead:"M. Okafor",nextStep:"LOI comments back to sponsor",nextStepDate:d(-2),ceoSummary:"25% minority alongside sponsor; adds third-party capital for 1/1 renewals.",keyRisks:"Cat year volatility; sponsor terms on fees.",bankerIds:["xb2"],links:L("Board update")},
     {id:"xd3",codename:"Project Lantern",target:"Program administrator, transportation",type:"MGA / program",sector:"Commercial auto",stage:"LOI",priority:"Medium",origin:"Auction",ev:95,gwp:70,stake:100,lead:"A. Chen",nextStep:"Second-round bid due",nextStepDate:d(11),ceoSummary:"Broad auction; we bid low end of range given auto loss trends.",keyRisks:"Commercial auto severity.",bankerIds:["xb1","xb3"],links:L("Teaser and IOI")},
     {id:"xd4",codename:"Project Cedar",target:"Embedded insurance platform",type:"Minority investment",sector:"Insurtech",stage:"Screening",priority:"Low",origin:"Inbound",ev:40,gwp:12,stake:10,lead:"S. Patel",nextStep:"Management call",nextStepDate:d(18),ceoSummary:"Early look; strategic value is distribution data, not premium.",keyRisks:"Early stage, unproven unit economics.",bankerIds:["xb4"],links:[]},
@@ -1059,7 +1080,7 @@ function renderCEO(){
     ${sorted.length ? `<div class="tbl-wrap cardwrap"><table class="cards"><thead><tr><th>Deal</th><th>Stage</th><th>Vision 2030</th><th class="num">Valuation ($M)</th><th class="num">GWP ($M)</th><th class="num" title="Valuation / equity">P/BV</th><th>Summary</th><th>Profile</th><th>Other docs</th></tr></thead><tbody>
     ${sorted.map(d=>{ const vis = d.vision2030 && d.vision2030!=="NA" ? `<div class="t2 vis mob">Vision 2030: <span class="${visionClass(d.vision2030)}">${esc(d.vision2030)}</span></div>` : "";
       const pb=multS(dealPB(d),2);
-      return `<tr class="click ${TRACK_CLASS[trackOf(d)]}" data-act="view-deal" data-id="${esc(d.id)}" tabindex="0"><td><div class="t1">${esc(d.codename)}${trackPill(d)}${X}${isOverdue(d)?`<span class="odue" title="Next step was due ${fmtDate(d.nextStepDate)}">Overdue</span>`:""}${stallTag(d)}${qTag(d)}</div><div class="t2">${esc(d.target||"")}</div>${vis}</td><td class="c-side">${stagePill(d.stage)}${ageHTML(d)}</td><td class="c-hide vis">${d.vision2030?`<span class="${visionClass(d.vision2030)}">${esc(d.vision2030)}</span>`:'<span class="t2">Not set</span>'}</td><td class="num c-hide">${metricCell(mnum(d.ev))}</td><td class="num c-hide">${metricCell(mnum(d.gwp))}</td><td class="num c-hide">${metricCell(pb)}</td><td class="summary c-full"><div class="mob t2">Valuation ${esc(money(d.ev))} · GWP ${esc(money(d.gwp))} · P/BV ${esc(pb)}</div>${d.ceoSummary?`<div class="clamp">${esc(d.ceoSummary)}</div>${d.ceoSummary.length>150?`<span class="more">More</span>`:""}`:'<span class="t2">No summary yet</span>'}</td><td class="c-full" data-label="Profile">${links(profileLinks(d.links),"No profile yet")}</td><td class="c-full" data-label="Other docs">${links(otherLinks(d.links),"None")}</td></tr>`; }).join("")}
+      return `<tr class="click ${TRACK_CLASS[trackOf(d)]}" data-act="view-deal" data-id="${esc(d.id)}" tabindex="0"><td><div class="t1">${esc(d.codename)}${trackPill(d)}${X}${isOverdue(d)?`<span class="odue" title="Next step was due ${fmtDate(d.nextStepDate)}">Overdue</span>`:""}${stallTag(d)}${qTag(d)}</div><div class="t2">${esc(d.target||"")}</div>${vis}${wsLineHTML(d)}</td><td class="c-side">${stagePill(d.stage)}${ageHTML(d)}</td><td class="c-hide vis">${d.vision2030?`<span class="${visionClass(d.vision2030)}">${esc(d.vision2030)}</span>`:'<span class="t2">Not set</span>'}</td><td class="num c-hide">${metricCell(mnum(d.ev))}</td><td class="num c-hide">${metricCell(mnum(d.gwp))}</td><td class="num c-hide">${metricCell(pb)}</td><td class="summary c-full"><div class="mob t2">Valuation ${esc(money(d.ev))} · GWP ${esc(money(d.gwp))} · P/BV ${esc(pb)}</div>${d.ceoSummary?`<div class="clamp">${esc(d.ceoSummary)}</div>${d.ceoSummary.length>150?`<span class="more">More</span>`:""}`:'<span class="t2">No summary yet</span>'}</td><td class="c-full" data-label="Profile">${links(profileLinks(d.links),"No profile yet")}</td><td class="c-full" data-label="Other docs">${links(otherLinks(d.links),"None")}</td></tr>`; }).join("")}
     </tbody></table></div>` : `<div class="empty"><p>${drill?"No deals in this group.":"No active deals."}</p></div>`}`;
   return head+`
   <section class="tiles" aria-label="Headline numbers">
@@ -1150,7 +1171,7 @@ function renderDeals(){
     ${rows.map(d=>{ const late=isOverdue(d); const bk=(d.bankerIds||[]).map(id=>bankers.find(b=>b.id===id)).filter(Boolean);
       const meta=[moneyM(d.ev)&&("EV "+moneyM(d.ev)), stakeNote(d), d.priority&&(d.priority+" priority"), d.lead].filter(Boolean).join(" · ");
       return `<tr class="click ${TRACK_CLASS[trackOf(d)]}${late?" late":""}" data-act="${ex||!edit?"view-deal":"edit-deal"}" data-id="${esc(d.id)}" tabindex="0">
-      <td><div class="t1">${esc(d.codename)}${trackPill(d)}${X}${stallTag(d)}${qTag(d)}</div><div class="t2">${esc(d.target||"")}</div><div class="t2">${esc([d.type,d.sector].filter(Boolean).join(" · "))}</div>${meta?`<div class="t2 mob">${esc(meta)}</div>`:""}${S.noteHits&&S.noteHits[d.id]?`<div class="t2 hit">In a note: ${S.noteHits[d.id]}</div>`:""}</td>
+      <td><div class="t1">${esc(d.codename)}${trackPill(d)}${X}${stallTag(d)}${qTag(d)}</div><div class="t2">${esc(d.target||"")}</div><div class="t2">${esc([d.type,d.sector].filter(Boolean).join(" · "))}</div>${wsLineHTML(d)}${meta?`<div class="t2 mob">${esc(meta)}</div>`:""}${S.noteHits&&S.noteHits[d.id]?`<div class="t2 hit">In a note: ${S.noteHits[d.id]}</div>`:""}</td>
       <td class="c-side">${stagePill(d.stage)}${ageHTML(d)}</td><td class="c-hide">${esc(d.priority||"")}</td>
       <td class="num c-hide">${esc(mnum(d.ev))}${stakeNote(d)?`<div class="t2">${esc(stakeNote(d))}</div>`:""}</td>
       <td class="c-full" data-label="Next step">${esc(d.nextStep||"")||'<span class="t2">None set</span>'}${d.nextStepDate?`<div class="t2${late?" over":""}">${late?"Overdue: ":""}${fmtDate(d.nextStepDate)}</div>`:""}</td>
@@ -2468,6 +2489,153 @@ function icsNextStep(d){
 }
 function calBtn(act, attrs){ return S.downloads ? `<button type="button" class="calbtn" data-act="${act}" ${attrs} title="Downloads a calendar file for Outlook">Add to calendar</button>` : ""; }
 
+/* ---------- diligence workstreams on a deal ----------
+   d.workstreams = [{id, due, name, note, owner, status}] (keys in the order Postgres jsonb keeps them, so a saved list
+   reads back the same). One deal field, in DEAL_FIELDS and FIELD_LABELS: it saves through the editor's usual path, only
+   when this user changed it, and old deals simply have none. Like links and bankerIds, the list is one field when two
+   people save at once: someone else's change to it while you edit it brings up the conflict panel (wsConflictHTML
+   says what each of you changed), and changes to other fields merge as before. Corp Dev edits it in the deal editor
+   (state dr.ws, read from the inputs by wsRead, as dr.links is by readLinks); every login sees it read only in the deal
+   view (wsViewHTML). wsLineHTML() is the one line on the Deals table and the CEO view's deal summaries; the board pack's
+   slide for a deal at LOI or diligence gets a small table, or that line when the table doesn't fit (wsPackAdd).
+   A late workstream is marked in the drawer only: it is not a deal's overdue next step. Kept out of the tiles, the
+   90-day strip, needs attention, the pipeline slide, CSV, digest, opportunity alert and Copilot brief. */
+const WS_CLASS = {"Not started":"ws-ns","On track":"ws-ok","At risk":"ws-risk","Blocked":"ws-block","Done":"ws-done"};
+const WS_NAME_MAX=60, WS_OWNER_MAX=60, WS_NOTE_MAX=200, WS_MAX=40, WS_PACK_MAX=12;
+const wsStatus = s => WS_STATUSES.includes(s) ? s : "Not started";
+const wsDate = s => /^\d{4}-\d{2}-\d{2}$/.test(String(s||"")) ? String(s) : "";
+const wsText = (v,n) => String(v??"").replace(/\s+/g," ").trim().slice(0,n);
+function wsClean(w){ w=w||{}; return {id:String(w.id||"w"+uid()), due:wsDate(w.due), name:wsText(w.name,WS_NAME_MAX), note:wsText(w.note,WS_NOTE_MAX), owner:wsText(w.owner,WS_OWNER_MAX), status:wsStatus(w.status)}; }
+function wsList(d){ const a=d&&d.workstreams; return Array.isArray(a) ? a.filter(w=>w && typeof w==="object") : []; }
+const wsLate = w => wsStatus(w.status)!=="Done" && !!wsDate(w.due) && daysUntil(w.due)<0;
+function wsCounts(list){ const c={n:list.length, done:0, risk:0, blocked:0, late:0};
+  for(const w of list){ const s=wsStatus(w.status); if(s==="Done") c.done++; else if(s==="At risk") c.risk++; else if(s==="Blocked") c.blocked++; if(wsLate(w)) c.late++; }
+  return c; }
+function wsSummary(list){ const c=wsCounts(list); return c.n ? `${c.done} of ${c.n} done${c.risk?`, ${c.risk} at risk`:""}${c.blocked?`, ${c.blocked} blocked`:""}` : ""; }
+const wsPill = s => `<span class="pill wspill ${WS_CLASS[wsStatus(s)]}">${esc(wsStatus(s))}</span>`;
+const wsLateTag = w => `<span class="odue" title="Due ${esc(fmtDate(w.due))}, not done">Late</span>`;
+/* Deals table and CEO deal summaries: one line, only for a deal that has workstreams */
+function wsLineHTML(d){
+  const list=wsList(d); if(!list.length) return ""; const c=wsCounts(list);
+  const warn=[c.risk&&`${c.risk} at risk`, c.blocked&&`${c.blocked} blocked`].filter(Boolean).join(", ");
+  return `<div class="t2 wsline" title="Diligence workstreams: ${esc(wsSummary(list))}"><span class="wschip">Diligence ${c.done} of ${c.n} done</span>${warn?`<b class="wswarn">, ${esc(warn)}</b>`:""}</div>`;
+}
+/* Read only (deal view, every login): nothing when the deal has none */
+function wsViewHTML(d){
+  const list=wsList(d); if(!list.length) return ""; const c=wsCounts(list);
+  return `<div id="wsView"><h3 class="sec">Diligence</h3><p class="t2 wssum">${esc(wsSummary(list))}${c.late?`; ${c.late} late`:""}</p>
+    <ul class="wslist">${list.map(w=>{ const late=wsLate(w);
+      return `<li class="${WS_CLASS[wsStatus(w.status)]}"><div class="wsn"><b>${esc(w.name||"Untitled workstream")}</b>${wsPill(w.status)}${late?wsLateTag(w):""}</div>
+        <div class="t2">${esc(w.owner||"No owner")}${wsDate(w.due)?` · <span${late?' class="over"':""}>Due ${esc(fmtDate(w.due))}</span>`:""}</div>${w.note?`<p>${esc(w.note)}</p>`:""}</li>`; }).join("")}</ul></div>`;
+}
+/* Editor (Corp Dev, saved deals only; the new deal form, and so Paste a deal, doesn't have it) */
+function wsOwnerNames(){
+  const s=new Set(teamMembers().map(m=>m.name));
+  for(const d of S.deals) for(const w of wsList(d)) if(w.owner) s.add(wsText(w.owner,WS_OWNER_MAX));
+  for(const w of (S.drawer&&S.drawer.ws)||[]) if(w.owner) s.add(wsText(w.owner,WS_OWNER_MAX));
+  return [...s].filter(Boolean).sort((a,b)=>a.localeCompare(b)).slice(0,80);
+}
+function wsEditHTML(dr){ return `<div id="wsBox">${wsBoxHTML(dr.ws||[])}</div>`; }
+function wsBoxHTML(list){
+  if(!list.length) return `<h3 class="sec">Diligence</h3><div class="wsnone"><span class="t2">No workstreams yet.</span><button type="button" class="btn sm" data-act="ws-std" title="Adds ${WS_STANDARD.length} workstreams, all Not started: ${esc(WS_STANDARD.join(", "))}">Add the standard workstreams</button><button type="button" class="btn sm ghost" data-act="ws-add">Add a workstream</button></div>`;
+  return `<h3 class="sec">Diligence</h3>
+    <p class="t2 wssum" id="wsSum" aria-live="polite">${esc(wsSumText(list))}</p>
+    <datalist id="wsOwners">${wsOwnerNames().map(n=>`<option value="${esc(n)}">`).join("")}</datalist>
+    <ol class="wsrows">${list.map((w,i)=>wsRowHTML(w,i,list.length)).join("")}</ol>
+    <div class="wsnone"><button type="button" class="btn sm" data-act="ws-add"${list.length>=WS_MAX?" disabled":""}>Add a workstream</button><span class="t2">Saved with the deal.</span></div>`;
+}
+function wsSumText(list){ const named=list.filter(w=>wsText(w.name,WS_NAME_MAX)); const c=wsCounts(named);
+  return named.length ? `${wsSummary(named)}${c.late?`; ${c.late} late`:""}` : "No workstreams named yet."; }
+function wsRowHTML(w,i,n){
+  const nm=wsText(w.name,WS_NAME_MAX)||`workstream ${i+1}`, f=k=>`id="ws_${i}_${k}" data-wi="${i}" data-wf="${k}"`;
+  return `<li class="wsrow ${WS_CLASS[wsStatus(w.status)]}">
+    <label class="f wsname">Workstream<input type="text" ${f("name")} value="${esc(w.name||"")}" maxlength="${WS_NAME_MAX}" placeholder="Legal"></label>
+    <label class="f">Owner<input type="text" ${f("owner")} value="${esc(w.owner||"")}" maxlength="${WS_OWNER_MAX}" list="wsOwners" autocomplete="off"></label>
+    <label class="f">Status<select ${f("status")}>${WS_STATUSES.map(s=>`<option${s===wsStatus(w.status)?" selected":""}>${s}</option>`).join("")}</select></label>
+    <label class="f">Due date<input type="date" ${f("due")} value="${esc(wsDate(w.due))}"></label>
+    <label class="f wsnote">Note<input type="text" ${f("note")} value="${esc(w.note||"")}" maxlength="${WS_NOTE_MAX}" placeholder="What is still open (optional)"></label>
+    <div class="wsrowacts"><span id="ws_${i}_late"${wsLate(w)?"":" hidden"}>${wsLateTag(w)}</span><span class="sp"></span>
+      <button type="button" class="btn sm ghost" data-act="ws-up" data-i="${i}" aria-label="Move ${esc(nm)} up"${i?"":" disabled"}>Move up</button>
+      <button type="button" class="btn sm ghost" data-act="ws-down" data-i="${i}" aria-label="Move ${esc(nm)} down"${i<n-1?"":" disabled"}>Move down</button>
+      <button type="button" class="btn sm ghost" data-act="ws-rm" data-i="${i}" aria-label="Remove ${esc(nm)}">Remove</button></div></li>`;
+}
+function wsRead(){ const dr=S.drawer; if(!dr||!dr.ws) return;
+  document.querySelectorAll("#wsBox [data-wf]").forEach(e=>{ const w=dr.ws[+e.dataset.wi]; if(w) w[e.dataset.wf]=e.value; }); }
+function wsRerender(focus){ const el=document.getElementById("wsBox"), dr=S.drawer; if(!el||!dr||!dr.ws) return;
+  el.innerHTML=wsBoxHTML(dr.ws); if(focus) document.querySelector(focus)?.focus(); }
+/* The list as saved: rows with nothing typed are left out; undefined when the editor isn't showing (new deals) */
+function wsFormValue(){
+  const dr=S.drawer; if(!dr||!dr.ws||!document.getElementById("wsBox")) return undefined; wsRead();
+  return dr.ws.map(wsClean).filter(w=>w.name||w.owner||w.note||w.due);
+}
+function wsCheck(){ const v=wsFormValue(); if(!v) return "";
+  return v.some(w=>!w.name) ? "Give each diligence workstream a name, or remove it." : ""; }
+/* After a status or date change: the late marks, the row colour and the summary, without redrawing the inputs */
+function wsChanged(){
+  const dr=S.drawer; if(!dr||!dr.ws) return; wsRead();
+  dr.ws.forEach((w,i)=>{ const l=document.getElementById(`ws_${i}_late`); if(l){ l.hidden=!wsLate(w); l.innerHTML=wsLateTag(w); }
+    const row=l&&l.closest(".wsrow"); if(row) row.className="wsrow "+WS_CLASS[wsStatus(w.status)]; });
+  const s=document.getElementById("wsSum"); if(s) s.textContent=wsSumText(dr.ws);
+}
+function wsAct(a, t){
+  const dr=S.drawer; if(!canEditNow() || !dr || dr.kind!=="deal" || !dr.id || !dr.ws) return;
+  wsRead(); const i=+t.dataset.i, L=dr.ws;
+  if(a==="ws-std"){ const have=new Set(L.map(w=>wsText(w.name,WS_NAME_MAX).toLowerCase()));
+    WS_STANDARD.filter(n=>!have.has(n.toLowerCase())).forEach(name=>L.push(wsClean({name})));
+    wsRerender("#ws_0_name"); toast(`${WS_STANDARD.length} standard workstreams added. Save to keep them.`); return; }
+  if(a==="ws-add"){ if(L.length>=WS_MAX) return; L.push(wsClean({})); wsRerender(`#ws_${L.length-1}_name`); return; }
+  if(!(i>=0 && i<L.length)) return;
+  if(a==="ws-rm"){ L.splice(i,1); wsRerender(L.length ? `#ws_${Math.min(i,L.length-1)}_name` : '#wsBox [data-act="ws-std"]'); return; }
+  const j = a==="ws-up" ? i-1 : i+1; if(j<0 || j>=L.length) return;
+  [L[i],L[j]]=[L[j],L[i]];
+  const dir=a==="ws-up"?"up":"down", edge=a==="ws-up"?j===0:j===L.length-1;
+  wsRerender(`#wsBox [data-act="${edge?(dir==="up"?"ws-down":"ws-up"):a}"][data-i="${j}"]`);
+}
+/* History and the conflict panel, in words: "Legal now At risk; Tax added" */
+function wsChangeParts(from, to){
+  const a=wsList({workstreams:from}), b=wsList({workstreams:to}), out=[];
+  const nm=w=>wsText(w.name,WS_NAME_MAX)||"an unnamed workstream";
+  const byA=new Map(a.map(w=>[w.id,w])), ids=new Set(b.map(w=>w.id));
+  const added=b.filter(w=>!byA.has(w.id)), gone=a.filter(w=>!ids.has(w.id));
+  const many=(list,verb)=>list.length>3 ? [`${list.length} workstreams ${verb}`] : list.map(w=>`${nm(w)} ${verb}`);
+  for(const w of b){ const o=byA.get(w.id); if(!o) continue; const n=nm(w);
+    if(wsText(o.name,WS_NAME_MAX)!==wsText(w.name,WS_NAME_MAX)) out.push(`${nm(o)} renamed ${n}`);
+    if(wsStatus(o.status)!==wsStatus(w.status)) out.push(`${n} now ${wsStatus(w.status)}`);
+    if(wsText(o.owner,WS_OWNER_MAX)!==wsText(w.owner,WS_OWNER_MAX)) out.push(w.owner ? `${n} owner ${wsText(w.owner,WS_OWNER_MAX)}` : `${n} owner removed`);
+    if(wsDate(o.due)!==wsDate(w.due)) out.push(wsDate(w.due) ? `${n} due ${fmtDate(w.due)}` : `${n} due date removed`);
+    if(wsText(o.note,WS_NOTE_MAX)!==wsText(w.note,WS_NOTE_MAX)) out.push(w.note ? `${n} note edited` : `${n} note removed`); }
+  out.push(...many(added,"added"), ...many(gone,"removed"));
+  const keptA=a.filter(w=>ids.has(w.id)).map(w=>w.id), keptB=b.filter(w=>byA.has(w.id)).map(w=>w.id);
+  if(keptA.join()!==keptB.join()) out.push("order changed");
+  return out;
+}
+function wsChangeText(from, to){ const p=wsChangeParts(from,to); return p.length>6 ? p.slice(0,6).join("; ")+`; and ${p.length-6} more` : p.join("; "); }
+function wsHistoryLine(from, to){ const t=wsChangeText(from,to); return t ? `Diligence: ${t}` : "Diligence workstreams edited"; }
+function wsConflictHTML(c, dr){
+  const base=dr.orig&&dr.orig.workstreams, theirs=wsChangeText(base,c.theirs)||"no change", mine=wsChangeText(base,c.mine)||"no change";
+  return `${esc(c.who)} changed the <b>Diligence workstreams</b> while you were editing: <b>${esc(theirs)}</b>. Your changes: <b>${esc(mine)}</b>. The list is saved as a whole, so keep their list (you can then make your changes again) or use yours (theirs are replaced).`;
+}
+/* Board pack: the deal slide's left column makes room for a small table (two workstreams a row), or for one line */
+function wsPackLayout(d){
+  const n=wsList(d).length;
+  if(!n) return {sumH:1.95, riskSec:4.1, riskH:1.35};
+  if(n<=WS_PACK_MAX) return {sumH:1.0, riskSec:3.12, riskH:0.5, table:true};
+  return {sumH:1.95, riskSec:4.1, riskH:0.95, line:true};
+}
+function wsPackAdd(sl, d, L, {sec, tbl, head, cellOpts, C, F}){
+  const list=wsList(d); if(!list.length) return;
+  if(L.line){ sl.addText([{text:"Diligence: ",options:{bold:true}},{text:wsSummary(list)+(wsCounts(list).late?`; ${wsCounts(list).late} late`:"")}],
+      {x:0.52,y:5.55,w:7.6,h:0.3,fontFace:F,fontSize:12,color:C.navy,valign:"top",margin:0}); return; }
+  sec(sl,`Diligence: ${wsSummary(list)}`,0.52,4.08,7.6);
+  const col={"Done":C.teal,"On track":C.blue,"At risk":"C46A1B","Blocked":C.mag,"Not started":C.grey};
+  const cell=(w,j)=>{ if(!w) return [{text:"",options:cellOpts(j)},{text:"",options:cellOpts(j)},{text:"",options:cellOpts(j)}]; const s=wsStatus(w.status);
+    return [{text:clip(w.name||"Untitled",28),options:{...cellOpts(j),bold:true}},{text:clip(w.owner||"n/d",16),options:cellOpts(j)},
+      {text:s+(wsLate(w)?" (late)":""),options:{...cellOpts(j),bold:s!=="Not started",color:col[s]}}]; };
+  const half=Math.ceil(list.length/2), rows=[head([["Workstream"],["Owner"],["Status"],["Workstream"],["Owner"],["Status"]])];
+  for(let j=0;j<half;j++) rows.push([...cell(list[j],j), ...cell(list[j+half],j)]);
+  tbl(sl, rows, {x:0.52,y:4.45,w:7.6,colW:[1.72,0.98,1.1,1.72,0.98,1.1],fontSize:9,margin:[2,4,2,4]});
+}
+
 /* ---------- alert email: the page's copy of the deal-alert function's builder ----------
    The same subject, plain text and HTML as buildAlert in supabase/functions/deal-alert/core.ts, built in the browser
    from the deal as saved, so the alert works with no function deployed. The two copies must not drift:
@@ -3045,6 +3213,7 @@ function viewDealHTML(id){
     ${pcDealSectionHTML()}
     <div><h3 class="sec">Summary</h3><p class="prose">${esc(d.ceoSummary||"No summary yet.")}</p></div>
     ${d.keyRisks?`<div><h3 class="sec">Key risks</h3><p class="prose">${esc(d.keyRisks)}</p></div>`:""}
+    ${wsViewHTML(d)}
     ${d.business?`<div><h3 class="sec">Business</h3><p class="prose">${esc(d.business)}</p></div>`:""}
     ${d.opportunity?`<div><h3 class="sec">Opportunity</h3><p class="prose">${esc(d.opportunity)}</p></div>`:""}
     ${questionsSectionHTML(d.id, "Questions")}
@@ -3089,6 +3258,7 @@ function sel(id,opts,val){ return `<select id="${id}">${opts.map(o=>`<option${o=
 function dealFormHTML(dr){
   const isNew=!dr.id; const d = isNew ? (dr.seed||{}) : (dr.orig||S.deals.find(x=>x.id===dr.id)||{});
   dr.links = dr.links || (d.links||[]).map(l=>({...l}));
+  if(!isNew) dr.ws = dr.ws || wsList(d).map(wsClean);
   return `<div class="drawer-h"><div style="flex:1;min-width:0"><div class="kicker">${isNew?"New deal":"Edit deal"}</div><h2 id="drTitle">${esc(d.codename||"Untitled deal")}</h2>${isNew?"":savedLine(d)}${isNew?"":lookupDealBox({...d,id:dr.id})}<div class="presence" id="drPresence" role="status"></div></div>${isNew?"":linkBtn("deal",dr.id)}<button class="btn ghost" data-act="close" aria-label="Close">Close</button></div>
   <form class="drawer-b" id="dealForm" novalidate>
     ${isNew&&canEditNow()?pdWrapHTML():""}
@@ -3151,6 +3321,7 @@ function dealFormHTML(dr){
     <div><h3 class="sec">Bankers on this deal</h3>
       ${S.bankers.length?`<div class="checks">${S.bankers.map(b=>`<label><input type="checkbox" name="bk" value="${esc(b.id)}"${(d.bankerIds||[]).includes(b.id)?" checked":""}><span>${esc(b.name)} <span class="t2">${esc(b.firm||"")}</span></span></label>`).join("")}</div>`:`<p class="t2">Add bankers in the Banker CRM tab to link them here.</p>`}
     </div>
+    ${isNew?"":wsEditHTML(dr)}
     ${isNew?"":questionsSectionHTML(d.id, "Questions")}
     ${isNew?"":`<div><h3 class="sec">Context and notes</h3>
       <div class="addnote">${sel("n_kind",NOTE_KINDS,"Update")}<textarea id="n_text" rows="2" placeholder="Call notes, diligence findings, IC feedback"></textarea><button type="button" class="btn sm primary" data-act="add-note">Add note</button></div>
@@ -3208,7 +3379,7 @@ function refreshNotes(){
   el.innerHTML = ns.length ? ns.map(n=>noteHTML(n, canEditNow())).join("") : `<p class="t2">No notes yet.</p>`;
 }
 function rerenderDrawer(){ if(S.drawer){ captureForm(); S.drawer.rendered=false; renderDrawer(); restoreForm(); refreshNotes(); } }
-function captureForm(){ const dr=S.drawer; if(!dr) return; dr.vals={}; document.querySelectorAll("#drawerRoot [id^=f_],#drawerRoot [id^=b_],#drawerRoot [id^=n_]").forEach(e=>dr.vals[e.id]=e.value); dr.checked=[...document.querySelectorAll('#drawerRoot input[name=bk]:checked')].map(e=>e.value); dr.tmChecked=[...document.querySelectorAll('#drawerRoot input[name=tm]:checked')].map(e=>e.value); readLinks(); }
+function captureForm(){ const dr=S.drawer; if(!dr) return; dr.vals={}; document.querySelectorAll("#drawerRoot [id^=f_],#drawerRoot [id^=b_],#drawerRoot [id^=n_]").forEach(e=>dr.vals[e.id]=e.value); dr.checked=[...document.querySelectorAll('#drawerRoot input[name=bk]:checked')].map(e=>e.value); dr.tmChecked=[...document.querySelectorAll('#drawerRoot input[name=tm]:checked')].map(e=>e.value); readLinks(); wsRead(); }
 function restoreForm(){ const dr=S.drawer; if(!dr||!dr.vals) return; for(const [k,v] of Object.entries(dr.vals)){ const e=document.getElementById(k); if(e) e.value=v; } if(dr.checked) document.querySelectorAll('#drawerRoot input[name=bk]').forEach(e=>e.checked=dr.checked.includes(e.value)); if(dr.tmChecked) document.querySelectorAll('#drawerRoot input[name=tm]').forEach(e=>e.checked=dr.tmChecked.includes(e.value)); }
 function readLinks(){ const dr=S.drawer; if(!dr||!dr.links) return; document.querySelectorAll("#linkRows [data-li]").forEach(e=>{ const i=+e.dataset.li; if(dr.links[i]) dr.links[i][e.dataset.lf]=e.value; }); }
 
@@ -3519,12 +3690,14 @@ function dealFormValues(){
     outcomeDate:val("f_outcomeDate"), deadReason:val("f_deadReason"), outcomeNote:val("f_outcomeNote"),
     bankerIds:[...document.querySelectorAll('#drawerRoot input[name=bk]:checked')].map(e=>e.value),
     teamIds:[...document.querySelectorAll('#drawerRoot input[name=tm]:checked')].map(e=>e.value),
-    links:(S.drawer.links||[]).map(l=>({label:(l.label||"").trim(), url:(l.url||"").trim(), type:isProfile(l)?"profile":"other"})).filter(l=>l.url)};
+    links:(S.drawer.links||[]).map(l=>({label:(l.label||"").trim(), url:(l.url||"").trim(), type:isProfile(l)?"profile":"other"})).filter(l=>l.url),
+    workstreams:wsFormValue()};
 }
 function dealPayloadFromForm(){
   const p=dealFormValues();
   const bad = p.links.find(l=>!safeUrl(l.url)); if(bad) return {error:`"${bad.url}" is not a web address. Paste the full https:// link.`};
   if(!p.codename) return {error:"Give the deal a codename."};
+  const wsErr=wsCheck(); if(wsErr) return {error:wsErr};
   const w=cleanWebsite(p.website); if(w.error) return w;
   return p;
 }
@@ -3562,7 +3735,7 @@ async function casWrite(table,id,build){
 }
 function whoChanged(row){ const d=row.doc||{}; return (row.updated_by && d.updatedBy && d.updatedBy!==row.updated_by) ? nameOf(row.updated_by) : nameOf(row.updated_by, d.updatedByName); }
 const FIELD_LABELS={codename:"Codename",target:"Target",type:"Deal type",sector:"Sector",stage:"Stage",priority:"Priority",track:"Add / Acquire",ownership:"Ownership",hq:"HQ",keyStats:"Key stats",vision2030:"Vision 2030 type",sellsideAdvisor:"Sell-side advisor",ev:"Valuation",gwp:"Target GWP",equity:"Equity",netIncome:"Net income",stake:"Stake",
-  origin:"Origin",lead:"Deal lead",nextStep:"Next step",nextStepDate:"Next step date",ceoSummary:"CEO summary",keyRisks:"Key risks",bankerIds:"Bankers",teamIds:"Deal team",links:"Profile and other docs",
+  origin:"Origin",lead:"Deal lead",nextStep:"Next step",nextStepDate:"Next step date",ceoSummary:"CEO summary",keyRisks:"Key risks",bankerIds:"Bankers",teamIds:"Deal team",links:"Profile and other docs",workstreams:"Diligence workstreams",
   name:"Name",firm:"Firm",website:"Firm website",title:"Title",coverage:"Coverage",email:"Email",phone:"Phone",relationship:"Relationship",lastContact:"Last contact",context:"Relationship context",outcomeDate:"Outcome date",deadReason:"Reason dropped",outcomeNote:"Outcome note",
   business:"Business",cor:"Combined ratio (COR)",opportunity:"Opportunity",process:"Process",ndaDate:"NDA date",ioiDate:"IOI date",loiDate:"LOI date",bidDeadline:"Bid deadline"};
 /* Deals and bankers share the labels except "website": the target's website on a deal, the firm's on a banker. */
@@ -3594,6 +3767,7 @@ function changeLines(kind,row){
   return Object.entries(row.changes||{}).map(([k,c])=>{ const L=labelOf(kind,k);
     if(LONG_FIELDS.includes(k)) return `${L} edited`;
     if(k==="links") return linkChange(c&&c.from, c&&c.to);
+    if(k==="workstreams") return wsHistoryLine(c&&c.from, c&&c.to);
     const f = k==="stage" ? (STAGE_ALIAS[c&&c.from]||c&&c.from) : c&&c.from, t = k==="stage" ? (STAGE_ALIAS[c&&c.to]||c&&c.to) : c&&c.to;
     return `${L}: ${showVal(k,f)} → ${showVal(k,t)}`; });
 }
@@ -3651,6 +3825,7 @@ function showVal(k,v){
   if(k==="bankerIds"){ const a=Array.isArray(v)?v:[]; return a.map(i=>(S.bankers.find(b=>b.id===i)||{}).name||"a removed banker").join(", ")||"none"; }
   if(k==="teamIds"){ const a=Array.isArray(v)?v:[]; return a.map(i=>nameOf(i)).join(", ")||"none"; }
   if(k==="links"){ const a=Array.isArray(v)?v:[]; return a.map(l=>l.label||l.url).join(", ")||"none"; }
+  if(k==="workstreams"){ const a=wsList({workstreams:v}); return a.length ? `${a.length} workstream${a.length===1?"":"s"}, ${wsSummary(a)}` : "none"; }
   v=normV(v); if(v==="") return "blank";
   if(/Date$|lastContact|bidDeadline/.test(k)) return fmtDate(v);
   if(k==="cor" && !isNaN(+v)) return (+v).toFixed(1)+"%";
@@ -3659,6 +3834,7 @@ function showVal(k,v){
 function setFormField(k,v){
   const dr=S.drawer;
   if(k==="links"){ dr.links=(Array.isArray(v)?v:[]).map(l=>({...l})); const el=document.getElementById("linkRows"); if(el) el.innerHTML=linkRowsHTML(dr.links); return; }
+  if(k==="workstreams"){ dr.ws=wsList({workstreams:v}).map(wsClean); wsRerender(); return; }
   if(k==="bankerIds"){ const a=Array.isArray(v)?v:[]; document.querySelectorAll('#drawerRoot input[name=bk]').forEach(e=>e.checked=a.includes(e.value)); return; }
   if(k==="teamIds"){ const a=Array.isArray(v)?v:[]; document.querySelectorAll('#drawerRoot input[name=tm]').forEach(e=>e.checked=a.includes(e.value)); return; }
   const e=document.getElementById((dr.kind==="deal"?"f_":"b_")+k); if(e) e.value=normV(v);
@@ -3675,7 +3851,7 @@ function renderDrAlert(){
     <div class="acts" style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn sm primary" data-act="gone-recreate">Recreate it</button><button type="button" class="btn sm" data-act="close">Discard my changes</button></div></div>`; return; }
   if(dr.conflicts && dr.conflicts.length){
     el.innerHTML=`<div class="conflict"><h3>Someone else saved this ${noun} while you were editing</h3><p>Choose which value to keep for each field, then save. Their other changes are kept.</p>
-    ${dr.conflicts.map((c,i)=>`<div class="cf"><div>${esc(c.who)} changed <b>${esc(labelOf(dr.kind,c.k))}</b> to <b>${esc(showVal(c.k,c.theirs))}</b> while you were editing; you have <b>${esc(showVal(c.k,c.mine))}</b>.</div>
+    ${dr.conflicts.map((c,i)=>`<div class="cf"><div>${c.k==="workstreams"?wsConflictHTML(c,dr):`${esc(c.who)} changed <b>${esc(labelOf(dr.kind,c.k))}</b> to <b>${esc(showVal(c.k,c.theirs))}</b> while you were editing; you have <b>${esc(showVal(c.k,c.mine))}</b>.`}</div>
       <div class="acts"><button type="button" class="btn sm${c.choice==="theirs"?" on":""}" data-act="cf-pick" data-i="${i}" data-c="theirs" aria-pressed="${c.choice==="theirs"}">Keep theirs</button><button type="button" class="btn sm${c.choice==="mine"?" on":""}" data-act="cf-pick" data-i="${i}" data-c="mine" aria-pressed="${c.choice==="mine"}">Use mine</button></div></div>`).join("")}
     <div><button type="button" class="btn sm primary" data-act="save-${dr.kind}">Save</button></div></div>`;
     return; }
@@ -3846,11 +4022,13 @@ async function exportBoardPack(){
     const a=stageAge(d);
     sl.addText([trackOf(d), d.target, d.type, d.sector, `${d.stage}${a?`, ${a.n}${a.exact?"":"+"} days in stage`:""}`, d.lead?`Lead: ${d.lead}`:""].filter(Boolean).join("  |  "),
       {x:0.52,y:1.1,w:12.28,h:0.32,fontFace:F,fontSize:13,bold:true,color:C.navy,margin:0});
-    // left: summary and key risks
+    // left: summary and key risks (shorter when the deal has diligence workstreams: wsPackLayout)
+    const L=wsPackLayout(d);
     sec(sl,"Summary for the CEO",0.52,1.65,7.6);
-    sl.addText(clip(d.ceoSummary||"No summary yet.",700),{x:0.52,y:2.05,w:7.6,h:1.95,fontFace:F,fontSize:12,color:C.navy,valign:"top",margin:0,fit:"shrink"});
-    sec(sl,"Key risks and open diligence",0.52,4.1,7.6);
-    sl.addText(clip(d.keyRisks||"None recorded.",500),{x:0.52,y:4.5,w:7.6,h:1.35,fontFace:F,fontSize:12,color:C.navy,valign:"top",margin:0,fit:"shrink"});
+    sl.addText(clip(d.ceoSummary||"No summary yet.",700),{x:0.52,y:2.05,w:7.6,h:L.sumH,fontFace:F,fontSize:12,color:C.navy,valign:"top",margin:0,fit:"shrink"});
+    sec(sl,"Key risks and open diligence",0.52,L.riskSec,7.6);
+    sl.addText(clip(d.keyRisks||"None recorded.",500),{x:0.52,y:L.riskSec+0.4,w:7.6,h:L.riskH,fontFace:F,fontSize:12,color:C.navy,valign:"top",margin:0,fit:"shrink"});
+    wsPackAdd(sl, d, L, {sec, tbl, head, cellOpts, C, F});
     // right: key metrics and next step
     sec(sl,"Key metrics",8.42,1.65,4.38);
     const pb=dealPB(d), pe=dealPE(d);
@@ -4704,6 +4882,7 @@ document.addEventListener("click", async e=>{
     case "import-open": if(!canEditNow()) return; S.lastFocusEl=t; S.drawer={kind:"import"}; renderDrawer(); break;
     case "im-preview": importPreview(); break;
     case "im-save": t.disabled=true; await importSave(); if(t.isConnected) t.disabled=false; break;
+    case "ws-add": case "ws-std": case "ws-up": case "ws-down": case "ws-rm": wsAct(a, t); break;
     case "add-link": readLinks(); S.drawer.links.push({label:"",url:"",type:"other"}); document.getElementById("linkRows").innerHTML=linkRowsHTML(S.drawer.links); break;
     case "rm-link": pdTouched(t.closest("#linkRows")?.querySelector("[data-li]")); readLinks(); S.drawer.links.splice(+t.dataset.i,1); document.getElementById("linkRows").innerHTML=linkRowsHTML(S.drawer.links); break;
     case "save-deal": t.disabled=true; await saveDeal(); t.disabled=false; break;
@@ -4800,6 +4979,7 @@ document.addEventListener("change", e=>{
   if(e.target.matches && e.target.matches("input[data-imi]")){ const p=S.drawer&&S.drawer.im&&S.drawer.im.people[+e.target.dataset.imi]; if(p){ p.take=e.target.checked; renderImportPreview(); } return; }
   if(e.target.id==="f_type"){ const t=document.getElementById("f_track"); if(t && t.dataset.auto==="1") t.value=defaultTrack(e.target.value); }
   if(e.target.id==="f_track"){ e.target.dataset.auto="0"; }
+  if(e.target.dataset && e.target.dataset.wf) wsChanged();
   if(e.target.id==="f_stage"){ const st=e.target.value, box=document.getElementById("outcomeBox"); if(!box) return;
     const done=["Closed","Dead"].includes(st); box.hidden=!done; document.getElementById("reasonWrap").hidden = st!=="Dead";
     const od=document.getElementById("f_outcomeDate"); if(done && od && !od.value) od.value=TODAY(); }
