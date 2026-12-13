@@ -392,6 +392,8 @@ table.wltbl td .t1{overflow-wrap:anywhere}
 .mailbox .acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .mailbox .chk{display:flex;align-items:center;gap:8px;font-size:13px}
 .mailbox .chk input{width:auto}
+.mailbox .mailsent{border-left:4px solid var(--magenta);background:var(--alt);padding:8px 12px;font-size:13px}
+.mailbox .mailsent p{margin:0 0 8px}
 tr.firmrow td{background:var(--tile)!important;border-top:2px solid var(--ink);padding:10px}
 tr.firmrow{cursor:pointer}
 tr.bband td{background:var(--muted)!important;color:#fff;font-weight:bold;padding:6px 10px;border-top:0}tr.bband.live td{background:var(--ink)!important}tr.bband span{font-weight:normal;opacity:.85}
@@ -5766,7 +5768,7 @@ function bankerFormHTML(dr){
       return `<div class="lgnote"><h3 class="sec">League table</h3><p><b>${esc(f.name)}: #${f.rank} of ${sp.of} banks</b> on ${f.deals.length} deal${f.deals.length===1?"":"s"} (${f.buy} buy-side, ${f.sell} sell-side) involving the companies we track since ${monthYear(sp.since)}.${x?` Latest: ${dealParties(x.deal)}, ${monthYear(x.deal.announced)}.`:""} <a href="#bankers" data-act="lg-show" data-k="${esc(f.key)}">See in the league table</a></p></div>`; })()}
     ${(()=>{ const mates=b.firm?S.bankers.filter(x=>x.id!==b.id && firmKey(x.firm)===firmKey(b.firm)):[]; return mates.length?`<div><h3 class="sec">Others at ${esc(b.firm)}</h3><div class="colleagues">${mates.map(m=>`<a href="#banker/${encodeURIComponent(m.id)}" data-act="open-mate" data-id="${esc(m.id)}">${esc(m.name)}</a>${m.title?` <span class="t2">${esc(m.title)}</span>`:""}`).join("<span class=\"t2\">·</span>")}</div></div>`:""; })()}
     <div><h3 class="sec">Interactions</h3>
-      <div class="addnote">${sel("n_kind",NOTE_KINDS,"Call")}<textarea id="n_text" rows="2" placeholder="What was discussed; logging updates last contact"></textarea><button type="button" class="btn sm primary" data-act="add-note">Log interaction</button></div>
+      <div class="addnote">${sel("n_kind",NOTE_KINDS,"Call")}<textarea id="n_text" rows="2" placeholder="What was discussed; a call, meeting or email updates last contact"></textarea><button type="button" class="btn sm primary" data-act="add-note">Log interaction</button></div>
       <div class="notes" id="noteList"></div></div>
     <div><h3 class="sec">History</h3><ul class="mlist hist" id="histList"></ul></div>`}
   </form>
@@ -6187,7 +6189,8 @@ function fuShowOffer(mode, anchor){
   const o=document.getElementById("fuOffer"); o.innerHTML=fuOfferHTML(mode); o.scrollIntoView({block:"nearest"});
 }
 function fuOfferDone(msg){ const o=document.getElementById("fuOffer"); if(!o) return; o.innerHTML=`<p tabindex="-1">${esc(msg)}</p>`; o.firstChild.focus({preventScroll:true}); }
-/* Called once an interaction (or a logged email) has been saved and Last contact moved to today */
+/* Called once real contact (a call, meeting or sent email: CONTACT_KINDS) has been logged and Last contact saved; not
+   after other notes */
 function fuAfterLog(dr){
   if(!canEditNow() || S.drawer!==dr || dr.kind!=="banker" || !dr.id || !fuIsDue(fuDate(val("b_followUpDate")))) return;
   fuShowOffer(dr.base && val("b_followUpDate")===normV(dr.base.followUpDate) ? "now" : "form", document.querySelector("#bankerForm .addnote"));
@@ -6699,10 +6702,37 @@ async function deleteBanker(id){
   const linked=S.deals.filter(d=>(d.bankerIds||[]).includes(id));
   if(await guard(async()=>{ await S.db.collection("bankers").doc(id).delete(); for(const d of linked){ try{ await casWrite("deals", d.id, row=>({doc:{...row.doc, bankerIds:(row.doc.bankerIds||[]).filter(x=>x!==id)}})); }catch(e){ if(!(e&&e.code==="not_found")) throw e; } } }, "Banker deleted")) closeDrawer();
 }
+/* Banker last contact. Only a note that records real contact with the banker moves it: a call, a meeting, or an email
+   (kind "Email": a note the user logs as one, or Log as sent after Open in email app; opening a draft logs nothing).
+   Updates, diligence, Board / IC and decision notes leave it alone. The date is the day of the contact: the note form
+   can't be dated, so that's today here. bankerContact() writes it through casWrite() keeping the later of the stored
+   date and this one, so a backdated entry, or two people logging contact at once (in two time zones), always ends on
+   the newest date. A date typed in the banker editor is a deliberate correction and saves as typed, earlier or not
+   (saveRecord(), with the conflict panel if someone else changed it meanwhile). */
+const CONTACT_KINDS=["Call","Meeting","Email"];
+const isContactKind = k => CONTACT_KINDS.includes(k);
+const laterDay = (a, b) => { const x=realDay(a)?a:"", y=realDay(b)?b:""; return x>y ? x : y; };
+async function bankerContact(id, day){
+  try{ const r=await casWrite("bankers", id, row=>{ const L=row.doc||{}, keep=laterDay(L.lastContact, day);
+      return keep===L.lastContact ? {stop:true, day:keep} : {doc:{...stripMeta(L), lastContact:keep}}; });
+    return {day: r&&r.day ? r.day : day}; }
+  catch(e){ return {error:e||{}}; }
+}
+/* Saves a note. The note first (it's the record of what happened), then, for real contact with a banker, Last contact.
+   Returns false when the note wasn't saved (nothing was written; guard() said why), else {contact}: null when the
+   note isn't contact, {day} with the banker's last contact after the write, or {error, day} when the note saved but the
+   date didn't (the user is told, and the banker editor offers the date to save). */
 async function addNote(target, kind, text){
   const body={kind, text, createdAt:Date.now(), authorId:S.meId||"", authorName:S.session?.name||""}; body[target.kind==="deal"?"dealId":"bankerId"]=target.id;
-  return guard(async()=>{ await S.db.collection("notes").doc("n"+uid()).set(body);
-    if(target.kind==="banker") await S.db.collection("bankers").doc(target.id).update({lastContact:TODAY()}); }, "Note added");
+  const contact = target.kind==="banker" && isContactKind(kind);
+  if(!await guard(()=>S.db.collection("notes").doc("n"+uid()).set(body), contact?null:"Note added")) return false;
+  if(!contact) return {contact:null};
+  const day=TODAY(), r=await bankerContact(target.id, day);
+  if(r.error){ const e=r.error;
+    toast(e.code==="not_found" ? "Note added, but that banker was deleted by someone else, so Last contact wasn't updated."
+      : `Note added, but Last contact wasn't updated${e.message?`: ${e.message}`:""}. Save the banker to keep ${fmtDate(day)}.`);
+    return {contact:{error:e, day}}; }
+  toast("Note added"); return {contact:{day:r.day}};
 }
 function closeDrawer(){
   const dr=S.drawer; const rec = dr && dr.id && ["deal","view-deal","banker","alert"].includes(dr.kind);
@@ -7079,10 +7109,15 @@ function mailBoxHTML(b){
     <div class="to" id="mailTo">${isEmail(b.email)?`To: <a href="mailto:${esc(String(b.email).trim())}">${esc(String(b.email).trim())}</a>`:`<span class="t2">No email address yet. Add it under Contact above, then write here.</span>`}</div>
     <label class="f">Subject<input type="text" id="m_subject" placeholder="Following up on our call"></label>
     <label class="f">Message<textarea id="m_body" rows="4" placeholder="${MS_PANELS?"Write it here, or draft it with Copilot":"Write it here"}"></textarea></label>
-    <label class="chk"><input type="checkbox" id="m_log" checked> Log it as an email interaction (updates last contact)</label>
+    <label class="chk"><input type="checkbox" id="m_log" checked> Then log it as an email once sent (updates last contact)</label>
     <div class="acts"><button type="button" class="btn primary sm" data-act="mail-send">Open in email app</button>${MS_PANELS?`<button type="button" class="btn sm" data-act="mail-copilot" title="Copies a drafting prompt and opens Microsoft 365 Copilot">Draft with Copilot</button>`:""}</div>
+    ${S.drawer&&S.drawer.mailSent?mailSentHTML():""}
   </div></div>`;
 }
+/* Asked after Open in email app (with the box ticked): the page can't tell whether the draft was sent, so nothing is
+   logged until the user says so. Log as sent records the Email note and moves Last contact; Not sent records nothing. */
+const mailSentHTML = () => `<div class="mailsent" id="mailSent" role="status"><p>Opened in your email app. Once you've sent it, log it here. A draft you don't send isn't logged.</p><div class="acts"><button type="button" class="btn sm primary" data-act="mail-sent">Log as sent</button><button type="button" class="btn sm" data-act="mail-notsent">Not sent</button></div></div>`;
+function mailSentShow(){ document.getElementById("mailSent")?.remove(); if(S.drawer&&S.drawer.mailSent) document.querySelector("#bankerForm .mailbox")?.insertAdjacentHTML("beforeend", mailSentHTML()); }
 /* The one mailto: builder (mailtoHref, in the opportunity alert section): addresses and subject encoded, joined by commas */
 function openMailto(to, subject, body){
   const url=mailtoHref(to, subject, body);
@@ -7095,14 +7130,25 @@ async function mailSend(){
   const to=val("b_email"); if(!isEmail(to)){ toast("Add their email address under Contact first."); document.getElementById("b_email")?.focus(); return; }
   const subject=val("m_subject"), body=(document.getElementById("m_body")?.value||"").trim();
   openMailto([to], subject, body);
-  if(document.getElementById("m_log")?.checked){
-    const text = subject ? `Emailed: ${subject}${body?`\n${clip(body,400)}`:""}` : (body ? `Emailed: ${clip(body,400)}` : "Emailed");
-    if(await addNote({kind:"banker",id:dr.id}, "Email", text)){ syncLastContact(dr); document.getElementById("m_subject").value=""; document.getElementById("m_body").value=""; }
-  }
+  dr.mailSent = document.getElementById("m_log")?.checked ? {text: subject ? `Emailed: ${subject}${body?`\n${clip(body,400)}`:""}` : (body ? `Emailed: ${clip(body,400)}` : "Emailed")} : null;
+  mailSentShow(); document.querySelector('#mailSent [data-act="mail-sent"]')?.focus();
 }
-function syncLastContact(dr){
-  if(dr.kind!=="banker" || S.drawer!==dr) return;
-  const e=document.getElementById("b_lastContact"); if(e && dr.base && e.value===normV(dr.base.lastContact)){ e.value=TODAY(); dr.base.lastContact=TODAY(); } if(dr.orig) dr.orig.lastContact=TODAY();
+async function mailLogSent(t){
+  const dr=S.drawer, m=dr&&dr.kind==="banker"&&dr.mailSent; if(!m||!canEditNow()) return;
+  t.disabled=true; const res=await addNote({kind:"banker",id:dr.id}, "Email", m.text);
+  if(!res){ if(t.isConnected) t.disabled=false; return; }   // not saved: the question stays, to try again
+  dr.mailSent=null; mailSentShow();
+  if(S.drawer===dr){ for(const id of ["m_subject","m_body"]){ const el=document.getElementById(id); if(el) el.value=""; } }
+  syncLastContact(dr, res);
+}
+/* After a note on a banker (res: what addNote() returned). Real contact: the open editor's Last contact follows the
+   stored date (unless the user is typing one), and a due follow-up is offered. If the date didn't save, it's put in
+   the form (unsaved) so Save keeps it. Anything else changes nothing. */
+function syncLastContact(dr, res){
+  const c=res&&res.contact; if(!c || dr.kind!=="banker" || S.drawer!==dr) return;
+  const e=document.getElementById("b_lastContact"), untouched=!!(e && dr.base && e.value===normV(dr.base.lastContact));
+  if(c.error){ if(untouched && laterDay(e.value, c.day)!==e.value) e.value=c.day; return; }
+  if(untouched){ e.value=c.day; dr.base.lastContact=c.day; } if(dr.orig) dr.orig.lastContact=c.day;
   fuAfterLog(dr);
 }
 function mailDraftWithClaude(){
@@ -7789,6 +7835,8 @@ document.addEventListener("click", async e=>{
     case "edit-banker": if(!canEditNow()||demoMode()) return; goRecord("banker",id,"edit"); break;
     case "new-banker": if(!canEditNow()) return; S.drawer={kind:"banker",id:null,seed:t.dataset.firm?{firm:t.dataset.firm}:undefined}; renderDrawer(); break;
     case "mail-send": t.disabled=true; await mailSend(); t.disabled=false; break;
+    case "mail-sent": await mailLogSent(t); break;
+    case "mail-notsent": if(S.drawer){ S.drawer.mailSent=null; mailSentShow(); document.querySelector('button[data-act="mail-send"]')?.focus(); } break;
     case "mail-ai": mailDraftWithClaude(); break;
     case "mail-copilot": if(MS_PANELS) mailDraftWithCopilot(); break;
     case "copilot": if(!MS_PANELS) break; S.lastFocusEl=t;
@@ -7912,8 +7960,8 @@ document.addEventListener("click", async e=>{
     case "cf-pick": { const c=S.drawer&&S.drawer.conflicts&&S.drawer.conflicts[+t.dataset.i]; if(c){ c.choice=t.dataset.c; renderDrAlert(); } break; }
     case "gone-recreate": t.disabled=true; await recreateRecord(); t.disabled=false; break;
     case "add-note": { const txt=val("n_text"); if(!txt){ toast("Write the note first."); return; } t.disabled=true;
-      const dr=S.drawer; if(await addNote({kind:dr.kind,id:dr.id}, val("n_kind"), txt)){ document.getElementById("n_text").value="";
-        syncLastContact(dr); }
+      const dr=S.drawer, res=await addNote({kind:dr.kind,id:dr.id}, val("n_kind"), txt); if(res){ const el=document.getElementById("n_text"); if(el) el.value="";
+        syncLastContact(dr, res); }
       t.disabled=false; break; }
     case "del-note": if(S.drawer.confirmNote===id){ S.drawer.confirmNote=null; await guard(()=>S.db.collection("notes").doc(id).delete(),"Note deleted"); } else { S.drawer.confirmNote=id; refreshNotes(); } break;
     case "export": exportCSV(); break;

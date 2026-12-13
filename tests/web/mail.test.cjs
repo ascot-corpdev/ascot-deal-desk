@@ -22,8 +22,11 @@ const seed=[["bankers","b1",{name:"Ann Lee",firm:"Marsh",title:"MD",email:"ann.t
   await p.click('button[data-act="mail-send"]'); await p.waitForTimeout(300);
   const url=await p.evaluate(()=>S.lastMailto);
   ok("mailto draft", url==="mailto:ann.tolley@marsh.com?subject=Maplewood%20next%20steps&body=Hi%20Ann%2C%0ACan%20we%20talk%20Thursday%3F%20Thanks%20%26%20regards", url);
+  // opening a draft isn't contact: nothing is logged until the user says it was sent
+  ok("opening the draft logs nothing and asks to log it once sent", (await p.evaluate(()=>Object.keys(window.__mock.store.notes).length))===0 && (await p.evaluate(()=>window.__mock.doc("bankers","b1").lastContact))==="2026-09-01" && await p.isVisible('#mailSent button[data-act="mail-sent"]'));
+  await p.click('#mailSent button[data-act="mail-sent"]'); await p.waitForTimeout(300);
   const notes=await p.evaluate(()=>Object.values(window.__mock.store.notes).map(r=>r.doc));
-  ok("logged as an Email note", notes.length===1 && notes[0].kind==="Email" && notes[0].bankerId==="b1" && notes[0].text.startsWith("Emailed: Maplewood next steps\nHi Ann,"), notes);
+  ok("Log as sent: logged as an Email note", notes.length===1 && notes[0].kind==="Email" && notes[0].bankerId==="b1" && notes[0].text.startsWith("Emailed: Maplewood next steps\nHi Ann,"), notes);
   ok("last contact moved to today", (await p.evaluate(()=>window.__mock.doc("bankers","b1").lastContact))===(await T()) && (await p.inputValue("#b_lastContact"))===(await T()));
   ok("boxes cleared after logging", (await p.inputValue("#m_subject"))==="" && (await p.inputValue("#m_body"))==="");
   ok("note shows in the drawer", ((await p.textContent("#noteList"))||"").includes("Emailed: Maplewood next steps"));
@@ -32,7 +35,7 @@ const seed=[["bankers","b1",{name:"Ann Lee",firm:"Marsh",title:"MD",email:"ann.t
   ok("save after emailing works", !(await p.isVisible("#bankerForm")) && (await p.evaluate(()=>window.__mock.doc("bankers","b1").title))==="Managing Director");
   // no logging when unticked
   await p.click('tr[data-id="b2"]'); await p.waitForSelector("#bankerForm"); await p.uncheck("#m_log"); await p.click('button[data-act="mail-send"]'); await p.waitForTimeout(200);
-  ok("no subject: plain mailto; nothing logged", (await p.evaluate(()=>S.lastMailto))==="mailto:g.kearsley@marsh.com" && (await p.evaluate(()=>Object.keys(window.__mock.store.notes).length))===1);
+  ok("no subject: plain mailto; nothing logged and nothing asked", (await p.evaluate(()=>S.lastMailto))==="mailto:g.kearsley@marsh.com" && (await p.evaluate(()=>Object.keys(window.__mock.store.notes).length))===1 && !(await p.$("#mailSent")));
   await p.keyboard.press("Escape"); await p.waitForTimeout(150);
   // no address
   await p.click('tr[data-id="b4"]'); await p.waitForSelector("#bankerForm");
