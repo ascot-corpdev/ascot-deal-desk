@@ -1120,7 +1120,7 @@ function stagePill(st){
 const DAY_MS=86400000, STALL_DAYS=30;
 const ACT_QUIET_KINDS=["Question","Alert"];
 const actNum = v => { const x=Number(v); return Number.isFinite(x) && x>0 ? x : 0; };
-const noteIsActivity = n => !!n && !ACT_QUIET_KINDS.includes(n.kind);
+const noteIsActivity = n => !!n && !ACT_QUIET_KINDS.includes(String(n.kind ?? ""));
 const actEditAt = d => actNum(d.activityAt) || actNum(d.updatedAt);
 function actNotesByDeal(notes){ const m=new Map();
   for(const n of notes||[]){ if(!n || n.dealId==null || n.dealId==="" || !noteIsActivity(n)) continue; const k=String(n.dealId); m.set(k, Math.max(m.get(k)||0, actNum(n.createdAt))); }
