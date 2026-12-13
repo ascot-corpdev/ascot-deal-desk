@@ -85,6 +85,8 @@ Saved Kensho results: the league and valuation functions write each result to `p
 
 ## Assistant
 
+**Switched off for now:** `MS_PANELS=false` in `web/index.html` hides the Ask Copilot button and panel, Draft with Copilot on a banker's email form, and the Teams link and card, whatever `config.js` holds; nothing is asked of Microsoft. The code stays. Suites that cover the panels (`copilot`, `teamsbtn`, `mail`, part of `signon`) serve the page with the constant flipped to `true`; `tests/web/mspanels.test.cjs` covers the page as published. Keep both in step when changing either. What follows describes the panels switched on.
+
 The header button is **Ask Copilot**. When `copilotClientId` is set (`cpEnabled()`), it opens a side panel (`renderCP()`, state `S.cp`, root `#cpRoot`, body class `cp-docked`) that calls the Microsoft 365 Copilot Chat API (Graph beta `/copilot/conversations`) as the user's Microsoft account. Sign-in is hand-written OAuth code flow with PKCE in a popup (`cpSignIn()`), with no MSAL library, so nothing is added from a CDN. Tokens stay in memory only and are cleared on tracker sign-out. Each question sends `copilotBrief(false)` as `additionalContext`; web grounding is off unless the user ticks "Include web results". The panel's **Copy and open Copilot** and the not-configured path both copy the brief (`copilotBrief()`, under 15,000 characters) and open Microsoft 365 Copilot in a new tab. "Draft with Copilot" in a banker's email box does the same with a drafting prompt. The older in-page Claude panel is switched off with `AI_PANEL = false`; its code and `supabase/functions/claude` remain so it can be turned back on.
 
 ## Cloudflare sign-on

@@ -9,11 +9,11 @@ M&A deal tracker and banker CRM for Corporate Development, styled on the Ascot P
 - **Paste a deal (Corp Dev):** on a new deal, **Paste a deal** opens a box for a deal you've written up elsewhere as "Field / Entry" rows (copied from a table, `Field: Entry` lines, a Markdown table, or a mix). **Fill in the form** fills the boxes; nothing is saved until you check the form and click **Create deal**. The text is read in your browser only: it isn't sent, saved or logged, and the box empties once the form is filled. Nothing is guessed: numbers take the first figure (a bracketed one is negative), "leave blank", "n/d", "your call" and the like leave a field empty, dates need a clear day and month, and a deal type, stage, priority, origin, Vision 2030 type or process that isn't one of the form's choices waits under **Needs your choice** (with a suggestion where the wording makes one clear, applied only when you click it). Anything not placed in a field is listed under **Remarks not placed** (figures can go into Key stats with one click), and rows with a label the form doesn't have under **Not recognised**. Fields you've typed in are never overwritten, and a second paste asks first.
 - **Valuation (every login, optional):** with section 7d set up, the five exhibits for the annual Ascot Group valuation: trading comparables (Lloyd's, Bermuda and U.S. specialty peers from S&P Global via Kensho, with group means and medians), historical P/TBV by peer group over ten years with 1, 3, 5 and 10-year averages, precedent transactions, the valuation approach worded from the figures, and the Ascot Group valuation summary (price per share and write-up). **Ascot's own figures are typed in on the tab and stay in that browser tab**: they're never saved to the tracker or sent to Kensho or any server, and they're cleared on sign-out. **Save to file** and **Open file** keep them on your own computer between sessions. **Download slides (.pptx)** builds the exhibits as four 16:9 slides.
 - **Peer context on a deal (every login, optional):** with section 7d set up, each deal's drawer has a **Peer context** section (folded shut; open it to see it) plotting the Valuation tab's listed peers by P/BV against forward return on book value, with the deal marked at its own P/BV and ROE and a line through the peers, so you can see whether a price looks rich or cheap beside peers with similar returns. The Valuation tab has the same chart with a **Mark a deal** picker. It's drawn in your browser from the saved Valuation figures: nothing about the deal is sent or saved.
-- **Team chat (production only, optional):** with step 9 set up, the Deals tab has a card for the team's Teams group chat. With only the chat ID set, it opens the chat in Teams. With a Microsoft sign-in app as well, it shows the latest messages, read only. Each person signs in with their own Microsoft account and sees the messages only if they're a member of the chat.
+- **Team chat (switched off for now; production only, optional):** with `MS_PANELS=true` and step 9 set up, the Deals tab has a card for the team's Teams group chat. With only the chat ID set, it opens the chat in Teams. With a Microsoft sign-in app as well, it shows the latest messages, read only. Each person signs in with their own Microsoft account and sees the messages only if they're a member of the chat.
 - **Opportunity alerts (Corp Dev):** with step 12 done (one migration, then the list of people), saving a new deal offers a "New Acquisition Opportunity Alert" for the people on the team's alert list, and any deal's drawer has **Opportunity alert** to send one later or again. You see the email, what's empty and left out, and who it goes to (everyone on the list ticked; untick anyone), then send it from your own email app (Outlook, Outlook on the web, Gmail, Apple Mail): **Copy formatted email**, **Open in email app**, paste, send, and **Mark as sent** so the deal records it. No email service is needed. If the optional email service is set up, the site can also send it for you. Nothing is copied, sent or recorded without your click. The CEO login doesn't see alerts or the list.
 - **Performance Benchmarking link (optional):** with section 7 done, every login gets a **Benchmarking** link in the tabs (in the account menu on a phone) that opens the team's Performance Benchmarking dashboard in a new tab, and the CEO view says "Peer comparisons are in Performance Benchmarking". It's a link only: the deal desk never asks that dashboard for anything or shows its data. It replaces the old Comps tab; an old `#comps` address opens the Valuation tab with a note that Comps has moved.
 - **SNL lookup links (optional):** with step 11 done, every login gets an **SNL lookup** link in the header, and each deal's drawer gets **Open in SNL lookup** (Statutory, Profile, and Combination for Corp Dev) to look the target company up on the team's SNL lookup site. Only the company's name goes, after the `#` in the address, so it stays in your browser; nothing about the deal is sent or saved there.
-- **Ask Copilot (every login):** with step 8 set up, opens a chat panel beside the tracker that asks Microsoft 365 Copilot through Microsoft's Copilot Chat API. You sign in with your Microsoft account, and each question carries a plain-text brief of the tracker (deals, bankers, latest notes; under 15,000 characters) as context. Without step 8, it copies that brief and opens Microsoft 365 Copilot in a new tab to paste it into. In a banker's email box, **Draft with Copilot** copies a drafting prompt the same way. Use your company's Microsoft 365 sign-in so Copilot's enterprise data protection applies.
+- **Ask Copilot (switched off for now; every login):** with `MS_PANELS=true` and step 8 set up, opens a chat panel beside the tracker that asks Microsoft 365 Copilot through Microsoft's Copilot Chat API. You sign in with your Microsoft account, and each question carries a plain-text brief of the tracker (deals, bankers, latest notes; under 15,000 characters) as context. Without step 8, it copies that brief and opens Microsoft 365 Copilot in a new tab to paste it into. In a banker's email box, **Draft with Copilot** copies a drafting prompt the same way. Use your company's Microsoft 365 sign-in so Copilot's enterprise data protection applies.
 
 For Copilot (and other coding assistants): how the code works and the rules for changing it are in [`.github/copilot-instructions.md`](.github/copilot-instructions.md).
 
@@ -34,7 +34,7 @@ For Copilot (and other coding assistants): how the code works and the rules for 
 | `supabase/functions/valuation` | Supabase Edge Function | Optional valuation exhibits for the Valuation tab: peer market caps, book and tangible book value, consensus net income, debt to capital, combined ratios and ten years of daily P/TBV, from S&P Global via Kensho (exchange rates from the ECB via Frankfurter). Any login; never receives Ascot's figures. See section 7d. |
 | `supabase/migrations/0008_valuation_store.sql` | Supabase Postgres | Lets the valuation function save its last fetch in `kensho_store` (row `valuation:latest`). Run once after 0007. See section 7d. |
 | `supabase/functions/league` | Supabase Edge Function | Optional league table on the Banker CRM: which banks advised on M&A involving the companies we track (a list Corp Dev keeps), from S&P Global via Kensho. Any login; each result is saved to `kensho_store`. See sections 7b and 7c. |
-| `supabase/functions/claude` | Supabase Edge Function | Not used by the site at present (the Claude panel is switched off with `AI_PANEL` in `web/index.html` in favour of Ask Copilot). Kept so it can be turned back on. |
+| `supabase/functions/claude` | Supabase Edge Function | Not used by the site at present (the Claude panel is switched off with `AI_PANEL` in `web/index.html`). Kept so it can be turned back on. |
 | `scripts/logins.mjs` | Your machine | Creates, resets and removes logins with the Supabase service role key. |
 | `scripts/backup.mjs`, `scripts/restore.mjs` | Your machine | Encrypted backup of the tracker to `~/Documents/ascot-deal-desk-backups/`, and restore from it (`npm run backup`, `npm run restore`). See section 10. |
 | `supabase/migrations/0007_kensho_store.sql` | Supabase Postgres | The last Kensho results for the league table (and, with 0008, the Valuation tab), so pages open at once and Kensho is asked only on Refresh. Written by the functions, read by any login. See section 7c. |
@@ -58,7 +58,7 @@ Passwords are checked by Supabase Auth on the server, and the database refuses r
 
 ### 2. Claude assistant function (not needed now)
 
-The site uses Ask Copilot instead, so skip this step. It only matters if you set `AI_PANEL=true` in `web/index.html` to bring back the in-page Claude panel.
+The in-page Claude panel is switched off, so skip this step. It only matters if you set `AI_PANEL=true` in `web/index.html` to bring back the in-page Claude panel.
 
 Needs the [Supabase CLI](https://supabase.com/docs/guides/cli) and an Anthropic API key from [console.anthropic.com](https://console.anthropic.com).
 
@@ -243,7 +243,7 @@ supabase functions deploy signin --no-verify-jwt
   supabase secrets set ALLOWED_ORIGIN=https://YOUR_GITHUB_USER.github.io,https://deal-desk.YOUR_SUBDOMAIN.workers.dev
   ```
 
-- **Microsoft sign-in (steps 8 and 9).** The Copilot and Teams panels return from Microsoft to `auth.html` at the site's own address. Until the Microsoft app lists the new one, those panels say which address to add and offer **Copy and open Copilot** instead. In Entra admin center > App registrations > the deal desk's app > Authentication, add `https://deal-desk.YOUR_SUBDOMAIN.workers.dev/auth.html` as a **Single-page application** redirect URI (keep the GitHub Pages one while it's in use), then tell the page it's there (the command asks for the value; type `yes`):
+- **Microsoft sign-in (steps 8 and 9).** Skip this while the Copilot and Teams panels are switched off (`MS_PANELS=false` in `web/index.html`): nothing uses it. With them on, the Copilot and Teams panels return from Microsoft to `auth.html` at the site's own address. Until the Microsoft app lists the new one, those panels say which address to add and offer **Copy and open Copilot** instead. In Entra admin center > App registrations > the deal desk's app > Authentication, add `https://deal-desk.YOUR_SUBDOMAIN.workers.dev/auth.html` as a **Single-page application** redirect URI (keep the GitHub Pages one while it's in use), then tell the page it's there (the command asks for the value; type `yes`):
 
   ```bash
   npx wrangler secret put MS_REDIRECT_ADDED
@@ -417,7 +417,9 @@ Needs section 7 (the Kensho secrets) and 7c. Then:
 
 `--no-verify-jwt` is safe: the function checks the caller's login itself. A fetch takes a minute or two (ten years of daily market caps for about a dozen companies); after that it's saved for everyone until someone clicks **Refresh from Kensho**.
 
-### 8. Copilot chat in the page (optional)
+### 8. Copilot chat in the page (optional, switched off for now)
+
+**Switched off for now.** The Copilot and Teams panels are turned off in the page (`MS_PANELS=false` in `web/index.html`), so nothing of them shows and nothing is asked of Microsoft, whatever the settings below hold. Skip this step. To bring them back, set `MS_PANELS=true` in `web/index.html`; everything below then applies as written.
 
 Without this step, Ask Copilot copies a brief and opens Copilot in a new tab. With it, Ask Copilot opens a chat panel in the page that talks to the [Microsoft 365 Copilot Chat API](https://learn.microsoft.com/microsoft-365/copilot/extensibility/api/ai-services/chat/overview).
 
@@ -437,7 +439,9 @@ Steps (Entra admin):
 
 To test locally, put the same two IDs in `web/config.js` as `copilotClientId` and `copilotTenantId`. Remove both variables to switch back to copy-and-open.
 
-### 9. Teams group chat on the Deals tab (optional)
+### 9. Teams group chat on the Deals tab (optional, switched off for now)
+
+**Switched off for now.** The Copilot and Teams panels are turned off in the page (`MS_PANELS=false` in `web/index.html`), so nothing of them shows and nothing is asked of Microsoft, whatever the settings below hold. Skip this step. To bring them back, set `MS_PANELS=true` in `web/index.html`; everything below then applies as written.
 
 The card appears only in production: on the Deals tab, for a Corp Dev login that can edit live data. It never appears on the CEO view, for the CEO login, in view-only mode or with example data. It doesn't need the Copilot setup in step 8.
 
@@ -542,4 +546,4 @@ Open http://localhost:8080. Add `http://localhost:8080` to `ALLOWED_ORIGIN` (com
 - **Data model:** each deal, banker and note is a JSON document (`id`, `doc`) so fields can change without migrations. `updated_at` and `updated_by` are stamped by the database.
 - **Live updates:** open pages refresh within a second when anyone saves, through Supabase Realtime.
 - **SharePoint links** are stored as links. Opening one still needs SharePoint access to that file.
-- **Costs:** Supabase free tier; GitHub Pages free; Ask Copilot uses your Microsoft 365 Copilot licences (the Chat API is included with them); nothing is billed through this site.
+- **Costs:** Supabase free tier; GitHub Pages free; Ask Copilot, when switched on, uses your Microsoft 365 Copilot licences (the Chat API is included with them); nothing is billed through this site.
