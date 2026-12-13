@@ -140,7 +140,11 @@ export function startDb({ standIns = true } = {}) {
   process.on("exit", onExit); for (const s of SIGNALS) process.on(s, onSignal);
 
   try {
-    const init = server("initdb", ["-D", data, "-U", "supabase_admin", "--auth=trust", "--encoding=UTF8", "--locale=C.UTF-8", "--no-sync"]);
+    // C.UTF-8 sorts text by code point, as the browser mock does (unsure which collation a given Supabase project
+    // uses; ordering of plain lowercase ids is the same either way). Where C.UTF-8 doesn't exist (older macOS), C.
+    const initdb = (locale) => server("initdb", ["-D", data, "-U", "supabase_admin", "--auth=trust", "--encoding=UTF8", `--locale=${locale}`, "--no-sync"]);
+    let init = initdb("C.UTF-8");
+    if (init.status !== 0 && /locale/i.test(init.stderr)) { rmSync(data, { recursive: true, force: true }); init = initdb("C"); }
     if (init.status !== 0) throw new Error("initdb failed:\n" + init.stdout + init.stderr);
     // -h '' : no TCP listener at all. -k : the socket lives in our private folder only. -F : no fsync (throwaway).
     const opts = `-h '' -k ${sq(sock)} -p ${port} -F -c wal_level=logical -c max_connections=30`;

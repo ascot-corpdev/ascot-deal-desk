@@ -115,8 +115,8 @@ try {
   ok("anon cannot ask a question", db.q("anon", { rollback: true }).count(Q(base)).error?.code === "42501");
   const q1 = db.rows(`select updated_by from public.notes where id = 'q1'`)[0];
   ok("the question is stamped with the CEO as updated_by", q1.updated_by === LOGINS.ceo.id, q1);
-  const extra = ceoTry.count(Q({ ...base, answered: true, pinned: true, createdAt: 946684800000 }));
-  ok("NOTE: the policy checks kind, author, text, deal and reply only; the CEO can add any other field (here answered, pinned and a backdated createdAt)", extra.n === 1, extra);
+  const extra = ceoTry.count(Q({ ...base, closedAt: 1767225600000, createdAt: 946684800000, authorName: "Corp Dev 1" }));
+  ok("NOTE: the policy checks kind, author id, text, deal and reply only; the CEO can set any other field (here closedAt, which the page reads as \"marked answered\", a backdated createdAt and another authorName)", extra.n === 1, extra);
 
   // ---------- the history trigger ----------
   const cd = db.q("corpdev"), cd2 = db.q("corpdev2");
