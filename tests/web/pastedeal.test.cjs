@@ -211,21 +211,21 @@ const HOSTILE=`<img src=x onerror="window.__xss=1">`;
     "Deal lead: Corp Dev 2","Deal team: Corp Dev 1, Corp Dev 2","Valuation: $1.1bn","Target GWP: 95","Equity: 60","Net income: 9.5","Combined ratio: 92.1%","Stake: 40",
     "Next step: Send the decline letter","Due date: 2027-02-01","Date closed or dropped: 20 Jan 2027","Why it was dropped: Price / valuation","Outcome note: Seller wanted more than the book supports",
     "CEO summary: Made-up program carrier.","Key risks and open diligence items: Program concentration","Business: Made-up program business.","Opportunity: Made-up rationale.","Process: Bilateral",
-    "NDA date: 5 Nov 2026","IOI date: Nov 20, 2026","LOI date: 12/19/2026","Bid deadline: 2027-01-15","Bankers on this deal: Jamie Example",
+    "NDA date: 5 Nov 2026","IOI date: Nov 20, 2026","LOI date: 12/19/2026","Bid deadline: 2027-01-15","Exclusivity ends: 2027-02-15","Signing target: 1 Mar 2027","Regulatory approval: 2027-05-03","Closing target: Jun 30, 2027","Bankers on this deal: Jamie Example",
     "Profile: https://example.sharepoint.com/sites/CorpDev/kestrel-profile.pptx","Other docs: https://example.sharepoint.com/sites/CorpDev/kestrel-memo.docx"].join("\n");
   await paste(p,FULL);
   const G=await p.evaluate(()=>dealFormValues());
   const gexp={codename:"Project Kestrel",target:"Kestrel Specialty Insurance Company",type:"MGA / program",sector:"Program business",ownership:"Founder owned",hq:"Typed before pasting",website:"https://kestrel.example.test/",
     keyStats:"$95M GWP; $14M EBITDA",vision2030:"Quick hit",sellsideAdvisor:"Example Advisory LLC",stage:"Dead",priority:"Low",origin:"Inbound",lead:"Corp Dev 2",ev:1100,gwp:95,equity:60,netIncome:9.5,cor:92.1,stake:40,
     nextStep:"Send the decline letter",nextStepDate:"2027-02-01",outcomeDate:"2027-01-20",deadReason:"Price / valuation",outcomeNote:"Seller wanted more than the book supports",ceoSummary:"Made-up program carrier.",
-    keyRisks:"Program concentration",business:"Made-up program business.",opportunity:"Made-up rationale.",process:"Bilateral",ndaDate:"2026-11-05",ioiDate:"2026-11-20",loiDate:"2026-12-19",bidDeadline:"2027-01-15",
+    keyRisks:"Program concentration",business:"Made-up program business.",opportunity:"Made-up rationale.",process:"Bilateral",ndaDate:"2026-11-05",ioiDate:"2026-11-20",loiDate:"2026-12-19",bidDeadline:"2027-01-15",exclusivityDate:"2027-02-15",signingDate:"2027-03-01",regulatoryDate:"2027-05-03",closingDate:"2027-06-30",
     bankerIds:["bJ"],teamIds:["u1","u2"],links:[{label:"Profile",url:"https://example.sharepoint.com/sites/CorpDev/kestrel-profile.pptx",type:"profile"},{label:"Other doc",url:"https://example.sharepoint.com/sites/CorpDev/kestrel-memo.docx",type:"other"}]};
   const gdiff=Object.keys(gexp).filter(k=>JSON.stringify(G[k])!==JSON.stringify(gexp[k]));
   ok("every field: filled from the paste, the outcome fields too", gdiff.length===0, gdiff.map(k=>[k,G[k]]));
   ok("every field: Add or Acquire is Add", (await v(p,"f_track"))==="Add");
   ok("every field: each control in the form is marked, except what the reader typed first", await p.evaluate(()=>[...document.querySelectorAll("#dealForm input[id^=f_],#dealForm select[id^=f_],#dealForm textarea[id^=f_]")].filter(e=>!e.closest(".f").classList.contains("pdf")).map(e=>e.id).join(","))==="f_hq");
   ok("every field: the team, bankers and links sections are marked", (await p.$$eval("#dealForm .pdf .checks",x=>x.length))===2 && (await p.$$eval("#dealForm .pdf #linkRows",x=>x.length))===1);
-  ok("typed before the paste: kept, and the paste's HQ listed", (await txt(p,"#pdRem")).includes("HQ You'd already entered something here, so your entry was kept. The paste says:Hartford, CT") && (await txt(p,"#pdReport .pdtop p")).startsWith("Filled 38 fields."), await txt(p,"#pdReport"));
+  ok("typed before the paste: kept, and the paste's HQ listed", (await txt(p,"#pdRem")).includes("HQ You'd already entered something here, so your entry was kept. The paste says:Hartford, CT") && (await txt(p,"#pdReport .pdtop p")).startsWith("Filled 42 fields."), await txt(p,"#pdReport"));
   ok("every field: nothing needs a choice or is unrecognised", !(await p.$("#pdNeed")) && !(await p.$("#pdUnk")));
   const shown2=await p.evaluate(()=>dealFormValues());
   await p.click('.drawer-f button[data-act="save-deal"]'); await p.waitForTimeout(300);

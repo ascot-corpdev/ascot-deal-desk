@@ -311,6 +311,33 @@ th[aria-sort="none"] .sorth:is(:hover,:focus-visible) .ar::before{content:"↕";
 .wslist li{padding:6px 0 6px 10px;border-left:4px solid var(--grid);min-width:0;overflow-wrap:anywhere}
 .wslist .wsn{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}.wslist .odue{margin-left:0}
 .wslist p{margin:2px 0 0;font-size:13px}
+/* Key dates (deal drawer, editor, the 90-day strip): late and done are always written out, colour only adds to it */
+.kdsum{margin:-4px 0 8px}
+.kdtag{display:inline-block;margin-left:6px;padding:0 5px;font-size:10px;font-weight:bold;letter-spacing:.05em;text-transform:uppercase;border:1px solid currentColor;vertical-align:1px}
+.kdtag.kd-nx{color:var(--blue)}.kdtag.kd-dn{color:var(--teal)}
+.kdlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.kdlist li{display:grid;grid-template-columns:64px minmax(0,1fr);gap:10px;padding:7px 0 7px 8px;border-bottom:1px solid var(--grid);border-left:4px solid transparent;overflow-wrap:anywhere}
+.kdlist li.kd-next{border-left-color:var(--blue)}.kdlist li.kd-late{border-left-color:var(--magenta);background:var(--alt)}
+.kdlist li.kd-done b,.kdlist li.kd-done .d{color:var(--muted);font-weight:normal}
+.kdlist .d{font-size:12px;font-weight:bold;font-variant-numeric:tabular-nums}
+.kdlist p{margin:0}.kdlist .meta{font-size:12px;color:var(--muted)}
+#kdBox{margin-top:12px}#kdBox .kdsum{margin:0 0 6px}
+.kdrows{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.kdrow{display:grid;grid-template-columns:322px auto minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:4px 0;border-bottom:1px solid var(--grid)}
+.kdrow .kdf{display:grid;grid-template-columns:172px minmax(0,1fr);gap:8px;align-items:center;min-width:0}
+.kdrow .kdf label{min-width:0;display:block}
+.kdrow input[type=date],.kdrow input[type=text]{padding:5px 6px;font-size:13px}
+.kdck{display:inline-flex;gap:5px;align-items:center;font-size:12px;white-space:nowrap}
+.kdst{min-width:0}.kdst .odue{margin-left:0}
+.kdc{display:inline-flex;gap:6px;align-items:center;justify-content:flex-end}
+.kdsub{margin:14px 0 6px;font-size:13px;color:var(--ink)}
+@media (max-width:560px){
+  .kdrow{grid-template-columns:auto minmax(0,1fr) auto;padding:8px 0}
+  .kdrow .kdf{grid-column:1/-1;grid-template-columns:minmax(0,1fr) 150px}
+}
+.tld.kd{transform:rotate(45deg) scale(.72)}
+.tlkey i.kd,.kdi{display:inline-block;width:8px;height:8px;background:var(--muted);transform:rotate(45deg)}
+.kdi{margin:0 6px 1px 1px;vertical-align:middle}
 .tgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,560px),1fr));gap:20px}
 .tcard{border:1px solid var(--grid);padding:14px 16px;display:flex;flex-direction:column;gap:12px;min-width:0}
 .tcard .th{display:flex;gap:12px;align-items:center}
@@ -646,6 +673,62 @@ tr.qf-flash>td{background:#FFF6B3!important}
   #findBtn{padding:7px 10px}
 }
 @media print{#findBtn,#qfRoot{display:none!important}}
+/* Tidy up (Deals tab, Corp Dev): the list of things worth fixing, and the "looks like" note on the new deal form */
+#tdBtn .tdn{font-size:11px;background:var(--magenta);color:#fff;padding:0 6px;line-height:17px}
+.tidy{border:1px solid var(--grid);border-top:4px solid var(--teal);padding:12px 16px 14px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.tdh{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}.tdh .sec{margin:0;font-size:15px}.tdh .sec::before,.tdh .sec::after{display:none}.tdh .grow{flex:1}
+.tdg h4{margin:0}
+.tdgh button{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:8px;width:100%;padding:6px 0 4px;border-bottom:2px solid var(--ink);font-size:13px;font-weight:bold;color:var(--ink)}
+.tdgh button b{font-weight:normal;color:var(--muted)}.tdgh button span{margin-left:auto;font-size:15px}
+.tdgh button:focus-visible,.tdgo:focus-visible{outline:2px solid var(--magenta);outline-offset:2px}
+.tdl{list-style:none;margin:0;padding:0}
+.tdl li{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:6px 0;border-bottom:1px solid var(--grid);min-width:0}
+.tdgo{all:unset;box-sizing:border-box;cursor:pointer;flex:1 1 240px;min-width:0;overflow-wrap:anywhere;font-size:13px;color:var(--ink)}
+.tdgo:hover{text-decoration:underline}
+.tdl .btn{white-space:normal;text-align:left}
+.tddup{font-size:12px;background:var(--alt);border-left:3px solid var(--lblue);padding:6px 10px;display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere;min-width:0}
+.tddup p{margin:0}.tddup:empty{display:none}
+@media print{#tdBtn,.tidy{display:none!important}}
+/* Compare deals: the tick on a row, the bar under the table, and the comparison (section "compare deals") */
+.cmptick{float:right;display:inline-flex;align-items:center;gap:5px;margin:0 0 4px 8px;padding:3px;border:1px solid var(--grid);background:var(--surface);color:var(--muted);font-size:11px;font-weight:bold;line-height:1.4;cursor:pointer;white-space:nowrap}
+.cmptick i{display:inline-block;width:12px;height:12px;border:1px solid currentColor;background:var(--surface)}
+.cmptx{display:none}
+@media (max-width:700px){.cmptick{padding:2px 7px}.cmptx{display:inline}}
+.cmptick:hover{border-color:var(--ink);color:var(--ink)}
+.cmptick[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:#fff}
+.cmptick[aria-pressed="true"] i{background:transparent;border-color:#fff;position:relative}
+.cmptick[aria-pressed="true"] i::after{content:"";position:absolute;left:3px;top:0;width:3px;height:7px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+@media (hover:hover){.cmpidle .cmptick{opacity:0}.cmpidle tr:is(:hover,:focus-within) .cmptick,.cmpidle .cmptick:focus-visible{opacity:1}}
+.cmpbar{position:sticky;bottom:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between;margin-top:10px;padding:10px 12px;background:var(--ink);color:#fff;font-size:13px;box-shadow:var(--shadow);overflow-wrap:anywhere}
+.cmpbar .cmphint{color:#D9DCE6}.cmpbar .cmpbtns{display:flex;gap:8px}.cmpbar .btn.ghost{color:#fff}.cmpbar .btn.ghost:hover{background:transparent;text-decoration:underline}
+.cmpbar .btn:focus-visible{outline-color:#fff}
+.cmphead{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end;justify-content:space-between}.cmphead .sub{margin-bottom:0}
+.cmpacts{display:flex;flex-wrap:wrap;gap:8px}
+.cmpwrap{max-width:100%}
+table.cmptbl{table-layout:fixed}
+.cmptbl col.cmpcl{width:170px}
+.cmptbl thead th{white-space:normal;vertical-align:top}
+.cmptbl th.cmplab{position:sticky;left:0;z-index:1;box-shadow:inset -1px 0 0 var(--grid)}
+.cmptbl tbody th.cmplab{background:var(--tile);color:var(--ink);font-size:12px;border-top:1px solid var(--grid);vertical-align:top;white-space:normal}
+.cmptbl td{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.cmptbl th.cmpcol{box-shadow:inset 0 4px 0 var(--acq)}.cmptbl th.cmpcol.trk-add{box-shadow:inset 0 4px 0 var(--add)}
+.cmpch{display:flex;align-items:flex-start;gap:6px}.cmpch .ex{margin-left:0}
+.cmpopen{flex:1;min-width:0;padding:0;border:0;background:none;color:#fff;font:inherit;font-size:13px;font-weight:bold;text-align:left;text-decoration:underline;cursor:pointer;overflow-wrap:anywhere}
+.cmprm{flex:none;width:24px;height:24px;padding:0;border:1px solid rgba(255,255,255,.55);background:transparent;color:#fff;font-size:15px;line-height:1;cursor:pointer}
+.cmprm:hover{background:rgba(255,255,255,.15)}
+.cmpopen:focus-visible,.cmprm:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.cmptg{margin-top:3px;font-size:11px;font-weight:normal;color:#D9DCE6;overflow-wrap:anywhere}
+.cmptbl tr.cmpband th{background:var(--surface);color:var(--ink);font-size:11px;letter-spacing:.04em;text-transform:uppercase;padding:14px 10px 4px;border-bottom:2px solid var(--ink)}
+.cmptbl tr.cmpband th span{position:sticky;left:10px}
+.cmptbl tr.cmpsame td{color:var(--muted)}
+.cmpmore{display:flex;margin:4px 0 0 -9px;color:var(--blue)}
+.cmpclamp{-webkit-line-clamp:3}
+.cmpv{white-space:nowrap}.cmphl{font-size:10px;font-weight:bold;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.cmpmeter{display:block;max-width:160px;height:6px;margin-top:5px;background:var(--tile)}
+.cmpmeter i{display:block;height:100%;background:var(--blue)}.cmpmeter i.neg{background:var(--muted)}
+.cmptbl .over{color:var(--magenta)}
+@media (max-width:700px){.cmptbl col.cmpcl{width:112px}.cmptbl{font-size:12px}.cmptbl tbody th.cmplab{font-size:11px}.cmpacts .btn{flex:1 1 auto;justify-content:center}}
+@media print{.cmptick,.cmpbar,.cmpacts,.cmpmore,.cmprm{display:none!important}.cmptbl th.cmplab{position:static}.cmpclamp{display:block;-webkit-line-clamp:unset;overflow:visible}}
 /* Phone: compact header (account actions behind the initials), tabs that fit, tables as cards */
 @media (max-width:700px){
   .top .wrap{align-items:center;gap:6px 12px;padding-block:10px 0}
@@ -767,7 +850,7 @@ const PRIORITIES = ["High","Medium","Low"];
 const ORIGINS = ["Banker-led","Proprietary","Inbound","Auction"];
 const RELS = ["Strong","Active","Developing","Dormant"];
 const NOTE_KINDS = ["Update","Call","Email","Meeting","Diligence","Board / IC","Decision"];
-const DEAL_FIELDS = ["codename","target","type","sector","stage","priority","origin","track","ownership","hq","keyStats","vision2030","sellsideAdvisor","ev","gwp","equity","netIncome","stake","lead","nextStep","nextStepDate","ceoSummary","keyRisks","bankerIds","links","workstreams",...ALERT_FIELDS];
+const DEAL_FIELDS = ["codename","target","type","sector","stage","priority","origin","track","ownership","hq","keyStats","vision2030","sellsideAdvisor","ev","gwp","equity","netIncome","stake","lead","nextStep","nextStepDate","ceoSummary","keyRisks","bankerIds","links","workstreams",...ALERT_FIELDS,"exclusivityDate","signingDate","regulatoryDate","closingDate","datesDone","otherDates"];
 const BANKER_FIELDS = ["name","firm","title","email","phone","coverage","relationship","lastContact","context"];
 /* Diligence workstreams on a deal (d.workstreams; section "diligence workstreams" below). Here because the example data uses them. */
 const WS_STATUSES = ["Not started","On track","At risk","Blocked","Done"];
@@ -924,11 +1007,12 @@ function parseHash(){ let h=(location.hash||"").replace(/^#/,""); try{ h=decodeU
 function route(){
   const r=parseHash();
   if(r.kind){
-    S.view = r.kind==="banker" ? "bankers" : (S.routed && ["ceo","team","valuation","insights"].includes(S.view)) ? S.view : isCEO() ? "ceo" : "deals";
+    S.view = r.kind==="banker" ? "bankers" : (S.routed && ["ceo","team","valuation","insights","compare"].includes(S.view)) ? S.view : isCEO() ? "ceo" : "deals";
     S.routed=true; render(); openRoute(r); return;
   }
   S.pushed=false;
   if(S.drawer && S.drawer.id && ["deal","view-deal","banker","alert"].includes(S.drawer.kind)) S.drawer=null;
+  if(/^compare(\/|$)/.test(r.view||"")){ S.compsMoved=false; cmpRoute(); return; }   // section "compare deals"
   if(r.view==="comps"){ S.compsMoved=true; r.view="valuation"; history.replaceState(null,"","#valuation"); }
   let v = ["ceo","deals","bankers","team","valuation","insights"].includes(r.view) ? r.view : "ceo";
   if(v!=="valuation") S.compsMoved=false;
@@ -941,7 +1025,7 @@ function openRoute(r){
   const dr=S.drawer;
   if(dr && dr.id===r.id && (r.kind==="banker" ? dr.kind==="banker" : (dr.kind==="deal"||dr.kind==="view-deal"||dr.kind==="alert"))) return;
   const rec=D()[tbl].find(x=>x.id===r.id);
-  if(!rec){ toast(r.kind==="deal" ? "That deal isn't in the tracker. It may have been deleted." : "That banker isn't in the CRM. They may have been deleted."); history.replaceState(null,"","#"+S.view); S.pushed=false; return; }
+  if(!rec){ toast(r.kind==="deal" ? "That deal isn't in the tracker. It may have been deleted." : "That banker isn't in the CRM. They may have been deleted."); history.replaceState(null,"",viewHash()); S.pushed=false; return; }
   const mode=S.wantMode; S.wantMode=null; S.lastFocusId=S.lastFocusId||r.id;
   if(r.kind==="deal"){
     if(mode!=="view" && canEditNow() && !demoMode() && !S.dbMissing) openEditor("deal",r.id);
@@ -992,7 +1076,7 @@ function render(){
   document.querySelectorAll("nav.tabs a[data-view]").forEach(a => a.setAttribute("aria-current", a.dataset.view===S.view ? "page" : "false"));
   document.getElementById("tagDeals").textContent = canEditNow() ? "production" : "view only";
   const v=document.getElementById("view");
-  const html = S.view==="ceo" ? renderCEO() : S.view==="deals" ? renderDeals() : S.view==="team" ? renderTeam() : S.view==="insights" ? renderInsights() : S.view==="valuation" ? renderValuation() : renderBankers();
+  const html = S.view==="ceo" ? renderCEO() : S.view==="deals" ? renderDeals() : S.view==="team" ? renderTeam() : S.view==="insights" ? renderInsights() : S.view==="valuation" ? renderValuation() : S.view==="compare" ? renderCompare() : renderBankers();
   v.innerHTML = statusBanner() + (S.view==="valuation" ? compsMovedHTML() : "") + html;
   const sq=document.getElementById("q"); if(sq){ sq.value=S.q; } const bq=document.getElementById("bq"); if(bq){ bq.value=S.bq; }
   renderDrawer(); renderAI(); renderCP();
@@ -1101,23 +1185,26 @@ function ceoSec(key, title, body){
 /* Next 90 days: one column a week (13 weeks from today) with a square per deal next step, so busy weeks stand out;
    overdue steps sit in their own column on the left. The list underneath carries the detail. */
 const NEXT_DAYS=90, NEXT_WEEKS=13, NEXT_SHOW=7, NEXT_STACK=5;
+/* Key dates (section "key dates on a deal") share the columns: a diamond each, labelled with what they are. */
 function ceoTimelineHTML(active, ex){
-  const due = active.filter(d=>d.nextStepDate && daysUntil(d.nextStepDate)!=null && daysUntil(d.nextStepDate)<=NEXT_DAYS).sort((a,b)=>a.nextStepDate.localeCompare(b.nextStepDate));
+  const due = kdTimelineItems(active);
   if(!due.length) return `<p class="t2">No milestones in the next ${NEXT_DAYS} days.</p>`;
   const X = ex ? `<span class="ex">Example</span>` : "";
-  const late = due.filter(d=>daysUntil(d.nextStepDate)<0);
-  const weeks = Array.from({length:NEXT_WEEKS},()=>[]); due.forEach(d=>{ const n=daysUntil(d.nextStepDate); if(n>=0) weeks[Math.min(NEXT_WEEKS-1, Math.floor(n/7))].push(d); });
+  const late = due.filter(m=>daysUntil(m.date)<0), nKey = list => list.filter(m=>m.key).length;
+  const weeks = Array.from({length:NEXT_WEEKS},()=>[]); due.forEach(m=>{ const n=daysUntil(m.date); if(n>=0) weeks[Math.min(NEXT_WEEKS-1, Math.floor(n/7))].push(m); });
   const t0 = new Date(TODAY()+"T00:00:00"), wkStart = i => { const x=new Date(t0); x.setDate(x.getDate()+i*7); return x; };
-  const sq = (d,cls) => `<button type="button" class="tld ${cls}" data-act="view-deal" data-id="${esc(d.id)}" title="${esc(d.codename)}: ${esc(d.nextStep||"Next step not set")} (${fmtDate(d.nextStepDate)})" aria-label="${esc(d.codename)}, ${esc(d.nextStep||"next step not set")}, ${fmtDate(d.nextStepDate)}"></button>`;
-  const col = (list, cls, label, tip) => `<div class="tlc${list.length?"":" none"}" title="${esc(tip)}"><div class="tlstack">${list.slice(0,NEXT_STACK).map(d=>sq(d, cls||TRACK_CLASS[trackOf(d)])).join("")}${list.length>NEXT_STACK?`<span class="tlmore">+${list.length-NEXT_STACK}</span>`:""}</div><span class="tll">${esc(label)}</span></div>`;
+  const sq = (m,cls) => `<button type="button" class="tld ${cls}${m.key?" kd":""}" data-act="view-deal" data-id="${esc(m.d.id)}"${m.key?` data-k="${esc(m.key)}"`:""} title="${esc(m.d.codename)}: ${esc(m.label)} (${fmtDate(m.date)})" aria-label="${esc(m.d.codename)}, ${esc(m.key?m.label:(m.d.nextStep||"next step not set"))}, ${fmtDate(m.date)}"></button>`;
+  const col = (list, cls, label, tip) => `<div class="tlc${list.length?"":" none"}" title="${esc(tip)}"><div class="tlstack">${list.slice(0,NEXT_STACK).map(m=>sq(m, cls||TRACK_CLASS[trackOf(m.d)])).join("")}${list.length>NEXT_STACK?`<span class="tlmore">+${list.length-NEXT_STACK}</span>`:""}</div><span class="tll">${esc(label)}</span></div>`;
+  const count = list => { const k=nKey(list), s=list.length-k; return [s||!k?`${s} next step${s===1?"":"s"}`:"", k?`${k} key date${k===1?"":"s"}`:""].filter(Boolean).join(", "); };
   const cols = weeks.map((list,i)=>{ const a=wkStart(i), b=wkStart(i+1); b.setDate(b.getDate()-1);
     const label = i===0 ? "Now" : (a.getDate()<=7 ? a.toLocaleDateString("en-GB",{month:"short"}) : "");
-    return col(list, "", label, `Week of ${fmtDate(iso(a))}: ${list.length} next step${list.length===1?"":"s"}`); }).join("");
-  const busiest = Math.max(...weeks.map(w=>w.length));
+    return col(list, "", label, `Week of ${fmtDate(iso(a))}: ${count(list)}`); }).join("");
+  const busiest = Math.max(...weeks.map(w=>w.length)), anyKey = nKey(due)>0;
+  const lateTip = [late.length-nKey(late) ? `${late.length-nKey(late)} overdue` : "", nKey(late) ? `${nKey(late)} key date${nKey(late)===1?"":"s"} late` : ""].filter(Boolean).join(", ");
   const shown = S.nextAll ? due : due.slice(0,NEXT_SHOW);
-  return `<div class="tl" role="group" aria-label="Next steps by week, ${NEXT_DAYS} days">${late.length?col(late,"tl-late","Late",`${late.length} overdue`):""}${cols}</div>
-    <p class="t2 tlkey"><span><i class="trk-acq"></i>Acquire</span><span><i class="trk-add"></i>Add</span>${late.length?`<span><i class="tl-late"></i>Overdue</span>`:""}<span>One square per next step, by week${busiest>1?`; busiest week has ${busiest}`:""}.</span></p>
-    <ul class="mlist">${shown.map(d=>{ const n=daysUntil(d.nextStepDate); return `<li><span class="d ${n<0?"over":""}">${n<0?"Overdue":fmtDate(d.nextStepDate)}</span><div><p><b>${esc(d.codename)}</b>${X}: ${esc(d.nextStep||"Next step not set")}</p><p class="meta">${esc(d.stage)} · ${esc(d.lead||"No lead")}${n<0?` · due ${fmtDate(d.nextStepDate)}`:""}${ex?"":` · ${calBtn("ics-next",`data-id="${esc(d.id)}"`)}`}</p></div></li>`; }).join("")}</ul>
+  return `<div class="tl" role="group" aria-label="Next steps${anyKey?" and key dates":""} by week, ${NEXT_DAYS} days">${late.length?col(late,"tl-late","Late",lateTip):""}${cols}</div>
+    <p class="t2 tlkey"><span><i class="trk-acq"></i>Acquire</span><span><i class="trk-add"></i>Add</span>${late.length?`<span><i class="tl-late"></i>${late.length===nKey(late)?"Late":"Overdue"}</span>`:""}${anyKey?`<span><i class="kd"></i>Key date</span>`:""}<span>One square per next step${anyKey?", one diamond per key date":""}, by week${busiest>1?`; busiest week has ${busiest}`:""}.</span></p>
+    <ul class="mlist">${shown.map(m=>{ const d=m.d, n=daysUntil(m.date); return `<li><span class="d ${n<0?"over":""}">${n<0?(m.key?"Late":"Overdue"):fmtDate(m.date)}</span><div><p><b>${esc(d.codename)}</b>${X}: ${m.key?`<i class="kdi" aria-hidden="true"></i>`:""}${esc(m.label)}</p><p class="meta">${esc(d.stage)} · ${esc(d.lead||"No lead")}${n<0?` · due ${fmtDate(m.date)}`:""}${ex?"":` · ${m.key?calBtn("ics-kd",`data-id="${esc(d.id)}" data-k="${esc(m.key)}"`):calBtn("ics-next",`data-id="${esc(d.id)}"`)}`}</p></div></li>`; }).join("")}</ul>
     ${due.length>NEXT_SHOW?`<p class="source"><button type="button" class="btn sm ghost" data-act="ceo-next-all">${S.nextAll?"Show fewer":`Show all ${due.length}`}</button></p>`:""}`;
 }
 function renderCEO(){
@@ -1152,11 +1239,11 @@ function renderCEO(){
   if(mode==="slide") return head+pipelineSlideHTML(deals, ex);
   const metricCell = v => v==="n/d" ? `<span class="t2">n/d</span>` : esc(v);
   const dealsBody = `${drill?`<p class="drillbar" role="status"><span>Showing <b>${esc(drill.label)}</b>: ${sorted.length} of ${active.length} active deal${active.length===1?"":"s"}</span><button type="button" class="btn sm" data-act="ceo-drill-clear">Show all deals</button></p>`:""}
-    ${sorted.length ? `<div class="tbl-wrap cardwrap"><table class="cards"><thead><tr><th>Deal</th><th>Stage</th><th>Vision 2030</th><th class="num">Valuation ($M)</th><th class="num">GWP ($M)</th><th class="num" title="Valuation / equity">P/BV</th><th>Summary</th><th>Profile</th><th>Other docs</th></tr></thead><tbody>
+    ${sorted.length ? `<div class="tbl-wrap cardwrap"><table class="cards${cmpIdle()}"><thead><tr><th>Deal</th><th>Stage</th><th>Vision 2030</th><th class="num">Valuation ($M)</th><th class="num">GWP ($M)</th><th class="num" title="Valuation / equity">P/BV</th><th>Summary</th><th>Profile</th><th>Other docs</th></tr></thead><tbody>
     ${sorted.map(d=>{ const vis = d.vision2030 && d.vision2030!=="NA" ? `<div class="t2 vis mob">Vision 2030: <span class="${visionClass(d.vision2030)}">${esc(d.vision2030)}</span></div>` : "";
       const pb=multS(dealPB(d),2);
-      return `<tr class="click ${TRACK_CLASS[trackOf(d)]}" data-act="view-deal" data-id="${esc(d.id)}" tabindex="0"><td><div class="t1">${esc(d.codename)}${trackPill(d)}${X}${isOverdue(d)?`<span class="odue" title="Next step was due ${fmtDate(d.nextStepDate)}">Overdue</span>`:""}${stallTag(d)}${qTag(d)}</div><div class="t2">${esc(d.target||"")}</div>${vis}${wsLineHTML(d)}</td><td class="c-side">${stagePill(d.stage)}${ageHTML(d)}</td><td class="c-hide vis">${d.vision2030?`<span class="${visionClass(d.vision2030)}">${esc(d.vision2030)}</span>`:'<span class="t2">Not set</span>'}</td><td class="num c-hide">${metricCell(mnum(d.ev))}</td><td class="num c-hide">${metricCell(mnum(d.gwp))}</td><td class="num c-hide">${metricCell(pb)}</td><td class="summary c-full"><div class="mob t2">Valuation ${esc(money(d.ev))} · GWP ${esc(money(d.gwp))} · P/BV ${esc(pb)}</div>${d.ceoSummary?`<div class="clamp">${esc(d.ceoSummary)}</div>${d.ceoSummary.length>150?`<span class="more">More</span>`:""}`:'<span class="t2">No summary yet</span>'}</td><td class="c-full" data-label="Profile">${links(profileLinks(d.links),"No profile yet")}</td><td class="c-full" data-label="Other docs">${links(otherLinks(d.links),"None")}</td></tr>`; }).join("")}
-    </tbody></table></div>` : `<div class="empty"><p>${drill?"No deals in this group.":"No active deals."}</p></div>`}`;
+      return `<tr class="click ${TRACK_CLASS[trackOf(d)]}" data-act="view-deal" data-id="${esc(d.id)}" tabindex="0"><td>${cmpTickHTML(d)}<div class="t1">${esc(d.codename)}${trackPill(d)}${X}${isOverdue(d)?`<span class="odue" title="Next step was due ${fmtDate(d.nextStepDate)}">Overdue</span>`:""}${stallTag(d)}${qTag(d)}</div><div class="t2">${esc(d.target||"")}</div>${vis}${wsLineHTML(d)}</td><td class="c-side">${stagePill(d.stage)}${ageHTML(d)}</td><td class="c-hide vis">${d.vision2030?`<span class="${visionClass(d.vision2030)}">${esc(d.vision2030)}</span>`:'<span class="t2">Not set</span>'}</td><td class="num c-hide">${metricCell(mnum(d.ev))}</td><td class="num c-hide">${metricCell(mnum(d.gwp))}</td><td class="num c-hide">${metricCell(pb)}</td><td class="summary c-full"><div class="mob t2">Valuation ${esc(money(d.ev))} · GWP ${esc(money(d.gwp))} · P/BV ${esc(pb)}</div>${d.ceoSummary?`<div class="clamp">${esc(d.ceoSummary)}</div>${d.ceoSummary.length>150?`<span class="more">More</span>`:""}`:'<span class="t2">No summary yet</span>'}</td><td class="c-full" data-label="Profile">${links(profileLinks(d.links),"No profile yet")}</td><td class="c-full" data-label="Other docs">${links(otherLinks(d.links),"None")}</td></tr>`; }).join("")}
+    </tbody></table></div>` : `<div class="empty"><p>${drill?"No deals in this group.":"No active deals."}</p></div>`}${cmpBarHTML()}`;
   return head+`
   <section class="tiles" aria-label="Headline numbers">
     ${tileBtn("active",`<b class="c-navy">${active.length}</b><span>Active deals</span><small>${nAcq} Acquire · ${nAdd} Add</small>`)}
@@ -1235,26 +1322,30 @@ function renderDeals(){
   <section><h2 class="action-title">Deal tracker</h2><p class="sub">${edit?"Add, edit and close out deals. Changes save to the shared tracker and show in the CEO view straight away.":"You have view access. Ask the tracker owner for Contributor access to edit."}</p></section>
   <section class="toolbar">
     <div class="grow"><input type="search" id="q" placeholder="Search deals and their notes" aria-label="Search deals and their notes"></div>
+    ${tdBtnHTML()}
     ${S.downloads?`<button class="btn" data-act="export">Export CSV</button>`:""}
+    ${edit&&S.downloads?`<button class="btn" data-act="ics-all" title="Every coming key date and next step of the active deals, for Outlook">All key dates (.ics)</button>`:""}
     ${edit?`<button class="btn" data-act="lookup-settings" title="Set the addresses of SNL lookup, Performance Benchmarking and the AGL financials">Site links</button>`:""}
     ${edit?`<button class="btn" data-act="alert-recipients" title="Who opportunity alerts go to">Alert recipients</button>`:""}
     ${edit?`<button class="btn primary" data-act="new-deal">New deal</button>`:""}
   </section>
+  ${tdPanelHTML()}
   ${dealChipsHTML()}
   <section>
-    ${rows.length ? `<div class="tbl-wrap cardwrap"><table class="cards"><thead><tr>${sortTh("Deal","deal")}${sortTh("Stage","stage")}${sortTh("Priority","priority")}${sortTh("EV ($M)","ev","num")}${sortTh("Next step","next")}<th>Bankers</th>${sortTh("Lead","lead","opt")}${sortTh("Updated","updated","opt")}<th><span class="sr">Actions</span></th></tr></thead><tbody>
+    ${rows.length ? `<div class="tbl-wrap cardwrap"><table class="cards${cmpIdle()}"><thead><tr>${sortTh("Deal","deal")}${sortTh("Stage","stage")}${sortTh("Priority","priority")}${sortTh("EV ($M)","ev","num")}${sortTh("Next step","next")}${sortTh("Next date","nextdate","opt")}<th>Bankers</th>${sortTh("Lead","lead","opt")}${sortTh("Updated","updated","opt")}<th><span class="sr">Actions</span></th></tr></thead><tbody>
     ${rows.map(d=>{ const late=isOverdue(d); const bk=(d.bankerIds||[]).map(id=>bankers.find(b=>b.id===id)).filter(Boolean);
       const meta=[moneyM(d.ev)&&("EV "+moneyM(d.ev)), stakeNote(d), d.priority&&(d.priority+" priority"), d.lead].filter(Boolean).join(" · ");
       return `<tr class="click ${TRACK_CLASS[trackOf(d)]}${late?" late":""}" data-act="${ex||!edit?"view-deal":"edit-deal"}" data-id="${esc(d.id)}" tabindex="0">
-      <td><div class="t1">${esc(d.codename)}${trackPill(d)}${X}${stallTag(d)}${qTag(d)}</div><div class="t2">${esc(d.target||"")}</div><div class="t2">${esc([d.type,d.sector].filter(Boolean).join(" · "))}</div>${wsLineHTML(d)}${meta?`<div class="t2 mob">${esc(meta)}</div>`:""}${S.noteHits&&S.noteHits[d.id]?`<div class="t2 hit">In a note: ${S.noteHits[d.id]}</div>`:""}</td>
+      <td>${cmpTickHTML(d)}<div class="t1">${esc(d.codename)}${trackPill(d)}${X}${stallTag(d)}${qTag(d)}</div><div class="t2">${esc(d.target||"")}</div><div class="t2">${esc([d.type,d.sector].filter(Boolean).join(" · "))}</div>${wsLineHTML(d)}${meta?`<div class="t2 mob">${esc(meta)}</div>`:""}${S.noteHits&&S.noteHits[d.id]?`<div class="t2 hit">In a note: ${S.noteHits[d.id]}</div>`:""}</td>
       <td class="c-side">${stagePill(d.stage)}${ageHTML(d)}</td><td class="c-hide">${esc(d.priority||"")}</td>
       <td class="num c-hide">${esc(mnum(d.ev))}${stakeNote(d)?`<div class="t2">${esc(stakeNote(d))}</div>`:""}</td>
       <td class="c-full" data-label="Next step">${esc(d.nextStep||"")||'<span class="t2">None set</span>'}${d.nextStepDate?`<div class="t2${late?" over":""}">${late?"Overdue: ":""}${fmtDate(d.nextStepDate)}</div>`:""}</td>
+      <td class="c-hide opt">${kdNextCellHTML(d)}</td>
       <td class="c-full" data-label="Bankers">${bk.length?`<div class="firmchips">${bk.map(b=>`<span>${firmLogo(b,20)}${esc(b.firm||b.name)}</span>`).join("")}</div>`:'<span class="t2">None</span>'}</td>
       <td class="c-hide opt" style="white-space:nowrap">${esc(d.lead||"")}</td>
       <td class="t2 c-hide opt" style="white-space:nowrap">${d.updatedAt?`${esc(new Date(d.updatedAt).toLocaleDateString("en-GB",{day:"numeric",month:"short"}))}<br>${esc(nameOf(d.updatedBy,d.updatedByName))}`:""}</td>
       <td class="c-hide"><div class="rowacts">${edit&&!ex?`<button class="btn sm" data-act="edit-deal" data-id="${esc(d.id)}">Edit</button>`:""}</div></td></tr>`; }).join("")}
-    </tbody></table></div>` : `<div class="empty"><p>No deals match this filter.</p>${edit?`<button class="btn primary" data-act="new-deal">New deal</button>`:""}</div>`}
+    </tbody></table></div>` : `<div class="empty"><p>No deals match this filter.</p>${edit?`<button class="btn primary" data-act="new-deal">New deal</button>`:""}</div>`}${cmpBarHTML()}
   </section>
   <p class="source">Source: Corp Dev deal tracker. ${rows.length} deal${rows.length===1?"":"s"} shown.</p>
   ${tcSectionHTML()}`;
@@ -3170,6 +3261,246 @@ document.addEventListener("keydown", e=>{
   if(k==="Enter"){ e.preventDefault(); if(n) qfGo(st.active); }
 }, true);
 
+/* ---------- tidy up: things worth fixing in the tracker, and "looks like" on a new deal ----------
+   Corp Dev only (tdOk(): canEditNow()); the CEO login never sees the button, the list or the note, and nothing here
+   changes the CEO view, its tiles or "needs attention". The list (tdItems) is worked out in the browser from what is
+   loaded (D()), with the page's own definitions (isOverdue, isStalled / STALL_DAYS, LATE, isColdB, onActiveDeal,
+   profileLinks); nothing about it is stored or sent. The only thing saved is which lines Corp Dev dismissed: settings
+   row "tidy" = {dismissed: {"<check>:<record id>[|<record id>]": "<fingerprint>"}}. A fingerprint is a short hash of
+   the values the check looks at, so a dismissed line comes back for everyone once those values change. The row is
+   read again just before each write and written only if nobody saved it in between (compare-and-set on updated_at, as
+   casWrite does), so two people dismissing at once keep both; each write keeps only entries that still match a line
+   (records gone or fixed drop out) and refuses past TD_MAX. Deals that look the same (tdNorm, tdSame: careful, not
+   clever) feed both the list and the note under Codename and Target on the new deal form, which opens the other deal
+   in a new tab so nothing typed is lost, and never blocks saving. State S.td (panel open, folds, show dismissed). */
+const TD_MAX=500, TD_SHOW=10;
+const TD_GROUPS=[["next","Lead and next step"],["quiet","No recent activity"],["late","At LOI or later"],["basics","Basics and the CEO view"],["done","Closed and dead deals"],["bankers","Bankers"],["dupes","Possible duplicates"]];
+const TD_CO_WORDS=new Set(["inc","llc","ltd","limited","plc","corp","corporation","company","co","group","holdings","insurance","mutual","the"]);
+const tdOk = () => canEditNow();
+const tdBlank = v => v==null || String(v).trim()==="";
+const tdNoNum = v => tdBlank(v) || isNaN(+v);
+const tdName = d => String(d.codename||"").trim() || String(d.target||"").trim() || "Untitled deal";
+const tdBName = b => (String(b.name||"").trim() || "Unnamed banker") + (String(b.firm||"").trim() ? ` (${String(b.firm).trim()})` : "");
+/* A name to compare: lower case, no accents, no punctuation, without company words (and "project" for codenames) */
+function tdNorm(s, codename){
+  return String(s??"").toLowerCase().normalize("NFD").replace(/\p{M}/gu,"").replace(/[.'’]/g,"").replace(/[^\p{L}\p{N}]+/gu," ").trim()
+    .split(" ").filter(w=>w && !TD_CO_WORDS.has(w) && !(codename && w==="project")).join(" ");
+}
+/* Same name, or one holds the other as whole words when the shorter has at least five letters. Empty never matches. */
+function tdSame(a, b){
+  if(!a || !b) return false; if(a===b) return true;
+  const [s,l] = a.length<=b.length ? [a,b] : [b,a];
+  return (s.match(/\p{L}/gu)||[]).length>=5 && (" "+l+" ").includes(" "+s+" ");
+}
+const tdPerson = s => String(s??"").toLowerCase().normalize("NFD").replace(/\p{M}/gu,"").replace(/[^\p{L}\p{N}]+/gu,"");
+const tdMail = s => { const v=String(s??"").trim().toLowerCase(); return v.includes("@") ? v : ""; };
+function tdFp(vals){ const s=JSON.stringify(vals.map(v=>v==null?"":v)); let h=0x811c9dc5; for(let i=0;i<s.length;i++){ h^=s.charCodeAt(i); h=Math.imul(h,16777619); } return (h>>>0).toString(36); }
+function tdOr(list){ return list.length>1 ? list.slice(0,-1).join(", ")+" or "+list[list.length-1] : list[0]; }
+/* Every line, dismissed or not. Kept while the data in memory is the same (and for the hour, for "stalled"). */
+function tdItems(){
+  const {deals,bankers,notes}=D(), key=[deals,bankers,notes,TODAY(),Math.floor(Date.now()/36e5)];
+  if(tdItems.m && tdItems.m.key.every((x,i)=>x===key[i])) return tdItems.m.items;
+  const out=[], bIds=new Set(bankers.map(b=>b.id));
+  const add=(group, check, rec, kind, what, field, vals)=>{ const name=kind==="deal"?tdName(rec):tdBName(rec);
+    out.push({key:check+":"+rec.id, group, kind, id:rec.id, field, fp:tdFp(vals), html:`<b>${esc(name)}</b>: ${esc(what)}`, plain:`${name}: ${what}`}); };
+  const ds=[...deals].sort(defaultDealOrder);
+  for(const d of ds){
+    const A=(gc,what,field,vals)=>{ const [g,c]=gc.split("/"); add(g, c, d, "deal", what, field, vals); };
+    if(isActive(d)){
+      if(tdBlank(d.lead)) A("next/lead","no deal lead","f_lead",[d.lead]);
+      if(tdBlank(d.nextStep)) A("next/step","no next step","f_nextStep",[d.nextStep]);
+      else if(tdBlank(d.nextStepDate)) A("next/stepdate","next step has no date","f_nextStepDate",[d.nextStepDate]);
+      if(isOverdue(d)) A("next/overdue",`next step was due ${fmtDate(d.nextStepDate)}`,"f_nextStepDate",[d.nextStepDate]);
+      if(isStalled(d)){ const n=daysSince(lastActivity(d)); A("quiet/stalled",`no updates or notes in ${n} days`,"n_text",[lastActivity(d)]); }
+      if(LATE.includes(d.stage)){ const at=`at ${d.stage}`;
+        if(tdNoNum(d.ev)) A("late/ev",`${at} with no valuation`,"f_ev",[d.ev]);
+        const miss=[["gwp","GWP"],["equity","equity"],["netIncome","net income"]].filter(([k])=>tdNoNum(d[k]));
+        if(miss.length) A("late/fin",`${at} with no ${tdOr(miss.map(m=>m[1]))}`,"f_"+miss[0][0],[d.gwp,d.equity,d.netIncome]);
+        if(tdBlank(d.keyRisks)) A("late/risks",`${at} with no key risks`,"f_keyRisks",[d.keyRisks]);
+        const prof=profileLinks(d.links).filter(l=>safeUrl(l.url));
+        if(!prof.length) A("late/profile",`${at} with no profile document linked`,"links",[prof.length]);
+      }
+      if(tdBlank(d.ceoSummary)) A("basics/summary","no CEO summary (the CEO view shows this deal)","f_ceoSummary",[d.ceoSummary]);
+      if(tdBlank(d.target)) A("basics/target","no target name","f_target",[d.target]);
+      if(tdBlank(d.type)) A("basics/type","no deal type","f_type",[d.type]);
+      if(tdBlank(d.vision2030)) A("basics/vision","no Vision 2030 type","f_vision2030",[d.vision2030]);
+      if(tdBlank(d.priority)) A("basics/priority","no priority","f_priority",[d.priority]);
+      const linked=(d.bankerIds||[]).filter(id=>bIds.has(id));
+      if(d.origin==="Banker-led" && !linked.length) A("basics/banker","banker-led, but no banker is linked","bk",[linked.length]);
+    }
+    if(d.stage==="Closed" || d.stage==="Dead"){
+      if(tdBlank(d.outcomeDate)) A("done/outdate",`${d.stage} with no outcome date`,"f_outcomeDate",[d.outcomeDate]);
+      if(d.stage==="Dead" && tdBlank(d.deadReason)) A("done/reason","Dead with no reason given","f_deadReason",[d.deadReason]);
+    }
+  }
+  const bs=[...bankers].sort(defaultBankerOrder);
+  for(const b of bs){
+    if(tdBlank(b.email) && tdBlank(b.phone)) add("bankers","contact",b,"banker","no email or phone","b_email",[b.email,b.phone]);
+    if(onActiveDeal(b) && isColdB(b)) add("bankers","cold",b,"banker",b.lastContact?`on an active deal, last contacted ${fmtDate(b.lastContact)}`:"on an active deal, no contact recorded","n_text",[b.lastContact]);
+  }
+  // Deals that look the same: pairs where at least one is still open (two closed-out records are history)
+  const nd=ds.map(d=>({d, c:tdNorm(d.codename,true), t:tdNorm(d.target,false), live:d.stage!=="Closed" && d.stage!=="Dead"}));
+  for(let i=0;i<nd.length;i++) for(let j=i+1;j<nd.length;j++){ const x=nd[i], y=nd[j]; if(!x.live && !y.live) continue;
+    const why=[tdSame(x.c,y.c)&&"codename", tdSame(x.t,y.t)&&"target"].filter(Boolean); if(!why.length) continue;
+    const [p,q]=x.d.id<y.d.id ? [x,y] : [y,x], f=why[0]==="target"?"f_target":"f_codename";
+    out.push({key:"dupdeal:"+p.d.id+"|"+q.d.id, group:"dupes", kind:"deal", id:x.d.id, id2:y.d.id, name2:tdName(y.d), field:f, field2:f, fp:tdFp([p.c,p.t,q.c,q.t]),
+      html:`<b>${esc(tdName(x.d))}</b> and <b>${esc(tdName(y.d))}</b> look like the same deal (similar ${why.join(" and ")})`, plain:`${tdName(x.d)} and ${tdName(y.d)} look like the same deal (similar ${why.join(" and ")})`, pair:"deals"}); }
+  // Bankers who look like the same person: same name (case, spaces and punctuation aside) or same email
+  for(let i=0;i<bs.length;i++) for(let j=i+1;j<bs.length;j++){ const x=bs[i], y=bs[j];
+    const nx=tdPerson(x.name), ny=tdPerson(y.name), mx=tdMail(x.email), my=tdMail(y.email);
+    const why=[nx && nx===ny && "name", mx && mx===my && "email"].filter(Boolean); if(!why.length) continue;
+    const [p,q]=x.id<y.id ? [x,y] : [y,x], pn=tdPerson(p.name), qn=tdPerson(q.name);
+    out.push({key:"dupbanker:"+p.id+"|"+q.id, group:"dupes", kind:"banker", id:x.id, id2:y.id, name2:tdBName(y), field:"b_name", field2:"b_name", fp:tdFp([pn,tdMail(p.email),qn,tdMail(q.email)]),
+      html:`<b>${esc(tdBName(x))}</b> and <b>${esc(tdBName(y))}</b> look like the same person (same ${why.join(" and ")})`, plain:`${tdBName(x)} and ${tdBName(y)} look like the same person (same ${why.join(" and ")})`, pair:"bankers"}); }
+  tdItems.m={key, items:out}; return out;
+}
+function tdDis(){ const m=((S.settings||{}).tidy||{}).dismissed; return m && typeof m==="object" && !Array.isArray(m) ? m : {}; }
+const tdIsDis = (it, dis) => dis[it.key]===it.fp;
+function tdOpenItems(){ const dis=tdDis(); return tdItems().filter(i=>!tdIsDis(i,dis)); }
+/* Dismissing needs every table loaded (so the list is complete) and real data with the settings table */
+const tdCanDismiss = () => tdOk() && !demoMode() && !S.dbMissing && !S.settingsMissing && S.loaded.deals && S.loaded.bankers && S.loaded.notes;
+function tdBtnHTML(){
+  if(!tdOk() || (!S.loaded.deals && !S.dbMissing)) return "";
+  const n=tdOpenItems().length, open=!!(S.td && S.td.open);
+  return `<button type="button" class="btn" id="tdBtn" data-act="td-toggle" aria-expanded="${open}"${open?` aria-controls="tdPanel"`:""} title="Things in the tracker worth fixing">Tidy up${n?` <b class="tdn"><span class="sr">: </span>${n}</b>`:""}</button>`;
+}
+function tdPanelHTML(){
+  const st=S.td; if(!tdOk() || !st || !st.open) return "";
+  const ex=demoMode()||S.dbMissing, X=ex?`<span class="ex">Example</span>`:"", dis=tdDis(), all=tdItems();
+  const live=all.filter(i=>!tdIsDis(i,dis)), gone=all.filter(i=>tdIsDis(i,dis)), can=tdCanDismiss();
+  const item=(it, back)=>`<li><button type="button" class="tdgo" data-act="td-go" data-k="${esc(it.key)}">${it.html}${X}</button>${it.id2?`<button type="button" class="btn sm ghost" data-act="td-go" data-k="${esc(it.key)}" data-n="2">Open ${esc(it.name2)}</button>`:""}${
+    back ? `<button type="button" class="btn sm" data-act="td-back" data-k="${esc(it.key)}" aria-label="Bring back: ${esc(it.plain)}">Bring back</button>`
+    : can ? `<button type="button" class="btn sm ghost" data-act="td-dismiss" data-k="${esc(it.key)}" aria-label="${it.pair?`Different ${it.pair==="deals"?"deals":"people"}, dismiss`:"Not needed, dismiss"}: ${esc(it.plain)}" title="${it.pair?"They're different: hide this":"Not needed for this one: hide this"} for everyone until what it's about changes">${it.pair==="deals"?"Different deals":it.pair==="bankers"?"Different people":"Not needed"}</button>` : ""}</li>`;
+  const group=(k,label,list,back)=>{ const open=st.fold[k]!==false, cap=st.all[k]?list.length:TD_SHOW;
+    return `<div class="tdg"><h4 class="tdgh"><button type="button" data-act="td-fold" data-k="${k}" aria-expanded="${open}">${esc(label)} <b>${list.length}</b><span aria-hidden="true">${open?"−":"+"}</span></button></h4>${open?`<ul class="tdl">${list.slice(0,cap).map(it=>item(it,back)).join("")}</ul>${list.length>cap?`<button type="button" class="btn sm ghost" data-act="td-more" data-k="${k}">Show all ${list.length}</button>`:""}`:""}</div>`; };
+  const groups=TD_GROUPS.map(([k,label])=>{ const l=live.filter(i=>i.group===k); return l.length?group(k,label,l,false):""; }).join("");
+  const note = ex ? "These are the example rows. Dismissing works once you add your first deal."
+    : S.settingsMissing ? "Dismissing needs the settings table: run supabase/migrations/0004_settings.sql in Supabase first."
+    : can ? "Not needed hides a line for everyone until what it's about changes." : "";
+  return `<section class="tidy" id="tdPanel" aria-labelledby="tdTitle">
+    <div class="tdh"><h3 class="sec" id="tdTitle" tabindex="-1">Tidy up</h3><span class="t2">${live.length?`${live.length} thing${live.length===1?"":"s"} worth fixing`:"Nothing to tidy"}</span><span class="grow"></span>
+      ${gone.length?`<button type="button" class="btn sm" data-act="td-showdis" aria-pressed="${!!st.showDis}">Show dismissed (${gone.length})</button>`:""}<button type="button" class="btn sm ghost" data-act="td-toggle">Close</button></div>
+    <p class="lknote">Worked out in your browser from what's in the tracker, for active deals unless it says otherwise. Click a line to open it. ${esc(note)}</p>
+    ${live.length?groups:`<div class="empty"><p>Nothing to tidy.</p></div>`}
+    ${st.showDis&&gone.length?group("dismissed","Dismissed",gone,true):""}
+  </section>`;
+}
+/* Draw again, keeping the focus on the same control (by id, or by its action and key) */
+function tdRender(prefer){
+  const a=document.activeElement, sel = prefer || (a && a.id ? "#"+CSS.escape(a.id) : a && a.dataset && a.dataset.act ? `[data-act="${a.dataset.act}"]${a.dataset.k!=null?`[data-k="${CSS.escape(a.dataset.k)}"]`:""}${a.dataset.n?`[data-n="${a.dataset.n}"]`:":not([data-n])"}` : null);
+  render();
+  const list=[].concat(sel||[]); for(const s of list){ const el=s && document.querySelector(s); if(el){ el.focus({preventScroll:true}); return; } }
+}
+/* Opening the list re-reads the dismissed lines, so other people's dismissals show without a reload */
+async function tdLoad(){
+  if(!S.sb || S.settingsMissing || demoMode() || S.dbMissing) return;
+  try{ const {data,error}=await S.sb.from("settings").select("doc").eq("id","tidy").maybeSingle(); if(error || !S.td || !S.td.open) return;
+    const doc=data&&data.doc||null, cur=(S.settings||{}).tidy||null; if(JSON.stringify(doc)===JSON.stringify(cur)) return;
+    S.settings=S.settings||{}; if(doc) S.settings.tidy=doc; else delete S.settings.tidy; if(S.view==="deals") tdRender(); }catch{}
+}
+/* Keep only entries that still match a line as it is now: deleted records and fixed or changed values drop out */
+function tdPrune(dis){ const now=new Map(tdItems().map(i=>[i.key,i.fp])), out={}; for(const [k,v] of Object.entries(dis||{})) if(typeof v==="string" && now.get(k)===v) out[k]=v; return out; }
+async function tdWrite(change){
+  for(let i=0;i<4;i++){
+    const {data,error}=await S.sb.from("settings").select("doc,updated_at").eq("id","tidy").maybeSingle(); if(error) throw error;
+    const was=data&&data.doc&&data.doc.dismissed, dis=tdPrune(change(was&&typeof was==="object"&&!Array.isArray(was)?{...was}:{}));
+    if(Object.keys(dis).length>TD_MAX) return {full:true};
+    const doc={dismissed:dis, updatedAt:Date.now(), updatedBy:S.meId||"", updatedByName:S.session?.name||""};
+    if(!data){ const {error:e}=await S.sb.from("settings").insert({id:"tidy", doc}); if(!e) return {doc}; if(e.code==="23505") continue; throw e; }
+    const {data:u,error:e}=await S.sb.from("settings").update({doc}).eq("id","tidy").eq("updated_at",data.updated_at).select("id"); if(e) throw e;
+    if(u && u.length) return {doc};
+  }
+  throw {message:"someone else keeps changing the list. Wait a moment and try again"};
+}
+async function tdDismiss(key, on){
+  const st=S.td; if(!st || st.busy || !tdCanDismiss()) return;
+  const it=tdItems().find(i=>i.key===key); if(on && !it){ tdRender(); return; }
+  // where the focus goes afterwards: the next line in the same list, else the one before, else the group or the heading
+  const btn=document.querySelector(`[data-act="${on?"td-dismiss":"td-back"}"][data-k="${CSS.escape(key)}"]`), li=btn&&btn.closest("li"), ul=li&&li.parentElement;
+  const near=[li&&li.nextElementSibling, li&&li.previousElementSibling].filter(Boolean).map(x=>x.querySelector('[data-act="td-go"]')).filter(Boolean).map(x=>`[data-act="td-go"][data-k="${CSS.escape(x.dataset.k)}"]:not([data-n])`);
+  const grp=ul&&ul.closest(".tdg")?.querySelector('[data-act="td-fold"]'), after=[...near, grp?`[data-act="td-fold"][data-k="${CSS.escape(grp.dataset.k)}"]`:null, "#tdTitle"].filter(Boolean);
+  st.busy=true;
+  try{
+    const r=await tdWrite(dis=>{ if(on) dis[key]=it.fp; else delete dis[key]; return dis; });
+    if(r.full){ toast(`Up to ${TD_MAX} lines can be dismissed. Bring some back first.`); return; }
+    S.settings=S.settings||{}; S.settings.tidy=r.doc;
+    toast(on ? (it.pair ? "Marked as different, for everyone." : "Dismissed for everyone. It comes back if this changes.") : "Brought back");
+  }catch(e){
+    const m=String(e&&e.code||"")+" "+String(e&&e.message||"");
+    toast(/settings|PGRST205|42P01/i.test(m) ? "Run supabase/migrations/0004_settings.sql in Supabase first, then try again." : e&&e.code==="42501" ? "Your login can't change the tracker." : "Couldn't save: "+((e&&e.message)||"try again"));
+    return;
+  }finally{ st.busy=false; }
+  tdRender(after);
+}
+function tdFocusField(f){
+  const root=document.querySelector("#drawerRoot .drawer"); if(!root) return;
+  let el = f==="links" ? (root.querySelector('#linkRows input[data-lf="url"]')||root.querySelector('[data-act="add-link"]'))
+    : f==="bk" ? root.querySelector('input[name=bk]') : f ? root.querySelector("#"+CSS.escape(f)) : null;
+  if(!el || el.offsetParent===null){ el=root.querySelector(".drawer-h h2"); if(el) el.tabIndex=-1; }
+  if(el){ el.scrollIntoView({block:"center"}); el.focus({preventScroll:true}); }
+}
+/* After a line opens its deal or banker: the editor's field (or the read-only drawer's title) gets the focus */
+function tdLand(){
+  const st=S.td, l=st&&st.land; if(!l) return; st.land=null;
+  const dr=S.drawer; if(!dr || dr.id!==l.id) return;
+  tdFocusField(dr.kind==="deal"||dr.kind==="banker" ? l.field : null);
+}
+function tdGo(key, n){
+  const it=tdItems().find(i=>i.key===key); if(!it){ tdRender(); return; }
+  const second=n==="2", id=second?it.id2:it.id, ed=canEditNow() && !demoMode() && !S.dbMissing;
+  if(it.kind==="banker" && !ed){ qfToBanker(id); return; }
+  S.td.back={key, n:second?"2":""}; S.td.land={id, field:second?it.field2:it.field};
+  const h="#"+it.kind+"/"+encodeURIComponent(id);
+  if(location.hash===h){ goRecord(it.kind, id, ed?"edit":"view"); tdLand(); } else goRecord(it.kind, id, ed?"edit":"view");
+}
+function tdAct(a, t){
+  const st=S.td=S.td||{open:false, fold:{}, all:{}, showDis:false}, k=t.dataset.k;
+  if(a==="td-toggle"){ st.open=!st.open; tdRender("#tdBtn"); if(st.open) tdLoad(); }
+  else if(a==="td-fold"){ st.fold[k]=st.fold[k]===false; tdRender(); }
+  else if(a==="td-more"){ st.all[k]=true; tdRender(`[data-act="td-fold"][data-k="${CSS.escape(k)}"]`); }
+  else if(a==="td-showdis"){ st.showDis=!st.showDis; tdRender(); }
+  else if(a==="td-go") tdGo(k, t.dataset.n);
+  else if(a==="td-dismiss") tdDismiss(k, true);
+  else if(a==="td-back") tdDismiss(k, false);
+}
+window.addEventListener("hashchange", ()=>{
+  const st=S.td; if(!st) return;
+  if(st.land && parseHash().kind) tdLand();
+  else if(st.back && !parseHash().kind && !S.drawer){ const b=st.back; st.back=null; st.land=null;
+    const el=document.querySelector(`[data-act="td-go"][data-k="${CSS.escape(b.key)}"]${b.n?`[data-n="2"]`:":not([data-n])"}`)||document.getElementById("tdTitle"); if(el) el.focus(); }
+});
+/* "Looks like" on the new deal form: one quiet note under Codename and Target (in the form's grid, after Target) */
+function tdAbout(d){
+  const t=String(d.target||"").trim(), done=d.stage==="Closed"||d.stage==="Dead";
+  const at = done && d.outcomeDate ? d.outcomeDate : d.stageSince ? iso(new Date(d.stageSince)) : "";
+  const when = at && !isNaN(new Date(at+"T00:00:00")) ? " since "+new Date(at+"T00:00:00").toLocaleDateString("en-GB",{month:"long",year:"numeric"}) : "";
+  return [t && t!==tdName(d) ? t : "", (d.stage||"stage not set")+when].filter(Boolean).join(", ");
+}
+function tdDupMatches(codename, target){
+  if(demoMode() || S.dbMissing) return [];   // example deals aren't in the tracker
+  const c=tdNorm(codename,true), t=tdNorm(target,false);
+  return S.deals.filter(d=>tdSame(c,tdNorm(d.codename,true)) || tdSame(t,tdNorm(d.target,false))).sort(defaultDealOrder);
+}
+function tdDupBox(){
+  let el=document.getElementById("tdDup"); if(el) return el;
+  const lab=document.getElementById("f_target")?.closest("label"); if(!lab) return null;
+  el=document.createElement("div"); el.id="tdDup"; el.className="tddup full"; el.setAttribute("aria-live","polite"); lab.after(el);
+  for(const i of ["f_codename","f_target"]){ const x=document.getElementById(i); const d=(x&&x.getAttribute("aria-describedby"))||""; if(x && !d.split(" ").includes("tdDup")) x.setAttribute("aria-describedby",(d+" tdDup").trim()); }
+  return el;
+}
+function tdDupShow(){
+  const dr=S.drawer, el=document.getElementById("tdDup"); if(!el || !dr || dr.kind!=="deal" || dr.id || !tdOk()) return;
+  const hits=tdDupMatches(val("f_codename"), val("f_target")), sig=hits.map(d=>d.id).join("|"); if(el.dataset.sig===sig) return; el.dataset.sig=sig;
+  const base=location.pathname+location.search;
+  el.innerHTML=hits.slice(0,3).map(d=>`<p>Looks like <b>${esc(tdName(d))}</b> (${esc(tdAbout(d))}). <a href="${esc(base+"#deal/"+encodeURIComponent(d.id))}" target="_blank" rel="noopener noreferrer">Open it<span class="sr"> in a new tab</span></a></p>`).join("")
+    + (hits.length>3?`<p class="t2">And ${hits.length-3} more that look the same.</p>`:"");
+}
+document.addEventListener("input", e=>{
+  const id=e.target && e.target.id; if(id!=="f_codename" && id!=="f_target") return;
+  const dr=S.drawer; if(!dr || dr.kind!=="deal" || dr.id || !tdOk()) return;
+  tdDupBox(); clearTimeout(tdDupShow.t); tdDupShow.t=setTimeout(tdDupShow, 250);
+});
+
 /* ---------- Add to calendar: a one-event .ics file that Outlook (or any calendar) opens ---------- */
 function icsEsc(v){ return String(v||"").replace(/\\/g,"\\\\").replace(/;/g,"\\;").replace(/,/g,"\\,").replace(/\r?\n/g,"\\n"); }
 function icsFold(line){ const out=[]; let r=line; while(r.length>73){ out.push(r.slice(0,73)); r=" "+r.slice(73); } out.push(r); return out.join("\r\n"); }
@@ -3346,6 +3677,425 @@ function wsPackAdd(sl, d, L, {sec, tbl, head, cellOpts, C, F}){
   for(let j=0;j<half;j++) rows.push([...cell(list[j],j), ...cell(list[j+half],j)]);
   tbl(sl, rows, {x:0.52,y:4.45,w:7.6,colW:[1.72,0.98,1.1,1.72,0.98,1.1],fontSize:9,margin:[2,4,2,4]});
 }
+
+/* ---------- compare deals: two to four deals side by side ----------
+   Every login. Pick with the Compare tick on a Deals table row (Corp Dev) or a CEO view deal summary (cmpTickHTML), then
+   Compare in the bar under the table (cmpBarHTML). State S.cmp (cmpS(): ids in the order picked, diff, open, note, from);
+   the comparison is the view "compare" at #compare/<id>,<id> (cmpRoute, called from route()), so it can be bookmarked and
+   sent; ids that aren't in the tracker are dropped with a note (cmpPrune), and only the first CMP_MAX are kept. It reads
+   what is in memory (D()) and shows only what each login already sees in the deal view, through the page's own helpers
+   (money, multS, dealPB, dealPE, stagePill, wsSummary...), so numbers match the rest of the site. Nothing is stored or
+   sent: Copy as table goes to the clipboard (copyRich) and Download slide is built in the browser (PptxGenJS, as
+   exportPipelineSlide). Not in the board pack, digest, CSV, pipeline slide or Copilot brief.
+   Key dates hook: when the page has a global function nextKeyDate(deal) (the key dates feature), its answer (a
+   "YYYY-MM-DD" string, or {date, label}) is the "Next key date" row; without it the row is the deal view's Key dates. */
+const CMP_MAX=4;
+function cmpS(){ return S.cmp || (S.cmp={ids:[], diff:false, open:{}, note:"", from:""}); }
+const cmpHash = () => "#compare/"+cmpS().ids.map(encodeURIComponent).join(",");
+function cmpLive(msg){
+  let el=document.getElementById("cmpLive");
+  if(!el){ el=document.createElement("div"); el.id="cmpLive"; el.className="sr"; el.setAttribute("aria-live","polite"); document.body.appendChild(el); }
+  if(msg!=null){ el.textContent=""; setTimeout(()=>{ el.textContent=msg; },40); }
+}
+/* Drops picked ids that aren't in the tracker (once it has loaded); says so on the comparison */
+function cmpPrune(){
+  const c=cmpS(); if(!c.ids.length || !(S.loaded.deals || S.dbMissing)) return;
+  const have=new Set(D().deals.map(d=>d.id)), keep=c.ids.filter(id=>have.has(id)), n=c.ids.length-keep.length;
+  if(!n) return;
+  c.ids=keep;
+  if(S.view==="compare"){ c.note=`${n===1?"One deal":n+" deals"} in this comparison ${n===1?"isn't":"aren't"} in the tracker any more (deleted, or the link is wrong), so ${n===1?"it's":"they're"} left out.`;
+    if(/^#compare/.test(location.hash)) history.replaceState(null,"",cmpHash()); }
+}
+function cmpDeals(){ cmpPrune(); const all=D().deals; return cmpS().ids.map(id=>all.find(d=>d.id===id)).filter(Boolean); }
+/* The tick on a row, and the class that keeps rows clean while nothing is picked */
+function cmpTickHTML(d){ const on=cmpS().ids.includes(d.id);
+  return `<button type="button" class="cmptick" data-act="cmp-pick" data-id="${esc(d.id)}" aria-pressed="${on}" aria-label="Compare ${esc(d.codename||"this deal")}" title="${on?"Picked to compare: click to untick":"Pick to compare with other deals"}"><i aria-hidden="true"></i><span class="cmptx" aria-hidden="true">Compare</span></button>`; }
+const cmpIdle = () => cmpS().ids.length ? "" : " cmpidle";
+function cmpBarHTML(){
+  cmpLive(); const list=cmpDeals(); if(!list.length) return "";
+  const names=list.map(d=>esc(d.codename||"Untitled deal")).join(", "), one=list.length<2;
+  return `<div class="cmpbar"><span><b>${list.length} picked:</b> ${names}.${one?` <span class="cmphint">Pick one more to compare.</span>`:""}</span>
+    <span class="cmpbtns"><button type="button" class="btn sm" data-act="cmp-go"${one?" disabled":""}>Compare</button><button type="button" class="btn sm ghost" data-act="cmp-clear">Clear</button></span></div>`;
+}
+/* The rows: one per item, by section. Each cell is {t: plain text (compared, copied, on the slide), h: html, n: number} */
+const cmpHas = v => v!=="" && v!=null && !isNaN(+v) && isFinite(+v);
+const cmpTxt = v => { const s=String(v??"").replace(/\s+/g," ").trim(); return s || "n/d"; };
+const cmpDay = s => /^\d{4}-\d{2}-\d{2}$/.test(String(s||"")) ? fmtDate(s) : "";
+function cmpKeyDate(d){
+  const f=typeof window.nextKeyDate==="function" ? window.nextKeyDate : null;
+  if(f){ let r=null; try{ r=f(d); }catch{ r=null; }
+    if(!r) return "";
+    if(typeof r==="string") return cmpDay(r) || r;
+    const day=cmpDay(r.date), what=r.label||r.name||r.what||r.kind||"";
+    return [what, day].filter(Boolean).join(" "); }
+  return KEY_DATES.filter(([k])=>cmpDay(d[k])).map(([k,l])=>`${l} ${fmtDate(d[k])}`).join(" · ");
+}
+function cmpRows(){
+  const {bankers}=D(), money_=v=>cmpHas(v)?{t:money(v),n:+v}:{t:"n/d"}, txt=v=>({t:cmpTxt(v)});
+  const hook=typeof window.nextKeyDate==="function";
+  return [
+    ["Company",[
+      ["target","Target",d=>txt(d.target)],
+      ["track","Add or Acquire",d=>({t:trackOf(d), h:trackPill(d)})],
+      ["type","Deal type",d=>txt(d.type)],
+      ["sector","Sector",d=>txt(d.sector)],
+      ["ownership","Ownership",d=>txt(d.ownership)],
+      ["hq","HQ",d=>txt(d.hq)]]],
+    ["Status",[
+      ["stage","Stage",d=>({t:cmpTxt(d.stage), h:d.stage?stagePill(d.stage):""})],
+      ["age","Time in stage",d=>{ const a=isActive(d)&&stageAge(d); return a&&a.n!=null ? {t:`${a.n}${a.exact?"":"+"} day${a.n===1?"":"s"}`, tip:a.exact?"":"Stage start not recorded; counted from when the deal was added"} : {t:"n/d"}; }],
+      ["priority","Priority",d=>txt(d.priority)],
+      ["vision","Vision 2030 type",d=>txt(d.vision2030)],
+      ["origin","Origin",d=>txt(d.origin)],
+      ["process","Process",d=>txt(PROCESSES.includes(d.process)?d.process:"")],
+      ["lead","Deal lead",d=>txt(d.lead)]]],
+    ["Economics",[
+      ["ev","Valuation ($M, 100%)",d=>money_(d.ev)],
+      ["gwp","GWP ($M)",d=>money_(d.gwp)],
+      ["equity","Equity ($M)",d=>money_(d.equity)],
+      ["netIncome","Net income ($M, LTM)",d=>money_(d.netIncome)],
+      ["stake","Stake",d=>cmpHas(d.stake)?{t:(+d.stake)+"%",n:+d.stake}:{t:"n/d"}],
+      ["cor","Combined ratio",d=>cmpHas(d.cor)?{t:(+d.cor).toFixed(1)+"%",n:+d.cor}:{t:"n/d"},true],
+      ["pb","P/BV (derived)",d=>{ const v=dealPB(d); return {t:multS(v,2), n:v==null?undefined:v}; }],
+      ["pe","P/E (derived)",d=>{ const v=dealPE(d); return {t:multS(v,1), n:v==null?undefined:v}; }]]],
+    ["Next",[
+      ["next","Next step",d=>{ const day=cmpDay(d.nextStepDate), late=isOverdue(d);
+        if(!d.nextStep && !day) return {t:"n/d"};
+        return {t:`${cmpTxt(d.nextStep)}${day?` (${late?"overdue, ":""}${day})`:""}`, h:`${esc(cmpTxt(d.nextStep))}${day?`<div class="t2${late?" over":""}">${late?"Overdue: ":""}${esc(day)}</div>`:""}`}; }],
+      hook ? ["keydate","Next key date",d=>txt(cmpKeyDate(d)),true] : ["keydate","Key dates",d=>txt(cmpKeyDate(d)),true],
+      ["ws","Diligence",d=>{ const l=wsList(d); if(!l.length) return {t:"n/d"}; const c=wsCounts(l); return {t:wsSummary(l)+(c.late?`; ${c.late} late`:"")}; },true]]],
+    ["Commentary",[
+      ["risks","Key risks",d=>txt(d.keyRisks),false,true],
+      ["summary","CEO summary",d=>txt(d.ceoSummary),false,true]]],
+    ["Advisors",[
+      ["sellside","Sell-side advisor",d=>txt(d.sellsideAdvisor)],
+      ["bankers","Bankers",d=>txt((d.bankerIds||[]).map(i=>bankers.find(b=>b.id===i)).filter(Boolean).map(b=>`${b.name||"Unnamed"}${b.firm?` (${b.firm})`:""}`).join(", "))]]]
+  ].map(([sec,rows])=>({sec, rows:rows.map(([k,label,get,opt,long])=>({k,label,get,opt:!!opt,long:!!long}))}));
+}
+/* The comparison as data: sections of rows with a cell per deal, the rows a reader has hidden left out */
+function cmpTable(list){
+  const c=cmpS();
+  return cmpRows().map(s=>({sec:s.sec, rows:s.rows.map(r=>{
+    const cells=list.map(d=>{ const v=r.get(d)||{}; return {...v, t:cmpTxt(v.t)}; });
+    const nums=cells.map(x=>x.n).filter(n=>typeof n==="number" && isFinite(n));
+    const same=list.length>1 && cells.every(x=>x.t===cells[0].t);
+    return {...r, cells, nums, same, none:cells.every(x=>x.t==="n/d")}; })
+    .filter(r=>!(r.opt && r.none) && !(c.diff && r.same))})).filter(s=>s.rows.length);
+}
+function cmpSource(ex){
+  const asOf=new Date().toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"});
+  return `Source: Corp Dev deal tracker${ex?" (example rows)":""} as of ${asOf}. Valuation (100%), GWP, equity and net income in $M as entered by deal teams; P/BV (valuation / equity) and P/E (valuation / net income) are derived.${cmpS().diff?" Rows where every deal is the same are left out.":""}`;
+}
+function cmpCellHTML(r, x){
+  if(x.t==="n/d") return `<span class="t2">n/d</span>`;
+  let h = x.h!=null && x.h!=="" ? x.h : esc(x.t);
+  if(r.long) h=`<div class="${cmpS().open[r.k]?"":"clamp cmpclamp"}">${h}</div>`;
+  if(typeof x.n==="number" && isFinite(x.n) && r.nums.length){
+    const hi=Math.max(...r.nums), lo=Math.min(...r.nums), top=Math.max(...r.nums.map(Math.abs));
+    const mark = r.nums.length>1 && hi!==lo ? (x.n===hi?"Highest":x.n===lo?"Lowest":"") : "";
+    const w = top ? Math.max(x.n?2:0, Math.round(Math.abs(x.n)/top*100)) : 0;
+    h=`<span class="cmpv">${h}${mark?` <span class="cmphl">${mark}</span>`:""}</span><span class="cmpmeter" aria-hidden="true"><i class="${x.n<0?"neg":""}" style="width:${w}%"></i></span>`;
+  }
+  return x.tip ? `<span title="${esc(x.tip)}">${h}</span>` : h;
+}
+function renderCompare(){
+  const c=cmpS(), ex=demoMode()||S.dbMissing, list=cmpDeals(), n=list.length;
+  if(!c.from) c.from = isCEO() ? "ceo" : "deals";
+  const back = isCEO() || c.from==="ceo" ? ["ceo","Back to the CEO view"] : ["deals","Back to Deals"];
+  const where = isCEO() ? "the CEO view's deal summaries" : "the Deals tab or the CEO view";
+  const head=`<section class="cmphead"><div><h2 class="action-title" id="cmpTitle" tabindex="-1">Compare deals</h2><p class="sub">${n>1?`${n} deals side by side, in the order picked. Click a deal's name to open it.`:`Pick two to four deals with the Compare tick on ${where}.`}</p></div>
+    <div class="cmpacts"><button type="button" class="btn sm" data-act="cmp-back" data-v="${back[0]}">${back[1]}</button>${n?`<button type="button" class="btn sm" data-act="cmp-diff" aria-pressed="${!!c.diff}"${n<2?" disabled":""}>Differences only</button>
+      <button type="button" class="btn sm" data-act="cmp-copy"${n<2?" disabled":""}>Copy as table</button><button type="button" class="btn sm" data-act="cmp-pptx"${n<2?" disabled":""}>Download slide (.pptx)</button>`:""}</div></section>`;
+  const note = c.note ? `<p class="drillbar" role="status"><span>${esc(c.note)}</span></p>` : "";
+  if(!S.loaded.deals && !S.dbMissing) return head;
+  if(!n) return head+note+`<div class="empty"><p>No deals picked. Pick two to four deals with the Compare tick on ${where}, then click Compare.</p><button type="button" class="btn primary" data-act="cmp-back" data-v="${back[0]}">${back[1]}</button></div>`;
+  const one = n<2 ? `<p class="drillbar" role="status"><span>A comparison needs two deals. Pick another with the Compare tick on ${where}.</span></p>` : "";
+  const X = ex ? `<span class="ex">Example</span>` : "";
+  const secs=cmpTable(list);
+  const th=list.map(d=>`<th scope="col" class="cmpcol ${TRACK_CLASS[trackOf(d)]}"><div class="cmpch"><button type="button" class="cmpopen" data-act="view-deal" data-id="${esc(d.id)}" title="Open ${esc(d.codename||"this deal")}">${esc(d.codename||"Untitled deal")}</button>${X}
+    <button type="button" class="cmprm" data-act="cmp-rm" data-id="${esc(d.id)}" aria-label="Remove ${esc(d.codename||"this deal")} from the comparison" title="Remove from the comparison"><span aria-hidden="true">×</span></button></div>${d.target?`<div class="cmptg">${esc(d.target)}</div>`:""}</th>`).join("");
+  const body=secs.map(s=>`<tr class="cmpband"><th colspan="${n+1}" scope="colgroup"><span>${esc(s.sec)}</span></th></tr>`+s.rows.map(r=>{
+    const more = r.long && r.cells.some(x=>x.t.length>110) ? `<button type="button" class="btn sm ghost cmpmore" data-act="cmp-more" data-k="${r.k}" aria-expanded="${!!c.open[r.k]}">${c.open[r.k]?"Less":"More"}<span class="vh"> of ${esc(r.label)}</span></button>` : "";
+    return `<tr data-k="${r.k}"${r.same&&n>1?' class="cmpsame"':""}><th scope="row" class="cmplab">${esc(r.label)}${more}</th>${r.cells.map(x=>`<td>${cmpCellHTML(r,x)}</td>`).join("")}</tr>`; }).join("")).join("");
+  const table = secs.length ? `<div class="tbl-wrap cmpwrap" role="region" aria-label="Comparison of ${n} deals" tabindex="0"><table class="cmptbl" style="min-width:${120+n*170}px"><colgroup><col class="cmpcl">${list.map(()=>"<col>").join("")}</colgroup>
+      <thead><tr><th scope="col" class="cmplab">Item</th>${th}</tr></thead><tbody>${body}</tbody></table></div>`
+    : `<div class="empty"><p>Every row is the same for these deals.</p><button type="button" class="btn" data-act="cmp-diff" aria-pressed="true">Show all rows</button></div>`;
+  return head+note+one+table+`<p class="source">${esc(cmpSource(ex))} Highest and lowest mark the range only; bars are relative to the largest figure in the row.</p>`;
+}
+/* #compare/<id>,<id> (route() sends it here). A bare #compare keeps the current picks. */
+function cmpRoute(){
+  const c=cmpS(), raw=String(location.hash||"").replace(/^#compare\/?/,"");
+  if(raw){ const ids=[...new Set(raw.split(",").map(x=>{ try{ return decodeURIComponent(x).trim(); }catch{ return x.trim(); } }).filter(Boolean))];
+    if(ids.join()!==c.ids.join()) c.note = ids.length>CMP_MAX ? `A comparison holds up to ${CMP_MAX} deals, so only the first ${CMP_MAX} in this link are shown.` : "";
+    c.ids=ids.slice(0,CMP_MAX); }
+  if(S.view!=="compare") c.from = S.routed && ["ceo","deals"].includes(S.view) ? S.view : (c.from||"");
+  S.view="compare"; S.routed=true; render();
+  if(!raw && c.ids.length) history.replaceState(null,"",cmpHash());
+  if(c.focusTitle){ c.focusTitle=false; document.getElementById("cmpTitle")?.focus(); } else focusBack();
+}
+const viewHash = () => S.view==="compare" ? cmpHash() : "#"+S.view;
+function cmpFocus(sel){ const el=document.querySelector(sel); if(el) el.focus(); return !!el; }
+async function cmpAct(a, t){
+  const c=cmpS(), id=t.dataset.id, d=id&&D().deals.find(x=>x.id===id), nm=(d&&d.codename)||"The deal";
+  if(a==="cmp-pick"){
+    const i=c.ids.indexOf(id);
+    if(i>=0){ c.ids.splice(i,1); cmpLive(`${nm} unticked. ${c.ids.length} picked.`); }
+    else if(c.ids.length>=CMP_MAX){ toast(`You can compare up to ${CMP_MAX} deals. Untick one first.`); return; }
+    else { c.ids.push(id); cmpLive(`${nm} picked to compare. ${c.ids.length} picked${c.ids.length<2?": pick one more":""}.`); }
+    render(); cmpFocus(`[data-act="cmp-pick"][data-id="${CSS.escape(id)}"]`); return; }
+  if(a==="cmp-clear"){ c.ids=[]; render(); cmpLive("Picks cleared."); cmpFocus('[data-act="cmp-pick"]'); return; }
+  if(a==="cmp-go"){ if(cmpDeals().length<2) return; c.from=S.view; c.note=""; c.open={}; c.focusTitle=true; S.lastFocusEl=null; S.lastFocusId=null;
+    if(location.hash===cmpHash()) cmpRoute(); else location.hash=cmpHash(); return; }
+  if(a==="cmp-back"){ c.note=""; location.hash="#"+(t.dataset.v==="ceo"||isCEO()?"ceo":"deals"); return; }
+  if(a==="cmp-rm"){ const i=c.ids.indexOf(id); if(i<0) return; c.ids.splice(i,1); c.note="";
+    history.replaceState(null,"",cmpHash()); render();
+    cmpLive(`${nm} removed from the comparison.${c.ids.length===1?" A comparison needs two deals.":""}`);
+    const next=c.ids[Math.min(i,c.ids.length-1)];
+    if(!(next && cmpFocus(`[data-act="cmp-rm"][data-id="${CSS.escape(next)}"]`))) cmpFocus("#cmpTitle"); return; }
+  if(a==="cmp-diff"){ c.diff=!c.diff; render(); cmpFocus('.cmpacts [data-act="cmp-diff"]'); cmpLive(c.diff?"Showing differences only.":"Showing every row."); return; }
+  if(a==="cmp-more"){ const k=t.dataset.k; c.open[k]=!c.open[k]; render(); cmpFocus(`[data-act="cmp-more"][data-k="${CSS.escape(k)}"]`); return; }
+  if(a==="cmp-copy"){ await cmpCopy(); return; }
+  if(a==="cmp-pptx"){ t.disabled=true; try{ await cmpPptx(); }catch(e){ toast("Couldn't build the slide: "+((e&&e.message)||"try again")); } if(t.isConnected) t.disabled=false; return; }
+}
+/* Copy as table: HTML with inline styles (Outlook, Word) plus tab-separated text (Excel, plain editors) */
+async function cmpCopy(){
+  if(demoMode()||S.dbMissing){ toast("Add your first deal before exporting. Example rows aren't exported."); return; }
+  const list=cmpDeals(); if(list.length<2) return;
+  const secs=cmpTable(list), src=cmpSource(false), n=list.length;
+  const cs="border:1px solid #D9DCE6;padding:4px 8px;vertical-align:top;text-align:left;font-family:Arial,sans-serif;font-size:10pt;color:#262166";
+  const hd=cs+";background:#262166;color:#FFFFFF;font-weight:bold";
+  const html=`<table style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:10pt;color:#262166"><thead><tr><th style="${hd}">Item</th>${list.map(d=>`<th style="${hd}">${esc(d.codename||"Untitled deal")}</th>`).join("")}</tr></thead><tbody>`
+    + secs.map(s=>`<tr><td colspan="${n+1}" style="${cs};background:#EEEEF5;font-weight:bold">${esc(s.sec)}</td></tr>`
+      + s.rows.map(r=>`<tr><td style="${cs};font-weight:bold">${esc(r.label)}</td>${r.cells.map(x=>`<td style="${cs}${x.t==="n/d"?";color:#666666":""}">${esc(x.t)}</td>`).join("")}</tr>`).join("")).join("")
+    + `</tbody></table><p style="font-family:Arial,sans-serif;font-size:8pt;font-style:italic;color:#666666">${esc(src)}</p>`;
+  const cell=v=>String(v).replace(/[\t\r\n]+/g," ");
+  const text=[["Item",...list.map(d=>d.codename||"Untitled deal")], ...secs.flatMap(s=>[[s.sec], ...s.rows.map(r=>[r.label,...r.cells.map(x=>x.t)])]), [], [src]]
+    .map(r=>r.map(cell).join("\t")).join("\n");
+  if(await copyRich(html, text)) toast("Comparison copied as a table. Paste it into Outlook, Word or Excel.");
+  else toast("Your browser didn't allow copying. Try again, or use Download slide.");
+}
+/* Download slide: one 16:9 slide in house style, as the pipeline slide */
+async function cmpPptx(){
+  if(demoMode()||S.dbMissing){ toast("Add your first deal before exporting. Example rows aren't exported."); return; }
+  const list=cmpDeals(); if(list.length<2) return;
+  toast("Building the slide…");
+  if(!window.PptxGenJS) await loadScript(PPTX_SRC);
+  const n=list.length, secs=cmpTable(list);
+  const C={navy:"262166",mag:"EB008C",blue:"00539E",lblue:"0081C3",teal:"00857C",purple:"944599",grey:"666666",tile:"EEEEF5",alt:"F5F5FA",grid:"D9DCE6",white:"FFFFFF"}, F="Arial";
+  const yr=new Date().getFullYear();
+  const pptx=new window.PptxGenJS(); pptx.layout="LAYOUT_WIDE"; pptx.author=S.session?.name||"Corp Dev"; pptx.title="Deal comparison";
+  const stripe=[C.navy,C.purple,C.mag,C.lblue,C.blue,C.teal].map((c,i)=>({rect:{x:i*13.333/6,y:0,w:13.333/6+0.01,h:0.09,fill:{color:c},line:{color:c}}}));
+  pptx.defineSlideMaster({title:"CMP",background:{color:C.white},objects:[...stripe,{text:{text:yr+" Ascot Group",options:{x:0.52,y:7.02,w:4,h:0.3,fontFace:F,fontSize:10,color:C.grey}}}],
+    slideNumber:{x:12.3,y:7.02,w:0.5,h:0.3,fontFace:F,fontSize:10,color:C.grey,align:"right"}});
+  const sl=pptx.addSlide({masterName:"CMP"});
+  const names=list.map(d=>d.codename||"Untitled deal"), title=`${names.slice(0,-1).join(", ")} and ${names[n-1]} side by side`;
+  sl.addText(clip(title,110),{x:0.52,y:0.32,w:12.28,h:0.8,fontFace:F,fontSize:title.length<=48?28:title.length<=75?22:18,color:C.mag,valign:"middle",margin:0});
+  const LW=2.0, DW=(12.28-LW)/n, long=n===2?260:n===3?170:120, short=n===2?110:n===3?80:60;
+  const rows=[[{text:"",options:{fill:{color:C.navy}}}, ...names.map(t=>({text:clip(t,60),options:{bold:true,color:C.white,fill:{color:C.navy},valign:"middle"}}))]];
+  let i=0;
+  for(const s of secs){   // no section bands on the slide, so the rows fit one slide at four deals
+    for(const r of s.rows){ const o={fill:{color:i++%2?C.alt:C.white},valign:"top"};
+      rows.push([{text:r.label,options:{...o,bold:true}}, ...r.cells.map(x=>({text:clip(x.t, r.long||r.k==="next"||r.k==="bankers"?long:short),options:x.t==="n/d"?{...o,color:C.grey}:o}))]); } }
+  sl.addTable(rows,{x:0.52,y:1.2,w:12.28,colW:[LW,...list.map(()=>DW)],fontFace:F,fontSize:8,color:C.navy,border:{type:"solid",pt:0.5,color:C.grid},margin:[1,4,1,4],autoPage:false});
+  sl.addText(cmpSource(false),{x:0.52,y:6.66,w:12.28,h:0.3,fontFace:F,fontSize:10,italic:true,color:C.grey,margin:0});
+  await pptx.writeFile({fileName:`Ascot-compare-${TODAY()}.pptx`});
+  toast("Slide downloaded");
+}
+/* ---------- key dates on a deal ----------
+   The dates a deal can carry, in one block. Eight are plain date fields: the four the opportunity alert already reads
+   (ndaDate, ioiDate, loiDate, bidDeadline: stored exactly as before, the alert reads them unchanged) and four optional
+   ones added here (exclusivityDate, signingDate, regulatoryDate, closingDate). Corp Dev can add up to KD_OTHER_MAX
+   dates of their own: d.otherDates = [{id, date, done, label}] (keys in jsonb's order). "Done" never changes a date's
+   value: the eight fields' ticks are one list of field names, d.datesDone (in KD_FIXED order), and an other date
+   carries its own done. A date that has passed is also done when the stage shows the deal got there (KD_REACHED: an
+   NDA date once the NDA is signed; IOI and LOI dates at LOI or later), so live deals don't light up late by themselves.
+   All three new list-ish fields are in DEAL_FIELDS and FIELD_LABELS and save through the editor's usual path, only
+   when changed; like links, someone else's change to the same list brings up the conflict panel. Old deals have none.
+   An undone, passed date on an active deal is late: in the drawer and on the CEO view's 90-day strip only (never in
+   isOverdue, needs attention or the tiles). The Deals table's Next date column, the per-date calendar button and
+   Corp Dev's "All key dates (.ics)" use the same items. Calendar events carry the codename and the date's label only,
+   and a link back; never the target, figures or notes. Kept out of the CSV, digest, board pack, pipeline slide,
+   opportunity alert and Copilot brief. */
+const KD_FIXED=[["ndaDate","NDA","NDA date"],["ioiDate","IOI","IOI date"],["loiDate","LOI","LOI date"],["bidDeadline","Bids due","Bid deadline"],
+  ["exclusivityDate","Exclusivity ends","Exclusivity ends"],["signingDate","Signing target","Signing target"],["regulatoryDate","Regulatory approval","Regulatory approval","expected"],["closingDate","Closing target","Closing target"]];
+const KD_NEW=["exclusivityDate","signingDate","regulatoryDate","closingDate"];
+const KD_KEYS=KD_FIXED.map(f=>f[0]), KD_OTHER_MAX=6, KD_LABEL_MAX=40;
+const KD_REACHED={ndaDate:["NDA signed","LOI","Diligence","Closed"], ioiDate:["LOI","Diligence","Closed"], loiDate:["LOI","Diligence","Closed"]};
+const kdLabelOf = k => (KD_FIXED.find(f=>f[0]===k)||[])[1]||k;
+function kdDoneList(v){ return Array.isArray(v) ? KD_KEYS.filter(k=>v.includes(k)) : []; }
+function kdOClean(o){ o=o||{}; return {id:String(o.id||"o"+uid()), date:wsDate(o.date), done:o.done===true, label:wsText(o.label,KD_LABEL_MAX)}; }
+function kdOther(v){ return Array.isArray(v) ? v.filter(o=>o && typeof o==="object").map((o,i)=>kdOClean({...o, id:o.id||"o"+i})) : []; }   // a stable id even if one was stored without
+const kdImplied = (k, stage, date) => !!(KD_REACHED[k] && KD_REACHED[k].includes(stage) && daysUntil(date)<0);
+/* Every set date on a deal: {key, label, date, done, implied, other} (key is the field, or "o-"+id for an other date) */
+function kdItems(d){
+  if(!d) return []; const done=kdDoneList(d.datesDone), out=[];
+  for(const [k,label] of KD_FIXED){ const date=wsDate(d[k]); if(!date) continue; const imp=kdImplied(k,d.stage,date);
+    out.push({key:k, label, date, done:done.includes(k)||imp, implied:imp && !done.includes(k), other:false}); }
+  for(const o of kdOther(d.otherDates)) if(o.date) out.push({key:"o-"+o.id, label:o.label||"Other date", date:o.date, done:o.done, implied:false, other:true});
+  return out;
+}
+const kdLate = (it, d) => isActive(d) && !it.done && daysUntil(it.date)<0;
+function kdRel(date){ const n=daysUntil(date); if(n==null) return "";
+  return n===0 ? "today" : n===1 ? "tomorrow" : n===-1 ? "yesterday" : n>0 ? `in ${n} days` : `${-n} days ago`; }
+/* The next one first (the nearest undone date from today), then the other undone dates in date order (late ones lead),
+   then the done ones */
+function kdOrdered(d){
+  const all=kdItems(d).sort((a,b)=>a.date.localeCompare(b.date)), live=isActive(d);
+  const next=live ? all.find(it=>!it.done && daysUntil(it.date)>=0) : null;
+  return {next, list:[...(next?[next]:[]), ...all.filter(it=>it!==next && !it.done), ...all.filter(it=>it!==next && it.done)]};
+}
+function kdSummary(d){
+  const {next, list}=kdOrdered(d), late=list.filter(it=>kdLate(it,d)).length;
+  const parts=[next ? `Next: ${next.label}, ${fmtDate(next.date)} (${kdRel(next.date)})` : "", late ? `${late} late` : ""].filter(Boolean);
+  return parts.join("; ");
+}
+const kdTag = (cls, t, title) => `<span class="kdtag ${cls}"${title?` title="${esc(title)}"`:""}>${t}</span>`;
+const kdCal = (act, d, it, attrs) => it.done ? "" : calBtn(act, `data-id="${esc(d.id)}" data-k="${esc(it.key)}" aria-label="Add ${esc(it.label)} to calendar"${attrs||""}`);
+/* Read only (deal view, every login): nothing when the deal has no dates */
+function kdViewHTML(d){
+  const {next, list}=kdOrdered(d); if(!list.length) return ""; const sum=kdSummary(d);
+  return `<div id="kdView"><h3 class="sec">Key dates</h3>${sum?`<p class="t2 kdsum">${esc(sum)}</p>`:""}
+    <ul class="kdlist">${list.map(it=>{ const late=kdLate(it,d);
+      return `<li class="${late?"kd-late":it===next?"kd-next":it.done?"kd-done":""}"><span class="d${late?" over":""}">${fmtDate(it.date)}</span><div><p><b>${esc(it.label)}</b>${it===next?kdTag("kd-nx","Next"):""}${late?`<span class="odue" title="Was due ${esc(fmtDate(it.date))}, not done">Late</span>`:""}${it.done?kdTag("kd-dn","Done",it.implied?`Done: the deal is at ${d.stage}`:""):""}</p>
+        <p class="meta">${esc(kdRel(it.date))}${it.done?"":` · ${kdCal("ics-kd",d,it)}`}</p></div></li>`; }).join("")}</ul></div>`;
+}
+/* Editor (Corp Dev; the new deal form too, so Paste a deal can fill the dates). State dr.kd = {dates, done, other},
+   read from the inputs on every input and change (kdRead), so a redrawn drawer keeps what was typed. */
+function kdInit(d){ return {dates:Object.fromEntries(KD_KEYS.map(k=>[k,wsDate(d[k])])), done:kdDoneList(d.datesDone), other:kdOther(d.otherDates)}; }
+function kdEditHTML(dr, d){
+  if(!dr.kd) dr.kd=kdInit(d);
+  queueMicrotask(kdChanged);   // statuses and stage-implied ticks, once the drawer (and any restored values) is in place
+  return `<div id="kdBox"><p class="t2 kdsum" id="kdSum" aria-live="polite"></p>
+    <ul class="kdrows">${KD_FIXED.map(([k,,form,em])=>`<li class="kdrow" data-kdrow="${k}"><label class="f kdf"><span class="kdl">${form}${em?` <em>(${em})</em>`:""}</span><input type="date" id="f_${k}" value="${esc(dr.kd.dates[k]||"")}"></label>
+      <label class="kdck"><input type="checkbox" id="kd_done_${k}" data-kdk="${k}"${dr.kd.done.includes(k)?" checked":""}><span>Done<span class="vh">: ${form}</span></span></label>
+      <span class="kdst t2" id="kds_${k}"></span>${dr.id?`<span class="kdc" id="kdc_${k}">${calBtn("ics-kd-form",`data-k="${k}" aria-label="Add ${esc(kdLabelOf(k))} to calendar"`)}</span>`:""}</li>`).join("")}</ul>
+    <h4 class="kdsub">Other dates</h4><div id="kdOther">${kdOtherHTML(dr)}</div></div>`;
+}
+function kdOtherHTML(dr){
+  const L=dr.kd.other;
+  return `${L.length?`<ul class="kdrows">${L.map((o,i)=>{ const nm=o.label||`other date ${i+1}`;
+    return `<li class="kdrow kdo" data-kdrow="o-${esc(o.id)}"><div class="kdf"><label><span class="vh">Label of other date ${i+1}</span><input type="text" id="kd_o_${i}_label" data-koi="${i}" data-kof="label" value="${esc(o.label)}" maxlength="${KD_LABEL_MAX}" placeholder="What, e.g. management presentation"></label><label><span class="vh">Date of other date ${i+1}</span><input type="date" id="kd_o_${i}_date" data-koi="${i}" data-kof="date" value="${esc(o.date)}"></label></div>
+      <label class="kdck"><input type="checkbox" id="kd_o_${i}_done" data-koi="${i}" data-kof="done"${o.done?" checked":""}><span>Done<span class="vh">: ${esc(nm)}</span></span></label>
+      <span class="kdst t2" id="kds_o_${i}"></span><span class="kdc">${dr.id?`<span id="kdc_o_${i}">${calBtn("ics-kd-form",`data-k="o-${esc(o.id)}" data-i="${i}" aria-label="Add ${esc(nm)} to calendar"`)}</span>`:""}<button type="button" class="wsib" data-act="kd-rm" data-i="${i}" aria-label="Remove ${esc(nm)}" title="Remove ${esc(nm)}"><span aria-hidden="true">×</span></button></span></li>`; }).join("")}</ul>`:""}
+    <div class="wsnone"><button type="button" class="btn sm" data-act="kd-add"${L.length>=KD_OTHER_MAX?" disabled":""}>Add a date</button><span class="t2">${L.length?`Up to ${KD_OTHER_MAX}. `:"Your own, such as a management presentation or site visit; up to "+KD_OTHER_MAX+". "}Saved with the deal.</span></div>`;
+}
+function kdRead(){ const dr=S.drawer; if(!dr||!dr.kd||!document.getElementById("kdBox")) return;
+  for(const k of KD_KEYS){ const e=document.getElementById("f_"+k); if(e) dr.kd.dates[k]=e.value; }
+  dr.kd.done=KD_KEYS.filter(k=>{ const c=document.getElementById("kd_done_"+k); return c ? (c.dataset.own!=null ? c.dataset.own==="1" : c.checked) : dr.kd.done.includes(k); });
+  document.querySelectorAll("#kdOther [data-kof]").forEach(e=>{ const o=dr.kd.other[+e.dataset.koi]; if(o) o[e.dataset.kof] = e.type==="checkbox" ? e.checked : e.value; });
+}
+/* The deal as the form has it, for the statuses beside each date */
+function kdFormDeal(){ const dr=S.drawer; return {id:dr.id, stage:val("f_stage")||"Screening", ...dr.kd.dates, datesDone:dr.kd.done, otherDates:dr.kd.other.map(kdOClean)}; }
+function kdChanged(){
+  const dr=S.drawer; if(!dr||!dr.kd||!document.getElementById("kdBox")) return;
+  kdRead(); const d=kdFormDeal(), items=kdItems(d), byKey=Object.fromEntries(items.map(it=>[it.key,it]));
+  const status=(id, it)=>{ const el=document.getElementById(id); if(!el) return; const late=it&&kdLate(it,d);
+    el.innerHTML = !it ? "" : late ? `<span class="odue">Late</span> ${esc(kdRel(it.date))}` : it.implied ? esc(`Passed; the deal is at ${d.stage}`) : it.done ? "" : esc(kdRel(it.date)); };
+  for(const k of KD_KEYS){ const it=byKey[k], c=document.getElementById("kd_done_"+k);
+    if(c){ const own=dr.kd.done.includes(k);
+      if(it && it.implied){ c.dataset.own=own?"1":"0"; c.checked=true; c.disabled=true; c.title=`Done: the deal is at ${d.stage}`; }
+      else { delete c.dataset.own; c.checked=own; c.disabled=!it; c.title=it?"":"Set the date first"; } }
+    status("kds_"+k, it); const cal=document.getElementById("kdc_"+k); if(cal) cal.hidden=!it||it.done; }
+  dr.kd.other.forEach((o,i)=>{ const it=byKey["o-"+o.id]; status("kds_o_"+i, it); const cal=document.getElementById("kdc_o_"+i); if(cal) cal.hidden=!it||it.done; });
+  const s=document.getElementById("kdSum"); if(s) s.textContent = items.length ? (kdSummary(d)||"Every key date is done or past.") : "No key dates yet.";
+}
+function kdRerenderOther(focus){ const dr=S.drawer, el=document.getElementById("kdOther"); if(!el||!dr||!dr.kd) return;
+  el.innerHTML=kdOtherHTML(dr); kdChanged(); if(focus) document.querySelector(focus)?.focus(); }
+function kdAct(a, t){
+  const dr=S.drawer; if(!canEditNow() || !dr || dr.kind!=="deal" || !dr.kd) return; kdRead(); const L=dr.kd.other;
+  if(a==="kd-add"){ if(L.length>=KD_OTHER_MAX) return; L.push(kdOClean({})); kdRerenderOther(`#kd_o_${L.length-1}_label`); return; }
+  const i=+t.dataset.i; if(a==="kd-rm" && i>=0 && i<L.length){ L.splice(i,1); kdRerenderOther(L.length ? `#kd_o_${Math.min(i,L.length-1)}_label` : '#kdOther [data-act="kd-add"]'); }
+}
+/* Saved values: {} when the block isn't showing. A new deal gets no empty lists. */
+function kdFormValues(){
+  const dr=S.drawer; if(!dr||!dr.kd||!document.getElementById("kdBox")) return {}; kdRead();
+  const other=dr.kd.other.map(kdOClean).filter(o=>o.label||o.date), done=KD_KEYS.filter(k=>dr.kd.done.includes(k) && wsDate(dr.kd.dates[k]));
+  return {...Object.fromEntries(KD_NEW.map(k=>[k,val("f_"+k)])), datesDone: dr.id||done.length ? done : undefined, otherDates: dr.id||other.length ? other : undefined};
+}
+function kdCheck(){ const v=kdFormValues().otherDates; return v && v.some(o=>!o.label||!o.date) ? "Give each other date a label and a date, or remove it." : ""; }
+function kdSetField(k, v){ const dr=S.drawer; if(!dr||!dr.kd) return;
+  if(k==="datesDone") dr.kd.done=kdDoneList(v); else { dr.kd.other=kdOther(v); kdRerenderOther(); return; }
+  KD_KEYS.forEach(x=>{ const c=document.getElementById("kd_done_"+x); if(c){ delete c.dataset.own; c.checked=dr.kd.done.includes(x); } }); kdChanged(); }
+/* History and the conflict panel, in words */
+function kdShowVal(k, v){
+  if(k==="datesDone"){ const a=kdDoneList(v); return a.length ? a.map(kdLabelOf).join(", ") : "none"; }
+  const a=kdOther(v); return a.length ? a.map(o=>`${o.label||"Other date"} ${o.date?fmtDate(o.date):"n/d"}${o.done?" (done)":""}`).join(", ") : "none";
+}
+function kdHistoryLine(k, from, to){
+  if(k==="datesDone"){ const a=kdDoneList(from), b=kdDoneList(to);
+    const p=[...b.filter(x=>!a.includes(x)).map(x=>`${kdLabelOf(x)} done`), ...a.filter(x=>!b.includes(x)).map(x=>`${kdLabelOf(x)} not done`)];
+    return p.length ? `Key dates: ${p.join("; ")}` : "Key dates edited"; }
+  const a=kdOther(from), b=kdOther(to), byA=new Map(a.map(o=>[o.id,o])), ids=new Set(b.map(o=>o.id)), out=[], nm=o=>o.label||"an unnamed date";
+  for(const o of b){ const was=byA.get(o.id);
+    if(!was){ out.push(`${nm(o)} added${o.date?` (${fmtDate(o.date)})`:""}`); continue; }
+    if(was.label!==o.label) out.push(`${nm(was)} renamed ${nm(o)}`);
+    if(was.date!==o.date) out.push(o.date ? `${nm(o)} moved to ${fmtDate(o.date)}` : `${nm(o)} date removed`);
+    if(was.done!==o.done) out.push(`${nm(o)} ${o.done?"done":"not done"}`); }
+  out.push(...a.filter(o=>!ids.has(o.id)).map(o=>`${nm(o)} removed`));
+  return out.length ? `Other dates: ${out.length>6 ? out.slice(0,6).join("; ")+`; and ${out.length-6} more` : out.join("; ")}` : "Other dates edited";
+}
+/* CEO view's Next 90 days: next steps and undone key dates of the deals shown, each {d, date, label, key} (key null
+   for a next step) */
+function kdTimelineItems(active){
+  const out=[];
+  for(const d of active){
+    if(d.nextStepDate && daysUntil(d.nextStepDate)!=null && daysUntil(d.nextStepDate)<=NEXT_DAYS) out.push({d, date:d.nextStepDate, label:d.nextStep||"Next step not set", key:null});
+    for(const it of kdItems(d)) if(!it.done && daysUntil(it.date)<=NEXT_DAYS) out.push({d, date:it.date, label:it.label, key:it.key}); }
+  return out.sort((a,b)=>a.date.localeCompare(b.date));
+}
+/* Deals table: the nearest undone date of any kind (late ones first on an active deal; only coming ones otherwise) */
+function kdNext(d){
+  const live=isActive(d), c=[];
+  if(wsDate(d.nextStepDate)) c.push({date:d.nextStepDate, label:"Next step"});
+  for(const it of kdItems(d)) if(!it.done) c.push({date:it.date, label:it.label});
+  const ok=c.filter(x=>live || daysUntil(x.date)>=0).sort((a,b)=>a.date.localeCompare(b.date));
+  return ok.length ? {...ok[0], late:live && daysUntil(ok[0].date)<0} : null;
+}
+/* Compare deals reads this (cmpKeyDate): the deal's nearest undone key date, late ones included on an active deal.
+   Not the next step, which has its own row there. Defined only if nothing else has (a test may supply its own). */
+if(typeof window.nextKeyDate!=="function") window.nextKeyDate = d => { const live=isActive(d);
+  const c=kdItems(d).filter(it=>!it.done && (live || daysUntil(it.date)>=0)).sort((a,b)=>a.date.localeCompare(b.date));
+  return c.length ? {date:c[0].date, label:c[0].label} : null; };
+DEAL_SORTS.nextdate={cmp:(a,b)=>kdNext(a).date.localeCompare(kdNext(b).date), dir:1, blank:d=>!kdNext(d)};
+function kdNextCellHTML(d){ const n=kdNext(d); if(!n) return `<span class="t2">None</span>`;
+  return `${esc(n.label)}<div class="t2${n.late?" over":""}">${n.late?"Late: ":""}${fmtDate(n.date)}</div>`; }
+/* Calendar files: the codename and the date's label, and a link back; never the target, figures or notes */
+function kdEvent(d, key, label, date){
+  const code=String(d.codename||"").trim()||"Deal", url=recordUrl("deal",d.id);
+  return {uid:key?`kd-${d.id}-${key}`:"next-"+d.id, title:`${code}: ${label}`, date, desc:`Open in the deal desk: ${url}`, url};
+}
+function icsKeyDate(d, key){
+  const it=d && kdItems(d).find(x=>x.key===key);
+  if(!it){ toast("Set the date first."); return; }
+  icsSave(kdEvent(d, key, it.label, it.date), `${String(d.codename||"").trim()||"Deal"} ${it.label} ${it.date}`);
+}
+function icsKeyDateForm(t){ const dr=S.drawer, d=dr&&S.deals.find(x=>x.id===dr.id); if(!d||!dr.kd) return;
+  kdRead(); icsKeyDate({...kdFormDeal(), codename:val("f_codename")||d.codename}, t.dataset.k); }
+/* Every undone key date and next step, today on, of the active deals: one file to import once. Same event ids as the
+   single-date files, so importing again updates rather than duplicates. */
+function kdAllEvents(){
+  const evs=[];
+  for(const d of S.deals.filter(isActive)){
+    if(wsDate(d.nextStepDate) && daysUntil(d.nextStepDate)>=0) evs.push(kdEvent(d, null, "Next step", d.nextStepDate));
+    for(const it of kdItems(d)) if(!it.done && daysUntil(it.date)>=0) evs.push(kdEvent(d, it.key, it.label, it.date)); }
+  return evs.sort((a,b)=>a.date.localeCompare(b.date) || a.title.localeCompare(b.title));
+}
+function icsAllKeyDates(){
+  if(!canEditNow()) return;
+  if(demoMode()||S.dbMissing){ toast("Add your first deal before downloading. Example dates aren't exported."); return; }
+  const evs=kdAllEvents(); if(!evs.length){ toast("No coming dates on active deals."); return; }
+  const one=evs.map(ev=>icsText(ev)), head=one[0].slice(0, one[0].indexOf("BEGIN:VEVENT"));
+  const text=head+one.map(t=>t.slice(t.indexOf("BEGIN:VEVENT"), t.lastIndexOf("END:VEVENT")+10)).join("\r\n")+"\r\nEND:VCALENDAR\r\n";
+  const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([text],{type:"text/calendar;charset=utf-8"}));
+  a.download=`Deal-desk-key-dates-${TODAY()}.ics`; document.body.appendChild(a); a.click();
+  setTimeout(()=>{ URL.revokeObjectURL(a.href); document.body.removeChild(a); }, 1000);
+  toast(`Calendar file downloaded: ${evs.length} date${evs.length===1?"":"s"}. Open it to add them to Outlook.`);
+}
+/* Example data: a few dates on the example deals (in memory only, like the rest of DEMO) */
+(()=>{ const t=n=>iso(new Date(Date.now()+n*DAY_MS)), x=id=>DEMO.deals.find(d=>d.id===id);
+  Object.assign(x("xd1"), {exclusivityDate:t(21), signingDate:t(45), regulatoryDate:t(80), closingDate:t(120), otherDates:[{id:"xo1", date:t(9), done:false, label:"Management presentation"}]});
+  Object.assign(x("xd2"), {loiDate:t(-6), exclusivityDate:t(30)});
+  Object.assign(x("xd5"), {ioiDate:t(-3)}); })();
 
 /* ---------- alert email: the page's copy of the deal-alert function's builder ----------
    The same subject, plain text and HTML as buildAlert in supabase/functions/deal-alert/core.ts, built in the browser
@@ -3925,6 +4675,7 @@ function viewDealHTML(id){
     <div><h3 class="sec">Summary</h3><p class="prose">${esc(d.ceoSummary||"No summary yet.")}</p></div>
     ${d.keyRisks?`<div><h3 class="sec">Key risks</h3><p class="prose">${esc(d.keyRisks)}</p></div>`:""}
     ${wsViewHTML(d)}
+    ${kdViewHTML(d)}
     ${d.business?`<div><h3 class="sec">Business</h3><p class="prose">${esc(d.business)}</p></div>`:""}
     ${d.opportunity?`<div><h3 class="sec">Opportunity</h3><p class="prose">${esc(d.opportunity)}</p></div>`:""}
     ${questionsSectionHTML(d.id, "Questions")}
@@ -4020,9 +4771,7 @@ function dealFormHTML(dr){
     </div></div>
     <div><h3 class="sec">Process and key dates</h3><div class="fgrid">
       <label class="f">Process<select id="f_process"><option value=""${PROCESSES.includes(d.process)?"":" selected"}>Not set</option>${PROCESSES.map(v=>`<option${d.process===v?" selected":""}>${v}</option>`).join("")}</select></label>
-      <span class="shim" aria-hidden="true"></span>
-      ${KEY_DATES.map(([k,l])=>`<label class="f">${l==="Bid deadline"?l:l+" date"}<input type="date" id="f_${k}" value="${esc(d[k]||"")}"></label>`).join("")}
-    </div></div>
+    </div>${kdEditHTML(dr, d)}</div>
     ${isNew?"":alertBoxHTML(d.id||dr.id)}
     <div><h3 class="sec">Profile and other docs (SharePoint)</h3>
       <div id="linkRows">${linkRowsHTML(dr.links)}</div>
@@ -4109,6 +4858,8 @@ const PD_ALT={codename:["Project","Project name","Code name"], target:["Company"
   outcomeDate:["Date closed","Date dropped"], deadReason:["Why dropped"], ceoSummary:["Summary","Executive summary"],
   keyRisks:["Risks"], business:["Business description","Description"], opportunity:["Rationale","Strategic rationale"],
   ndaDate:["NDA"], ioiDate:["IOI"], loiDate:["LOI"], bidDeadline:["Bid date","Bids due"],
+  exclusivityDate:["Exclusivity","Exclusivity end date","End of exclusivity","Exclusivity expires"], signingDate:["Signing","Signing date","Expected signing","Target signing"],
+  regulatoryDate:["Regulatory approval date","Regulatory approvals","Approval date"], closingDate:["Closing","Closing date","Expected closing","Target close","Close date"],
   links:["Other docs","Links"], profile:["Profile","Company profile"]};
 /* A suggestion is shown only when exactly one choice's wording matches, and applied only when the reader clicks it. */
 const PD_SUGGEST={
@@ -4402,13 +5153,14 @@ function dealFormValues(){
     bankerIds:[...document.querySelectorAll('#drawerRoot input[name=bk]:checked')].map(e=>e.value),
     teamIds:[...document.querySelectorAll('#drawerRoot input[name=tm]:checked')].map(e=>e.value),
     links:(S.drawer.links||[]).map(l=>({label:(l.label||"").trim(), url:(l.url||"").trim(), type:isProfile(l)?"profile":"other"})).filter(l=>l.url),
-    workstreams:wsFormValue()};
+    workstreams:wsFormValue(), ...kdFormValues()};
 }
 function dealPayloadFromForm(){
   const p=dealFormValues();
   const bad = p.links.find(l=>!safeUrl(l.url)); if(bad) return {error:`"${bad.url}" is not a web address. Paste the full https:// link.`};
   if(!p.codename) return {error:"Give the deal a codename."};
   const wsErr=wsCheck(); if(wsErr) return {error:wsErr};
+  const kdErr=kdCheck(); if(kdErr) return {error:kdErr};
   const w=cleanWebsite(p.website); if(w.error) return w;
   return p;
 }
@@ -4448,7 +5200,8 @@ function whoChanged(row){ const d=row.doc||{}; return (row.updated_by && d.updat
 const FIELD_LABELS={codename:"Codename",target:"Target",type:"Deal type",sector:"Sector",stage:"Stage",priority:"Priority",track:"Add / Acquire",ownership:"Ownership",hq:"HQ",keyStats:"Key stats",vision2030:"Vision 2030 type",sellsideAdvisor:"Sell-side advisor",ev:"Valuation",gwp:"Target GWP",equity:"Equity",netIncome:"Net income",stake:"Stake",
   origin:"Origin",lead:"Deal lead",nextStep:"Next step",nextStepDate:"Next step date",ceoSummary:"CEO summary",keyRisks:"Key risks",bankerIds:"Bankers",teamIds:"Deal team",links:"Profile and other docs",workstreams:"Diligence workstreams",
   name:"Name",firm:"Firm",website:"Firm website",title:"Title",coverage:"Coverage",email:"Email",phone:"Phone",relationship:"Relationship",lastContact:"Last contact",context:"Relationship context",outcomeDate:"Outcome date",deadReason:"Reason dropped",outcomeNote:"Outcome note",
-  business:"Business",cor:"Combined ratio (COR)",opportunity:"Opportunity",process:"Process",ndaDate:"NDA date",ioiDate:"IOI date",loiDate:"LOI date",bidDeadline:"Bid deadline"};
+  business:"Business",cor:"Combined ratio (COR)",opportunity:"Opportunity",process:"Process",ndaDate:"NDA date",ioiDate:"IOI date",loiDate:"LOI date",bidDeadline:"Bid deadline",
+  exclusivityDate:"Exclusivity ends",signingDate:"Signing target",regulatoryDate:"Regulatory approval expected",closingDate:"Closing target",datesDone:"Key dates done",otherDates:"Other dates"};
 /* Deals and bankers share the labels except "website": the target's website on a deal, the firm's on a banker. */
 const DEAL_LABELS={website:"Website"};
 const labelOf = (kind,k) => (kind!=="banker" && DEAL_LABELS[k]) || FIELD_LABELS[k] || k;
@@ -4479,6 +5232,7 @@ function changeLines(kind,row){
     if(LONG_FIELDS.includes(k)) return `${L} edited`;
     if(k==="links") return linkChange(c&&c.from, c&&c.to);
     if(k==="workstreams") return wsHistoryLine(c&&c.from, c&&c.to);
+    if(k==="datesDone"||k==="otherDates") return kdHistoryLine(k, c&&c.from, c&&c.to);
     const f = k==="stage" ? (STAGE_ALIAS[c&&c.from]||c&&c.from) : c&&c.from, t = k==="stage" ? (STAGE_ALIAS[c&&c.to]||c&&c.to) : c&&c.to;
     return `${L}: ${showVal(k,f)} → ${showVal(k,t)}`; });
 }
@@ -4537,6 +5291,7 @@ function showVal(k,v){
   if(k==="teamIds"){ const a=Array.isArray(v)?v:[]; return a.map(i=>nameOf(i)).join(", ")||"none"; }
   if(k==="links"){ const a=Array.isArray(v)?v:[]; return a.map(l=>l.label||l.url).join(", ")||"none"; }
   if(k==="workstreams"){ const a=wsList({workstreams:v}); return a.length ? `${a.length} workstream${a.length===1?"":"s"}, ${wsSummary(a)}` : "none"; }
+  if(k==="datesDone"||k==="otherDates") return kdShowVal(k,v);
   v=normV(v); if(v==="") return "blank";
   if(/Date$|lastContact|bidDeadline/.test(k)) return fmtDate(v);
   if(k==="cor" && !isNaN(+v)) return (+v).toFixed(1)+"%";
@@ -4546,6 +5301,7 @@ function setFormField(k,v){
   const dr=S.drawer;
   if(k==="links"){ dr.links=(Array.isArray(v)?v:[]).map(l=>({...l})); const el=document.getElementById("linkRows"); if(el) el.innerHTML=linkRowsHTML(dr.links); return; }
   if(k==="workstreams"){ dr.ws=wsList({workstreams:v}).map(wsClean); wsRerender(); return; }
+  if(k==="datesDone"||k==="otherDates"){ kdSetField(k,v); return; }
   if(k==="bankerIds"){ const a=Array.isArray(v)?v:[]; document.querySelectorAll('#drawerRoot input[name=bk]').forEach(e=>e.checked=a.includes(e.value)); return; }
   if(k==="teamIds"){ const a=Array.isArray(v)?v:[]; document.querySelectorAll('#drawerRoot input[name=tm]').forEach(e=>e.checked=a.includes(e.value)); return; }
   const e=document.getElementById((dr.kind==="deal"?"f_":"b_")+k); if(e) e.value=normV(v);
@@ -4636,7 +5392,7 @@ async function addNote(target, kind, text){
 function closeDrawer(){
   const dr=S.drawer; const rec = dr && dr.id && ["deal","view-deal","banker","alert"].includes(dr.kind);
   S.drawer=null; renderDrawer();
-  if(rec && parseHash().kind){ if(S.pushed){ S.pushed=false; history.back(); return; } history.replaceState(null,"","#"+S.view); }
+  if(rec && parseHash().kind){ if(S.pushed){ S.pushed=false; history.back(); return; } history.replaceState(null,"",viewHash()); }
   focusBack();
 }
 
@@ -5542,6 +6298,8 @@ document.addEventListener("click", async e=>{
     case "ceo-fold": { const k=t.dataset.k; S.ceoFold[k] = t.getAttribute("aria-expanded")!=="true"; render(); document.querySelector(`button[data-act="ceo-fold"][data-k="${CSS.escape(k)}"]`)?.focus(); break; }
     case "ceo-next-all": S.nextAll=!S.nextAll; render(); break;
     case "qf-open": case "qf-close": case "qf-go": case "qf-back": qfAct(a,t); break;
+    case "td-toggle": case "td-fold": case "td-more": case "td-showdis": case "td-go": case "td-dismiss": case "td-back": if(tdOk()) tdAct(a,t); break;
+    case "cmp-pick": case "cmp-go": case "cmp-clear": case "cmp-back": case "cmp-rm": case "cmp-diff": case "cmp-more": case "cmp-copy": case "cmp-pptx": await cmpAct(a,t); break;
     case "pipeline-pptx": t.disabled=true; try{ await exportPipelineSlide(); }catch(e){ toast("Couldn't build the slide: "+((e&&e.message)||"try again")); } t.disabled=false; break;
     case "lookup-settings": if(!canEditNow()) return; S.lastFocusEl=t; S.drawer={kind:"lookup-settings"}; renderDrawer(); break;
     case "lookup-save": t.disabled=true; await saveLookupSettings(); if(t.isConnected) t.disabled=false; break;
@@ -5596,6 +6354,10 @@ document.addEventListener("click", async e=>{
     case "im-preview": importPreview(); break;
     case "im-save": t.disabled=true; await importSave(); if(t.isConnected) t.disabled=false; break;
     case "ws-add": case "ws-std": case "ws-up": case "ws-down": case "ws-rm": wsAct(a, t); break;
+    case "kd-add": case "kd-rm": kdAct(a, t); break;
+    case "ics-kd": icsKeyDate(D().deals.find(x=>x.id===id), t.dataset.k); break;
+    case "ics-kd-form": icsKeyDateForm(t); break;
+    case "ics-all": icsAllKeyDates(); break;
     case "add-link": readLinks(); S.drawer.links.push({label:"",url:"",type:"other"}); document.getElementById("linkRows").innerHTML=linkRowsHTML(S.drawer.links); break;
     case "rm-link": pdTouched(t.closest("#linkRows")?.querySelector("[data-li]")); readLinks(); S.drawer.links.splice(+t.dataset.i,1); document.getElementById("linkRows").innerHTML=linkRowsHTML(S.drawer.links); break;
     case "save-deal": t.disabled=true; await saveDeal(); t.disabled=false; break;
@@ -5677,6 +6439,7 @@ document.addEventListener("submit", e=>{ e.preventDefault();
 document.addEventListener("input", e=>{
   pdTouched(e.target);
   if(e.target.dataset && e.target.dataset.vi){ S.valIn=S.valIn||{}; S.valIn[e.target.dataset.vi]=e.target.value.slice(0,60); const o=document.getElementById("valOut"); if(o) o.innerHTML=valOutHTML(); return; }
+  if(e.target.closest && e.target.closest("#kdBox")) kdChanged();
   if(["f_ev","f_equity","f_netIncome"].includes(e.target.id)){ const el=document.getElementById("f_multiples"); if(el) el.textContent=multiplesLine({ev:val("f_ev"),equity:val("f_equity"),netIncome:val("f_netIncome")}); pcRefresh(); }
   if(e.target.id==="b_email"){ const el=document.getElementById("mailTo"); const v=e.target.value.trim(); if(el) el.innerHTML = isEmail(v) ? `To: <a href="mailto:${esc(v)}">${esc(v)}</a>` : `<span class="t2">No email address yet. Add it under Contact above, then write here.</span>`; }
   if(e.target.id==="q"){ S.q=e.target.value; const pos=e.target.selectionStart; render(); const n=document.getElementById("q"); n.focus(); n.setSelectionRange(pos,pos); }
@@ -5693,6 +6456,7 @@ document.addEventListener("change", e=>{
   if(e.target.id==="f_type"){ const t=document.getElementById("f_track"); if(t && t.dataset.auto==="1") t.value=defaultTrack(e.target.value); }
   if(e.target.id==="f_track"){ e.target.dataset.auto="0"; }
   if(e.target.dataset && e.target.dataset.wf) wsChanged();
+  if(e.target.id==="f_stage" || (e.target.closest && e.target.closest("#kdBox"))) kdChanged();
   if(e.target.id==="f_stage"){ const st=e.target.value, box=document.getElementById("outcomeBox"); if(!box) return;
     const done=["Closed","Dead"].includes(st); box.hidden=!done; document.getElementById("reasonWrap").hidden = st!=="Dead";
     const od=document.getElementById("f_outcomeDate"); if(done && od && !od.value) od.value=TODAY(); }
