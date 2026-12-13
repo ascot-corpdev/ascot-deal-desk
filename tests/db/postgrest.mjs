@@ -73,6 +73,7 @@ function builder(db, who, table, { maxRows }) {
   const b = {
     select(c = "*") { if (st.op === "select") st.cols = c; else st.returning = c; return b; },
     eq(c, v) { st.filters.push(`${col(c)} = ${lit(v)}`); return b; },
+    gt(c, v) { st.filters.push(`${col(c)} > ${lit(v)}`); return b; },
     gte(c, v) { st.filters.push(`${col(c)} >= ${lit(v)}`); return b; },
     in(c, vs) { st.filters.push(vs.length ? `${col(c)} in (${vs.map(lit).join(", ")})` : "false"); return b; },
     order(c, o = {}) { st.order.push(`${col(c)} ${o.ascending === false ? "desc" : "asc"}`); return b; },

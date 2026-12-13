@@ -117,6 +117,28 @@ try {
     ok("replacement: restoring Harbor from that trash puts its marked history into the tracker (the guard's exception), then the restore line", !back.error && hh.length === th.length + 1 && hh.slice(0, -1).every((h) => h.restored_source === "a.example.test") && hh[hh.length - 1].op === "restore", back.error || hh);
     ok("replacement: Harbor is back with its original stamps", E.rows(`select updated_at from public.deals where id = 'harbor'`)[0]?.updated_at === A0.archived_deals.find((r) => r.id === "harbor").updated_at); }
 
+  // ---------- a move to the trash, or a restore, while the backup reads (review finding F1) ----------
+  { const G = project(); dbs.push(G);
+    const g = G.q("corpdev");
+    must(g(`insert into public.deals (id, doc) values ('alder', '{"codename":"Project Alder"}'), ('birch', '{"codename":"Project Birch"}')`), "deals");
+    // 1,300 notes, Alder's and Birch's interleaved, so a page read by offset after Alder's leave skips Birch's
+    must(g(`insert into public.notes (id, doc) select 'm' || lpad(g::text, 5, '0'), jsonb_build_object('kind', 'Update', 'text', 'made-up note ' || g, 'dealId', case when g % 2 = 0 then 'alder' else 'birch' end) from generate_series(1, 1300) g`), "notes");
+    // supabase-js's requests, through PostgREST-shaped SQL; after(t, n) runs once the nth read of table t is answered
+    const hooked = (after) => { const sb = restClient(G, "service"), n = {};
+      return { ...sb, from(t) { const bld = sb.from(t), then = bld.then.bind(bld);
+        bld.then = (res, rej) => then((r) => { n[t] = (n[t] || 0) + 1; after(t, n[t]); return r; }).then(res, rej); return bld; } }; };
+    let moved = null;
+    const d1 = await dump(hooked((t, n) => { if (t === "notes" && n === 1 && !moved) moved = rpc(g, "archive_deal", `'alder', ${lit(ver(G, "deals", "alder"))}`).rows[0].r; }), TABLES);
+    const live = d1.tables.notes.map((x) => x.id), arch = d1.tables.archived_notes.map((x) => x.id);
+    ok("F1 a deal with 650 notes moved to the trash while the notes are read: the read is done again, and every note is in the file exactly once (Birch's 650 live, Alder's 650 in the trash)",
+      !!moved && d1.attempts === 2 && live.length === 650 && arch.length === 650 && new Set([...live, ...arch]).size === 1300 && d1.tables.deals.map((x) => x.id).join() === "birch" && d1.tables.archived_deals.map((x) => x.id).join() === "alder", { attempts: d1.attempts, live: live.length, arch: arch.length });
+    let back = false;
+    const d2 = await dump(hooked((t) => { if (t === "settings" && !back) { back = true; must(rpc(g, "restore_archive", lit(moved.archive_id)), "restore alder"); } }), TABLES);
+    ok("F1 Alder restored after the live tables were read and before the trash was: read again, and Alder and its notes are in the file (live), not lost",
+      back && d2.attempts === 2 && d2.tables.deals.some((x) => x.id === "alder") && d2.tables.notes.length === 1300 && d2.tables.archived_deals.length === 0, { attempts: d2.attempts, notes: d2.tables.notes.length });
+    const d3 = await dump(restClient(G, "service"), TABLES);
+    ok("F1 nothing moving: read once", d3.attempts === 1 && d3.tables.notes.length === 1300); }
+
   // ---------- into a project without the trash ----------
   const D = project({ skip0012: true }); dbs.push(D);
   r = await restoreInto(D, b);

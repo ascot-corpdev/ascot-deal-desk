@@ -551,7 +551,7 @@ read -rs SUPABASE_SECRET_KEY && export SUPABASE_SECRET_KEY
 npm run backup
 ```
 
-It asks for a passphrase (12+ characters, typed twice, not shown), writes `~/Documents/ascot-deal-desk-backups/ascot-deal-desk-YYYY-MM-DD-HHMM.enc`, opens it again to check every row is there, and prints counts only. `npm run backup -- --out <folder>` chooses another folder.
+It reads every table 1,000 rows at a time, in order, so edits made while it reads never make it skip a row; if someone moves a record to the trash or restores one while it reads, it reads everything again (and after three tries in a row it stops without saving, saying so). It asks for a passphrase (12+ characters, typed twice, not shown), writes `~/Documents/ascot-deal-desk-backups/ascot-deal-desk-YYYY-MM-DD-HHMM.enc`, opens it again to check every row is there, and prints counts only. `npm run backup -- --out <folder>` chooses another folder.
 
 #### Check the last backup
 
