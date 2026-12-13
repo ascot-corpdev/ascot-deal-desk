@@ -38,9 +38,12 @@
 --       DD004  restore refused: a record with one of the same ids is in the tracker; nothing changed
 --       DD005  a note added to a deal or banker that is in the trash
 --       DD006  a record written with an id that is in the trash (restore it instead)
+--       DD007  a change to a deal's, banker's or note's id (never allowed, for any login, the service key or the owner)
 --   * A delete of a deal or banker by a Corp Dev login (an old copy of the page that still deletes) now moves it to the
 --     trash instead, with everything attached (the trash entry says it came from a delete). Deletes by the service role
 --     (the restore script's --remove-extra) are real deletes, as before. Notes deleted one at a time are unchanged.
+--   * A record's id never changes once written (DD007). The page never changes one; without this, changing a live
+--     deal's id to one in the trash and then deleting it made the deal vanish with no trash entry and no history.
 --   * updated_at on restore: kept as it was when the record was moved. updated_at is the record's version for the
 --     page's compare-and-set saves; nobody can change a record while it is in the trash, so the restored row is exactly
 --     the version anyone saw before, and a save or a trash confirmation made against that version is still correct.
@@ -147,6 +150,10 @@ drop trigger if exists trash_bankers on public.bankers;
 drop trigger if exists trash_ids_deals on public.deals;
 drop trigger if exists trash_ids_bankers on public.bankers;
 drop trigger if exists trash_ids_notes on public.notes;
+drop trigger if exists keep_id_deals on public.deals;
+drop trigger if exists keep_id_bankers on public.bankers;
+drop trigger if exists keep_id_notes on public.notes;
+drop function if exists public.refuse_id_change();
 drop function if exists public.archive_deal(text, timestamptz);
 drop function if exists public.archive_banker(text, timestamptz);
 drop function if exists public.restore_archive(text);
@@ -651,3 +658,24 @@ drop trigger if exists trash_ids_bankers on public.bankers;
 create trigger trash_ids_bankers before insert on public.bankers for each row execute function public.trash_ids();
 drop trigger if exists trash_ids_notes on public.notes;
 create trigger trash_ids_notes before insert on public.notes for each row execute function public.trash_ids();
+
+-- ---------- a record's id never changes ----------
+-- Nothing changes an id: not the page, the restore script (its upserts name the same id), restore_rows() (on conflict
+-- it updates doc and created_at only) or restore_archive() (it inserts). The trash and its history follow records by
+-- id, so a changed id could take a record round the trash (it vanished on delete, with no trash entry or history).
+-- Refused for every login, the service key and the owner alike.
+create or replace function public.refuse_id_change()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  raise exception using errcode = 'DD007', message = 'A record''s id can''t be changed, so nothing was saved.';
+end $$;
+revoke all on function public.refuse_id_change() from public, anon, authenticated, service_role;
+drop trigger if exists keep_id_deals on public.deals;
+create trigger keep_id_deals before update on public.deals for each row when (new.id is distinct from old.id) execute function public.refuse_id_change();
+drop trigger if exists keep_id_bankers on public.bankers;
+create trigger keep_id_bankers before update on public.bankers for each row when (new.id is distinct from old.id) execute function public.refuse_id_change();
+drop trigger if exists keep_id_notes on public.notes;
+create trigger keep_id_notes before update on public.notes for each row when (new.id is distinct from old.id) execute function public.refuse_id_change();
