@@ -313,4 +313,8 @@ revoke all on function public.restore_begin(uuid, jsonb), public.restore_finish(
 grant execute on function public.restore_begin(uuid, jsonb), public.restore_finish(uuid, jsonb),
   public.restore_rows(uuid, text, jsonb), public.restore_history(uuid, text, jsonb) to service_role;
 
+-- Ask the API to read the new functions and tables now (it keeps a list, refreshed on this signal as the commit lands),
+-- so a page open at this moment doesn't find them missing for a few seconds. Harmless where nothing is listening.
+notify pgrst, 'reload schema';
+
 commit;

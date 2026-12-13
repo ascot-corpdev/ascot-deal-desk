@@ -727,4 +727,8 @@ create trigger keep_id_bankers before update on public.bankers for each row when
 drop trigger if exists keep_id_notes on public.notes;
 create trigger keep_id_notes before update on public.notes for each row when (new.id is distinct from old.id) execute function public.refuse_id_change();
 
+-- Ask the API to read the new functions and tables now (it keeps a list, refreshed on this signal as the commit lands),
+-- so a page open at this moment doesn't find them missing for a few seconds. Harmless where nothing is listening.
+notify pgrst, 'reload schema';
+
 commit;
