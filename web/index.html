@@ -1046,6 +1046,13 @@ function fmtDate(s){ if(!s) return ""; const d=new Date(s+"T00:00:00"); if(isNaN
   // the year only when it isn't this year, so an old contact never reads as recent
   return d.toLocaleDateString("en-GB",{day:"numeric",month:"short", ...(d.getFullYear()!==new Date().getFullYear()?{year:"numeric"}:{})}); }
 function fmtWhen(ms){ if(!ms) return ""; const d=new Date(ms); return d.toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"}) + " " + d.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"}); }
+/* "YYYY-MM-DD" only when it is a day on the calendar: 2026-02-30, 0000-00-00 or 2026-13-45 (or anything not a
+   string of that shape) is "", read as no date. The newer sections' date readers (wsDate, fuDate, wlDate) use it. */
+function realDay(s){ s=String(s||""); const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s); if(!m) return ""; const y=+m[1], mo=+m[2], d=+m[3];
+  const dim = mo===2 ? ((y%4===0 && y%100!==0) || y%400===0 ? 29 : 28) : [4,6,9,11].includes(mo) ? 30 : 31;
+  return y>=1 && mo>=1 && mo<=12 && d>=1 && d<=dim ? s : ""; }
+/* A list field as stored, or [] when the row holds something else (a string, an object, null) */
+const asList = v => Array.isArray(v) ? v : [];
 function daysUntil(s){ if(!s) return null; return Math.round((new Date(s+"T00:00:00") - new Date(TODAY()+"T00:00:00"))/86400000); }
 function safeUrl(u){ try{ const x=new URL(String(u).trim()); return (x.protocol==="https:"||x.protocol==="http:") ? x.href : null; }catch{ return null; } }
 function linkKind(u,label){ const s=(u+" "+label).toLowerCase(); if(/\.pptx?\b|powerpoint|deck|:p:/.test(s)) return ["PPT",""]; if(/\.docx?\b|:w:|memo/.test(s)) return ["DOC","doc"]; if(/\.xlsx?\b|:x:|model/.test(s)) return ["XLS","xls"]; return ["LINK","web"]; }
@@ -1474,7 +1481,7 @@ function renderDeals(){
   ${tdPanelHTML()}
   ${dealChipsHTML()}
   ${fuDealsHTML()}
-  ${bdSwitchHTML()}${bdOn() ? bdBoardHTML(rows) : `<section>
+  ${bdSwitchHTML()}${bdOn() ? bdBoardHTML(rows)+cmpBarHTML() : `<section>
     ${rows.length ? `<div class="tbl-wrap cardwrap"><table class="cards${cmpIdle()}"><thead><tr>${sortTh("Deal","deal")}${sortTh("Stage","stage")}${sortTh("Priority","priority")}${sortTh("EV ($M)","ev","num")}${sortTh("Next step","next")}${sortTh("Next date","nextdate","opt")}<th>Bankers</th>${sortTh("Lead","lead","opt")}${sortTh("Updated","updated","opt")}<th><span class="sr">Actions</span></th></tr></thead><tbody>
     ${rows.map(d=>{ const late=isOverdue(d); const bk=(d.bankerIds||[]).map(id=>bankers.find(b=>b.id===id)).filter(Boolean);
       const meta=[moneyM(d.ev)&&("EV "+moneyM(d.ev)), stakeNote(d), d.priority&&(d.priority+" priority"), d.lead].filter(Boolean).join(" · ");
@@ -2926,7 +2933,7 @@ const WL_SHARED="Shared with everyone who has a login to the deal desk.";
 const wlOk = () => !!S.session && !isCEO();   // who sees the Watchlist: Corp Dev
 const wlEdit = () => wlOk() && canEditNow() && !!S.settings && !S.settingsMissing;
 const wlStr = (v,max) => (typeof v==="string" ? v : typeof v==="number" && isFinite(v) ? String(v) : "").trim().slice(0, max||10000);
-const wlDate = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v||"")) ? String(v) : "";
+const wlDate = v => realDay(v);
 const wlName = e => wlStr(e.name) || "Unnamed company";
 const wlLik = e => WL_LIKELY.some(([k])=>k && k===e.lik) ? e.lik : "";
 const wlLikLabel = e => WL_LIKELY.find(([k])=>k===wlLik(e))[1];
@@ -3144,6 +3151,7 @@ function wlRoute(view){
   if(isCEO()){ S.view="ceo"; S.routed=true; render(); return; }   // as #insights: the CEO view
   const raw=String(view||"").replace(/^watchlist\/?/,""); let id=""; try{ id=decodeURIComponent(raw); }catch{ id=raw; }
   S.view="watchlist"; S.routed=true; render();
+  if(!S.session) return;   // before sign-in (a new tab): the address stays as it is, and onSignedIn() routes it again
   if(id){ history.replaceState(null,"","#watchlist"); wlState().pending=id; }
   wlOpenPending(); if(!S.drawer) focusBack();
   wlLoad();
@@ -3591,7 +3599,7 @@ function insModel(){
   const bk = new Map(src.bankers.map(b=>[b.id,b]));
   const firmName = k => k==="~" ? "No firm recorded" : ((src.bankers.find(b=>(firmKey(b.firm)||"~")===k)||{}).firm || k);
   const firms = new Map(); let linked=0;
-  cohort.forEach(d=>{ const ks=new Set(); (d.bankerIds||[]).forEach(id=>{ const b=bk.get(id); if(b) ks.add(firmKey(b.firm)||"~"); });
+  cohort.forEach(d=>{ const ks=new Set(); asList(d.bankerIds).forEach(id=>{ const b=bk.get(id); if(b) ks.add(firmKey(b.firm)||"~"); });
     if(ks.size) linked++; ks.forEach(k=>{ if(!firms.has(k)) firms.set(k,[]); firms.get(k).push(d); }); });
   M.linked = linked;
   M.firms = [...firms.entries()].map(([k,ds])=>{ const name=firmName(k);
@@ -4044,7 +4052,8 @@ function qfDirty(){
     if(!dr.id && (dr.links||[]).some(l=>String(l.url||"").trim() || String(l.label||"").trim())) return true; }
   const root=document.querySelector("#drawerRoot .drawer"); if(!root) return false;
   return [...root.querySelectorAll("input,textarea,select")].some(el=>{
-    if(byBase && (/^[fb]_/.test(el.id) || el.name==="bk" || el.name==="tm" || el.dataset.li!=null)) return false;
+    // key dates (kd_*) are in dealFormValues() too, and a tick the stage implies is set by kdChanged(), not by the user
+    if(byBase && (/^[fb]_/.test(el.id) || el.name==="bk" || el.name==="tm" || el.dataset.li!=null || el.dataset.kdk!=null || el.dataset.koi!=null)) return false;
     if(el.type==="checkbox" || el.type==="radio") return el.checked!==el.defaultChecked;
     if(el.type==="file") return !!(el.files && el.files.length);
     if(["button","submit","reset","hidden"].includes(el.type)) return false;
@@ -4149,8 +4158,8 @@ document.addEventListener("keydown", e=>{
    row "tidy" = {dismissed: {"<check>:<record id>[|<record id>]": "<fingerprint>"}}. A fingerprint is a short hash of
    the values the check looks at, so a dismissed line comes back for everyone once those values change. The row is
    read again just before each write and written only if nobody saved it in between (compare-and-set on updated_at, as
-   casWrite does), so two people dismissing at once keep both; each write keeps only entries that still match a line
-   (records gone or fixed drop out) and refuses past TD_MAX. Deals that look the same (tdNorm, tdSame: careful, not
+   casWrite does), so two people dismissing at once keep both; each write drops entries whose line here has another
+   fingerprint or whose record is gone for certain, keeps those this page can't judge (tdPrune), and stays at TD_MAX. Deals that look the same (tdNorm, tdSame: careful, not
    clever) feed both the list and the note under Codename and Target on the new deal form, which opens the other deal
    in a new tab so nothing typed is lost, and never blocks saving. State S.td (panel open, folds, show dismissed). */
 const TD_MAX=500, TD_SHOW=10;
@@ -4174,6 +4183,12 @@ function tdSame(a, b){
 }
 const tdPerson = s => String(s??"").toLowerCase().normalize("NFD").replace(/\p{M}/gu,"").replace(/[^\p{L}\p{N}]+/gu,"");
 const tdMail = s => { const v=String(s??"").trim().toLowerCase(); return v.includes("@") ? v : ""; };
+/* What the stalled line's fingerprint is made from: the deal's last activity WITHOUT opportunity-alert notes. Any login
+   can read the tidy row, but Alert notes are Corp Dev only, so nothing about one (not even that it exists, or when it
+   was recorded) may be recoverable from a stored fingerprint. Everything this reads, the CEO login can read too. */
+function tdQuietAt(d){ let at=Math.max(d.updatedAt||0, d.createdAt>1e11?d.createdAt:0);
+  for(const n of D().notes){ if(n.dealId===d.id && n.kind!=="Alert" && n.kind!=="Question" && (n.createdAt||0)>at) at=n.createdAt; }
+  return at; }
 function tdFp(vals){ const s=JSON.stringify(vals.map(v=>v==null?"":v)); let h=0x811c9dc5; for(let i=0;i<s.length;i++){ h^=s.charCodeAt(i); h=Math.imul(h,16777619); } return (h>>>0).toString(36); }
 function tdOr(list){ return list.length>1 ? list.slice(0,-1).join(", ")+" or "+list[list.length-1] : list[0]; }
 /* Every line, dismissed or not. Kept while the data in memory is the same (and for the hour, for "stalled"). */
@@ -4191,13 +4206,13 @@ function tdItems(){
       if(tdBlank(d.nextStep)) A("next/step","no next step","f_nextStep",[d.nextStep]);
       else if(tdBlank(d.nextStepDate)) A("next/stepdate","next step has no date","f_nextStepDate",[d.nextStepDate]);
       if(isOverdue(d)) A("next/overdue",`next step was due ${fmtDate(d.nextStepDate)}`,"f_nextStepDate",[d.nextStepDate]);
-      if(isStalled(d)){ const n=daysSince(lastActivity(d)); A("quiet/stalled",`no updates or notes in ${n} days`,"n_text",[lastActivity(d)]); }
+      if(isStalled(d)){ const n=daysSince(lastActivity(d)); A("quiet/stalled",`no updates or notes in ${n} days`,"n_text",[tdQuietAt(d)]); }
       if(LATE.includes(d.stage)){ const at=`at ${d.stage}`;
         if(tdNoNum(d.ev)) A("late/ev",`${at} with no valuation`,"f_ev",[d.ev]);
         const miss=[["gwp","GWP"],["equity","equity"],["netIncome","net income"]].filter(([k])=>tdNoNum(d[k]));
         if(miss.length) A("late/fin",`${at} with no ${tdOr(miss.map(m=>m[1]))}`,"f_"+miss[0][0],[d.gwp,d.equity,d.netIncome]);
         if(tdBlank(d.keyRisks)) A("late/risks",`${at} with no key risks`,"f_keyRisks",[d.keyRisks]);
-        const prof=profileLinks(d.links).filter(l=>safeUrl(l.url));
+        const prof=profileLinks(asList(d.links)).filter(l=>safeUrl(l.url));
         if(!prof.length) A("late/profile",`${at} with no profile document linked`,"links",[prof.length]);
       }
       if(tdBlank(d.ceoSummary)) A("basics/summary","no CEO summary (the CEO view shows this deal)","f_ceoSummary",[d.ceoSummary]);
@@ -4205,7 +4220,7 @@ function tdItems(){
       if(tdBlank(d.type)) A("basics/type","no deal type","f_type",[d.type]);
       if(tdBlank(d.vision2030)) A("basics/vision","no Vision 2030 type","f_vision2030",[d.vision2030]);
       if(tdBlank(d.priority)) A("basics/priority","no priority","f_priority",[d.priority]);
-      const linked=(d.bankerIds||[]).filter(id=>bIds.has(id));
+      const linked=asList(d.bankerIds).filter(id=>bIds.has(id));
       if(d.origin==="Banker-led" && !linked.length) A("basics/banker","banker-led, but no banker is linked","bk",[linked.length]);
     }
     if(d.stage==="Closed" || d.stage==="Dead"){
@@ -4278,12 +4293,31 @@ async function tdLoad(){
     const doc=data&&data.doc||null, cur=(S.settings||{}).tidy||null; if(JSON.stringify(doc)===JSON.stringify(cur)) return;
     S.settings=S.settings||{}; if(doc) S.settings.tidy=doc; else delete S.settings.tidy; if(S.view==="deals") tdRender(); }catch{}
 }
-/* Keep only entries that still match a line as it is now: deleted records and fixed or changed values drop out */
-function tdPrune(dis){ const now=new Map(tdItems().map(i=>[i.key,i.fp])), out={}; for(const [k,v] of Object.entries(dis||{})) if(typeof v==="string" && now.get(k)===v) out[k]=v; return out; }
+/* What this page can say about each entry. A line shown here with another fingerprint: the values changed, so it
+   drops out. No line here: kept, because another page may show it (a colleague a time zone ahead sees a next step
+   overdue a day sooner; their new deal may not have reached this page yet), unless a record it is about is gone for
+   certain: not in this page's data and not in the table either (asked once, ids only, by tdGone()). Over TD_MAX, the
+   entries with no line here go first, so the row never grows past the cap; then a new dismissal is refused. */
+const TD_BANKER_CHECKS=["contact","cold","dupbanker"];
+const tdRecs = k => { const i=k.indexOf(":"); return i<1 ? [] : k.slice(i+1).split("|").map(id=>[TD_BANKER_CHECKS.includes(k.slice(0,i))?"bankers":"deals", id]); };
+function tdPrune(dis, gone){ const now=new Map(tdItems().map(i=>[i.key,i.fp])), out={}, unseen=[];
+  for(const [k,v] of Object.entries(dis||{})){ if(typeof v!=="string") continue;
+    if(now.has(k)){ if(now.get(k)===v) out[k]=v; }
+    else if(!tdRecs(k).some(([t,id])=>gone && gone.has(t+":"+id))){ out[k]=v; unseen.push(k); } }
+  for(const k of unseen.slice(0, Math.max(0, Object.keys(out).length-TD_MAX))) delete out[k];
+  return out; }
+async function tdGone(dis){
+  const {deals,bankers}=D(), have={deals:new Set(deals.map(d=>d.id)), bankers:new Set(bankers.map(b=>b.id))}, ask={deals:new Set(), bankers:new Set()}, now=new Set(tdItems().map(i=>i.key)), gone=new Set();
+  for(const k of Object.keys(dis||{})) if(!now.has(k)) for(const [t,id] of tdRecs(k)) if(!have[t].has(id)) ask[t].add(id);
+  for(const t of ["deals","bankers"]){ const ids=[...ask[t]]; if(!ids.length) continue;
+    const {data,error}=await S.sb.from(t).select("id").in("id",ids); if(error) continue;   // can't tell: keep them
+    const found=new Set((data||[]).map(r=>r.id)); ids.forEach(id=>{ if(!found.has(id)) gone.add(t+":"+id); }); }
+  return gone;
+}
 async function tdWrite(change){
   for(let i=0;i<4;i++){
     const {data,error}=await S.sb.from("settings").select("doc,updated_at").eq("id","tidy").maybeSingle(); if(error) throw error;
-    const was=data&&data.doc&&data.doc.dismissed, dis=tdPrune(change(was&&typeof was==="object"&&!Array.isArray(was)?{...was}:{}));
+    const was=data&&data.doc&&data.doc.dismissed, mine=change(was&&typeof was==="object"&&!Array.isArray(was)?{...was}:{}), dis=tdPrune(mine, await tdGone(mine));
     if(Object.keys(dis).length>TD_MAX) return {full:true};
     const doc={dismissed:dis, updatedAt:Date.now(), updatedBy:S.meId||"", updatedByName:S.session?.name||""};
     if(!data){ const {error:e}=await S.sb.from("settings").insert({id:"tidy", doc}); if(!e) return {doc}; if(e.code==="23505") continue; throw e; }
@@ -4382,12 +4416,12 @@ document.addEventListener("input", e=>{
 });
 
 /* ---------- Add to calendar: a one-event .ics file that Outlook (or any calendar) opens ---------- */
-function icsEsc(v){ return String(v||"").replace(/\\/g,"\\\\").replace(/;/g,"\\;").replace(/,/g,"\\,").replace(/\r?\n/g,"\\n"); }
+function icsEsc(v){ return String(v||"").replace(/\\/g,"\\\\").replace(/;/g,"\\;").replace(/,/g,"\\,").replace(/\r\n|\r|\n/g,"\\n"); }
 function icsFold(line){ const out=[]; let r=line; while(r.length>73){ out.push(r.slice(0,73)); r=" "+r.slice(73); } out.push(r); return out.join("\r\n"); }
 const icsStamp = d => d.toISOString().replace(/[-:]/g,"").replace(/\.\d{3}/,"");
 function icsText({uid, title, date, desc, url}){
   const L=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Ascot Group//Deal desk//EN","CALSCALE:GREGORIAN","METHOD:PUBLISH","BEGIN:VEVENT",
-    "UID:"+uid+"@ascot-deal-desk","DTSTAMP:"+icsStamp(new Date())];
+    "UID:"+String(uid).replace(/[^A-Za-z0-9._-]/g,"_")+"@ascot-deal-desk","DTSTAMP:"+icsStamp(new Date())];   // an id is only ever letters, digits, . _ -
   const nx=new Date(date+"T00:00:00Z"); nx.setUTCDate(nx.getUTCDate()+1);
   L.push("DTSTART;VALUE=DATE:"+date.replace(/-/g,""), "DTEND;VALUE=DATE:"+nx.toISOString().slice(0,10).replace(/-/g,""), "TRANSP:TRANSPARENT");
   L.push("SUMMARY:"+icsEsc(title));
@@ -4426,8 +4460,8 @@ function calBtn(act, attrs){ return S.downloads ? `<button type="button" class="
 const WS_CLASS = {"Not started":"ws-ns","On track":"ws-ok","At risk":"ws-risk","Blocked":"ws-block","Done":"ws-done"};
 const WS_NAME_MAX=60, WS_OWNER_MAX=60, WS_NOTE_MAX=200, WS_MAX=40, WS_PACK_MAX=12;
 const wsStatus = s => WS_STATUSES.includes(s) ? s : "Not started";
-const wsDate = s => /^\d{4}-\d{2}-\d{2}$/.test(String(s||"")) ? String(s) : "";
-const wsText = (v,n) => String(v??"").replace(/\s+/g," ").trim().slice(0,n);
+const wsDate = s => realDay(s);
+const wsText = (v,n) => (typeof v==="string" || (typeof v==="number" && isFinite(v)) ? String(v) : "").replace(/\s+/g," ").trim().slice(0,n);
 function wsClean(w){ w=w||{}; return {id:String(w.id||"w"+uid()), due:wsDate(w.due), name:wsText(w.name,WS_NAME_MAX), note:wsText(w.note,WS_NOTE_MAX), owner:wsText(w.owner,WS_OWNER_MAX), status:wsStatus(w.status)}; }
 function wsList(d){ const a=d&&d.workstreams; return Array.isArray(a) ? a.filter(w=>w && typeof w==="object") : []; }
 const wsLate = w => wsStatus(w.status)!=="Done" && !!wsDate(w.due) && daysUntil(w.due)<0;
@@ -4448,8 +4482,8 @@ function wsViewHTML(d){
   const list=wsList(d); if(!list.length) return ""; const c=wsCounts(list);
   return `<div id="wsView"><h3 class="sec">Diligence</h3><p class="t2 wssum">${esc(wsSummary(list))}${c.late?`; ${c.late} late`:""}</p>
     <ul class="wslist">${list.map(w=>{ const late=wsLate(w);
-      return `<li class="${WS_CLASS[wsStatus(w.status)]}"><div class="wsn"><b>${esc(w.name||"Untitled workstream")}</b>${wsPill(w.status)}${late?wsLateTag(w):""}</div>
-        <div class="t2">${esc(w.owner||"No owner")}${wsDate(w.due)?` · <span${late?' class="over"':""}>Due ${esc(fmtDate(w.due))}</span>`:""}</div>${w.note?`<p>${esc(w.note)}</p>`:""}</li>`; }).join("")}</ul></div>`;
+      return `<li class="${WS_CLASS[wsStatus(w.status)]}"><div class="wsn"><b>${esc(wsText(w.name,WS_NAME_MAX)||"Untitled workstream")}</b>${wsPill(w.status)}${late?wsLateTag(w):""}</div>
+        <div class="t2">${esc(wsText(w.owner,WS_OWNER_MAX)||"No owner")}${wsDate(w.due)?` · <span${late?' class="over"':""}>Due ${esc(fmtDate(w.due))}</span>`:""}</div>${typeof w.note==="string"&&w.note?`<p>${esc(w.note)}</p>`:""}</li>`; }).join("")}</ul></div>`;
 }
 /* Editor (Corp Dev, saved deals only; the new deal form, and so Paste a deal, doesn't have it) */
 function wsOwnerNames(){
@@ -4600,7 +4634,7 @@ function cmpBarHTML(){
 /* The rows: one per item, by section. Each cell is {t: plain text (compared, copied, on the slide), h: html, n: number} */
 const cmpHas = v => v!=="" && v!=null && !isNaN(+v) && isFinite(+v);
 const cmpTxt = v => { const s=String(v??"").replace(/\s+/g," ").trim(); return s || "n/d"; };
-const cmpDay = s => /^\d{4}-\d{2}-\d{2}$/.test(String(s||"")) ? fmtDate(s) : "";
+const cmpDay = s => realDay(s) ? fmtDate(s) : "";
 function cmpKeyDate(d){
   const f=typeof window.nextKeyDate==="function" ? window.nextKeyDate : null;
   if(f){ let r=null; try{ r=f(d); }catch{ r=null; }
@@ -4649,7 +4683,7 @@ function cmpRows(){
       ["summary","CEO summary",d=>txt(d.ceoSummary),false,true]]],
     ["Advisors",[
       ["sellside","Sell-side advisor",d=>txt(d.sellsideAdvisor)],
-      ["bankers","Bankers",d=>txt((d.bankerIds||[]).map(i=>bankers.find(b=>b.id===i)).filter(Boolean).map(b=>`${b.name||"Unnamed"}${b.firm?` (${b.firm})`:""}`).join(", "))]]]
+      ["bankers","Bankers",d=>txt(asList(d.bankerIds).map(i=>bankers.find(b=>b.id===i)).filter(Boolean).map(b=>`${b.name||"Unnamed"}${b.firm?` (${b.firm})`:""}`).join(", "))]]]
   ].map(([sec,rows])=>({sec, rows:rows.map(([k,label,get,opt,long])=>({k,label,get,opt:!!opt,long:!!long}))}));
 }
 /* The comparison as data: sections of rows with a cell per deal, the rows a reader has hidden left out */
@@ -4892,7 +4926,10 @@ function kdFormValues(){
   const other=dr.kd.other.map(kdOClean).filter(o=>o.label||o.date), done=KD_KEYS.filter(k=>dr.kd.done.includes(k) && wsDate(dr.kd.dates[k]));
   return {...Object.fromEntries(KD_NEW.map(k=>[k,val("f_"+k)])), datesDone: dr.id||done.length ? done : undefined, otherDates: dr.id||other.length ? other : undefined};
 }
-function kdCheck(){ const v=kdFormValues().otherDates; return v && v.some(o=>!o.label||!o.date) ? "Give each other date a label and a date, or remove it." : ""; }
+/* Only rows added or edited here must be complete: one stored that way and left as it is never blocks saving the rest */
+function kdCheck(){ const v=kdFormValues().otherDates, dr=S.drawer, was=new Map(kdOther(dr&&dr.orig&&dr.orig.otherDates).map(o=>[o.id,o]));
+  const kept = o => { const w=was.get(o.id); return !!w && w.label===o.label && w.date===o.date; };
+  return v && v.some(o=>(!o.label||!o.date) && !kept(o)) ? "Give each other date a label and a date, or remove it." : ""; }
 function kdSetField(k, v){ const dr=S.drawer; if(!dr||!dr.kd) return;
   if(k==="datesDone") dr.kd.done=kdDoneList(v); else { dr.kd.other=kdOther(v); kdRerenderOther(); return; }
   KD_KEYS.forEach(x=>{ const c=document.getElementById("kd_done_"+x); if(c){ delete c.dataset.own; c.checked=dr.kd.done.includes(x); } }); kdChanged(); }
@@ -6022,8 +6059,8 @@ function pdAddKeyStats(i){
    Kept out of the CSV, board pack, pipeline slide, digest, opportunity alert, quick find and Copilot brief. */
 const FU_PARKED=["On hold","Dead"], FU_DATE_KEYS=["followUpDate","lookAgainDate"];
 const FU_TEXT_MAX=120, FU_BANKER_SOON=14, FU_DEAL_SOON=30, FU_SHOW=8, FU_LATER=3;
-const fuDate = s => /^\d{4}-\d{2}-\d{2}$/.test(String(s||"")) ? String(s) : "";
-const fuText = v => String(v??"").replace(/\s+/g," ").trim().slice(0,FU_TEXT_MAX);
+const fuDate = s => realDay(s);
+const fuText = v => (typeof v==="string" || (typeof v==="number" && isFinite(v)) ? String(v) : "").replace(/\s+/g," ").trim().slice(0,FU_TEXT_MAX);
 const fuShown = () => !!S.session && S.session.role==="corpdev";
 /* n calendar months on, kept within the month (31 Jan + 1 month = 28 or 29 Feb) */
 function fuAddMonths(from, n){ const [y,m,d]=from.split("-").map(Number), last=new Date(Date.UTC(y,m+n,0)).getUTCDate();
@@ -6100,14 +6137,14 @@ function fuDealFormHTML(d){
     <p class="t2 fuhint">On hold or dropped for now? Set a date to look at it again: it's listed on the Deals tab when it comes round.</p><div class="fgrid">
       <label class="f">Look again on <em>(optional)</em><input type="date" id="f_lookAgainDate" value="${esc(fuDate(d.lookAgainDate))}"></label>
       <div class="fuquick" role="group" aria-label="Set the look-again date">${[3,6,12].map(m=>`<button type="button" class="btn sm" data-act="fu-in" data-m="${m}">In ${m} months</button>`).join("")}</div>
-      <label class="f full">Why look again <em>(optional)</em><input type="text" id="f_lookAgainWhy" value="${esc(d.lookAgainWhy??"")}" maxlength="${FU_TEXT_MAX}" placeholder="Seller said to come back after year end"></label>
+      <label class="f full">Why look again <em>(optional)</em><input type="text" id="f_lookAgainWhy" value="${esc(typeof d.lookAgainWhy==="string"?d.lookAgainWhy:fuText(d.lookAgainWhy))}" maxlength="${FU_TEXT_MAX}" placeholder="Seller said to come back after year end"></label>
     </div></div>`;
 }
 /* Banker editor: its own block under Relationship */
 function fuBankerFormHTML(b){
   return `<div id="fuBankerBox"><h3 class="sec">Follow-up</h3><div class="fgrid">
       <label class="f">Follow up on <em>(optional)</em><input type="date" id="b_followUpDate" value="${esc(fuDate(b.followUpDate))}"></label>
-      <label class="f">What about <em>(optional)</em><input type="text" id="b_followUpNote" value="${esc(b.followUpNote??"")}" maxlength="${FU_TEXT_MAX}" placeholder="Call again after their Q1 pitch"></label>
+      <label class="f">What about <em>(optional)</em><input type="text" id="b_followUpNote" value="${esc(typeof b.followUpNote==="string"?b.followUpNote:fuText(b.followUpNote))}" maxlength="${FU_TEXT_MAX}" placeholder="Call again after their Q1 pitch"></label>
     </div><div id="fuOfferSlot"></div></div>`;
 }
 function fuSetInput(el, v){ if(!el) return; el.value=v; el.dispatchEvent(new Event("input",{bubbles:true})); el.dispatchEvent(new Event("change",{bubbles:true})); }
@@ -6141,9 +6178,11 @@ async function fuOffer(t){
   if(v==="clear" && nEl && nEl.value===normV(dr.base.followUpNote) && (dr.orig.followUpNote??"")!=="") patch.followUpNote="";
   const meta={updatedAt:Date.now(), updatedBy:S.meId||"", updatedByName:S.session?.name||""};
   t.disabled=true; let r;
-  try{ r=await casWrite("bankers", dr.id, row=>{ const L=row.doc||{}; return fuDate(L.followUpDate)!==was ? {stop:true} : {doc:{...stripMeta(L), ...patch, ...meta}}; }); }
+  // Clear also empties the note: only if the stored note is still the one this user started from
+  try{ r=await casWrite("bankers", dr.id, row=>{ const L=row.doc||{}; return fuDate(L.followUpDate)!==was ? {stop:true}
+    : "followUpNote" in patch && (L.followUpNote??"")!==(dr.orig.followUpNote??"") ? {stop:true, note:true} : {doc:{...stripMeta(L), ...patch, ...meta}}; }); }
   catch(e){ if(t.isConnected) t.disabled=false; if(e&&e.code==="not_found"){ toast("That banker was deleted by someone else."); return; } await guard(()=>{ throw e; }); return; }
-  if(r && r.stop){ toast("Someone else changed this follow-up just now. Check the date before saving."); document.getElementById("fuOffer")?.remove(); return; }
+  if(r && r.stop){ toast(`Someone else changed this follow-up just now. Check the ${r.note?"note":"date"} before saving.`); document.getElementById("fuOffer")?.remove(); return; }
   if(S.drawer!==dr) return;
   for(const [k,el] of [["followUpDate",dEl],["followUpNote",nEl]]) if(k in patch){ if(el && el.value===normV(dr.base[k])) el.value=patch[k]; dr.base[k]=patch[k]; dr.orig[k]=patch[k]; }
   fuOfferDone(done);
@@ -6798,7 +6837,7 @@ function packDealSlide(sl, d, K, src, one){
       {x:8.42,y:5.0,w:4.38,h:0.85,fontFace:F,fontSize:12,color:C.navy,valign:"top",margin:0});
   }
   // documents, as links
-  const docs=(d.links||[]).map(l=>({...l,u:safeUrl(l.url)})).filter(l=>l.u).sort((x,y)=>isProfile(y)-isProfile(x)).slice(0,4);
+  const docs=asList(d.links).map(l=>({...l,u:safeUrl(l.url)})).filter(l=>l.u).sort((x,y)=>isProfile(y)-isProfile(x)).slice(0,4);
   if(docs.length) sl.addText([{text:"Documents: ",options:{bold:true}}, ...docs.flatMap((l,i)=>[{text:(isProfile(l)?"Profile: ":"")+clip(l.label||"Open file",40),options:{hyperlink:{url:l.u},color:C.blue}}, ...(i<docs.length-1?[{text:"  |  "}]:[])])],
     {x:0.52,y:6.05,w:12.28,h:0.4,fontFace:F,fontSize:11,color:C.navy,margin:0});
   source(sl, `${src} Valuation (100%), GWP, equity and net income in $M as entered by the deal team; P/BV and P/E ${how} from the valuation.`);
@@ -6890,7 +6929,7 @@ function csStand(d){
 function csModel(id){
   const {deals,bankers,notes}=D(), b=bankers.find(x=>x.id===id); if(!b) return null;
   const H = S.ins && S.ins.hist && Array.isArray(S.ins.hist.rows) ? insHistIndex(S.ins.hist.rows) : null;
-  const ds=deals.filter(d=>(d.bankerIds||[]).includes(id))
+  const ds=deals.filter(d=>asList(d.bankerIds).includes(id))
     .sort((x,y)=>(csAdded(y)||0)-(csAdded(x)||0) || String(x.codename||"").localeCompare(String(y.codename||"")))
     .map(d=>({d, added:csAdded(d), stand:csStand(d), reach:insFacts(d, H&&H[d.id]).reach}));
   const loi=ds.filter(r=>r.reach!=null && r.reach>=INS_FUNNEL.indexOf("LOI")).length, closed=ds.filter(r=>r.d.stage==="Closed").length;
@@ -8013,6 +8052,12 @@ async function signOut(){
 function forgetSession(){
   stopData(); S.session=null; S.drawer=null; S.ai.open=false; S.ai.msgs=[]; S.ai.api=[]; S.sample=null;
   if(S.cp.ctrl) S.cp.ctrl.abort(); if(S.cp.cancelSignIn) S.cp.cancelSignIn(); S.cp=cpFresh(); S.tc=tcFresh(); S.league=null; S.leagueCache=null; S.leagueDefault=null; S.lgEdit=false; S.lgOpen=null; S.storeMissing=false; S.compsMoved=false; S.valIn={}; S.valuation=null; S.valuationCache=null; S.valIdx=null; S.pc=null;
+  // the newer views' state and caches hold the last login's deals, bankers, searches and picks: all of it goes
+  S.ins=null; S.td=null; S.wl=null; S.cmp=null; S.bd=null; S.fuUndo=null; S.qf=null; S.cs=null; tdItems.m=null; lastNoteAt.src=null; lastNoteAt.m={};
+  // and the settings rows (the watchlist, Tidy up's dismissals, Corp Dev's alert list), the last calendar event and alert
+  // email copied, and records still waiting to be focused
+  S.settings=undefined; S.qfRow=null; S.qfFlash=null; S.qfLand=false; S.fuJump=null; S.fuStage=null; S.wnLand=null; S.wnKeep=null; S.lastIcs=null; S.lastAlertCopy=null;
+  for(const id of ["qfRoot","csRoot","cmpLive","toastRoot"]){ const el=document.getElementById(id); if(el) el.innerHTML=""; } clearTimeout(toast.t); document.getElementById("bdGhost")?.remove(); document.body.classList.remove("cs-on","bd-dragging");
   document.getElementById("whoDot").hidden=true; history.replaceState(null,"",location.pathname); render();
 }
 function loginHTML(){
