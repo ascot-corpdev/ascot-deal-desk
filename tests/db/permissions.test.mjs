@@ -21,6 +21,13 @@ try {
   ];
   for (const s of seed) ok("seeded as the service role: " + s.slice(12, 40), service.count(s).n > 0);
   ok("the seeds wrote history rows (deals and bankers)", db.rows(`select count(*)::int as n from public.history`)[0].n === 3);
+  // One deal in the trash (0012), so the trash tables have a row to read in the matrix below.
+  service.count(`insert into public.deals (id, doc) values ('trashme', '{"codename":"Cedar"}')`);
+  service.count(`insert into public.notes (id, doc) values ('nt', '{"kind":"Update","text":"Old note","dealId":"trashme"}')`);
+  service.count(`insert into public.bankers (id, doc) values ('trashb', '{"name":"Ann Lee"}')`);
+  const trashed = db.q("corpdev").rows(`select public.archive_deal('trashme', (select updated_at from public.deals where id = 'trashme')) as r, public.archive_banker('trashb', (select updated_at from public.bankers where id = 'trashb')) as b`);
+  ok("seeded a deal and a banker in the trash (0012)", !trashed.error && db.rows(`select count(*)::int as n from public.archived_history`)[0].n === 4, trashed.error);
+  const AID = `(select id from public.archives limit 1)`;
 
   // ---------- the matrix: every table, every login, select / insert / update / delete ----------
   // Each write is tried and rolled back, so the cells don't affect each other.
@@ -32,8 +39,14 @@ try {
     profiles: (who) => `insert into public.profiles (id, username, display_name, role) values (${lit(LOGINS[who]?.id || LOGINS.noprofile.id)}, 'newlogin', 'New Login', 'corpdev')`,
     history: `insert into public.history (tbl, record_id, op, changes) values ('deals', 'harbor', 'update', '{}')`,
     kensho_store: `insert into public.kensho_store (id, doc) values ('league:9', '{}')`,
+    // the trash (0012): only its functions write it
+    archives: `insert into public.archives (id, kind, record_id) values ('new1', 'deal', 'harbor')`,
+    archived_deals: `insert into public.archived_deals (id, doc, created_at, updated_at, archive_id) values ('new1', '{}', now(), now(), ${AID})`,
+    archived_bankers: `insert into public.archived_bankers (id, doc, created_at, updated_at, archive_id) values ('new1', '{}', now(), now(), ${AID})`,
+    archived_notes: `insert into public.archived_notes (id, doc, created_at, updated_at, archive_id) values ('new1', '{}', now(), now(), ${AID})`,
+    archived_history: `insert into public.archived_history (id, tbl, record_id, op, changes, changed_at, archive_id) values (999, 'deals', 'harbor', 'update', '{}', now(), ${AID})`,
   };
-  const SET = { profiles: "display_name = display_name", history: "changes = changes", kensho_store: "doc = doc" };
+  const SET = { profiles: "display_name = display_name", history: "changes = changes", kensho_store: "doc = doc", archives: "name = name", archived_history: "changes = changes" };
   const outcome = (r, write) => r.error ? (r.error.code === "42501" ? (/row-level security/.test(r.error.message) ? "refused by policy" : "no grant") : r.error.code) : write ? (r.n > 0 ? "yes" : "0 rows") : (r.rows.length ? "rows" : "0 rows");
   function cell(who, table) {
     const q = db.q(who, { rollback: true });
@@ -56,6 +69,12 @@ try {
     profiles: { corpdev: { select: R, insert: P, update: Z, delete: Z }, ceo: { select: R, insert: P, update: Z, delete: Z }, noprofile: { select: R, insert: P, update: Z, delete: Z }, anon },
     history:  { corpdev: { select: R, insert: P, update: Z, delete: Z }, ceo: { select: R, insert: P, update: Z, delete: Z }, noprofile: { select: Z, insert: P, update: Z, delete: Z }, anon },
     kensho_store: { corpdev: { select: R, insert: G, update: G, delete: G }, ceo: { select: R, insert: G, update: G, delete: G }, noprofile: { select: Z, insert: G, update: G, delete: G }, anon },
+    // The trash (0012): Corp Dev reads the entries; nobody reads the archived rows; only the trash functions write.
+    archives:         { corpdev: { select: R, insert: G, update: G, delete: G }, ceo: { select: Z, insert: G, update: G, delete: G }, noprofile: { select: Z, insert: G, update: G, delete: G }, anon },
+    archived_deals:   { corpdev: anon, ceo: anon, noprofile: anon, anon },
+    archived_bankers: { corpdev: anon, ceo: anon, noprofile: anon, anon },
+    archived_notes:   { corpdev: anon, ceo: anon, noprofile: anon, anon },
+    archived_history: { corpdev: anon, ceo: anon, noprofile: anon, anon },
   };
   const tables = db.rows(`select tablename from pg_tables where schemaname = 'public' order by 1`).map((r) => r.tablename);
   ok("the matrix covers every table the migrations create", JSON.stringify([...tables].sort()) === JSON.stringify(Object.keys(EXPECT).sort()), tables);
@@ -67,7 +86,8 @@ try {
     }
   }
   const svc = Object.fromEntries(Object.keys(EXPECT).filter((t) => t !== "profiles").map((t) => [t, cell("service", t)]));
-  ok("the service role (functions, logins script) may do everything on every table, history and kensho_store included", Object.values(svc).every((c) => c.select === R && c.insert === Y && c.update === Y && c.delete === Y), svc);
+  ok("the service role (functions, logins script) may do everything on every table, history and kensho_store included", Object.entries(svc).every(([t, c]) => c.select === R && c.insert === Y && c.update === Y && (c.delete === Y || t === "archives")), svc);
+  ok("the service role can't delete a trash entry that still holds records (foreign key from the archived rows): nothing in the trash is lost by deleting its entry", svc.archives.delete === "23503", svc.archives);
   ok("the service role adds and removes profiles (as scripts/logins.mjs and the signin function do)", (() => { const c = db.q("service", { rollback: true }); return c.count(`insert into public.profiles (id, username, display_name, role) values (${lit(LOGINS.noprofile.id)}, 'former', 'Former', 'ceo')`).n === 1 && c.count(`delete from public.profiles where username = 'ceo'`).n === 1; })());
 
   // ---------- reads that depend on the row ----------
@@ -137,9 +157,14 @@ try {
   cd.count(`update public.bankers set doc = doc || '{"firm":"Tarrow Mutual"}' where id = 'b1'`);
   h = lastHist();
   ok("history: bankers are recorded too", h.tbl === "bankers" && h.changes.firm.to === "Tarrow Mutual", h);
+  const nDel = histCount();
   cd.count(`delete from public.deals where id = 'cedar'`);
+  h = db.rows(`select op, changed_by from public.archived_history where record_id = 'cedar' order by id desc limit 1`)[0];
+  ok("history (0012): a Corp Dev delete moves the deal to the trash: no delete line, its history goes with it, ending \"moved to the trash\" by who did it", histCount() < nDel && h && h.op === "archive" && h.changed_by === LOGINS.corpdev.id, h);
+  db.q("service").count(`insert into public.deals (id, doc) values ('cedar2', '{"codename":"Cedar"}')`);
+  db.q("service").count(`delete from public.deals where id = 'cedar2'`);
   h = lastHist();
-  ok("history: a delete is recorded with the last doc and who did it", h.op === "delete" && h.changes.doc.codename === "Cedar" && h.changed_by === LOGINS.corpdev.id, h);
+  ok("history: a delete by the service role is recorded with the last doc (and nobody as changed_by)", h.op === "delete" && h.changes.doc.codename === "Cedar" && h.record_id === "cedar2" && h.changed_by === null, h);
   const n1 = histCount();
   cd.count(`update public.notes set doc = doc || '{"text":"Second call held"}' where id = 'n1'`);
   ok("history: notes and settings are not recorded", histCount() === n1 && (cd.count(`update public.settings set doc = '{"snl":"https://lookup2.example.test"}' where id = 'links'`), histCount() === n1));
