@@ -102,7 +102,7 @@ const SECRETS=["Calloway Insurance Co","Tarrow Mutual","Project Lumen","Reserve 
   ok("compare: no tab marked current", await p.evaluate(()=>[...document.querySelectorAll("nav.tabs a[data-view]")].every(a=>a.getAttribute("aria-current")!=="page")));
   ok("compare: one column per deal, in the order picked", JSON.stringify(await cols(p))==='["Project Lumen","Project Summit","Project Cedar"]', await cols(p));
   const labels=await rowLabels(p);
-  ok("compare: the rows, in order", labels.join("|")==="Target|Add or Acquire|Deal type|Sector|Ownership|HQ|Stage|Time in stage|Priority|Vision 2030 type|Origin|Process|Deal lead|Valuation ($M, 100%)|GWP ($M)|Equity ($M)|Net income ($M, LTM)|Stake|Combined ratio|P/BV (derived)|P/E (derived)|Next step|Key dates|Diligence|Key risks|CEO summary|Sell-side advisor|Bankers", labels.join("|"));
+  ok("compare: the rows, in order", labels.join("|")==="Target|Add or Acquire|Deal type|Sector|Ownership|HQ|Stage|Time in stage|Priority|Vision 2030 type|Origin|Process|Deal lead|Valuation ($M, 100%)|GWP ($M)|Equity ($M)|Net income ($M, LTM)|Stake|Combined ratio|P/BV (derived)|P/E (derived)|Next step|Next key date|Diligence|Key risks|CEO summary|Sell-side advisor|Bankers", labels.join("|"));
   ok("compare: section bands", (await p.$$eval(".cmptbl tr.cmpband",x=>x.map(e=>e.textContent.trim()))).join("|")==="Company|Status|Economics|Next|Commentary|Advisors");
   ok("row: target", JSON.stringify(await cells(p,"target"))==='["Calloway Insurance Co","Tarrow Mutual","Northwind Holdings"]');
   ok("row: Add or Acquire as the page's tags", JSON.stringify(await cells(p,"track"))==='["Acquire","Acquire","Add"]' && (await p.$$('.cmptbl tr[data-k="track"] .trk')).length===3);
@@ -125,7 +125,7 @@ const SECRETS=["Calloway Insurance Co","Tarrow Mutual","Project Lumen","Reserve 
   ok("numbers: a negative figure gets a muted bar; n/d gets none", (await p.$$('.cmptbl tr[data-k="netIncome"] .cmpmeter i.neg')).length===1 && (await p.$$('.cmptbl tr[data-k="gwp"] .cmpmeter')).length===2);
   ok("numbers: one figure in a row is not marked high or low", (await p.$$('.cmptbl tr[data-k="cor"] .cmphl')).length===0);
   ok("row: next step and its date, overdue marked", JSON.stringify(await cells(p,"next"))===JSON.stringify(["Bid letter "+await p.evaluate(d=>fmtDate(d),iso(now+20*DAY)), "Reserve review Overdue: "+await p.evaluate(d=>fmtDate(d),iso(now-2*DAY)), "Intro call"]), await cells(p,"next"));
-  ok("row: key dates as the deal view shows them", JSON.stringify(await cells(p,"keydate"))===JSON.stringify(["LOI "+await p.evaluate(d=>fmtDate(d),iso(now+5*DAY)),"n/d","n/d"]), await cells(p,"keydate"));
+  ok("row: the next key date, from the key dates feature (label and date)", await p.evaluate(d=>{ const c=[...document.querySelectorAll('tr[data-k="keydate"] td')].map(x=>x.textContent.replace(/\s+/g," ").trim()); return c.length===3 && /^LOI\b/.test(c[0]) && c[0].endsWith(fmtDate(d)) && c[1]==="n/d" && c[2]==="n/d"; },iso(now+5*DAY)), await cells(p,"keydate"));
   ok("row: the diligence summary line", JSON.stringify(await cells(p,"ws"))==='["n/d","1 of 3 done, 1 at risk; 1 late","n/d"]', await cells(p,"ws"));
   ok("row: key risks, sell-side advisor, bankers by name", JSON.stringify(await cells(p,"risks"))==='["Reserve adequacy.","Regulatory timing.","n/d"]' && JSON.stringify(await cells(p,"sellside"))==='["Example Advisory LLC","n/d","n/d"]' && JSON.stringify(await cells(p,"bankers"))==='["Jamie Example (Example Partners)","n/d","n/d"]');
   ok("row: n/d shown muted", (await p.$$eval('.cmptbl tr[data-k="sector"] td .t2',x=>x.map(e=>e.textContent))).join()==="n/d");
@@ -237,7 +237,7 @@ const SECRETS=["Calloway Insurance Co","Tarrow Mutual","Project Lumen","Reserve 
   ok("hook: a function that fails gives n/d, not an error", JSON.stringify(await cells(p,"keydate"))==='["n/d","n/d"]' || !(await rowLabels(p)).includes("Next key date"));
   await p.close();
   p=await pg({hash:"#compare/d2,d3"});
-  ok("no key dates on any picked deal: the row is left out (also Combined ratio)", !(await rowLabels(p)).includes("Key dates") && !(await rowLabels(p)).includes("Combined ratio") && (await rowLabels(p)).includes("Diligence"));
+  ok("no key dates on any picked deal: the row is left out (also Combined ratio)", !(await rowLabels(p)).includes("Key dates") && !(await rowLabels(p)).includes("Next key date") && !(await rowLabels(p)).includes("Combined ratio") && (await rowLabels(p)).includes("Diligence"));
   await p.close();
   p=await pg({hash:"#compare/d3,d5"});
   ok("old deals without the newer fields: n/d, optional rows left out, no errors", !(await rowLabels(p)).includes("Diligence") && JSON.stringify(await cells(p,"process"))==='["n/d","n/d"]' && JSON.stringify(await cells(p,"stake"))==='["n/d","n/d"]');
