@@ -148,8 +148,8 @@
     }
     function run(){
       const T = store[table];
-      if(table === "profiles"){
-        const rows = Object.values(T).filter(match).map(clone);
+      if(table === "profiles"){   // as row-level security after 0011: a login with no profile of its own reads none
+        const rows = T[ME] ? Object.values(T).filter(match).map(clone) : [];
         return st.single ? {data:rows[0]||null, error:null} : {data:rows, error:null};
       }
       if(table === "settings" && window.__noSettings) return {data:null, error:{code:"PGRST205", message:"Could not find the table 'public.settings' in the schema cache"}};

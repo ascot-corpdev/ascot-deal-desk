@@ -251,9 +251,19 @@ export function startDb({ standIns = true } = {}) {
   return db;
 }
 
-/** For a suite's first lines: prints one "skipped" line and exits 0 when Postgres is not found. */
+/** True when the database tests must run (REQUIRE_DB_TESTS=1, set by the GitHub workflow, which installs PostgreSQL):
+ *  then a missing PostgreSQL fails the run instead of skipping it, so the database tests can't quietly stop running. */
+export const dbTestsRequired = (env = process.env) => env.REQUIRE_DB_TESTS === "1";
+
+/** For a suite's first lines: prints one "skipped" line and exits 0 when Postgres is not found (exits 1 instead when
+ *  REQUIRE_DB_TESTS=1). */
 export function skipWithoutPostgres(name) {
   if (findPgBin()) return;
+  if (dbTestsRequired()) {
+    console.log(`FAIL ${name}: PostgreSQL not found, and REQUIRE_DB_TESTS=1 says the database tests must run here (set PG_BIN, or install postgresql-16)`);
+    console.log("0 passed, 1 failed");
+    process.exit(1);
+  }
   console.log(`${name}: skipped (PostgreSQL not found; set PG_BIN to the folder holding initdb, pg_ctl, postgres and psql)`);
   console.log("0 passed, 0 failed");
   process.exit(0);

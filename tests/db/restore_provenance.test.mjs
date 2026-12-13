@@ -49,6 +49,9 @@ const fnState = (db) => canon({
 // ---------- the synthetic project A, with history that names people and one change from two days ago ----------
 const NOW = Date.now();
 const a = projectA();
+// The CEO's question was closed by Corp Dev before the backup (closedAt) and is weeks old: what 0011 refuses from a
+// login, which restore_rows (service key) writes all the same.
+a.notes.find((n) => n.id === "n2").doc.closedAt = Date.parse("2026-12-01T10:16:00.000Z");
 a.history.push(
   { id: 5, tbl: "deals", record_id: "d2", op: "update", changes: { stage: { from: "Screening", to: "LOI" }, teamIds: { from: [A.cd2], to: [A.cd2, A.gone] } }, changed_at: iso(NOW - 2 * DAY), changed_by: A.cd2 },
   { id: 6, tbl: "deals", record_id: "d3", op: "insert", changes: { doc: { codename: "Project Summit", teamIds: [A.cd1], createdBy: A.cd1, updatedBy: A.cd1, updatedByName: "A. Chen" } }, changed_at: "2026-11-02T09:00:00+00:00", changed_by: A.cd1 });
@@ -203,6 +206,8 @@ try {
   const rowsB = Object.fromEntries(TRACKER.map((t) => [t, dbB.rows(`select * from public.${t} order by id`)]));
   const stampsOk = TRACKER.every((t) => rowsB[t].every((x) => { const o = saved.tables[t].find((s) => s.id === x.id); return o && Date.parse(x.updated_at) === Date.parse(o.updated_at) && x.updated_by === (o.updated_by ? MAPPED[o.updated_by] ?? null : null) && Date.parse(x.created_at) === Date.parse(o.created_at); }));
   ok("3: every record keeps its original updated_at and created_at, and updated_by mapped (corpdev2 and the removed login: empty)", stampsOk && rowsB.deals.find((d) => d.id === "d1").updated_by === null && rowsB.notes.find((n) => n.id === "n2").updated_by === B.ceo, rowsB.deals.map((d) => [d.id, d.updated_at, d.updated_by]));
+  const q2 = rowsB.notes.find((n) => n.id === "n2").doc, q2a = a.notes.find((n) => n.id === "n2").doc;
+  ok("3: with 0011 in place, the closed, weeks-old CEO question is restored exactly (closedAt and createdAt kept)", q2.closedAt === q2a.closedAt && q2.createdAt === q2a.createdAt && q2.kind === "Question" && dbB.rows(`select with_check from pg_policies where policyname = 'insert: questions from any login'`)[0]?.with_check.includes("jsonb_object_keys"), q2);
   ok("3: no settings row restore_log (restore_runs records it instead)", !rowsB.settings.some((s) => s.id === "restore_log"));
   const histB = dbB.rows(`select * from public.history order by changed_at, id`);
   const runB = dbB.rows(`select * from public.restore_runs`);

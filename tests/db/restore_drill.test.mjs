@@ -24,9 +24,10 @@ import { decrypt } from "../../scripts/backup-lib.mjs";
 import { eachUserRef, GONE, LOG_ID } from "../../scripts/restore-lib.mjs";
 
 skipWithoutPostgres("db/restore_drill");
-// Both projects as they are before supabase/migrations/0010_restore_provenance.sql is run: the restore as it has
-// always worked. tests/db/restore_provenance.test.mjs repeats the drill with 0010.
-const BEFORE_0010 = 9;
+// Both projects as they are without supabase/migrations/0010_restore_provenance.sql: the restore as it has always
+// worked. tests/db/restore_provenance.test.mjs repeats the drill with 0010. Every other migration is applied, 0011
+// (permission hardening, which doesn't need 0010) included, so the restore is proven under the tightened policies.
+const without0010 = (db) => db.migrationFiles().filter((f) => !/[\\/]0010_[^\\/]*$/.test(f)).map((f) => db.applyFile(f));
 const { ok, done } = checker();
 const PASS = "a long synthetic passphrase for the drill";
 const work = mkdtempSync(join(tmpdir(), "dd-restore-drill-"));   // outside the repository (the scripts refuse inside it)
@@ -54,8 +55,13 @@ const writes = (log) => log.filter((l) => l.method !== "GET");
 // one 1,000-row page and writes more than one 500-row batch. A login removed before the backup (A.gone) is in Auth
 // with the marks the Cloudflare sign-on leaves; corpdev1 signs in through Cloudflare.
 const a = projectA();
+// The CEO's question was closed by Corp Dev before the backup (closedAt), and is weeks old (createdAt).
+a.notes.find((n) => n.id === "n2").doc.closedAt = Date.parse("2026-12-01T10:16:00.000Z");
 for (let i = 0; i < 1200; i++) a.notes.push({ id: "nx" + String(i).padStart(4, "0"), created_at: "2026-11-21T00:00:00+00:00", updated_at: "2026-11-21T00:00:00+00:00", updated_by: i % 2 ? A.cd2 : A.cd1,
   doc: { kind: "Note", dealId: "d" + (1 + (i % 3)), text: "Call note " + i, createdAt: 1795000000000, authorId: i % 2 ? A.cd2 : A.cd1, authorName: i % 2 ? "Ann Lee" : "A. Chen" } });
+// One of them a question from a login removed before the backup, closed, and old: what 0011 refuses from a login
+// (closedAt, an old createdAt, someone else's name), which a restore writes with the service key all the same.
+Object.assign(a.notes.find((n) => n.id === "nx0000"), { updated_by: A.gone, doc: { kind: "Question", dealId: "d1", text: "Is the broker fee agreed?", createdAt: 1795000000000, closedAt: 1795000100000, authorId: A.gone, authorName: "J. Lee" } });
 const usersA = [
   { id: A.ceo, email: "ceo@example.test", app_metadata: { provider: "email" }, created_at: "2026-11-01T00:00:00+00:00" },
   { id: A.cd1, email: "corpdev1@example.test", app_metadata: { provider: "email", dealdesk_signon: "cloudflare", dealdesk_email: "a.chen@example.test" }, created_at: "2026-11-01T00:00:01+00:00" },
@@ -79,7 +85,7 @@ const profilesB = [
 ];
 function makeB() {
   const db = startDb();
-  const applied = db.applyMigrations({ upTo: BEFORE_0010 });
+  const applied = without0010(db);
   if (!applied.every((r) => r.ok)) throw new Error("migrations failed on B: " + JSON.stringify(applied));
   seedProject(db, { users: usersB, tables: { profiles: profilesB, kensho_store: [{ id: "league:3", doc: { rows: [] }, fetched_at: "2026-12-10T08:00:00+00:00" }] } });
   return db;
@@ -104,7 +110,7 @@ const T0 = Date.now(), lap = (w) => process.env.DRILL_TIMING && console.error(`[
 try {
   // ================= 1. back up project A with the real script =================
   const dbA = startDb(); dbs.push(dbA);
-  ok("A: every migration up to 0009 applied", dbA.applyMigrations({ upTo: BEFORE_0010 }).every((r) => r.ok));
+  ok("A: every migration but 0010 applied (0011 included)", without0010(dbA).every((r) => r.ok));
   seedProject(dbA, { users: usersA, tables: a });
   const bridgeA = await startBridge(dbA);
   let r = await cli(bridgeA, "backup.mjs", ["--out", work]);
@@ -163,6 +169,9 @@ try {
   ok("gone: corpdev2 (no login in B) leaves deal teams and stops following; its id is emptied and its name kept", canon(D("deals", "d1").doc.teamIds) === canon([B.cd1]) && canon(D("deals", "d2").doc.teamIds) === "[]" && D("deals", "d1").doc.updatedBy === "" && D("deals", "d1").doc.updatedByName === "Ann Lee"
     && D("notes", "n3").doc.authorId === "" && D("notes", "n3").doc.authorName === "Ann Lee" && D("notes", "nx0001").doc.authorName === "Ann Lee" && D("notes", "nx0001").doc.authorId === ""
     && canon(D("settings", "watchlist").doc.items[0].fol) === canon([B.cd1]) && canon(D("settings", "watchlist").doc.removed[0].fol) === "[]", [D("deals", "d1").doc, D("notes", "n3").doc]);
+  const q0 = D("notes", "nx0000"), q2 = D("notes", "n2");
+  ok("0011 and the restore: the closed CEO question and a gone login's closed, weeks-old question come back exactly (closedAt, createdAt, name kept; the gone author's id emptied)", q2.doc.closedAt === a.notes.find((n) => n.id === "n2").doc.closedAt && q2.doc.createdAt === a.notes.find((n) => n.id === "n2").doc.createdAt && q0.doc.kind === "Question" && q0.doc.closedAt === 1795000100000 && q0.doc.createdAt === 1795000000000 && q0.doc.authorId === "" && q0.doc.authorName === "J. Lee", [q2.doc, q0.doc]);
+  ok("0011 and the restore: 0011's question policy is in B", dbB.rows(`select with_check from pg_policies where policyname = 'insert: questions from any login'`)[0]?.with_check.includes("jsonb_object_keys"));
   ok("gone: the login removed before the backup keeps its saved name where the record had none", D("notes", "n4").doc.authorId === "" && D("notes", "n4").doc.authorName === "J. Lee" && D("bankers", "b1").doc.updatedByName === "J. Lee" && D("deals", "d2").doc.createdBy === "");
   ok("relationships: notes on deals and bankers, answers to questions, bankers on deals, all present", rowsB.notes.every((n) => (!n.doc.dealId || D("deals", n.doc.dealId)) && (!n.doc.bankerId || D("bankers", n.doc.bankerId)) && (!n.doc.replyTo || D("notes", n.doc.replyTo))) && rowsB.deals.every((d) => (d.doc.bankerIds || []).every((b) => D("bankers", b))));
   ok("attribution: authors and creators are the same people in B; the names and times inside the records are kept", D("notes", "n2").doc.authorId === B.ceo && D("notes", "n1").doc.authorId === B.cd1 && D("deals", "d1").doc.createdBy === B.cd1 && D("deals", "d1").doc.updatedAt === a.deals[0].doc.updatedAt && D("deals", "d2").doc.updatedByName === "A. Chen");
@@ -186,7 +195,7 @@ try {
   // (5) the CEO's question and Alert notes
   const notesAs = (who) => dbB.q(who).rows(`select id from public.notes where id in ('n2', 'n3', 'n5')`).rows?.map((x) => x.id).sort().join();
   ok("point 5: the restored CEO question (and its answer) are readable by the CEO; the Alert note is hidden from the CEO and shown to Corp Dev", notesAs("ceo") === "n2,n3" && notesAs("corpdev") === "n2,n3,n5", { ceo: notesAs("ceo"), corpdev: notesAs("corpdev") });
-  const followUp = dbB.q("ceo", { rollback: true }).count(`insert into public.notes (id, doc) values ('qf', '${JSON.stringify({ kind: "Question", dealId: "d1", replyTo: "n2", text: "And the reserve review?", authorId: B.ceo, authorName: "CEO", createdAt: 1797000000000 })}')`);
+  const followUp = dbB.q("ceo", { rollback: true }).count(`insert into public.notes (id, doc) values ('qf', '${JSON.stringify({ kind: "Question", dealId: "d1", replyTo: "n2", text: "And the reserve review?", authorId: B.ceo, authorName: "CEO", createdAt: Date.now() })}')`);
   ok("point 5: the CEO can still follow up on the restored question in their own name (the policy finds it)", followUp.n === 1, followUp);
   ok("point 5: the alerts settings row is hidden from the CEO too", dbB.q("ceo").rows(`select id from public.settings where id = 'alerts'`).rows?.length === 0 && dbB.q("corpdev").rows(`select id from public.settings where id = 'alerts'`).rows?.length === 1);
 

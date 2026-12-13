@@ -92,6 +92,17 @@ try {
   r = await both((c) => c.from("notes").insert({ id: "n9", doc: { kind: "Update", text: "Third call", dealId: "lumen" } }));
   ok("agrees: Corp Dev inserts a note; no data without .select()", r.mock.data === null && r.db.data === null && !r.mock.error && !r.db.error, show(r));
 
+  // ---------- profiles, as the page asks for them (sign-in: its own row; loadProfiles: every row) ----------
+  r = await both((c) => c.from("profiles").select("id,display_name,username,role"));
+  ok("agrees: a login with a profile reads every profile, no error", !r.mock.error && !r.db.error && r.mock.data.length === Object.keys(mock.M.store.profiles).length && r.db.data.length === 3, show(r));
+  const mine = mock.M.store.profiles.u1;
+  delete mock.M.store.profiles.u1;   // the mock's one user, now with no profile (as after the signin function removes it)
+  r = await both((c) => c.from("profiles").select("username,display_name,role").eq("id", c === mock.client ? "u1" : LOGINS.noprofile.id).maybeSingle(), "noprofile");
+  ok("agrees: a login with no profile asking for its own (the page's sign-in) gets null and no error", r.mock.data === null && r.db.data === null && !r.mock.error && !r.db.error, show(r));
+  r = await both((c) => c.from("profiles").select("id,display_name,username,role"), "noprofile");
+  ok("agrees: a login with no profile reads no profile at all, and no error (0011)", JSON.stringify(r.mock.data) === "[]" && JSON.stringify(r.db.data) === "[]" && !r.mock.error && !r.db.error, show(r));
+  mock.M.store.profiles.u1 = mine;
+
   // ---------- where the mock is kinder than the database ----------
   r = await both((c) => c.from("deals").insert({ id: "cedar", doc: { codename: "Cedar" } }), "ceo");
   ok("KINDER: an insert the policy refuses (the CEO adding a deal): the database answers 42501, the mock saves it", r.db.error?.code === "42501" && /row-level security/.test(r.db.error.message) && !r.mock.error && !!mock.M.doc("deals", "cedar"), show(r));

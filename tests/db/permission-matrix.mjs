@@ -36,12 +36,12 @@ export const EXPECT = {
   bankers:  { corpdev: { select: R, insert: Y, update: Y, delete: Y }, ceo: { select: R, insert: P, update: Z, delete: Z }, noprofile: { select: Z, insert: P, update: Z, delete: Z }, anon },
   notes:    { corpdev: { select: R, insert: Y, update: Y, delete: Y }, ceo: { select: R, insert: P, update: Z, delete: Z }, noprofile: { select: Z, insert: P, update: Z, delete: Z }, anon },
   settings: { corpdev: { select: R, insert: Y, update: Y, delete: Z }, ceo: { select: R, insert: P, update: Z, delete: Z }, noprofile: { select: Z, insert: P, update: Z, delete: Z }, anon },
-  profiles: { corpdev: { select: R, insert: P, update: Z, delete: Z }, ceo: { select: R, insert: P, update: Z, delete: Z }, noprofile: { select: R, insert: P, update: Z, delete: Z }, anon },
+  profiles: { corpdev: { select: R, insert: P, update: Z, delete: Z }, ceo: { select: R, insert: P, update: Z, delete: Z }, noprofile: { select: Z, insert: P, update: Z, delete: Z }, anon },
   history:  { corpdev: { select: R, insert: P, update: Z, delete: Z }, ceo: { select: R, insert: P, update: Z, delete: Z }, noprofile: { select: Z, insert: P, update: Z, delete: Z }, anon },
   kensho_store: { corpdev: { select: R, insert: G, update: G, delete: G }, ceo: { select: R, insert: G, update: G, delete: G }, noprofile: { select: Z, insert: G, update: G, delete: G }, anon },
   // 0010: the record of each restore. Read by any login; written only by the restore functions (service key).
   restore_runs: { corpdev: { select: R, insert: G, update: G, delete: G }, ceo: { select: R, insert: G, update: G, delete: G }, noprofile: { select: Z, insert: G, update: G, delete: G }, anon },
 };
-/** The check's name, as permissions.test.mjs has always printed it ("FINDING" where the database allows more than
-    the documents say). */
-export const checkName = (table, who, op) => `${table === "profiles" && who === "noprofile" && op === "select" ? "FINDING: " : ""}${table}, ${who}: ${op} -> ${EXPECT[table][who][op]}`;
+/** The check's name, as permissions.test.mjs prints it ("CLOSED (0011)" on the cell that was a FINDING until
+    0011_permission_hardening.sql: a login with no profile reading profiles). */
+export const checkName = (table, who, op) => `${table === "profiles" && who === "noprofile" && op === "select" ? "CLOSED (0011): " : ""}${table}, ${who}: ${op} -> ${EXPECT[table][who][op]}`;

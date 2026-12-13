@@ -14,9 +14,14 @@ create table if not exists public.profiles (
 );
 alter table public.profiles enable row level security;
 
-drop policy if exists "profiles: signed-in read" on public.profiles;
-create policy "profiles: signed-in read" on public.profiles
-  for select to authenticated using (true);
+-- Created only when missing, so running this file again on its own keeps the narrower rule 0011 puts in its place
+-- (only a login with a profile reads profiles). On a new project it is created as before, and 0011 narrows it.
+do $$ begin
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'profiles' and policyname = 'profiles: signed-in read') then
+    create policy "profiles: signed-in read" on public.profiles
+      for select to authenticated using (true);
+  end if;
+end $$;
 -- No insert/update/delete policies: only the service role (logins script) changes profiles.
 
 create or replace function public.app_role()
@@ -45,10 +50,6 @@ begin
       );
       alter table public.%1$I enable row level security;
 
-      drop policy if exists "read: any login" on public.%1$I;
-      create policy "read: any login" on public.%1$I
-        for select to authenticated using (public.app_role() is not null);
-
       drop policy if exists "insert: corp dev" on public.%1$I;
       create policy "insert: corp dev" on public.%1$I
         for insert to authenticated with check (public.app_role() = 'corpdev');
@@ -61,11 +62,20 @@ begin
       create policy "delete: corp dev" on public.%1$I
         for delete to authenticated using (public.app_role() = 'corpdev');
     $f$, t);
+    -- The read rule is created only when missing, so running this file again on its own keeps the narrower notes
+    -- rule 0009 puts in its place (Alert notes are Corp Dev only). On a new project it is created as before.
+    if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = t and policyname = 'read: any login') then
+      execute format('create policy "read: any login" on public.%I for select to authenticated using (public.app_role() is not null)', t);
+    end if;
   end loop;
 end $$;
 
--- Stamp who changed what, server side.
-create or replace function public.stamp_update()
+-- Stamp who changed what, server side. Created only when missing, so running this file again on its own keeps the
+-- version 0010 puts in its place (it honours a restore's mark). On a new project it is created as before, and 0010
+-- replaces it. A change to this function goes in a new migration, not here.
+do $do$ begin
+if to_regprocedure('public.stamp_update()') is null then
+create function public.stamp_update()
 returns trigger
 language plpgsql
 as $$
@@ -74,6 +84,8 @@ begin
   new.updated_by := auth.uid();
   return new;
 end $$;
+end if;
+end $do$;
 
 drop trigger if exists stamp_deals on public.deals;
 create trigger stamp_deals before insert or update on public.deals for each row execute function public.stamp_update();
