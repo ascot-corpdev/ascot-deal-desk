@@ -1,5 +1,6 @@
 -- The trash: deals and bankers are moved to the trash instead of being deleted, in one transaction each, and can be
--- put back exactly as they were. Run once after 0001 to 0009 (and 0010 / 0011 if you have them); safe to run again.
+-- put back exactly as they were. Run once after 0001 to 0011 (it needs 0010, and refuses to run without it); safe to
+-- run again.
 --
 -- WHAT IT DOES
 --   * "Move to trash" on a deal moves, in one transaction: the deal, EVERY note attached to it (found here in the
@@ -44,7 +45,20 @@
 --     page's compare-and-set saves; nobody can change a record while it is in the trash, so the restored row is exactly
 --     the version anyone saw before, and a save or a trash confirmation made against that version is still correct.
 --
--- BEFORE YOU RUN IT: take a backup (README section 10: npm run backup).
+-- FUNCTIONS IT SHARES WITH 0010 (create or replace, same names, written from 0010's text; everything 0010 does is kept):
+--   * stamp_update(): 0010 keeps a row's own stamps on an INSERT made by a restore into a replacement project (the
+--     mark in deal_desk_private.restoring). Added: the same for an INSERT made while restore_archive() puts a record
+--     back from the trash (its own mark, deal_desk_private.trash_restoring).
+--   * log_change(): 0010's version, plus: a row moved to the trash is not logged as a delete (the move writes its own
+--     "archive" line), and a row put back by restore_archive() is logged as "restore", not as a new insert.
+--   * history_restored_guard(): 0010's version, plus one exception: a history row carrying 0010's restore marks may be
+--     inserted again by restore_archive() when it is EXACTLY a row that went to the trash with that entry (same id,
+--     columns and marks). The mark that allows it lives in deal_desk_private (no login, anon or service key can use
+--     the schema) and only exists inside restore_archive()'s own transaction.
+--   Re-running 0010 on its own after this file leaves these versions in place (0010 replaces only a version from
+--   before it); rolling 0010 back while this file is in place is refused (roll this one back first).
+--
+-- BEFORE YOU RUN IT: take a backup (README section 10: npm run backup). Publish the page first (README section 5c).
 --
 -- HOW TO CHECK IT WORKED (SQL editor):
 --   select to_regclass('public.archives') is not null as trash_table,
@@ -56,13 +70,78 @@
 -- HOW TO ROLL IT BACK (SQL editor, as one script). Records in the trash at that moment are put back into the tracker
 -- first (there would be nowhere else for them); if one can't be put back cleanly, the whole rollback stops and changes
 -- nothing, with the reason. History lines "moved to the trash" / "restored" stay, as ordinary 'update' lines
--- ("In the trash: no -> yes"). Then everything this file added is removed and the 0001 / 0003 functions put back.
+-- ("In the trash: no -> yes"). Then everything this file added is removed and stamp_update(), log_change() and
+-- history_restored_guard() are put back exactly as 0010 made them: the project is as it was after 0011.
 /*
 do $rb$ declare e record; begin
   for e in select id from public.archives where restored_at is null order by archived_at loop
     perform public.trash_restore(e.id, null);
   end loop;
 end $rb$;
+-- the three functions exactly as 0010 made them
+create or replace function public.stamp_update()
+returns trigger
+language plpgsql security definer
+set search_path = public
+as $$
+begin
+  if tg_op = 'INSERT' and exists (select 1 from deal_desk_private.restoring r where r.txid = txid_current()) then
+    new.updated_at := coalesce(new.updated_at, now());   -- a restore into a replacement project: the original stamps
+    return new;
+  end if;
+  new.updated_at := now();
+  new.updated_by := auth.uid();
+  return new;
+end $$;
+create or replace function public.log_change()
+returns trigger
+language plpgsql security definer
+set search_path = public
+as $$
+declare
+  d jsonb := '{}'::jsonb;
+  k text;
+begin
+  -- A record a restore brings back is described by the history restored with it (restore_history), not logged
+  -- again as created now.
+  if tg_op = 'INSERT' and exists (select 1 from deal_desk_private.restoring r where r.txid = txid_current()) then
+    return null;
+  end if;
+  if tg_op = 'INSERT' then
+    insert into public.history (tbl, record_id, op, changes, changed_by)
+    values (tg_table_name, new.id, 'insert', jsonb_build_object('doc', new.doc), auth.uid());
+  elsif tg_op = 'DELETE' then
+    insert into public.history (tbl, record_id, op, changes, changed_by)
+    values (tg_table_name, old.id, 'delete', jsonb_build_object('doc', old.doc), auth.uid());
+  else
+    for k in select jsonb_object_keys(coalesce(old.doc, '{}'::jsonb) || coalesce(new.doc, '{}'::jsonb)) loop
+      continue when k in ('updatedAt', 'updatedBy', 'updatedByName', 'stageSince');
+      if (old.doc -> k) is distinct from (new.doc -> k) then
+        d := d || jsonb_build_object(k, jsonb_build_object('from', old.doc -> k, 'to', new.doc -> k));
+      end if;
+    end loop;
+    if d <> '{}'::jsonb then
+      insert into public.history (tbl, record_id, op, changes, changed_by)
+      values (tg_table_name, new.id, 'update', d, auth.uid());
+    end if;
+  end if;
+  return null;
+end $$;
+create or replace function public.history_restored_guard()
+returns trigger
+language plpgsql security definer
+set search_path = public
+as $$
+begin
+  if tg_op = 'UPDATE' and (new.restored_from, new.restored_source, new.restored_id) is distinct from (old.restored_from, old.restored_source, old.restored_id) then
+    raise exception 'a history row''s restore marks can''t be changed' using errcode = '42501';
+  end if;
+  if tg_op = 'INSERT' and new.restored_from is not null
+     and not exists (select 1 from deal_desk_private.restoring r where r.txid = txid_current() and r.run = new.restored_from) then
+    raise exception 'restored history rows are written by restore_history only' using errcode = '42501';
+  end if;
+  return new;
+end $$;
 drop trigger if exists trash_deals on public.deals;
 drop trigger if exists trash_bankers on public.bankers;
 drop trigger if exists trash_ids_deals on public.deals;
@@ -78,54 +157,23 @@ drop function if exists public.trash_ids();
 drop table if exists public.archived_history, public.archived_notes, public.archived_deals, public.archived_bankers, public.archives;
 drop index if exists public.notes_deal_id;
 drop index if exists public.notes_banker_id;
+drop table if exists deal_desk_private.trash_restoring;
+drop function if exists public.restore_trash_history(uuid, text, jsonb);
 update public.history set op = 'update' where op in ('archive', 'restore');
 alter table public.history drop constraint if exists history_op_check;
 alter table public.history add constraint history_op_check check (op in ('insert', 'update', 'delete'));
--- the two functions exactly as 0001 and 0003 wrote them
-create or replace function public.stamp_update()
-returns trigger
-language plpgsql
-as $$
-begin
-  new.updated_at := now();
-  new.updated_by := auth.uid();
-  return new;
-end $$;
-create or replace function public.log_change()
-returns trigger
-language plpgsql security definer
-set search_path = public
-as $$
-declare
-  d jsonb := '{}'::jsonb;
-  k text;
-begin
-  if tg_op = 'INSERT' then
-    insert into public.history (tbl, record_id, op, changes, changed_by)
-    values (tg_table_name, new.id, 'insert', jsonb_build_object('doc', new.doc), auth.uid());
-  elsif tg_op = 'DELETE' then
-    insert into public.history (tbl, record_id, op, changes, changed_by)
-    values (tg_table_name, old.id, 'delete', jsonb_build_object('doc', old.doc), auth.uid());
-  else
-    for k in select jsonb_object_keys(coalesce(old.doc, '{}'::jsonb) || coalesce(new.doc, '{}'::jsonb)) loop
-      -- bookkeeping fields, not edits
-      continue when k in ('updatedAt', 'updatedBy', 'updatedByName', 'stageSince');
-      if (old.doc -> k) is distinct from (new.doc -> k) then
-        d := d || jsonb_build_object(k, jsonb_build_object('from', old.doc -> k, 'to', new.doc -> k));
-      end if;
-    end loop;
-    if d <> '{}'::jsonb then
-      insert into public.history (tbl, record_id, op, changes, changed_by)
-      values (tg_table_name, new.id, 'update', d, auth.uid());
-    end if;
-  end if;
-  return null;
-end $$;
-revoke all on function public.log_change() from public;
 */
 -- WHAT THE PAGE DOES BEFORE THIS IS RUN: it notices the functions are missing and keeps "Delete" (permanent), with its
 -- confirmation saying it can't be undone until this file is run; it deletes the notes first and the record last, finds
 -- the notes in the database, and checks nobody saved the record since it was opened.
+
+-- ---------- 0010 first ----------
+do $req$ begin
+  if to_regclass('deal_desk_private.restoring') is null
+     or not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'history' and column_name = 'restored_from') then
+    raise exception 'Run supabase/migrations/0010_restore_provenance.sql (and 0011) before 0012_archive.sql.' using errcode = 'P0001';
+  end if;
+end $req$;
 
 -- ---------- where trashed records live ----------
 create table if not exists public.archives (
@@ -176,7 +224,10 @@ create table if not exists public.archived_history (
   changes     jsonb not null,
   changed_at  timestamptz not null,
   changed_by  uuid,
-  archive_id  text not null references public.archives (id)
+  archive_id  text not null references public.archives (id),
+  restored_from   uuid,                           -- 0010's restore marks, carried to the trash and back unchanged
+  restored_source text,
+  restored_id     bigint
 );
 create index if not exists archived_history_archive on public.archived_history (archive_id);
 alter table public.archived_history enable row level security;
@@ -193,24 +244,33 @@ grant select on public.archives to authenticated;
 create index if not exists notes_deal_id on public.notes ((doc->>'dealId'));
 create index if not exists notes_banker_id on public.notes ((doc->>'bankerId'));
 
+-- ---------- the mark restore_archive()'s own transaction carries (no login, anon or service key can see or write it) ----------
+create table if not exists deal_desk_private.trash_restoring (
+  txid       bigint primary key,
+  archive_id text not null
+);
+revoke all on deal_desk_private.trash_restoring from public, anon, authenticated, service_role;
+
 -- ---------- history: archive and restore are recorded as what they are ----------
 alter table public.history drop constraint if exists history_op_check;
 alter table public.history add constraint history_op_check check (op in ('insert', 'update', 'delete', 'archive', 'restore'));
 
--- Stamps as before, except while restore_archive() puts rows back exactly as they were.
 create or replace function public.stamp_update()
 returns trigger
-language plpgsql
+language plpgsql security definer
+set search_path = public
 as $$
 begin
-  if coalesce(current_setting('dealdesk.trash', true), '') = 'restore' then return new; end if;
+  if tg_op = 'INSERT' and (exists (select 1 from deal_desk_private.restoring r where r.txid = txid_current())
+                           or exists (select 1 from deal_desk_private.trash_restoring t where t.txid = txid_current())) then
+    new.updated_at := coalesce(new.updated_at, now());   -- a restore into a replacement project, or (0012) a record back from the trash: its own stamps
+    return new;
+  end if;
   new.updated_at := now();
   new.updated_by := auth.uid();
   return new;
 end $$;
 
--- As in 0003, plus: a row moved to the trash is not logged as a delete (the move wrote its own "archive" line), and a
--- row put back by restore_archive() is logged as "restore", not as a new insert.
 create or replace function public.log_change()
 returns trigger
 language plpgsql security definer
@@ -220,24 +280,30 @@ declare
   d jsonb := '{}'::jsonb;
   k text;
 begin
+  -- A record a restore brings back is described by the history restored with it (restore_history), not logged
+  -- again as created now.
+  if tg_op = 'INSERT' and exists (select 1 from deal_desk_private.restoring r where r.txid = txid_current()) then
+    return null;
+  end if;
+  -- 0012: a record put back from the trash is logged as restored, by whoever restored it.
+  if tg_op = 'INSERT' and exists (select 1 from deal_desk_private.trash_restoring t where t.txid = txid_current()) then
+    insert into public.history (tbl, record_id, op, changes, changed_by)
+    values (tg_table_name, new.id, 'restore', jsonb_build_object('In the trash', jsonb_build_object('from', 'yes', 'to', 'no')), auth.uid());
+    return null;
+  end if;
   if tg_op = 'INSERT' then
-    if coalesce(current_setting('dealdesk.trash', true), '') = 'restore' then
-      insert into public.history (tbl, record_id, op, changes, changed_by)
-      values (tg_table_name, new.id, 'restore', jsonb_build_object('In the trash', jsonb_build_object('from', 'yes', 'to', 'no')), auth.uid());
-    else
-      insert into public.history (tbl, record_id, op, changes, changed_by)
-      values (tg_table_name, new.id, 'insert', jsonb_build_object('doc', new.doc), auth.uid());
-    end if;
+    insert into public.history (tbl, record_id, op, changes, changed_by)
+    values (tg_table_name, new.id, 'insert', jsonb_build_object('doc', new.doc), auth.uid());
   elsif tg_op = 'DELETE' then
+    -- 0012: moved to the trash, not deleted (trash_archive() wrote the "archive" line)
     if (tg_table_name = 'deals' and exists (select 1 from public.archived_deals a where a.id = old.id))
        or (tg_table_name = 'bankers' and exists (select 1 from public.archived_bankers a where a.id = old.id)) then
-      return null;   -- moved to the trash: trash_archive() recorded it
+      return null;
     end if;
     insert into public.history (tbl, record_id, op, changes, changed_by)
     values (tg_table_name, old.id, 'delete', jsonb_build_object('doc', old.doc), auth.uid());
   else
     for k in select jsonb_object_keys(coalesce(old.doc, '{}'::jsonb) || coalesce(new.doc, '{}'::jsonb)) loop
-      -- bookkeeping fields, not edits
       continue when k in ('updatedAt', 'updatedBy', 'updatedByName', 'stageSince');
       if (old.doc -> k) is distinct from (new.doc -> k) then
         d := d || jsonb_build_object(k, jsonb_build_object('from', old.doc -> k, 'to', new.doc -> k));
@@ -251,6 +317,27 @@ begin
   return null;
 end $$;
 revoke all on function public.log_change() from public;
+
+create or replace function public.history_restored_guard()
+returns trigger
+language plpgsql security definer
+set search_path = public
+as $$
+begin
+  if tg_op = 'UPDATE' and (new.restored_from, new.restored_source, new.restored_id) is distinct from (old.restored_from, old.restored_source, old.restored_id) then
+    raise exception 'a history row''s restore marks can''t be changed' using errcode = '42501';
+  end if;
+  if tg_op = 'INSERT' and new.restored_from is not null
+     and not exists (select 1 from deal_desk_private.restoring r where r.txid = txid_current() and r.run = new.restored_from)
+     -- 0012: or the row coming back from the trash exactly as it left, inside restore_archive()'s own transaction
+     and not exists (select 1 from deal_desk_private.trash_restoring t join public.archived_history a on a.archive_id = t.archive_id
+                     where t.txid = txid_current() and a.id = new.id and a.tbl = new.tbl and a.record_id = new.record_id and a.op = new.op
+                       and a.changes = new.changes and a.changed_at = new.changed_at and a.changed_by is not distinct from new.changed_by
+                       and a.restored_from = new.restored_from and a.restored_source = new.restored_source and a.restored_id = new.restored_id) then
+    raise exception 'restored history rows are written by restore_history only' using errcode = '42501';
+  end if;
+  return new;
+end $$;
 
 -- ---------- moving to the trash (one transaction: the caller's) ----------
 -- kind 'deal' | 'banker'. expected: the updated_at the caller saw, or null (a delete from an old page). Returns the
@@ -310,8 +397,8 @@ begin
 
   -- the record's change history goes with it, ids and all, plus one line for this move
   with moved as (delete from public.history h where h.tbl = v_tbl and h.record_id = p_id returning h.*)
-  insert into public.archived_history (id, tbl, record_id, op, changes, changed_at, changed_by, archive_id)
-  select m.id, m.tbl, m.record_id, m.op, m.changes, m.changed_at, m.changed_by, aid from moved m;
+  insert into public.archived_history (id, tbl, record_id, op, changes, changed_at, changed_by, archive_id, restored_from, restored_source, restored_id)
+  select m.id, m.tbl, m.record_id, m.op, m.changes, m.changed_at, m.changed_by, aid, m.restored_from, m.restored_source, m.restored_id from moved m;
   get diagnostics nh = row_count;
   insert into public.archived_history (id, tbl, record_id, op, changes, changed_at, changed_by, archive_id)
   values (nextval(pg_get_serial_sequence('public.history', 'id')), v_tbl, p_id, 'archive',
@@ -386,7 +473,9 @@ begin
     select 'deal ' || a.id as x from public.archived_deals a join public.deals l using (id) where a.archive_id = e.id
     union all select 'banker ' || a.id from public.archived_bankers a join public.bankers l using (id) where a.archive_id = e.id
     union all select 'note ' || a.id from public.archived_notes a join public.notes l using (id) where a.archive_id = e.id
-    union all select 'history ' || a.id from public.archived_history a join public.history l using (id) where a.archive_id = e.id) c;
+    union all select 'history ' || a.id from public.archived_history a join public.history l using (id) where a.archive_id = e.id
+    union all select 'history ' || a.restored_source || ' ' || a.restored_id from public.archived_history a join public.history l
+      on l.restored_source = a.restored_source and l.restored_id = a.restored_id where a.archive_id = e.id) c;
   if clash is not null then
     raise exception using errcode = 'DD004',
       message = format('%s can''t be restored: %s already in the tracker with the same id. Nothing was changed.', e.name,
@@ -394,17 +483,19 @@ begin
       detail = array_to_string(clash[1:20], ', ');
   end if;
 
-  perform set_config('dealdesk.trash', 'restore', true);
-  -- history first (its own ids), then the records: each record's insert adds the "restored" line after it
-  insert into public.history (id, tbl, record_id, op, changes, changed_at, changed_by) overriding system value
-  select h.id, h.tbl, h.record_id, h.op, h.changes, h.changed_at, h.changed_by from public.archived_history h where h.archive_id = e.id order by h.id;
+  insert into deal_desk_private.trash_restoring (txid, archive_id) values (txid_current(), e.id)
+    on conflict (txid) do update set archive_id = excluded.archive_id;
+  -- history first (its own ids and 0010's marks), then the records: each record's insert adds the "restored" line
+  insert into public.history (id, tbl, record_id, op, changes, changed_at, changed_by, restored_from, restored_source, restored_id) overriding system value
+  select h.id, h.tbl, h.record_id, h.op, h.changes, h.changed_at, h.changed_by, h.restored_from, h.restored_source, h.restored_id
+    from public.archived_history h where h.archive_id = e.id order by h.id;
   insert into public.bankers (id, doc, created_at, updated_at, updated_by)
   select a.id, a.doc, a.created_at, a.updated_at, a.updated_by from public.archived_bankers a where a.archive_id = e.id;
   insert into public.deals (id, doc, created_at, updated_at, updated_by)
   select a.id, a.doc, a.created_at, a.updated_at, a.updated_by from public.archived_deals a where a.archive_id = e.id;
   insert into public.notes (id, doc, created_at, updated_at, updated_by)
   select a.id, a.doc, a.created_at, a.updated_at, a.updated_by from public.archived_notes a where a.archive_id = e.id;
-  perform set_config('dealdesk.trash', '', true);
+  delete from deal_desk_private.trash_restoring where txid = txid_current();
 
   delete from public.archived_notes a where a.archive_id = e.id;
   delete from public.archived_deals a where a.archive_id = e.id;
@@ -448,6 +539,42 @@ end $$;
 revoke all on function public.restore_archive(text) from public, anon;
 grant execute on function public.restore_archive(text) to authenticated;
 
+-- ---------- a backup's trash, restored into a replacement project (service key only, with 0010's restore run) ----------
+-- The history of records the restore writes back into the trash: into archived_history, marked as restored by
+-- p_run like restore_history() marks the tracker's history, each source row once. p_rows: [{archive_id, tbl,
+-- record_id, op, changes, changed_at, changed_by, restored_source, source_id}]; each archive_id must be a trash entry
+-- here still holding its record. Returns how many were added.
+create or replace function public.restore_trash_history(p_run uuid, p_source text, p_rows jsonb)
+returns integer
+language plpgsql security definer
+set search_path = public
+as $$
+declare n integer;
+begin
+  if coalesce(p_source, '') = '' then raise exception 'restore_trash_history: the source project is needed' using errcode = '22023'; end if;
+  if not exists (select 1 from public.restore_runs where id = p_run and status = 'started' and mode = 'replacement') then
+    raise exception 'restore_trash_history: no started replacement restore %', p_run using errcode = 'P0002';
+  end if;
+  if exists (select 1 from jsonb_to_recordset(p_rows) as r(archive_id text)
+             where not exists (select 1 from public.archives a where a.id = r.archive_id and a.restored_at is null)) then
+    raise exception 'restore_trash_history: every row must name a trash entry here' using errcode = '23503';
+  end if;
+  if exists (select 1 from jsonb_to_recordset(p_rows) as r(changed_by uuid)
+             where r.changed_by is not null and not exists (select 1 from auth.users u where u.id = r.changed_by)) then
+    raise exception 'restore_trash_history: changed_by must be a login in this project, or empty' using errcode = '23503';
+  end if;
+  insert into public.archived_history (id, tbl, record_id, op, changes, changed_at, changed_by, archive_id, restored_from, restored_source, restored_id)
+    select nextval(pg_get_serial_sequence('public.history', 'id')), r.tbl, r.record_id, r.op, coalesce(r.changes, '{}'::jsonb), r.changed_at, r.changed_by,
+           r.archive_id, p_run, coalesce(nullif(r.restored_source, ''), p_source), r.source_id
+    from jsonb_to_recordset(p_rows) as r(archive_id text, tbl text, record_id text, op text, changes jsonb, changed_at timestamptz, changed_by uuid, restored_source text, source_id bigint)
+    where not exists (select 1 from public.history h where h.restored_source = coalesce(nullif(r.restored_source, ''), p_source) and h.restored_id = r.source_id)
+      and not exists (select 1 from public.archived_history h where h.restored_source = coalesce(nullif(r.restored_source, ''), p_source) and h.restored_id = r.source_id);
+  get diagnostics n = row_count;
+  return n;
+end $$;
+revoke all on function public.restore_trash_history(uuid, text, jsonb) from public, anon, authenticated;
+grant execute on function public.restore_trash_history(uuid, text, jsonb) to service_role;
+
 -- ---------- an old copy of the page that still deletes: to the trash instead ----------
 create or replace function public.trash_on_delete()
 returns trigger
@@ -478,7 +605,7 @@ set search_path = public
 as $$
 declare parent text;
 begin
-  if coalesce(current_setting('dealdesk.trash', true), '') = 'restore' then return new; end if;
+  if exists (select 1 from deal_desk_private.trash_restoring t where t.txid = txid_current()) then return new; end if;   -- restore_archive() itself
   if (tg_table_name = 'deals' and exists (select 1 from public.archived_deals a where a.id = new.id))
      or (tg_table_name = 'bankers' and exists (select 1 from public.archived_bankers a where a.id = new.id))
      or (tg_table_name = 'notes' and exists (select 1 from public.archived_notes a where a.id = new.id)) then
@@ -490,14 +617,14 @@ begin
     if parent is not null then
       perform 1 from public.deals d where d.id = parent for key share;
       if not found and exists (select 1 from public.archived_deals a where a.id = parent) then
-        raise exception using errcode = 'DD005', message = 'This deal is no longer in the tracker, so the note wasn''t added.';
+        raise exception using errcode = 'DD005', message = 'This deal is no longer in the tracker, so nothing was added.';
       end if;
     end if;
     parent := new.doc->>'bankerId';
     if parent is not null then
       perform 1 from public.bankers b where b.id = parent for key share;
       if not found and exists (select 1 from public.archived_bankers a where a.id = parent) then
-        raise exception using errcode = 'DD005', message = 'This banker is no longer in the tracker, so the note wasn''t added.';
+        raise exception using errcode = 'DD005', message = 'This banker is no longer in the tracker, so nothing was added.';
       end if;
     end if;
   end if;

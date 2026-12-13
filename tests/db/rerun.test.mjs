@@ -31,6 +31,11 @@ const seed = (db) => {
   s.count(`insert into public.notes (id, doc) values ('n1', '{"kind":"Update","text":"First call held","dealId":"harbor"}'), ('alert1', '{"kind":"Alert","dealId":"harbor","to":["ann.lee@example.test"]}')`);
   s.count(`insert into public.settings (id, doc) values ('links', '{"snl":"https://lookup.example.test"}'), ('alerts', '{"recipients":[{"name":"Ann Lee","email":"ann.lee@example.test"}]}')`);
   db.q("ceo").count(`insert into public.notes (id, doc) values ('q1', ${lit(JSON.stringify({ kind: "Question", text: "Where are we on price?", dealId: "harbor", createdAt: Date.now(), authorId: LOGINS.ceo.id, authorName: "CEO" }))})`);
+  // records in the trash (0012): a deal with a note and a CEO question, moved by Corp Dev
+  s.count(`insert into public.deals (id, doc) values ('lumen', '{"codename":"Lumen","target":"Tarrow Mutual","stage":"Screening"}')`);
+  s.count(`insert into public.notes (id, doc) values ('n2', '{"kind":"Update","text":"Lumen call","dealId":"lumen"}')`);
+  const r = db.q("corpdev").rows(`select public.archive_deal('lumen', (select updated_at from public.deals where id = 'lumen')) as r`);
+  if (r.error || db.rows(`select count(*)::int as n from public.archived_notes`)[0].n !== 1) throw new Error("seeding the trash failed: " + JSON.stringify(r.error));
 };
 const applyAll = (db, paths) => { for (const f of paths) { const r = db.applyFile(f); if (!r.ok) return `${basename(f)}: ${r.error.code} ${r.error.message}`; } return null; };
 
@@ -80,8 +85,9 @@ ok("the earlier copies are of files that exist (0001, 0003, 0004, 0005)", [...ea
       const expect = { "0001_deal_desk.sql": ["notes: read: any login,profiles: profiles: signed-in read", "stamp_update"], "0003_history.sql": ["", "log_change"], "0004_settings.sql": ["settings: read: any login", ""], "0005_ceo_questions.sql": ["notes: insert: questions from any login", ""] }[f];
       ok(`an earlier copy of ${f} run again on its own still puts back the older rules (policies: ${expect[0] || "none"}; functions: ${expect[1] || "none"})`, diff.join(",") === expect[0] && fdiff.join(",") === expect[1], { diff, fdiff, seen });
       if (expect[1]) {
-        const r10 = db.applyFile(FILES.find((x) => basename(x).startsWith("0010_")));
-        ok(`...and running 0010 again puts ${expect[1]}() back`, r10.ok && JSON.stringify(functions(db)) === JSON.stringify(PFUN), r10.error);
+        // 0012 builds on 0010's version: 0010 puts back its own, 0012 then its own (0010 alone leaves the trash's lines out)
+        const r10 = db.applyFile(FILES.find((x) => basename(x).startsWith("0010_"))), r12 = db.applyFile(FILES.find((x) => basename(x).startsWith("0012_")));
+        ok(`...and running 0010 and then 0012 again puts ${expect[1]}() back`, r10.ok && r12.ok && JSON.stringify(functions(db)) === JSON.stringify(PFUN), r10.error || r12.error);
       }
       applyAll(db, FILES);
       ok(`...and running every migration in order (today's files) puts it all right`, db.schemaDump() === REF && db.dataDump() === data);

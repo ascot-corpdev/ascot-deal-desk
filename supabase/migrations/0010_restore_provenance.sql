@@ -35,11 +35,14 @@
 --
 -- HOW TO ROLL IT BACK (SQL editor). Run the block between the ROLLBACK lines, without the leading "-- ". It
 -- returns the functions and triggers to exactly what 0001 and 0003 made (tests/db/restore_provenance.test.mjs runs
--- it and compares). Restored records and restored history rows stay as they are, and so do their marks (the three
--- history columns and restore_runs), so you can still tell which rows came from a file; with the guard gone, the
--- service key could then write such marks directly, so keep the key safe. Removing the marks as well makes restored
+-- it and compares). Only before 0012, or after rolling 0012 back first: the first line refuses while 0012's trash is
+-- there, since 0012 builds on these functions. Restored records and restored history rows stay as they are, and so
+-- do their marks (the three history columns and restore_runs), so you can still tell which rows came from a file;
+-- with the guard gone, the service key could then write such marks directly, so keep the key safe. Removing the marks as well makes restored
 -- history rows look like ones the trigger wrote: not recommended (the two lines after the block).
 -- ROLLBACK BEGIN
+-- do $guard$ begin if to_regclass('public.archives') is not null then
+--   raise exception 'Roll back 0012_archive.sql first: it builds on the functions this would replace.'; end if; end $guard$;
 -- drop function if exists public.restore_begin(uuid, jsonb), public.restore_finish(uuid, jsonb),
 --   public.restore_rows(uuid, text, jsonb), public.restore_history(uuid, text, jsonb);
 -- drop trigger if exists history_restored_guard on public.history;
@@ -131,6 +134,10 @@ revoke all on deal_desk_private.restoring from public, anon, authenticated, serv
 
 -- ---------- the two triggers honour the mark, for inserts only ----------
 -- security definer so they can read the mark (as their owner); auth.uid() still reads the request's own login.
+-- Each replaces only a version from before this file (one that doesn't read the mark), so running this file again on
+-- its own after a later migration that builds on these functions (0012) leaves that later version in place.
+do $do$ begin
+if coalesce((select position('deal_desk_private.restoring' in prosrc) from pg_proc where oid = to_regprocedure('public.stamp_update()')), 0) = 0 then
 create or replace function public.stamp_update()
 returns trigger
 language plpgsql security definer
@@ -145,6 +152,8 @@ begin
   new.updated_by := auth.uid();
   return new;
 end $$;
+end if;
+if coalesce((select position('deal_desk_private.restoring' in prosrc) from pg_proc where oid = to_regprocedure('public.log_change()')), 0) = 0 then
 
 create or replace function public.log_change()
 returns trigger
@@ -180,8 +189,12 @@ begin
   end if;
   return null;
 end $$;
+end if;
+end $do$;
 
 -- History rows marked as restored come only from restore_history, and a mark is never changed afterwards.
+do $do$ begin
+if to_regprocedure('public.history_restored_guard()') is null then   -- created once; a later migration replaces it
 create or replace function public.history_restored_guard()
 returns trigger
 language plpgsql security definer
@@ -197,6 +210,8 @@ begin
   end if;
   return new;
 end $$;
+end if;
+end $do$;
 revoke all on function public.history_restored_guard() from public, anon, authenticated, service_role;
 drop trigger if exists history_restored_guard on public.history;
 create trigger history_restored_guard before insert or update on public.history

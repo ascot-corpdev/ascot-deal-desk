@@ -56,10 +56,10 @@ function seed(db) {
   must(cd(`update public.deals set doc = doc || '{"nextStep":"Reserve review"}' where id = 'harbor'`), "edit 2");
   must(cd(`insert into public.notes (id, doc) select 'h' || lpad(g::text, 5, '0'), jsonb_build_object('kind', 'Update', 'text', 'made-up note ' || g, 'dealId', 'harbor', 'createdAt', 1700000000000 + g) from generate_series(1, 1190) g`), "notes");
   for (const i of [1, 2, 3]) {
-    must(ceo(`insert into public.notes (id, doc) values ('q${i}', ${lit(j({ kind: "Question", text: `Where are we on price, part ${i}?`, dealId: "harbor", authorId: LOGINS.ceo.id }))})`), "question");
+    must(ceo(`insert into public.notes (id, doc) values ('q${i}', ${lit(j({ kind: "Question", text: `Where are we on price, part ${i}?`, dealId: "harbor", authorId: LOGINS.ceo.id, authorName: "CEO", createdAt: Date.now() }))})`), "question");
     must(cd(`insert into public.notes (id, doc) values ('a${i}', ${lit(j({ kind: "Answer", text: `Answer ${i}`, dealId: "harbor", replyTo: `q${i}` }))})`), "answer");
   }
-  must(ceo(`insert into public.notes (id, doc) values ('q1f', ${lit(j({ kind: "Question", text: "And the timing?", dealId: "harbor", replyTo: "q1", authorId: LOGINS.ceo.id }))})`), "follow-up");
+  must(ceo(`insert into public.notes (id, doc) values ('q1f', ${lit(j({ kind: "Question", text: "And the timing?", dealId: "harbor", replyTo: "q1", authorId: LOGINS.ceo.id, authorName: "CEO", createdAt: Date.now() }))})`), "follow-up");
   must(svc(`insert into public.notes (id, doc) values ('al1', '{"kind":"Alert","dealId":"harbor","to":["ann.lee@example.test"],"count":1}'), ('al2', '{"kind":"Alert","dealId":"harbor","to":["ann.lee@example.test"],"count":1}')`), "alerts");
   must(cd(`insert into public.notes (id, doc) values ('c1', '{"kind":"Call","text":"Call with seller","dealId":"harbor"}'), ('l1', '{"kind":"Update","text":"Lumen note","dealId":"lumen"}'), ('bn1', '{"kind":"Call","text":"Coffee","bankerId":"b1"}'), ('bn2', '{"kind":"Email","text":"Sent teaser","bankerId":"b1"}')`), "more notes");
   must(cd2(`update public.bankers set doc = doc || '{"relationship":"Strong"}' where id = 'b1'`), "banker edit");
@@ -136,7 +136,7 @@ try {
   ok("the service role (the weekly digest, an old one included) reads no trashed deal, note or history row", ["deals", "notes", "history"].every((t) => svc.rows(`select 1 from public.${t} where ${t === "history" ? "record_id" : t === "notes" ? "doc->>'dealId'" : "id"} = 'harbor'`).rows.length === 0));
 
   // ---------- nothing new may point into the trash ----------
-  r = ceo(`insert into public.notes (id, doc) values ('q9', ${lit(j({ kind: "Question", text: "Still on?", dealId: "harbor", authorId: LOGINS.ceo.id }))})`);
+  r = ceo(`insert into public.notes (id, doc) values ('q9', ${lit(j({ kind: "Question", text: "Still on?", dealId: "harbor", authorId: LOGINS.ceo.id, authorName: "CEO", createdAt: Date.now() }))})`);
   ok("the CEO can't ask a question on a deal in the trash (refused, wording doesn't say \"trash\")", !r.ok && !/trash/i.test(r.error.message), r.error);
   r = cd(`insert into public.notes (id, doc) values ('n9', '{"kind":"Update","text":"late note","dealId":"harbor"}')`);
   ok("Corp Dev can't add a note to a deal in the trash (DD005)", r.error?.code === "DD005", r.error);
@@ -149,7 +149,10 @@ try {
   r = rpc(ceo, "restore_archive", lit(entry.archive_id));
   ok("the CEO can't restore (42501)", r.error?.code === "42501");
   // a failure half way through a restore changes nothing either
-  db.sql(`select setval('public.boom_seq', 1, false); create trigger boom before insert on public.notes for each row when (current_setting('dealdesk.trash', true) = 'restore') execute function public.boom();`, "supabase_admin");
+  db.sql(`select setval('public.boom_seq', 1, false);
+          create or replace function public.boom_restore() returns trigger language plpgsql as $$ begin
+            if exists (select 1 from deal_desk_private.trash_restoring t where t.txid = txid_current()) and nextval('public.boom_seq') = 500 then raise exception 'injected failure on the 500th note'; end if; return new; end $$;
+          create trigger boom before insert on public.notes for each row execute function public.boom_restore();`, "supabase_admin");
   const sTrash = snapshot(db);
   r = rpc(cd2, "restore_archive", lit(entry.archive_id));
   ok("a failure injected on the 500th note put back: the restore fails and nothing changed (still in the trash)", /500th note/.test(r.error?.message || "") && sameSnap(snapshot(db), sTrash), r.error || diffSnap(snapshot(db), sTrash));
@@ -200,7 +203,7 @@ try {
   const bgr = await bg;
   ok("Corp Dev 2 saves Harbor while Corp Dev 1 confirms the move: the move waits, then is refused (DD001) and their edit is kept", bgr.code === 0 && r.error?.code === "DD001" && db.rows(`select doc->>'nextStep' s from public.deals where id = 'harbor'`)[0].s === "Edited at the same moment", { bg: bgr, err: r.error });
   const vh3 = version(db, "deals", "harbor");
-  bg = background(db, "ceo", `insert into public.notes (id, doc) values ('q7', ${lit(j({ kind: "Question", text: "Asked at the same moment", dealId: "harbor", authorId: LOGINS.ceo.id }))})`, 1.5);
+  bg = background(db, "ceo", `insert into public.notes (id, doc) values ('q7', ${lit(j({ kind: "Question", text: "Asked at the same moment", dealId: "harbor", authorId: LOGINS.ceo.id, authorName: "CEO", createdAt: Date.now() }))})`, 1.5);
   await sleep(400);
   r = rpc(cd, "archive_deal", `'harbor', ${lit(vh3)}`);
   const bgq = await bg;
@@ -238,12 +241,46 @@ try {
     ok("and each restores", j(db.rows(`select id from public.deals order by id`).map((x) => x.id)) === j(ids)); }
   void sOld;
 
+  // ---------- 0010's restore marks go to the trash and come back byte for byte ----------
+  { const RUN = "00000000-0000-4000-8000-0000000000b7";
+    must(svc(`select public.restore_begin('${RUN}', '{"mode":"replacement","from":"a.example.test"}')`), "begin");
+    must(svc(`select public.restore_history('${RUN}', 'a.example.test', ${lit(j([{ tbl: "deals", record_id: "lumen", op: "update", changes: { stage: { from: "Screening", to: "LOI" } }, changed_at: "2026-10-01T09:00:00Z", changed_by: LOGINS.corpdev.id, source_id: 41 }]))})`), "history");
+    const hist = () => db.rows(`select id, tbl, record_id, op, changes::text c, changed_at, changed_by, restored_from, restored_source, restored_id from public.history where record_id = 'lumen' order by id`);
+    const h0 = hist();
+    ok("(a history row brought back by a restore, with 0010's marks)", h0.some((h) => h.restored_id === 41 && h.restored_from === RUN));
+    const e = rpc(cd, "archive_deal", `'lumen', ${lit(version(db, "deals", "lumen"))}`).rows[0].r;
+    ok("the marked row goes to the trash with its marks", db.rows(`select restored_from, restored_source, restored_id from public.archived_history where restored_id = 41`).map((x) => [x.restored_from, x.restored_source, x.restored_id]).join() === [RUN, "a.example.test", 41].join());
+    // nobody but restore_archive() can put such a row back: not the service key copying it exactly, not a login writing the mark
+    const copy = svc(`insert into public.history (id, tbl, record_id, op, changes, changed_at, changed_by, restored_from, restored_source, restored_id) overriding system value
+      select id, tbl, record_id, op, changes, changed_at, changed_by, restored_from, restored_source, restored_id from public.archived_history where restored_id = 41`);
+    ok("the guard's exception: the service key copying a trashed marked row back exactly is refused (42501)", copy.error?.code === "42501", copy.error);
+    ok("the guard's exception: no login, anon or the service key can write (or read) the trash's mark", ["corpdev", "ceo", "noprofile", "anon", "service"].every((w) => db.q(w, { rollback: true })(`insert into deal_desk_private.trash_restoring (txid, archive_id) values (txid_current(), ${lit(e.archive_id)})`).error?.code === "42501"));
+    ok("the guard's exception: a row that differs from the one that left (here its changes) is refused even inside a restore_archive() transaction", (() => {
+      const r = db.psql(`begin; insert into deal_desk_private.trash_restoring (txid, archive_id) values (txid_current(), ${lit(e.archive_id)});
+        insert into public.history (tbl, record_id, op, changes, changed_at, restored_from, restored_source, restored_id) values ('deals', 'lumen', 'update', '{}', now(), '${RUN}', 'a.example.test', 42); rollback;`, { user: "postgres" });
+      return !r.ok && r.error.code === "42501"; })());
+    // 0010's restore_rows meeting a record that is in the trash in this project
+    const rr = svc(`select public.restore_rows('${RUN}', 'deals', ${lit(j([{ id: "lumen", doc: { codename: "Project Lumen" }, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-02T00:00:00Z", updated_by: null }]))})`);
+    ok("0010's restore_rows can't put a trashed record back into the tracker (DD006), and writes nothing", rr.error?.code === "DD006" && db.rows(`select count(*)::int n from public.deals where id = 'lumen'`)[0].n === 0, rr.error);
+    must(rpc(cd2, "restore_archive", lit(e.archive_id)), "restore lumen");
+    const h1 = hist(), back = h1.filter((h) => h0.some((x) => x.id === h.id));
+    ok("restored: every history row back with its id and 0010's marks byte for byte, then the two trash lines", j(back) === j(h0) && j(h1.slice(h0.length).map((h) => [h.op, h.restored_from])) === j([["archive", null], ["restore", null]]), { h0, h1 });
+    ok("the restore mark (0010) is untouched by any of it; restore_runs still has the run", db.rows(`select count(*)::int n from deal_desk_private.restoring`)[0].n === 0 && db.rows(`select count(*)::int n from deal_desk_private.trash_restoring`)[0].n === 0);
+    must(svc(`select public.restore_finish('${RUN}', '{}')`), "finish"); }
+
   // ---------- running the migration again with records in the trash ----------
   const sMig = snapshot(db), counts = db.rowCounts();
   const again = db.applyFile(MIG);
   ok("0012 run again with a banker in the trash: applies, every row and the trash kept", again.ok && sameSnap(snapshot(db), sMig) && j(db.rowCounts()) === j(counts), again.error);
-  ok("NOTE: re-running 0001 or 0003 on its own after 0012 puts back the older stamp and history functions; running 0012 (or every migration in order) again restores them",
-    (() => { db.applyFile(join(ROOT, "supabase", "migrations", "0003_history.sql")); const old = /dealdesk\.trash/.test(db.rows(`select prosrc from pg_proc where proname = 'log_change'`)[0].prosrc); db.applyFile(MIG); return !old && /dealdesk\.trash/.test(db.rows(`select prosrc from pg_proc where proname = 'log_change'`)[0].prosrc); })());
+  { const fns = () => j(db.rows(`select proname, prosrc from pg_proc where proname in ('stamp_update', 'log_change', 'history_restored_guard') order by 1`));
+    const f0 = fns();
+    const again = ["0001_deal_desk.sql", "0003_history.sql", "0010_restore_provenance.sql"].map((f) => db.applyFile(join(ROOT, "supabase", "migrations", f)).ok);
+    ok("re-running 0001, 0003 or 0010 on its own after 0012 leaves 0012's stamp_update, log_change and history_restored_guard in place", again.every(Boolean) && fns() === f0 && /trash_restoring/.test(f0)); }
+  // ---------- 0010's rollback while 0012 is in place ----------
+  { const h = readFileSync(join(ROOT, "supabase", "migrations", "0010_restore_provenance.sql"), "utf8"), blk = h.slice(h.indexOf("-- ROLLBACK BEGIN\n") + 18, h.indexOf("-- ROLLBACK END"));
+    const before = db.schemaDump();
+    const rb = db.psql(`begin; set role postgres;\n${blk.split("\n").map((l) => l.replace(/^-- ?/, "")).join("\n")}\ncommit;`);
+    ok("0010's rollback while 0012 is in place refuses (roll 0012 back first) and changes nothing", !rb.ok && /Roll back 0012_archive\.sql first/.test(rb.error.message) && db.schemaDump() === before, rb.error); }
 } finally {
   db.close();
 }
@@ -258,7 +295,7 @@ try {
   try {
     for (const f of before.migrationFiles()) if (!/0012_/.test(f)) must({ error: before.applyFile(f).error }, f);
     const schemaBefore = before.schemaDump();
-    ok("(the comparison database has every migration but 0012)", !/archives/.test(schemaBefore));
+    ok("(the comparison database has 0001 to 0011)", !/archives/.test(schemaBefore) && /restore_runs/.test(schemaBefore) && /history_restored_guard/.test(schemaBefore));
     after.applyMigrations(); after.seedLogins(); seed(after);
     const cd = after.q("corpdev");
     const e1 = rpc(cd, "archive_deal", `'harbor', ${lit(version(after, "deals", "harbor"))}`).rows[0].r;
@@ -279,7 +316,9 @@ try {
     ok("rollback keeps the history, the trash lines as ordinary updates (\"In the trash: no -> yes\")", after.rows(`select count(*)::int n from public.history where op in ('archive','restore')`)[0].n === 0 && after.rows(`select count(*)::int n from public.history where changes ? 'In the trash' and op = 'update'`)[0].n >= 4 && after.rows(`select count(*)::int n from public.history where record_id = 'harbor' and op = 'insert'`)[0].n === 1);
     void e1;
     const schemaAfter = after.schemaDump();
-    ok("rollback returns the schema exactly to what it was before 0012 (tables, functions, triggers, policies, grants, publication)", schemaAfter === schemaBefore, firstDiff(schemaBefore, schemaAfter));
+    ok("rollback returns the schema exactly to what it was after 0011 (tables, functions, triggers, policies, grants, publication, the private schema)", schemaAfter === schemaBefore, firstDiff(schemaBefore, schemaAfter));
+    ok("after the rollback, 0010's own rollback runs again (it refused only while 0012 was there)", (() => { const h = readFileSync(join(ROOT, "supabase", "migrations", "0010_restore_provenance.sql"), "utf8"), blk = h.slice(h.indexOf("-- ROLLBACK BEGIN\n") + 18, h.indexOf("-- ROLLBACK END"));
+      return after.psql(`begin; set role postgres;\n${blk.split("\n").map((l) => l.replace(/^-- ?/, "")).join("\n")}\nrollback;`).ok; })());
   } finally { before.close(); after.close(); }
 }
 done();

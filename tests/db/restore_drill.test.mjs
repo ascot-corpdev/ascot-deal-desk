@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { startDb, skipWithoutPostgres, checker, ROOT, LOGINS, FOREIGN } from "./harness.mjs";
 import { startBridge, seedProject } from "./rest-bridge.mjs";
-import { cellOf, EXPECT, checkName } from "./permission-matrix.mjs";
+import { cellOf, EXPECT, checkName, matches } from "./permission-matrix.mjs";
 import { A, projectA } from "../scripts/synthetic-project.mjs";
 import { decrypt } from "../../scripts/backup-lib.mjs";
 import { eachUserRef, GONE, LOG_ID } from "../../scripts/restore-lib.mjs";
@@ -27,7 +27,8 @@ skipWithoutPostgres("db/restore_drill");
 // Both projects as they are without supabase/migrations/0010_restore_provenance.sql: the restore as it has always
 // worked. tests/db/restore_provenance.test.mjs repeats the drill with 0010. Every other migration is applied, 0011
 // (permission hardening, which doesn't need 0010) included, so the restore is proven under the tightened policies.
-const without0010 = (db) => db.migrationFiles().filter((f) => !/[\\/]0010_[^\\/]*$/.test(f)).map((f) => db.applyFile(f));
+// 0012 (the trash) needs 0010, so a project without 0010 hasn't 0012 either.
+const without0010 = (db) => db.migrationFiles().filter((f) => !/[\\/]00(10|12)_[^\\/]*$/.test(f)).map((f) => db.applyFile(f));
 const { ok, done } = checker();
 const PASS = "a long synthetic passphrase for the drill";
 const work = mkdtempSync(join(tmpdir(), "dd-restore-drill-"));   // outside the repository (the scripts refuse inside it)
@@ -110,7 +111,7 @@ const T0 = Date.now(), lap = (w) => process.env.DRILL_TIMING && console.error(`[
 try {
   // ================= 1. back up project A with the real script =================
   const dbA = startDb(); dbs.push(dbA);
-  ok("A: every migration but 0010 applied (0011 included)", without0010(dbA).every((r) => r.ok));
+  ok("A: every migration but 0010 (and 0012, which needs it) applied (0011 included)", without0010(dbA).every((r) => r.ok));
   seedProject(dbA, { users: usersA, tables: a });
   const bridgeA = await startBridge(dbA);
   let r = await cli(bridgeA, "backup.mjs", ["--out", work]);
@@ -201,11 +202,11 @@ try {
 
   // ---- permissions afterwards: the baseline matrix (tests/db/permission-matrix.mjs), on B after the restore
   const tablesB = dbB.rows(`select tablename from pg_tables where schemaname = 'public' order by 1`).map((x) => x.tablename);
-  ok("permissions: the matrix covers every table in B (restore_runs comes with 0010)", canon(tablesB) === canon(Object.keys(EXPECT).filter((t) => t !== "restore_runs").sort()));
+  ok("permissions: the matrix covers every table in B (restore_runs comes with 0010, the trash tables with 0012)", canon(tablesB) === canon(Object.keys(EXPECT).filter((t) => t !== "restore_runs" && !t.startsWith("archive")).sort()));
   let cells = 0, wrong = [];
   for (const table of tablesB) for (const who of ["corpdev", "ceo", "noprofile", "anon"]) {
     const got = cellOf(dbB, who, table);
-    for (const op of ["select", "insert", "update", "delete"]) { cells++; if (got[op] !== EXPECT[table][who][op]) wrong.push(checkName(table, who, op) + ` (got ${got[op]})`); }
+    for (const op of ["select", "insert", "update", "delete"]) { cells++; if (!matches(got[op], EXPECT[table][who][op])) wrong.push(checkName(table, who, op) + ` (got ${got[op]})`); }
   }
   ok(`permissions: after the restore all ${cells} cells (every table, login and operation) are what the baseline permission suite expects`, wrong.length === 0, wrong);
   ok("permissions: nothing the restore did changed a grant or a policy (B's schema matches a fresh B's)", (() => { const fresh = makeB(); try { return fresh.schemaDump() === dbB.schemaDump(); } finally { fresh.close(); } })());

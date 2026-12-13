@@ -8,7 +8,7 @@
 import { startDb, skipWithoutPostgres, checker, LOGINS, lit } from "./harness.mjs";
 import { restClient } from "./postgrest.mjs";
 import { TABLES, dump } from "../../scripts/backup-lib.mjs";
-import { plan, apply, readDestination } from "../../scripts/restore-lib.mjs";
+import { plan, apply, readDestination, draftMap } from "../../scripts/restore-lib.mjs";
 
 skipWithoutPostgres("db/backup_trash");
 const { ok, done } = checker();
@@ -34,7 +34,7 @@ try {
   must(cd(`insert into public.bankers (id, doc) values ('b1', ${lit(j({ name: "A. Chen", firm: "Northwind Holdings", updatedBy: LOGINS.corpdev.id }))})`), "banker");
   must(cd(`insert into public.deals (id, doc) values ('harbor', ${lit(j({ codename: "Project Harbor", target: "Calloway Insurance Co", bankerIds: ["b1"], teamIds: [LOGINS.corpdev2.id], createdBy: LOGINS.corpdev.id }))}), ('lumen', '{"codename":"Project Lumen","bankerIds":["b1"]}'), ('summit', '{"codename":"Project Summit"}')`), "deals");
   must(cd(`insert into public.notes (id, doc) select 'h' || g, jsonb_build_object('kind', 'Update', 'text', 'Harbor note ' || g, 'dealId', 'harbor', 'authorId', ${lit(LOGINS.corpdev.id)}) from generate_series(1, 30) g`), "notes");
-  must(ceo(`insert into public.notes (id, doc) values ('q1', ${lit(j({ kind: "Question", text: "Price?", dealId: "harbor", authorId: LOGINS.ceo.id }))})`), "question");
+  must(ceo(`insert into public.notes (id, doc) values ('q1', ${lit(j({ kind: "Question", text: "Price?", dealId: "harbor", authorId: LOGINS.ceo.id, authorName: "CEO", createdAt: Date.now() }))})`), "question");
   must(cd(`insert into public.notes (id, doc) values ('bn1', '{"kind":"Call","text":"Coffee","bankerId":"b1"}')`), "banker note");
   const eH = rpc(cd, "archive_deal", `'harbor', ${lit(ver(A, "deals", "harbor"))}`).rows[0].r;
   const eB = rpc(cd, "archive_banker", `'b1', ${lit(ver(A, "bankers", "b1"))}`).rows[0].r;
@@ -43,6 +43,7 @@ try {
   const trashDocs = { d: docs(A, "archived_deals"), b: docs(A, "archived_bankers"), n: docs(A, "archived_notes") };
 
   const b = await backupOf(A);
+  const A0 = { archived_deals: A.rows(`select id, updated_at, created_at from public.archived_deals order by id`), archived_notes: A.rows(`select id, updated_at, created_at from public.archived_notes order by id`) };   // as backed up
   ok("the backup holds the trash tables, and the trashed records only there", ["archives", "archived_deals", "archived_bankers", "archived_notes", "archived_history"].every((t) => Array.isArray(b.tables[t]))
     && b.tables.archived_deals.length === 1 && b.tables.archived_notes.length === 32 && !b.tables.deals.some((r) => r.id === "harbor") && !b.tables.notes.some((r) => r.id === "q1"), Object.fromEntries(Object.entries(b.tables).map(([t, r]) => [t, r.length])));
 
@@ -79,6 +80,33 @@ try {
   ok("an entry whose record is in the tracker here is left out, and the preview says why", r.p.errors.length === 0 && r.p.trash.skipped.some((s) => s.id === eH.archive_id && /in the tracker here/.test(s.why)) && r.p.warnings.some((w) => w.includes(eH.archive_id)), r.p.trash.skipped);
   await r.run();
   ok("and the rest of the trash comes back; the live Harbor is untouched", C.rows(`select doc->>'codename' c from public.deals where id = 'harbor'`)[0].c === "Project Harbor (made again)" && C.rows(`select count(*)::int n from public.archived_bankers`)[0].n === 1 && C.rows(`select count(*)::int n from public.archived_deals`)[0].n === 0);
+
+  // ---------- into a replacement project (new login ids), with 0010: restore_rows, restore_history, restore_trash_history ----------
+  { const E = startDb(); dbs.push(E);
+    for (const f of E.migrationFiles()) must({ error: E.applyFile(f).error }, f);
+    const NEW = { ceo: "10000000-0000-4000-8000-00000000c001", corpdev: "10000000-0000-4000-8000-00000000d001", corpdev2: "10000000-0000-4000-8000-00000000d002" };
+    const people = [["ceo", "ceo", "CEO", "ceo"], ["corpdev", "corpdev1", "Corp Dev 1", "corpdev"], ["corpdev2", "corpdev2", "Corp Dev 2", "corpdev"]];
+    E.psql(`insert into auth.users (id, email, email_confirmed_at) values ${people.map(([k, u]) => `('${NEW[k]}', '${u}@example.test', now())`).join(", ")};`);
+    must(E.q("service")(`insert into public.profiles (id, username, display_name, role) values ${people.map(([k, u, n, r]) => `('${NEW[k]}', '${u}', '${n}', '${r}')`).join(", ")}`), "profiles");
+    const bh = { ...b, projectHost: "a.example.test" };
+    const sb = restClient(E, "service"), dest = await readDestination(sb, dump);
+    const map = { ...draftMap(bh, dest, { file: "test.enc" }), status: "confirmed" };
+    const p = plan(bh, dest, { map, file: "test.enc" });
+    ok("replacement: the plan keeps provenance (0010) and plans the trash's history (archived_history, marked)", p.errors.length === 0 && p.provenance.keep && p.trash.add.length === 3 && p.trashHist.length === b.tables.archived_history.filter((h) => [eH.archive_id, eB.archive_id].includes(h.archive_id)).length && p.trashHist.length > 0, { errors: p.errors, th: p.trashHist?.length });
+    await apply(sb, p);
+    const idMap = Object.fromEntries(people.map(([k]) => [LOGINS[k].id, NEW[k]]));
+    const stamps = (db, t) => db.rows(`select id, updated_at, created_at from public.${t} order by id`);
+    ok("replacement: the trash comes back into the trash with its own stamps (updated_at, created_at), never the tracker", j(stamps(E, "archived_deals")) === j(A0.archived_deals) && j(stamps(E, "archived_notes")) === j(A0.archived_notes) && E.rows(`select count(*)::int n from public.deals where id = 'harbor'`)[0].n === 0);
+    ok("replacement: who moved it is mapped to the login here", E.rows(`select archived_by from public.archives where id = ${lit(eH.archive_id)}`)[0].archived_by === idMap[LOGINS.corpdev.id]);
+    const th = E.rows(`select tbl, record_id, op, changed_by, restored_from, restored_source, restored_id from public.archived_history where archive_id = ${lit(eH.archive_id)} order by restored_id`);
+    ok("replacement: the trashed deal's history is in the trash, marked as restored from the source project, people mapped", th.length >= 2 && th.every((h) => h.restored_source === "a.example.test" && h.restored_from && h.restored_id) && th.some((h) => h.op === "archive" && h.changed_by === idMap[LOGINS.corpdev.id]), th);
+    ok("replacement: no history row of a trashed record was written into the tracker's history", E.rows(`select count(*)::int n from public.history where record_id in ('harbor', 'b1')`)[0].n === 0);
+    const again = plan(bh, await readDestination(sb, dump), { map, file: "test.enc" });
+    ok("replacement: run again, nothing left to add (trash, its history, the tracker's history)", again.trash.add.length === 0 && again.trashHist.length === 0 && again.historyAdd.length === 0, { t: again.trash.add.length, th: again.trashHist.length, h: again.historyAdd.length });
+    const back = rpc(E.q({ id: NEW.corpdev2, username: "corpdev2" }), "restore_archive", lit(eH.archive_id));
+    const hh = E.rows(`select op, restored_source, restored_id from public.history where record_id = 'harbor' order by id`);
+    ok("replacement: restoring Harbor from that trash puts its marked history into the tracker (the guard's exception), then the restore line", !back.error && hh.length === th.length + 1 && hh.slice(0, -1).every((h) => h.restored_source === "a.example.test") && hh[hh.length - 1].op === "restore", back.error || hh);
+    ok("replacement: Harbor is back with its original stamps", E.rows(`select updated_at from public.deals where id = 'harbor'`)[0]?.updated_at === A0.archived_deals.find((r) => r.id === "harbor").updated_at); }
 
   // ---------- into a project without the trash ----------
   const D = project({ skip0012: true }); dbs.push(D);
