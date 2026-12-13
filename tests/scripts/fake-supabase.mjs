@@ -9,7 +9,11 @@
 //   - each request is one statement: it applies completely or not at all;
 //   - PostgREST rules: unknown columns (PGRST204), a NOT NULL column sent as null (23502), upsert by on_conflict with
 //     Prefer: resolution=merge-duplicates updating only the columns sent, `columns=` making missing keys null.
-// It is not kinder than the real thing on purpose; where it is simpler, the comment says so.
+//   - the migrations' checks: doc a JSON object under its size limit, ids 1 to 64 characters, profiles' role and
+//     username rules; and PostgREST's cap of 1,000 rows a request.
+// It is not kinder than the real thing on purpose; where it is simpler, the comment says so. tests/db/
+// fake_vs_db.test.mjs sends the same requests to this and to the disposable database (through tests/db/rest-bridge.mjs)
+// and lists every difference that remains.
 import http from "node:http";
 
 const STAMPED = ["deals", "bankers", "notes", "settings"];
@@ -25,7 +29,18 @@ const COLUMNS = {
 };
 const BOOKKEEPING = ["updatedAt", "updatedBy", "updatedByName", "stageSince"];
 const clone = (x) => JSON.parse(JSON.stringify(x));
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// jsonb compares values, not key order: {a,b} and {b,a} are the same document to the database.
+const canon = (x) => JSON.stringify(x, (k, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((key) => [key, v[key]])) : v));
+const same = (a, b) => canon(a) === canon(b);
+// The doc size limits of the migrations' check constraints (pg_column_size of the jsonb; approximated here by the
+// size of its JSON text, which is close but not identical, so a row within a few bytes of the limit may differ).
+const DOC_MAX = { deals: 262144, bankers: 262144, notes: 262144, settings: 65536 };
+/** PostgREST's in.(a,"b,c") list: double-quoted values may hold commas. */
+function inList(s) {
+  const out = []; let cur = "", q = false;
+  for (let i = 0; i < s.length; i++) { const ch = s[i]; if (q) { if (ch === "\\") cur += s[++i]; else if (ch === '"') q = false; else cur += ch; } else if (ch === '"') q = true; else if (ch === ",") { out.push(cur); cur = ""; } else cur += ch; }
+  out.push(cur); return out;
+}
 
 /**
  * @param {object} o
@@ -65,7 +80,10 @@ export function fakeProject({ users = [], tables = {}, key = "sb_secret_test", c
       if (t === "profiles") {
         if (!state.users.some((u) => u.id === r.id)) return err(409, "23503", 'insert or update on table "profiles" violates foreign key constraint "profiles_id_fkey"');
         if (!["ceo", "corpdev"].includes(r.role)) return err(400, "23514", 'new row for relation "profiles" violates check constraint "profiles_role_check"');
-      } else if (cols.includes("doc") && (r.doc == null || typeof r.doc !== "object" || Array.isArray(r.doc))) return err(400, "23514", `new row for relation "${t}" violates check constraint "${t}_doc_check"`);
+        if (!/^[a-z0-9._-]{2,40}$/.test(String(r.username ?? ""))) return err(400, "23514", 'new row for relation "profiles" violates check constraint "profiles_username_check"');
+        if (next.some((x) => x.username === r.username && x.id !== r.id)) return err(409, "23505", 'duplicate key value violates unique constraint "profiles_username_key"');
+      } else if (cols.includes("doc") && (r.doc == null || typeof r.doc !== "object" || Array.isArray(r.doc) || (DOC_MAX[t] && Buffer.byteLength(JSON.stringify(r.doc)) >= DOC_MAX[t]))) return err(400, "23514", `new row for relation "${t}" violates check constraint "${t}_doc_check"`);
+      if (t !== "profiles" && (typeof r.id !== "string" || r.id.length < 1 || r.id.length > 64)) return err(400, "23514", `new row for relation "${t}" violates check constraint "${t}_id_check"`);
       if (cols.includes("created_at") && r.created_at === null) return err(400, "23502", `null value in column "created_at" of relation "${t}" violates not-null constraint`);
       const i = next.findIndex((x) => x.id === r.id);
       if (i > -1 && !upsert) return err(409, "23505", `duplicate key value violates unique constraint "${t}_pkey"`);
@@ -105,8 +123,11 @@ export function fakeProject({ users = [], tables = {}, key = "sb_secret_test", c
       const m = /^eq\.(.*)$/.exec(v); if (m) rows = rows.filter((r) => String(r[k]) === m[1]);
     }
     const order = q.get("order"); if (order) { const [c, dir] = order.split("."); rows.sort((a, b) => (a[c] < b[c] ? -1 : a[c] > b[c] ? 1 : 0) * (dir === "desc" ? -1 : 1)); }
-    const off = +(q.get("offset") || 0), lim = q.get("limit") == null ? rows.length : +q.get("limit");
-    return { status: 200, body: rows.slice(off, off + lim) };
+    // Supabase's PostgREST answers at most 1,000 rows a request (max-rows), with no error, whatever limit is asked.
+    const off = +(q.get("offset") || 0), lim = Math.min(q.get("limit") == null ? rows.length : +q.get("limit"), 1000);
+    const sel = q.get("select");   // the columns asked for (select=doc), as PostgREST answers
+    const pick = sel && sel !== "*" ? (r) => Object.fromEntries(sel.split(",").map((c) => [c.trim(), r[c.trim()]])) : (r) => r;
+    return { status: 200, body: rows.slice(off, off + lim).map(pick) };
   }
 
   const server = http.createServer((req, res) => {
@@ -132,14 +153,15 @@ export function fakeProject({ users = [], tables = {}, key = "sb_secret_test", c
         const body = JSON.parse(raw || "[]"), rows = Array.isArray(body) ? body : [body];
         const cols = u.searchParams.get("columns") ? u.searchParams.get("columns").split(",").map((c) => c.replace(/"/g, "")) : Object.keys(rows[0] || {});
         const upsert = /resolution=merge-duplicates/.test(entry.prefer);
-        if (upsert && u.searchParams.get("on_conflict") !== "id") return send(err(400, "42P10", "there is no unique or exclusion constraint matching the ON CONFLICT specification"));
+        // Without on_conflict, PostgREST upserts on the primary key (id on every deal desk table).
+        if (upsert && (u.searchParams.get("on_conflict") || "id") !== "id") return send(err(400, "42P10", "there is no unique or exclusion constraint matching the ON CONFLICT specification"));
         entry.table = t; entry.rows = rows.length; entry.ids = rows.map((r) => r.id);
         const r = write(t, rows, cols, upsert); entry.status = r.status; return send(r);
       }
       if (req.method === "DELETE") {
         const f = /^in\.\((.*)\)$/.exec(u.searchParams.get("id") || "");
         if (!f) return send(err(400, "21000", "DELETE requires a WHERE clause"));
-        const ids = f[1].split(",").map((s) => s.replace(/^"|"$/g, ""));
+        const ids = inList(f[1]);
         entry.table = t; entry.ids = ids;
         return send(del(t, ids));
       }
