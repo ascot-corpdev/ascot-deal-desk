@@ -11,9 +11,14 @@ create table if not exists public.settings (
 );
 alter table public.settings enable row level security;
 
-drop policy if exists "read: any login" on public.settings;
-create policy "read: any login" on public.settings
-  for select to authenticated using (public.app_role() is not null);
+-- Created only when missing, so running this file again on its own keeps the narrower rule 0009 puts in its place
+-- (the alerts row is Corp Dev only). On a new project it is created as before.
+do $$ begin
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'settings' and policyname = 'read: any login') then
+    create policy "read: any login" on public.settings
+      for select to authenticated using (public.app_role() is not null);
+  end if;
+end $$;
 drop policy if exists "insert: corp dev" on public.settings;
 create policy "insert: corp dev" on public.settings
   for insert to authenticated with check (public.app_role() = 'corpdev');

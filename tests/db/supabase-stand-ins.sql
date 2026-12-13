@@ -18,7 +18,7 @@
 --   realtime     the supabase_realtime publication, empty and owned by postgres. Nothing streams from it here.
 --   cron, net,   only for supabase/digest_schedule.sql (no migration uses them): cron.schedule / cron.unschedule /
 --   vault        cron.job / cron.job_run_details (pg_cron), net.http_post (pg_net) and vault.create_secret /
---                vault.decrypted_secrets (Supabase Vault). Each stub records what it was asked to do and does
+--                vault.update_secret / vault.decrypted_secrets (Supabase Vault). Each stub records what it was asked to do and does
 --                nothing else: no job ever runs on a timer, no request ever leaves the machine, nothing is
 --                encrypted (Vault keeps the secret as plain text here).
 --
@@ -233,3 +233,17 @@ begin
 end $$;
 revoke all on function vault.create_secret(text, text, text, uuid) from public;
 grant execute on function vault.create_secret(text, text, text, uuid) to postgres;
+
+-- Supabase Vault's vault.update_secret(secret_id, new_secret, new_name, new_description, new_key_id): changes what is
+-- given, leaves the rest (fairly sure of the signature and defaults, as Supabase's documentation shows them).
+create or replace function vault.update_secret(secret_id uuid, new_secret text default null, new_name text default null, new_description text default null, new_key_id uuid default null)
+returns void
+language plpgsql security definer set search_path = vault
+as $$
+begin
+  update vault.secrets set secret = coalesce(new_secret, secret), name = coalesce(new_name, name), description = coalesce(new_description, description),
+    key_id = coalesce(new_key_id, key_id), updated_at = now()
+  where id = secret_id;
+end $$;
+revoke all on function vault.update_secret(uuid, text, text, text, uuid) from public;
+grant execute on function vault.update_secret(uuid, text, text, text, uuid) to postgres;
