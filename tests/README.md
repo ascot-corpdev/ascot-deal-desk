@@ -53,6 +53,8 @@ npm test
 | `scripts/backup_coverage.test.mjs` | Fails when a migration adds a table the backup doesn't list, or the page or a function keeps a user id where a restore doesn't map it. |
 | `scripts/backup_workflow.test.mjs` | `.github/workflows/backup.yml`: off and green without its two secrets, secrets only where needed, only the encrypted file kept. |
 | `db/restore_drill.test.mjs` | The recovery drill against real databases: the real `npm run backup` of a synthetic project A (with 1,200 extra notes, so reads take two 1,000-row pages and writes three 500-row batches), then the real `npm run restore` preview, draft and confirmed mapping and `--apply` into a project B with the same usernames, new ids and one login missing; record counts against the preview's promise, every user reference, the gone logins' names, the backup author's five points (stamping, history, the upsert columns, `restore_log` under row-level security, the CEO's question and Alert notes), the whole permission matrix on B afterwards, B's history; in-place restores with `--keep-newer`, `--overwrite-newer` and `--remove-extra`; what the database does today with `updated_at`, `updated_by` and the history; and a restore cut after every one of its requests (before the request, and after a write but before its answer), never worse than none and finished by running it again. Through `db/rest-bridge.mjs`. |
+| `db/restore_provenance.test.mjs` | Migration 0010 (`supabase/migrations/0010_restore_provenance.sql`): applied twice, its header's rollback block run as written and every function, trigger and grant compared with before; that Corp Dev, the CEO, a login with no profile and anon can't reach the restore functions directly or through PostgREST's RPC, can't use the restore mark, and get nothing from setting a setting or a crafted insert, and that even the service key gets the exception only through the functions; the drill with 0010 (original stamps, mapped people, the history back once and marked, `restore_runs`, ids, permissions, Realtime's change stream); what `loadChanges`, the digest, Insights and `loadHistory` read afterwards; compare-and-set against a page opened before a restore; in place (stamped now, as before); and a restore cut after every request. |
+| `db/bridge_vs_postgrest.test.mjs` | Needs `POSTGREST_BIN` (a PostgREST 12 binary; skipped with one line without it, nothing is downloaded). The same requests to a real PostgREST and to `db/rest-bridge.mjs`, each in front of its own database: status, body bytes, Content-Range, rows and history afterwards, the restore functions through RPC (and a Corp Dev or anon token refused by the real PostgREST); then the real backup and restore scripts through the real PostgREST (the bridge answering only Auth) and through the bridge, which must leave the same project. |
 | `db/fake_vs_db.test.mjs` | The same requests to `scripts/fake-supabase.mjs` and, through `db/rest-bridge.mjs`, to the database: status, body and side effects, every request shape the scripts make, and the differences that remain (listed below). |
 | `fixtures/` | Test data. **Every person, email and deal codename in it is made up**; firm names are real (the import tests check firm matching and logos). |
 | `out/` | Screenshots, board packs and calendar files from the last run. Not committed. |
@@ -173,7 +175,14 @@ answering it), for the interrupted-restore checks.
 database. Fixed in the stand-in where it was kinder: the 1,000-row cap, the doc size limits (approximated by the JSON
 text's size), 1 to 64 character ids, profiles' username rule and uniqueness, `select=` columns, key order in a
 document (jsonb compares values), an upsert without `on_conflict` (the primary key), quoted ids in `in.(...)`.
-Differences that remain, both harmless to the scripts: timestamps come back as stored (`...000Z`) rather than as
+`db/bridge_vs_postgrest.test.mjs` checks the bridge itself against a real PostgREST 12.2 when `POSTGREST_BIN` is set.
+It found, and the bridge and the stand-in now copy, that an upsert which only updates answers 200 (201 only when a row
+was inserted) and that an RPC with the wrong arguments is 404. Two differences remain: PostgREST 12.2 answers a
+missing table with 404 `42P01` where newer PostgREST (13) and the bridge say 404 `PGRST205` (the backup accepts both),
+and plain PostgREST deletes every row on a DELETE with no filter where Supabase (pg-safeupdate) and the bridge refuse.
+The bridge leaves PostgreSQL's `details` text out of errors.
+
+Differences that remain between the stand-in and the database, both harmless to the scripts: timestamps come back as stored (`...000Z`) rather than as
 PostgreSQL writes them (`+00:00`), and the stand-in refuses the service key writing `history`, which the database
 allows.
 
