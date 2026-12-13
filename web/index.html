@@ -660,6 +660,28 @@ label.f em{font-weight:normal;font-style:normal;color:var(--muted)}
 .lastsaved{margin-top:4px;font-size:12px;color:var(--muted)}
 .presence:empty{display:none}
 #drAlert:empty{display:none}
+/* Follow-ups (Corp Dev): the Due line, the Look again strip on the Deals tab, the Banker CRM group, the offer in the banker form */
+.fudue{margin:0;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:13px;padding:7px 12px;background:var(--tile);border-left:4px solid var(--magenta)}
+.fudue span{color:var(--muted)}
+.fulink{background:none;border:0;padding:0;margin:0;font:inherit;font-weight:bold;color:var(--blue);text-decoration:underline;cursor:pointer}
+.fulink:hover{color:var(--magenta)}
+.toast .fulink{color:inherit;margin-left:8px}
+.fustrip{border:1px solid var(--grid);border-left:4px solid var(--magenta);padding:12px 14px;min-width:0}
+.fustrip .sec,#fuBankers .sec{margin-bottom:4px}
+#fuDeals,#fuBankers{scroll-margin-top:12px}
+.fulist li{grid-template-columns:64px minmax(0,1fr)}
+.fulist li>div{min-width:0;overflow-wrap:anywhere}
+.fulist .pill{margin-left:4px;vertical-align:1px}
+.fuacts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;align-items:center}
+.funame{background:none;border:0;padding:0;margin:0;font:inherit;font-weight:bold;color:var(--ink);text-decoration:underline;text-decoration-color:var(--grid);text-underline-offset:2px;cursor:pointer;text-align:left}
+.funame:hover{color:var(--magenta)}
+.fufold{margin-top:8px}
+.fusub{margin:14px 0 2px;font-size:13px}
+.funone{margin:0}
+.fuhint{margin:-4px 0 10px}
+.fuquick{display:flex;flex-wrap:wrap;gap:6px;align-items:flex-end;align-self:end;min-width:0}
+.fuoffer{border-left:4px solid var(--magenta);background:var(--alt);padding:8px 12px;font-size:13px;margin-top:10px}
+.fuoffer p{margin:0}.fuoffer .fuacts{margin:8px 0}
 /* Paste a deal (new deal form): the box, the report above the form, and the mark on fields filled from a paste */
 .pdwrap{display:flex;flex-direction:column;gap:10px;min-width:0}
 .pdbar{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}
@@ -906,8 +928,8 @@ const PRIORITIES = ["High","Medium","Low"];
 const ORIGINS = ["Banker-led","Proprietary","Inbound","Auction"];
 const RELS = ["Strong","Active","Developing","Dormant"];
 const NOTE_KINDS = ["Update","Call","Email","Meeting","Diligence","Board / IC","Decision"];
-const DEAL_FIELDS = ["codename","target","type","sector","stage","priority","origin","track","ownership","hq","keyStats","vision2030","sellsideAdvisor","ev","gwp","equity","netIncome","stake","lead","nextStep","nextStepDate","ceoSummary","keyRisks","bankerIds","links","workstreams",...ALERT_FIELDS,"exclusivityDate","signingDate","regulatoryDate","closingDate","datesDone","otherDates"];
-const BANKER_FIELDS = ["name","firm","title","email","phone","coverage","relationship","lastContact","context"];
+const DEAL_FIELDS = ["codename","target","type","sector","stage","priority","origin","track","ownership","hq","keyStats","vision2030","sellsideAdvisor","ev","gwp","equity","netIncome","stake","lead","nextStep","nextStepDate","ceoSummary","keyRisks","bankerIds","links","workstreams","lookAgainDate","lookAgainWhy",...ALERT_FIELDS,"exclusivityDate","signingDate","regulatoryDate","closingDate","datesDone","otherDates"];
+const BANKER_FIELDS = ["name","firm","title","email","phone","coverage","relationship","lastContact","context","followUpDate","followUpNote"];
 /* Diligence workstreams on a deal (d.workstreams; section "diligence workstreams" below). Here because the example data uses them. */
 const WS_STATUSES = ["Not started","On track","At risk","Blocked","Done"];
 const WS_STANDARD = ["Financial and accounting","Actuarial and reserves","Underwriting and pricing","Claims","Reinsurance","Investments","Legal","Tax","Regulatory approvals","Technology and data","People and culture"];
@@ -1388,6 +1410,7 @@ function renderDeals(){
   </section>
   ${tdPanelHTML()}
   ${dealChipsHTML()}
+  ${fuDealsHTML()}
   ${bdSwitchHTML()}${bdOn() ? bdBoardHTML(rows) : `<section>
     ${rows.length ? `<div class="tbl-wrap cardwrap"><table class="cards${cmpIdle()}"><thead><tr>${sortTh("Deal","deal")}${sortTh("Stage","stage")}${sortTh("Priority","priority")}${sortTh("EV ($M)","ev","num")}${sortTh("Next step","next")}${sortTh("Next date","nextdate","opt")}<th>Bankers</th>${sortTh("Lead","lead","opt")}${sortTh("Updated","updated","opt")}<th><span class="sr">Actions</span></th></tr></thead><tbody>
     ${rows.map(d=>{ const late=isOverdue(d); const bk=(d.bankerIds||[]).map(id=>bankers.find(b=>b.id===id)).filter(Boolean);
@@ -2745,6 +2768,7 @@ function renderBankers(){
   return bankerModeHTML()+`
   <section><h2 class="action-title">${bankers.length} banker${bankers.length===1?"":"s"} across ${firms} firm${firms===1?"":"s"}; ${cold} not contacted in 90 days</h2>
     <p class="sub">Coverage, relationship strength and the mandates each banker brought us.</p></section>
+  ${fuBankersHTML(ex, edit, X)}
   ${reconnect.length?`<section><h3 class="sec">Reconnect</h3><p class="t2" style="margin:-4px 0 8px">Strong or active relationships with no contact in 60 days.</p><ul class="mlist">${reconnect.map(b=>{ const n=daysUntil(b.lastContact); const m=deals.filter(d=>isActive(d)&&(d.bankerIds||[]).includes(b.id)).length;
     return `<li${edit&&!ex?` class="click" data-act="edit-banker" data-id="${esc(b.id)}" tabindex="0"`:""}><span class="d over">${b.lastContact?`${-n} days`:"Never"}</span><div><p><b>${esc(b.name)}</b>${X} · ${esc(b.firm||"")}</p><p class="meta">${esc(b.relationship)} relationship · last contact ${b.lastContact?fmtDate(b.lastContact):"not recorded"} · ${m} live mandate${m===1?"":"s"}</p></div></li>`; }).join("")}</ul></section>`:""}
   <section class="toolbar">
@@ -2765,7 +2789,7 @@ function renderBankers(){
 function bankerRows(rows, deals, ex, edit, X){
   const grouped = S.bgroup!==false;
   const row = b => { const ds=deals.filter(d=>(d.bankerIds||[]).includes(b.id)); const n=daysUntil(b.lastContact); return `<tr class="click${grouped?" inrow":""}" data-act="${ex?"":"edit-banker"}" data-id="${esc(b.id)}" tabindex="0">
-      <td><div class="firm">${grouped?"":firmLogo(b,34)}<div><div class="t1">${esc(b.name)}${X}</div><div class="t2">${esc((grouped?[b.title]:[b.firm,b.title]).filter(Boolean).join(" · "))}</div><div class="t2 mob">${esc(b.coverage||"")}</div><div class="t2 mob${n!=null&&n<-90?" over":""}">Last contact ${b.lastContact?fmtDate(b.lastContact):"n/d"}</div>${S.bHits&&S.bHits[b.id]?`<div class="t2 hit">In a note: ${S.bHits[b.id]}</div>`:""}</div></div></td><td class="c-hide opt">${esc(b.coverage||"")}</td>
+      <td><div class="firm">${grouped?"":firmLogo(b,34)}<div><div class="t1">${esc(b.name)}${X}</div><div class="t2">${esc((grouped?[b.title]:[b.firm,b.title]).filter(Boolean).join(" · "))}</div><div class="t2 mob">${esc(b.coverage||"")}</div><div class="t2 mob${n!=null&&n<-90?" over":""}">Last contact ${b.lastContact?fmtDate(b.lastContact):"n/d"}</div>${fuRowHTML(b)}${S.bHits&&S.bHits[b.id]?`<div class="t2 hit">In a note: ${S.bHits[b.id]}</div>`:""}</div></div></td><td class="c-hide opt">${esc(b.coverage||"")}</td>
       <td class="c-side"><span class="pill rel-${esc(b.relationship)}">${esc(b.relationship||"n/d")}</span></td>
       <td class="c-full" data-label="Deals shown to us">${ds.length?ds.map(d=>`${esc(d.codename)} <span class="t2">(${esc(d.stage)})</span>`).join("<br>"):'<span class="t2">None yet</span>'}</td>
       <td class="num c-hide ${n!=null&&n<-90?"over":""}">${b.lastContact?fmtDate(b.lastContact):"n/d"}</td>
@@ -4956,6 +4980,7 @@ function viewDealHTML(id){
     <div><h3 class="sec">Profile</h3>${links(profileLinks(d.links),"No profile yet")}</div>
     <div><h3 class="sec">Other docs</h3>${links(otherLinks(d.links),"None")}</div>
     <dl class="kv"><dt>Next step</dt><dd>${esc(d.nextStep||"n/d")}${d.nextStepDate?` (${fmtDate(d.nextStepDate)}) ${calBtn("ics-next",`data-id="${esc(d.id)}"`)}`:""}</dd><dt>Deal lead</dt><dd>${esc(d.lead||"n/d")}</dd><dt>Origin</dt><dd>${esc(d.origin||"n/d")}</dd>${websiteKV(d)}<dt>Process</dt><dd>${esc(PROCESSES.includes(d.process)?d.process:"n/d")}</dd>${keyDatesKV(d)}<dt>Combined ratio</dt><dd>${d.cor!==""&&d.cor!=null&&!isNaN(+d.cor)?esc((+d.cor).toFixed(1)+"%"):"n/d"}</dd><dt>Bankers</dt><dd>${bk.map(b=>`${esc(b.name)} (${esc(b.firm)})`).join(", ")||"None"}</dd><dt>Stake</dt><dd>${d.stake!==""&&d.stake!=null?esc(d.stake)+"%":"n/d"}</dd><dt>Priority</dt><dd>${esc(d.priority||"n/d")}</dd>${["Closed","Dead"].includes(d.stage)?`<dt>Outcome</dt><dd>${esc(d.stage)}${d.outcomeDate?` on ${fmtDate(d.outcomeDate)}`:""}${d.stage==="Dead"&&d.deadReason?`: ${esc(d.deadReason)}`:""}${d.outcomeNote?`. ${esc(d.outcomeNote)}`:""}</dd>`:""}</dl>
+    ${fuViewHTML(d)}
     ${alertBoxHTML(d.id)}
     <div><h3 class="sec">Recent context</h3>${ns.length?`<div class="notes">${ns.map(noteHTML).join("")}</div>`:`<p class="t2">No notes yet.</p>`}</div>
     <div><h3 class="sec">History</h3><ul class="mlist hist" id="histList"></ul></div>
@@ -5037,6 +5062,7 @@ function dealFormHTML(dr){
       <label class="f" id="reasonWrap"${d.stage==="Dead"?"":" hidden"}>Why it was dropped<select id="f_deadReason"><option value="">Choose a reason</option>${DEAD_REASONS.map(r=>`<option${r===d.deadReason?" selected":""}>${esc(r)}</option>`).join("")}</select></label>
       <label class="f full">Outcome note <em>(optional)</em><input type="text" id="f_outcomeNote" value="${esc(d.outcomeNote||"")}" placeholder="What decided it"></label>
     </div></div>
+    ${fuDealFormHTML(d)}
     <div><h3 class="sec">Summary for the CEO</h3><div class="fgrid">
       <label class="f full">CEO summary <em>(shown in the CEO view; two or three sentences)</em><textarea id="f_ceoSummary" rows="3">${esc(d.ceoSummary||"")}</textarea></label>
       <label class="f full">Key risks and open diligence items<textarea id="f_keyRisks" rows="3">${esc(d.keyRisks||"")}</textarea></label>
@@ -5089,6 +5115,7 @@ function bankerFormHTML(dr){
       <label class="f">Last contact<input type="date" id="b_lastContact" value="${esc(b.lastContact||"")}"></label>
       <label class="f full">Relationship context<textarea id="b_context" rows="3">${esc(b.context||"")}</textarea></label>
     </div></div>
+    ${fuBankerFormHTML(b)}
     ${isNew?"":mailBoxHTML(b)}
     ${isNew?"":`<div><h3 class="sec">Deals shown to us</h3>${ds.length?ds.map(d=>`<div>${esc(d.codename)} ${stagePill(d.stage)}</div>`).join(""):'<p class="t2">None linked yet. Link bankers from a deal.</p>'}</div>
     ${(()=>{ const sp=b.firm?leagueSpot(b.firm):null; if(!sp) return ""; const f=sp.f, x=f.deals[0];
@@ -5285,6 +5312,7 @@ function pdWhy(why, f, value){
     website:"Not a web address, so the field was left empty.", note:`Taken off the ${f.label.toLowerCase()}.`,
     cut:`Over the field's ${f.max}-character limit; this part was left out.`, kept:"You'd already entered something here, so your entry was kept. The paste says:",
     repeat:"Given again in the paste; the first one was used.", hidden:f.key==="deadReason"?"The form asks for this only when the stage is Dead, so it was left out.":"The form asks for this only when the stage is Closed or Dead, so it was left out.",
+    fuhidden:"The form asks for this only when the stage is On hold or Dead, so it was left out.",
     noteam:"No one on the team by that name.", nobanker:"No banker in the CRM by that name.", nolink:"Not a web address, so no link was added.",
     stake:"The stake is given separately in the paste; this part wasn't used."})[why]||"";
 }
@@ -5341,6 +5369,7 @@ function pdFill(confirmed){
   const stakeF=F.list.find(x=>x.key==="stake");
   for(const f of F.list){ const r=byKey.get(f.key); if(!r || !r.entry) continue;
     if((["outcomeDate","outcomeNote"].includes(f.key) && !["Closed","Dead"].includes(stageNow())) || (f.key==="deadReason" && stageNow()!=="Dead")){ rem(f, r.entry, "hidden"); continue; }
+    if(fuPdHidden(f.key, stageNow())){ rem(f, r.entry, "fuhidden"); continue; }
     const c=pdConvert(f, r.entry);
     c.remarks.forEach(x=>rem(f, x.text, x.why, c.value, r.entry));
     if(c.need){ rep.need.push({key:f.key, label:f.label, wording:c.need.wording, choices:f.choices, suggested:c.need.suggested}); continue; }
@@ -5393,6 +5422,220 @@ function pdAddKeyStats(i){
   x.added=true; pdRenderReport(); document.querySelector("#pdReport .pdtop p")?.focus({preventScroll:true});
 }
 
+/* ---------- follow-ups: when to call a banker again, and when to look again at a parked deal ----------
+   Plain fields on existing rows, no migration: a banker's followUpDate and followUpNote ("what about"), and a deal's
+   lookAgainDate and lookAgainWhy. They're in BANKER_FIELDS / DEAL_FIELDS and FIELD_LABELS and save through the editors'
+   usual path (only when this user changed them; conflicts and history as for any field, fuHistLine words the dates).
+   Old rows have none and are never given blanks (fuVal). A deal's look-again shows and counts only while the deal is
+   On hold or Dead (FU_PARKED): moved back to an active stage it keeps the stored date, unshown and uncounted, and the
+   editor shows the box (fuDealFormHTML) only for those stages, as the Outcome box does for Closed and Dead; Paste a
+   deal fills it only then (fuPdHidden). Corp Dev only (fuShown): the Due line (fuDueHTML) on the Deals and Banker CRM
+   tabs, the Look again strip above the Deals table (fuDealsHTML: due today or late, then folded the next 30 days;
+   Reopen opens the editor on the stage box, Later moves the date 3 months on through casWrite, with Undo), the
+   Follow-ups group at the top of the Banker CRM (fuBankersHTML: due, then the next 14 days), the Follow-ups due chip
+   and the date on a banker's row. Every login sees a parked deal's look-again in the read-only deal view (fuViewHTML);
+   the CEO view is unchanged. Logging an interaction, or changing Last contact, on a banker whose follow-up is due
+   offers to clear it or set the next one (fuOfferHTML): straight away after a logged interaction, in the form after
+   a typed change. Calendar files carry the banker's name or the deal's codename only, never the target or the note.
+   Kept out of the CSV, board pack, pipeline slide, digest, opportunity alert, quick find and Copilot brief. */
+const FU_PARKED=["On hold","Dead"], FU_DATE_KEYS=["followUpDate","lookAgainDate"];
+const FU_TEXT_MAX=120, FU_BANKER_SOON=14, FU_DEAL_SOON=30, FU_SHOW=8, FU_LATER=3;
+const fuDate = s => /^\d{4}-\d{2}-\d{2}$/.test(String(s||"")) ? String(s) : "";
+const fuText = v => String(v??"").replace(/\s+/g," ").trim().slice(0,FU_TEXT_MAX);
+const fuShown = () => !!S.session && S.session.role==="corpdev";
+/* n calendar months on, kept within the month (31 Jan + 1 month = 28 or 29 Feb) */
+function fuAddMonths(from, n){ const [y,m,d]=from.split("-").map(Number), last=new Date(Date.UTC(y,m+n,0)).getUTCDate();
+  return new Date(Date.UTC(y,m-1+n,Math.min(d,last))).toISOString().slice(0,10); }
+const fuParked = d => FU_PARKED.includes(d.stage);
+const fuDealDate = d => fuParked(d) ? fuDate(d.lookAgainDate) : "";
+const fuBankerDate = b => fuDate(b.followUpDate);
+const fuIsDue = s => !!s && daysUntil(s)<=0;
+const fuSoon = (s,n) => !!s && daysUntil(s)>0 && daysUntil(s)<=n;
+const fuBankerDue = b => fuShown() && fuIsDue(fuBankerDate(b));
+BANKER_FILTERS.push(["fudue","Follow-ups due",fuBankerDue]);   // the chip counts 0, so it's hidden, for anyone but Corp Dev
+Object.assign(PD_ALT,{lookAgainDate:["Look again","Revisit","Revisit on","Revisit date","Come back on"], lookAgainWhy:["Why revisit","Revisit reason","Reason to look again"]});
+/* Example data: one banker follow-up that's late and one coming up, so the Banker CRM shows how they fill in */
+(()=>{ const add=n=>{ const x=new Date(TODAY()+"T00:00:00"); x.setDate(x.getDate()+n); return iso(x); };
+  const ex={xb3:[-2,"Lloyd's pipeline, as promised"], xb2:[9,"Sidecar capacity before mid-year renewals"]};
+  for(const b of DEMO.bankers) if(ex[b.id]){ b.followUpDate=add(ex[b.id][0]); b.followUpNote=ex[b.id][1]; } })();
+function fuLists(){
+  const {deals,bankers}=D(), by=(f,g)=>(a,b)=>f(a).localeCompare(f(b)) || String(g(a)||"").localeCompare(String(g(b)||""));
+  const bs=by(fuBankerDate,b=>b.name), ds=by(fuDealDate,d=>d.codename);
+  return {bDue:bankers.filter(b=>fuIsDue(fuBankerDate(b))).sort(bs), bSoon:bankers.filter(b=>fuSoon(fuBankerDate(b),FU_BANKER_SOON)).sort(bs),
+    dDue:deals.filter(d=>fuIsDue(fuDealDate(d))).sort(ds), dSoon:deals.filter(d=>fuSoon(fuDealDate(d),FU_DEAL_SOON)).sort(ds)};
+}
+/* The values the editors save: blank only for a record that already had the field, otherwise left out */
+function fuVal(id, key, text){ const dr=S.drawer, v=text ? fuText(val(id)) : fuDate(val(id)); return v || (dr && dr.orig && key in dr.orig ? "" : undefined); }
+const fuDayCol = s => { const n=daysUntil(s); return n<0 ? `<span class="d over">Late</span>` : n===0 ? `<span class="d over">Today</span>` : `<span class="d">${esc(fmtDate(s))}</span>`; };
+function fuWhen(label, s){ const n=daysUntil(s);
+  return n<0 ? `${label} ${esc(fmtDate(s))}, <span class="over">${-n} day${n===-1?"":"s"} late</span>` : n===0 ? `${label} today` : `${label} ${esc(fmtDate(s))}`; }
+/* Due today or late, for Corp Dev on the Deals and Banker CRM tabs; each count goes to its list */
+function fuDueHTML(){
+  if(!fuShown()) return ""; const L=fuLists(), nb=L.bDue.length, nd=L.dDue.length; if(!nb && !nd) return "";
+  const part=(n,one,many,v)=>n ? `<button type="button" class="fulink" data-act="fu-go" data-v="${v}">${n} ${n===1?one:many}</button>` : "";
+  return `<p class="fudue" id="fuDue" aria-live="polite"><b>Due today or late:</b> ${[part(nb,"banker follow-up","banker follow-ups","bankers"), part(nd,"deal to look at again","deals to look at again","deals")].filter(Boolean).join(`<span aria-hidden="true">·</span>`)}</p>`;
+}
+/* Banker CRM: the follow-ups group at the top */
+function fuBankersHTML(ex, edit, X){
+  if(!fuShown()) return ""; fuKeepFocus(); const L=fuLists(), due=fuDueHTML(); if(!L.bDue.length && !L.bSoon.length) return due;
+  const all=!!S.fuAllB, cap=xs=>all?xs:xs.slice(0,FU_SHOW);
+  const item=b=>{ const s=fuBankerDate(b), open=edit&&!ex, cal=ex?"":calBtn("fu-ics",`data-k="banker" data-id="${esc(b.id)}" aria-label="Add the follow-up with ${esc(b.name||"this banker")} to your calendar"`);
+    return `<li${open?` class="click" data-act="edit-banker" data-id="${esc(b.id)}" tabindex="0"`:""}>${fuDayCol(s)}<div><p><b>${esc(b.name||"Unnamed")}</b>${X}${b.firm?` · ${esc(b.firm)}`:""}</p>
+      <p class="meta">${fuWhen("Follow up",s)}${fuText(b.followUpNote)?` · ${esc(fuText(b.followUpNote))}`:""}${cal?` · ${cal}`:""}</p></div></li>`; };
+  const list=xs=>`<ul class="mlist fulist">${cap(xs).map(item).join("")}</ul>`;
+  return due+`<section id="fuBankers" aria-labelledby="fuBankersH"><h3 class="sec" id="fuBankersH" tabindex="-1">Follow-ups due (${L.bDue.length})</h3>
+    ${L.bDue.length?list(L.bDue):`<p class="t2 funone">None due today or late.</p>`}
+    ${L.bSoon.length?`<h4 class="fusub">Coming up in the next ${FU_BANKER_SOON} days (${L.bSoon.length})</h4>${list(L.bSoon)}`:""}
+    ${L.bDue.length>FU_SHOW||L.bSoon.length>FU_SHOW?`<p class="source"><button type="button" class="btn sm ghost" data-act="fu-all" data-v="b">${all?"Show fewer":"Show all"}</button></p>`:""}</section>`;
+}
+/* Banker CRM row: the date, only for a banker who has one */
+function fuRowHTML(b){
+  const s=fuShown()&&fuBankerDate(b); if(!s) return ""; const n=daysUntil(s);
+  return `<div class="t2 furow${n<=0?" over":""}">Follow up ${n===0?"today":esc(fmtDate(s))+(n<0?" (late)":"")}</div>`;
+}
+/* Deals tab: the Look again strip above the table, only when there is something in it */
+function fuDealsHTML(){
+  if(!fuShown()) return ""; fuKeepFocus(); const L=fuLists(), due=fuDueHTML(); if(!L.dDue.length && !L.dSoon.length) return due;
+  const ex=demoMode()||S.dbMissing, edit=canEditNow()&&!ex, all=!!S.fuAllD, open=!!S.fuSoonOpen, cap=xs=>all?xs:xs.slice(0,FU_SHOW);
+  const item=d=>{ const s=fuDealDate(d), nm=d.codename||"Untitled deal", cal=ex?"":calBtn("fu-ics",`data-k="deal" data-id="${esc(d.id)}" aria-label="Add the look-again date for ${esc(nm)} to your calendar"`);
+    return `<li>${fuDayCol(s)}<div><p><button type="button" class="funame" data-act="view-deal" data-id="${esc(d.id)}">${esc(nm)}</button>${d.target?` · ${esc(d.target)}`:""} ${stagePill(d.stage)}</p>
+      <p class="meta">${fuWhen("Look again",s)}${fuText(d.lookAgainWhy)?` · ${esc(fuText(d.lookAgainWhy))}`:""}</p>
+      ${edit||cal?`<div class="fuacts">${edit?`<button type="button" class="btn sm" data-act="fu-reopen" data-id="${esc(d.id)}" aria-label="Reopen ${esc(nm)}" title="Opens the deal to change its stage">Reopen</button><button type="button" class="btn sm" data-act="fu-later" data-id="${esc(d.id)}" aria-label="Look again at ${esc(nm)} later" title="Moves the date on by ${FU_LATER} months">Later</button>`:""}${cal}</div>`:""}</div></li>`; };
+  return due+`<section class="fustrip" id="fuDeals" aria-labelledby="fuDealsH"><h3 class="sec" id="fuDealsH" tabindex="-1">Look again at parked deals</h3>
+    ${L.dDue.length?`<ul class="mlist fulist">${cap(L.dDue).map(item).join("")}</ul>`:`<p class="t2 funone">Nothing on hold or dropped to look at again today.</p>`}
+    ${L.dSoon.length?`<button type="button" class="btn sm ghost fufold" data-act="fu-soon" aria-expanded="${open}" aria-controls="fuSoon">${open?"Hide":"Show"} ${L.dSoon.length===1?"the one":`the ${L.dSoon.length}`} coming up in the next ${FU_DEAL_SOON} days</button>
+      <ul class="mlist fulist" id="fuSoon"${open?"":" hidden"}>${open?cap(L.dSoon).map(item).join(""):""}</ul>`:""}
+    ${L.dDue.length>FU_SHOW||(open&&L.dSoon.length>FU_SHOW)?`<p class="source"><button type="button" class="btn sm ghost" data-act="fu-all" data-v="d">${all?"Show fewer":"Show all"}</button></p>`:""}</section>`;
+}
+/* Read-only deal view, every login: only for a deal on hold or dropped */
+function fuViewHTML(d){
+  const s=fuDealDate(d), why=fuParked(d)?fuText(d.lookAgainWhy):""; if(!s && !why) return "";
+  return `<div id="fuView"><h3 class="sec">Look again</h3><p class="prose">${s?`<b>${esc(fmtDate(s))}</b>`:"No date set"}${why?`: ${esc(why)}`:""}</p></div>`;
+}
+/* Deal editor: shown while the stage is On hold or Dead (the change listener below follows the stage box) */
+function fuDealFormHTML(d){
+  return `<div id="fuDealBox"${FU_PARKED.includes(d.stage||"Screening")?"":" hidden"}><h3 class="sec">Look again</h3>
+    <p class="t2 fuhint">On hold or dropped for now? Set a date to look at it again: it's listed on the Deals tab when it comes round.</p><div class="fgrid">
+      <label class="f">Look again on <em>(optional)</em><input type="date" id="f_lookAgainDate" value="${esc(fuDate(d.lookAgainDate))}"></label>
+      <div class="fuquick" role="group" aria-label="Set the look-again date">${[3,6,12].map(m=>`<button type="button" class="btn sm" data-act="fu-in" data-m="${m}">In ${m} months</button>`).join("")}</div>
+      <label class="f full">Why look again <em>(optional)</em><input type="text" id="f_lookAgainWhy" value="${esc(d.lookAgainWhy??"")}" maxlength="${FU_TEXT_MAX}" placeholder="Seller said to come back after year end"></label>
+    </div></div>`;
+}
+/* Banker editor: its own block under Relationship */
+function fuBankerFormHTML(b){
+  return `<div id="fuBankerBox"><h3 class="sec">Follow-up</h3><div class="fgrid">
+      <label class="f">Follow up on <em>(optional)</em><input type="date" id="b_followUpDate" value="${esc(fuDate(b.followUpDate))}"></label>
+      <label class="f">What about <em>(optional)</em><input type="text" id="b_followUpNote" value="${esc(b.followUpNote??"")}" maxlength="${FU_TEXT_MAX}" placeholder="Call again after their Q1 pitch"></label>
+    </div><div id="fuOfferSlot"></div></div>`;
+}
+function fuSetInput(el, v){ if(!el) return; el.value=v; el.dispatchEvent(new Event("input",{bubbles:true})); el.dispatchEvent(new Event("change",{bubbles:true})); }
+/* The offer after a contact with a banker whose follow-up is due: "now" saves at once (the interaction was saved at
+   once), "form" fills the form, saved with the rest. Nothing happens without a click. */
+function fuOfferHTML(mode){
+  const s=fuDate(val("b_followUpDate")), about=fuText(val("b_followUpNote")), name=val("b_name")||"this banker";
+  return `<p><b>${daysUntil(s)===0?`Your follow-up with ${esc(name)} is due today`:`Your follow-up with ${esc(name)} was due ${esc(fmtDate(s))}`}</b>${about?` (${esc(about)})`:""}. Clear it, or set the next one?</p>
+    <div class="fuacts" role="group" aria-label="Follow-up">${[["clear","Clear follow-up"],["1","In 1 month"],["3","In 3 months"],["pick","Pick a date"]].map(([v,l])=>`<button type="button" class="btn sm${v==="pick"?" ghost":""}" data-act="fu-offer" data-v="${v}" data-mode="${mode}">${l}</button>`).join("")}</div>
+    <p class="t2">${mode==="now"?"Saved straight away, like the interaction.":"Saved with your other changes."} Or leave it as it is.</p>`;
+}
+function fuShowOffer(mode, anchor){
+  document.getElementById("fuOffer")?.remove(); if(!anchor) return;
+  anchor.insertAdjacentHTML("afterend",`<div class="fuoffer" id="fuOffer" role="status"></div>`);
+  const o=document.getElementById("fuOffer"); o.innerHTML=fuOfferHTML(mode); o.scrollIntoView({block:"nearest"});
+}
+function fuOfferDone(msg){ const o=document.getElementById("fuOffer"); if(!o) return; o.innerHTML=`<p tabindex="-1">${esc(msg)}</p>`; o.firstChild.focus({preventScroll:true}); }
+/* Called once an interaction (or a logged email) has been saved and Last contact moved to today */
+function fuAfterLog(dr){
+  if(!canEditNow() || S.drawer!==dr || dr.kind!=="banker" || !dr.id || !fuIsDue(fuDate(val("b_followUpDate")))) return;
+  fuShowOffer(dr.base && val("b_followUpDate")===normV(dr.base.followUpDate) ? "now" : "form", document.querySelector("#bankerForm .addnote"));
+}
+async function fuOffer(t){
+  const dr=S.drawer, dEl=document.getElementById("b_followUpDate"), nEl=document.getElementById("b_followUpNote");
+  if(!canEditNow() || !dr || dr.kind!=="banker" || !dr.id || !dEl) return;
+  const v=t.dataset.v; if(v==="pick"){ dEl.scrollIntoView({block:"center"}); dEl.focus({preventScroll:true}); return; }
+  const next = v==="clear" ? "" : fuAddMonths(TODAY(), +v), done = next ? `Next follow-up ${fmtDate(next)}.` : "Follow-up cleared.";
+  const now = t.dataset.mode==="now" && !!dr.base && dEl.value===normV(dr.base.followUpDate);
+  if(!now){ fuSetInput(dEl,next); if(v==="clear") fuSetInput(nEl,""); fuOfferDone(done+" Save changes to keep it."); return; }
+  const was=fuDate(dr.orig&&dr.orig.followUpDate), patch={followUpDate:next};
+  if(v==="clear" && nEl && nEl.value===normV(dr.base.followUpNote) && (dr.orig.followUpNote??"")!=="") patch.followUpNote="";
+  const meta={updatedAt:Date.now(), updatedBy:S.meId||"", updatedByName:S.session?.name||""};
+  t.disabled=true; let r;
+  try{ r=await casWrite("bankers", dr.id, row=>{ const L=row.doc||{}; return fuDate(L.followUpDate)!==was ? {stop:true} : {doc:{...stripMeta(L), ...patch, ...meta}}; }); }
+  catch(e){ if(t.isConnected) t.disabled=false; if(e&&e.code==="not_found"){ toast("That banker was deleted by someone else."); return; } await guard(()=>{ throw e; }); return; }
+  if(r && r.stop){ toast("Someone else changed this follow-up just now. Check the date before saving."); document.getElementById("fuOffer")?.remove(); return; }
+  if(S.drawer!==dr) return;
+  for(const [k,el] of [["followUpDate",dEl],["followUpNote",nEl]]) if(k in patch){ if(el && el.value===normV(dr.base[k])) el.value=patch[k]; dr.base[k]=patch[k]; dr.orig[k]=patch[k]; }
+  fuOfferDone(done);
+}
+/* Later: the look-again date 3 months on from the later of the date and today, merged onto the latest row; Undo puts it back */
+async function fuMove(id, from, to, undo){
+  const meta={updatedAt:Date.now(), updatedBy:S.meId||"", updatedByName:S.session?.name||""}; let r;
+  try{ r=await casWrite("deals", id, row=>{ const L=row.doc||{}; return (fuDate(L.lookAgainDate)!==from || !FU_PARKED.includes(STAGE_ALIAS[L.stage]||L.stage)) ? {stop:true} : {doc:{...stripMeta(L), lookAgainDate:to, ...meta}}; }); }
+  catch(e){ await guard(()=>{ throw e; }); return false; }
+  if(r && r.stop){ toast(`Someone else changed this deal just now, so ${undo?"it wasn't put back":"the date wasn't moved"}. Check it and try again.`); return false; }
+  return true;
+}
+async function fuLater(id, t){
+  if(!canEditNow() || demoMode() || S.dbMissing) return; const d=S.deals.find(x=>x.id===id), from=d&&fuDealDate(d); if(!from) return;
+  const to=fuAddMonths(from>TODAY()?from:TODAY(), FU_LATER); t.disabled=true;
+  if(!(await fuMove(id, from, to))){ if(t.isConnected) t.disabled=false; return; }
+  S.fuUndo={id, from, to};
+  const r=document.getElementById("toastRoot");
+  r.innerHTML=`<div class="toast futoast" role="status">${esc(`${d.codename||"The deal"}: look again ${fmtDate(to)}.`)} <button type="button" class="fulink" data-act="fu-undo">Undo</button></div>`;
+  clearTimeout(toast.t); toast.t=setTimeout(()=>{ r.innerHTML=""; S.fuUndo=null; },8000);
+  document.getElementById("fuDealsH")?.focus({preventScroll:true});
+}
+async function fuUndoLater(){
+  const u=S.fuUndo; if(!u || !canEditNow()) return; S.fuUndo=null; document.getElementById("toastRoot").innerHTML="";
+  if(await fuMove(u.id, u.to, u.from, true)) toast(`Put back to ${fmtDate(u.from)}`);
+}
+function fuIcs(kind, id){
+  const {deals,bankers}=D();
+  if(kind==="banker"){ const b=bankers.find(x=>x.id===id), s=b&&fuBankerDate(b); if(!s){ toast("Set a follow-up date first."); return; }
+    const nm=String(b.name||"Banker").trim();
+    icsSave({uid:`followup-${b.id}-${s}`, title:`Follow up: ${nm}`, date:s, desc:`Follow up with ${nm}.\nOpen in the deal desk: ${recordUrl("banker",b.id)}`, url:recordUrl("banker",b.id)}, `${nm} follow up ${s}`); return; }
+  const d=deals.find(x=>x.id===id), s=d&&fuDealDate(d); if(!s){ toast("Set a look-again date first."); return; }
+  const nm=String(d.codename||"Deal").trim();
+  icsSave({uid:`lookagain-${d.id}-${s}`, title:`Look again: ${nm}`, date:s, desc:`Look again at ${nm}.\nOpen in the deal desk: ${recordUrl("deal",d.id)}`, url:recordUrl("deal",d.id)}, `${nm} look again ${s}`);
+}
+/* The Due line's links: to the list on the other tab (or this one), focused on its heading */
+function fuGo(v){
+  S.fuJump = v==="bankers" ? "fuBankersH" : "fuDealsH";
+  if(v==="bankers" && bankerMode()!=="list") setBankerMode("list");
+  if(S.view===v && !parseHash().kind){ render(); fuJumpNow(); } else { location.hash="#"+v; setTimeout(fuJumpNow,0); }
+}
+function fuJumpNow(){ const id=S.fuJump, el=id&&document.getElementById(id); if(!el) return; S.fuJump=null; el.scrollIntoView({block:"start"}); el.focus({preventScroll:true}); }
+/* A live redraw (someone's save, the league table loading) keeps focus on a list heading */
+function fuKeepFocus(){ const a=document.activeElement, id=a&&["fuDealsH","fuBankersH"].includes(a.id)&&a.id; if(id) queueMicrotask(()=>document.getElementById(id)?.focus({preventScroll:true})); }
+/* Reopen: the editor, nothing changed, with the stage box focused */
+function fuReopen(id){ if(!canEditNow() || demoMode() || S.dbMissing) return; S.fuStage=id; goRecord("deal",id,"edit"); fuStageFocus(); }
+function fuStageFocus(){ const id=S.fuStage, dr=S.drawer, el=document.getElementById("f_stage"); if(!id || !dr || dr.kind!=="deal" || dr.id!==id || !el) return;
+  S.fuStage=null; el.scrollIntoView({block:"center"}); el.focus({preventScroll:true}); }
+window.addEventListener("hashchange", ()=>{ fuJumpNow(); fuStageFocus(); });
+/* Paste a deal: the look-again fields only when the stage is On hold or Dead, as the form shows them */
+const fuPdHidden = (key, stage) => ["lookAgainDate","lookAgainWhy"].includes(key) && !FU_PARKED.includes(stage);
+/* Change history: "Look again on set to 3 Mar" */
+function fuHistLine(L, c){ const f=fuDate(c&&c.from), t=fuDate(c&&c.to);
+  return !f&&t ? `${L} set to ${fmtDate(t)}` : f&&!t ? `${L} cleared` : f&&t ? `${L} moved from ${fmtDate(f)} to ${fmtDate(t)}` : `${L} edited`; }
+async function fuAct(a, t){
+  switch(a){
+    case "fu-go": fuGo(t.dataset.v); break;
+    case "fu-soon": S.fuSoonOpen=!S.fuSoonOpen; render(); document.querySelector('[data-act="fu-soon"]')?.focus(); break;
+    case "fu-all": if(t.dataset.v==="b") S.fuAllB=!S.fuAllB; else S.fuAllD=!S.fuAllD; render(); document.querySelector(`[data-act="fu-all"][data-v="${t.dataset.v}"]`)?.focus(); break;
+    case "fu-in": { const dr=S.drawer; if(!canEditNow() || !dr || dr.kind!=="deal") return; fuSetInput(document.getElementById("f_lookAgainDate"), fuAddMonths(TODAY(), +t.dataset.m)); break; }
+    case "fu-ics": fuIcs(t.dataset.k, t.dataset.id); break;
+    case "fu-offer": await fuOffer(t); break;
+    case "fu-reopen": fuReopen(t.dataset.id); break;
+    case "fu-later": await fuLater(t.dataset.id, t); break;
+    case "fu-undo": await fuUndoLater(); break;
+  }
+}
+document.addEventListener("change", e=>{
+  const t=e.target; if(!t || !t.id) return;
+  if(t.id==="f_stage"){ const box=document.getElementById("fuDealBox"); if(box) box.hidden=!FU_PARKED.includes(t.value); return; }
+  if(t.id==="b_lastContact"){ const dr=S.drawer;   // a typed change to Last contact: the offer fills the form
+    if(canEditNow() && dr && dr.kind==="banker" && dr.id && dr.base && t.value!==normV(dr.base.lastContact) && fuIsDue(fuDate(val("b_followUpDate")))) fuShowOffer("form", document.getElementById("fuOfferSlot")); }
+});
+
 /* ---------- writes ---------- */
 async function guard(fn, okMsg){
   try{ await fn(); if(okMsg) toast(okMsg); return true; }
@@ -5427,6 +5670,7 @@ function dealFormValues(){
     bankerIds:[...document.querySelectorAll('#drawerRoot input[name=bk]:checked')].map(e=>e.value),
     teamIds:[...document.querySelectorAll('#drawerRoot input[name=tm]:checked')].map(e=>e.value),
     links:(S.drawer.links||[]).map(l=>({label:(l.label||"").trim(), url:(l.url||"").trim(), type:isProfile(l)?"profile":"other"})).filter(l=>l.url),
+    lookAgainDate:fuVal("f_lookAgainDate","lookAgainDate"), lookAgainWhy:fuVal("f_lookAgainWhy","lookAgainWhy",true),
     workstreams:wsFormValue(), ...kdFormValues()};
 }
 function dealPayloadFromForm(){
@@ -5440,6 +5684,7 @@ function dealPayloadFromForm(){
 }
 function bankerFormValues(){
   return {name:val("b_name"), firm:val("b_firm"), website:cleanDomain(val("b_website")), title:val("b_title"), coverage:val("b_coverage"), email:val("b_email"), phone:val("b_phone"),
+    followUpDate:fuVal("b_followUpDate","followUpDate"), followUpNote:fuVal("b_followUpNote","followUpNote",true),
     relationship:val("b_relationship"), lastContact:val("b_lastContact"), context:val("b_context")};
 }
 
@@ -5474,6 +5719,7 @@ function whoChanged(row){ const d=row.doc||{}; return (row.updated_by && d.updat
 const FIELD_LABELS={codename:"Codename",target:"Target",type:"Deal type",sector:"Sector",stage:"Stage",priority:"Priority",track:"Add / Acquire",ownership:"Ownership",hq:"HQ",keyStats:"Key stats",vision2030:"Vision 2030 type",sellsideAdvisor:"Sell-side advisor",ev:"Valuation",gwp:"Target GWP",equity:"Equity",netIncome:"Net income",stake:"Stake",
   origin:"Origin",lead:"Deal lead",nextStep:"Next step",nextStepDate:"Next step date",ceoSummary:"CEO summary",keyRisks:"Key risks",bankerIds:"Bankers",teamIds:"Deal team",links:"Profile and other docs",workstreams:"Diligence workstreams",
   name:"Name",firm:"Firm",website:"Firm website",title:"Title",coverage:"Coverage",email:"Email",phone:"Phone",relationship:"Relationship",lastContact:"Last contact",context:"Relationship context",outcomeDate:"Outcome date",deadReason:"Reason dropped",outcomeNote:"Outcome note",
+  followUpDate:"Follow up on",followUpNote:"Follow-up about",lookAgainDate:"Look again on",lookAgainWhy:"Why look again",
   business:"Business",cor:"Combined ratio (COR)",opportunity:"Opportunity",process:"Process",ndaDate:"NDA date",ioiDate:"IOI date",loiDate:"LOI date",bidDeadline:"Bid deadline",
   exclusivityDate:"Exclusivity ends",signingDate:"Signing target",regulatoryDate:"Regulatory approval expected",closingDate:"Closing target",datesDone:"Key dates done",otherDates:"Other dates"};
 /* Deals and bankers share the labels except "website": the target's website on a deal, the firm's on a banker. */
@@ -5507,6 +5753,7 @@ function changeLines(kind,row){
     if(k==="links") return linkChange(c&&c.from, c&&c.to);
     if(k==="workstreams") return wsHistoryLine(c&&c.from, c&&c.to);
     if(k==="datesDone"||k==="otherDates") return kdHistoryLine(k, c&&c.from, c&&c.to);
+    if(FU_DATE_KEYS.includes(k)) return fuHistLine(L, c);
     const f = k==="stage" ? (STAGE_ALIAS[c&&c.from]||c&&c.from) : c&&c.from, t = k==="stage" ? (STAGE_ALIAS[c&&c.to]||c&&c.to) : c&&c.to;
     return `${L}: ${showVal(k,f)} → ${showVal(k,t)}`; });
 }
@@ -5851,6 +6098,7 @@ async function mailSend(){
 function syncLastContact(dr){
   if(dr.kind!=="banker" || S.drawer!==dr) return;
   const e=document.getElementById("b_lastContact"); if(e && dr.base && e.value===normV(dr.base.lastContact)){ e.value=TODAY(); dr.base.lastContact=TODAY(); } if(dr.orig) dr.orig.lastContact=TODAY();
+  fuAfterLog(dr);
 }
 function mailDraftWithClaude(){
   const dr=S.drawer; if(!dr||dr.kind!=="banker"||!S.sample) return;
@@ -6633,6 +6881,7 @@ document.addEventListener("click", async e=>{
     case "ics-kd": icsKeyDate(D().deals.find(x=>x.id===id), t.dataset.k); break;
     case "ics-kd-form": icsKeyDateForm(t); break;
     case "ics-all": icsAllKeyDates(); break;
+    case "fu-go": case "fu-soon": case "fu-all": case "fu-in": case "fu-ics": case "fu-offer": case "fu-reopen": case "fu-later": case "fu-undo": await fuAct(a, t); break;
     case "add-link": readLinks(); S.drawer.links.push({label:"",url:"",type:"other"}); document.getElementById("linkRows").innerHTML=linkRowsHTML(S.drawer.links); break;
     case "rm-link": pdTouched(t.closest("#linkRows")?.querySelector("[data-li]")); readLinks(); S.drawer.links.splice(+t.dataset.i,1); document.getElementById("linkRows").innerHTML=linkRowsHTML(S.drawer.links); break;
     case "save-deal": t.disabled=true; await saveDeal(); t.disabled=false; break;
