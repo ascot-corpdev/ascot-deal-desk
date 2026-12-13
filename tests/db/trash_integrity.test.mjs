@@ -2,6 +2,9 @@
 //   - a record's id can't be changed (F4): changing a live deal's id to one in the trash, then deleting it, made the
 //     deal vanish with no trash entry and no history, under every login that may write (Corp Dev, the service key,
 //     the SQL editor);
+//   - a note never comes back live while one of its parents is in the trash (F5): restoring a banker whose note is
+//     also on a deal in the trash hands the note to the deal's trash entry instead; a note can't be moved onto a
+//     trashed deal or banker; and a restore racing a move to the trash (a second connection) waits for it;
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { startDb, skipWithoutPostgres, checker, LOGINS, lit, claimsFor } from "./harness.mjs";
@@ -62,6 +65,73 @@ try {
     ok("F4 (the reviewer's scenario A) deleting d2 still moves it to the trash with its note, under its own id", r.n === 1 && e?.via === "delete" && trashOf(db, "n2")?.archive_id === e.id && db.rows(`select count(*)::int n from public.history where op = 'delete'`)[0].n === 0, { r, e });
     must(rpc(cd, "restore_archive", lit(e.id)), "restore d2");
     ok("F4 and it restores, history and all", db.rows(`select count(*)::int n from public.deals where id = 'd2'`)[0].n === 1 && db.rows(`select count(*)::int n from public.notes where id = 'n2'`)[0].n === 1 && db.rows(`select count(*)::int n from public.history`)[0].n > h0); }
+
+  // ---------- F5: a note never comes back live while a parent is in the trash ----------
+  must(cd(`insert into public.deals (id, doc) values ('d4', '{"codename":"Project Cedar","bankerIds":["b4"]}')`), "d4");
+  must(cd(`insert into public.bankers (id, doc) values ('b4', '{"name":"T. Varga","firm":"Lindqvist Capital"}')`), "b4");
+  must(cd(`insert into public.notes (id, doc) values ('n4', '{"kind":"Call","text":"Intro call","dealId":"d4","bankerId":"b4"}'), ('n5', '{"kind":"Update","text":"Cedar only","dealId":"d4"}'), ('n6', '{"kind":"Email","text":"Varga only","bankerId":"b4"}')`), "notes");
+  const start = live(db);
+  const arch = (kind, id) => { const r = rpc(cd, kind === "deal" ? "archive_deal" : "archive_banker", `${lit(id)}, ${lit(version(db, kind === "deal" ? "deals" : "bankers", id))}`); must(r, "archive " + id); return r.rows[0].r.archive_id; };
+  const restore = (aid) => { const r = rpc(cd, "restore_archive", lit(aid)); must(r, "restore " + aid); return r.rows[0].r; };
+  for (const archFirst of ["banker", "deal"]) for (const restFirst of ["banker", "deal"]) {
+    const tag = `F5 archived ${archFirst} first, restored ${restFirst} first:`;
+    const ids = {};
+    for (const k of archFirst === "banker" ? ["banker", "deal"] : ["deal", "banker"]) ids[k] = arch(k, k === "deal" ? "d4" : "b4");
+    const other = restFirst === "banker" ? "deal" : "banker";
+    const r1 = restore(ids[restFirst]);
+    const n4 = db.rows(`select count(*)::int n from public.notes where id = 'n4'`)[0].n;
+    ok(`${tag} after the first restore the shared note is not live, and is in the other record's trash entry (nothing lost, nothing twice)`,
+      n4 === 0 && trashOf(db, "n4")?.archive_id === ids[other] && db.rows(`select count(*)::int n from public.archived_notes where id = 'n4'`)[0].n === 1, { n4, t: trashOf(db, "n4"), ids });
+    ok(`${tag} the record restored first has its own notes back`, db.rows(`select count(*)::int n from public.notes where id = ${lit(restFirst === "deal" ? "n5" : "n6")}`)[0].n === 1);
+    // the shared note went to the trash with whichever was moved first; only a restore of that one has it to hand over
+    const kept = archFirst === restFirst ? [{ count: 1, kind: other, archiveId: ids[other], recordId: other === "deal" ? "d4" : "b4" }] : [];
+    ok(`${tag} the restore says how many notes stayed in the trash, and with which record (${kept.length ? "one" : "none: the note was never in this entry"})`, j(sortKeys(r1.flags.notesKeptInTrash)) === j(sortKeys(kept)), r1.flags);
+    if (kept.length) ok(`${tag} the receiving trash entry's counts include the note it now holds`, db.rows(`select (counts->>'allNotes')::int n from public.archives where id = ${lit(ids[other])}`)[0].n === 2);
+    restore(ids[other]);
+    ok(`${tag} after both restores every deal, banker and note is exactly as at the start`, j(live(db)) === j(start), Object.keys(start).filter((k) => j(live(db)[k]) !== j(start[k])));
+    ok(`${tag} the trash is empty again`, db.rows(`select (select count(*) from public.archived_notes where id in ('n4', 'n5', 'n6')) + (select count(*) from public.archived_deals where id = 'd4') + (select count(*) from public.archived_bankers where id = 'b4') + (select count(*) from public.archives where record_id in ('d4', 'b4') and restored_at is null) as n`)[0].n === 0);
+  }
+  // moving a live note onto a record in the trash
+  { const aid = arch("deal", "d4");
+    const sA = live(db);
+    let r = cd.count(`update public.notes set doc = doc || '{"dealId":"d4"}' where id = 'n2'`);
+    ok("F5 moving a live note onto a deal in the trash is refused (DD005) and nothing changes", r.error?.code === "DD005" && /This deal is no longer in the tracker, so nothing was saved\./.test(r.error.message) && j(live(db)) === j(sA), r.error || r.n);
+    const ab = arch("banker", "b1"), sB = live(db);
+    r = cd.count(`update public.notes set doc = doc || '{"bankerId":"b1"}' where id = 'n2'`);
+    ok("F5 moving a live note onto a banker in the trash is refused (DD005)", r.error?.code === "DD005" && /This banker is no longer in the tracker, so nothing was saved\./.test(r.error.message) && j(live(db)) === j(sB), r.error || r.n);
+    r = svc.count(`update public.notes set doc = doc || '{"dealId":"d4"}' where id = 'n2'`);
+    ok("F5 the service key can't either", r.error?.code === "DD005", r.error);
+    r = cd.count(`update public.notes set doc = doc || '{"text":"Birch call, edited"}' where id = 'n2'`);
+    ok("F5 editing a note without moving it still saves", !r.error && r.n === 1, r.error);
+    r = cd.count(`update public.notes set doc = doc || '{"dealId":"d2"}' where id = 'n6'`);
+    ok("F5 moving a note onto a live deal still saves", !r.error && r.n === 1, r.error);
+    must(cd(`update public.notes set doc = doc - 'dealId' where id = 'n6'`), "put n6 back");
+    restore(aid); restore(ab); }
+
+  // a restore racing a move to the trash, from a second connection: whichever commits first, the shared note ends up
+  // with the deal in the trash, never live beside it
+  const start2 = live(db);
+  for (const order of ["move first", "restore first"]) {
+    const eb = arch("banker", "b4");
+    const archiveD4 = `select public.archive_deal('d4', (select updated_at from public.deals where id = 'd4'))`;
+    let bg, fg;
+    if (order === "move first") {
+      bg = background(db, "corpdev2", archiveD4, 1.5);
+      await sleep(400);
+      fg = rpc(cd, "restore_archive", lit(eb));
+    } else {
+      bg = background(db, "corpdev2", `select public.restore_archive(${lit(eb)})`, 1.5);
+      await sleep(400);
+      fg = cd.rows(`${archiveD4} as r`);
+    }
+    const b = await bg;
+    const ed = db.rows(`select id from public.archives where kind = 'deal' and record_id = 'd4' and restored_at is null`)[0]?.id;
+    ok(`F5 race (${order}): both succeed, the banker is back, the deal is in the trash, and the shared note is in the deal's trash entry, not live`,
+      b.code === 0 && !fg.error && !!ed && db.rows(`select count(*)::int n from public.bankers where id = 'b4'`)[0].n === 1
+      && db.rows(`select count(*)::int n from public.notes where id = 'n4'`)[0].n === 0 && trashOf(db, "n4")?.archive_id === ed, { b, fg: fg.error, ed, n4: trashOf(db, "n4") });
+    restore(ed);
+    ok(`F5 race (${order}): restoring the deal then puts everything back as before`, j(live(db)) === j(start2), Object.keys(start2).filter((k) => j(live(db)[k]) !== j(start2[k])));
+  }
 
 } finally {
   db.close();

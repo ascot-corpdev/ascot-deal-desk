@@ -36,7 +36,7 @@
 --       DD002  the record is already in the trash
 --       DD003  no such record (or no such trash entry)
 --       DD004  restore refused: a record with one of the same ids is in the tracker; nothing changed
---       DD005  a note added to a deal or banker that is in the trash
+--       DD005  a note added to, or moved onto, a deal or banker that is in the trash
 --       DD006  a record written with an id that is in the trash (restore it instead)
 --       DD007  a change to a deal's, banker's or note's id (never allowed, for any login, the service key or the owner)
 --   * A delete of a deal or banker by a Corp Dev login (an old copy of the page that still deletes) now moves it to the
@@ -44,6 +44,9 @@
 --     (the restore script's --remove-extra) are real deletes, as before. Notes deleted one at a time are unchanged.
 --   * A record's id never changes once written (DD007). The page never changes one; without this, changing a live
 --     deal's id to one in the trash and then deleting it made the deal vanish with no trash entry and no history.
+--   * A note on both a deal and a banker comes back only when both are in the tracker: restoring one while the other
+--     is in the trash hands the note to the other's trash entry (it comes back with that one; the answer says how many,
+--     as notesKeptInTrash). A note can't be added to, or moved onto, a deal or banker in the trash (DD005).
 --   * updated_at on restore: kept as it was when the record was moved. updated_at is the record's version for the
 --     page's compare-and-set saves; nobody can change a record while it is in the trash, so the restored row is exactly
 --     the version anyone saw before, and a save or a trash confirmation made against that version is still correct.
@@ -480,7 +483,7 @@ language plpgsql security definer
 set search_path = public
 as $$
 declare
-  e record; clash text[]; v_at timestamptz := now(); flags jsonb := '{}'::jsonb; bids jsonb;
+  e record; clash text[]; v_at timestamptz := now(); flags jsonb := '{}'::jsonb; bids jsonb; kept jsonb;
 begin
   select * into e from public.archives a where a.id = p_entry for update;
   if not found then raise exception using errcode = 'DD003', message = 'That trash entry doesn''t exist.'; end if;
@@ -488,6 +491,32 @@ begin
     return jsonb_build_object('status', 'already_restored', 'archive_id', e.id, 'kind', e.kind, 'record_id', e.record_id, 'name', e.name,
       'restored_at', e.restored_at, 'restored_by', e.restored_by, 'counts', e.counts, 'flags', coalesce(e.restore_note, '{}'::jsonb));
   end if;
+
+  -- A note whose other parent (the deal of a banker's note, the banker of a deal's note) is in the trash stays in the
+  -- trash: it is handed to that record's trash entry and comes back when that one is restored. First a key share lock
+  -- on each such parent that is still in the tracker: a move to the trash under way (trash_archive() holds the row for
+  -- update and deletes it) makes this wait until it commits, so the check below sees its trash entry; and a move that
+  -- starts after this waits for this restore to commit, and then finds these notes in the tracker and takes them with it.
+  perform 1 from public.deals d where d.id in (select n.doc->>'dealId' from public.archived_notes n where n.archive_id = e.id) order by d.id for key share;
+  perform 1 from public.bankers b where b.id in (select n.doc->>'bankerId' from public.archived_notes n where n.archive_id = e.id) order by b.id for key share;
+  with handed as (
+    update public.archived_notes n set archive_id = o.id
+      from public.archives o
+     where n.archive_id = e.id and o.restored_at is null and o.id <> e.id
+       and ((o.kind = 'deal' and o.record_id = n.doc->>'dealId') or (o.kind = 'banker' and o.record_id = n.doc->>'bankerId'))
+    returning o.id, o.kind, o.record_id)
+  select coalesce(jsonb_agg(jsonb_build_object('archiveId', h.id, 'kind', h.kind, 'recordId', h.record_id, 'count', h.c) order by h.id), '[]'::jsonb) into kept
+    from (select id, kind, record_id, count(*)::int as c from handed group by 1, 2, 3) h;
+  -- the receiving entries now hold more notes: their counts say so
+  update public.archives o set counts = o.counts || (
+      select jsonb_build_object(
+        'notes',     count(*) filter (where coalesce(n.doc->>'kind', '') not in ('Question', 'Answer', 'Alert')),
+        'questions', count(*) filter (where n.doc->>'kind' = 'Question' and not (n.doc ? 'replyTo')),
+        'qa',        count(*) filter (where n.doc->>'kind' in ('Question', 'Answer')),
+        'alerts',    count(*) filter (where n.doc->>'kind' = 'Alert'),
+        'allNotes',  count(*))
+      from public.archived_notes n where n.archive_id = o.id)
+   where o.id in (select x->>'archiveId' from jsonb_array_elements(kept) x);
 
   -- Refuse, changing nothing, if any id that would come back is already in use in the tracker.
   select array_agg(x) into clash from (
@@ -540,6 +569,7 @@ begin
       left join public.archives a on a.kind = 'deal' and a.record_id = l.v and a.restored_at is null;
     flags := coalesce(flags, '{}'::jsonb);
   end if;
+  flags := flags || jsonb_build_object('notesKeptInTrash', kept);
   update public.archives set restored_at = v_at, restored_by = p_actor, restore_note = flags where id = e.id;
   return jsonb_build_object('status', 'restored', 'archive_id', e.id, 'kind', e.kind, 'record_id', e.record_id, 'name', e.name,
     'restored_at', v_at, 'restored_by', p_actor, 'counts', e.counts, 'flags', flags);
@@ -624,28 +654,34 @@ returns trigger
 language plpgsql security definer
 set search_path = public
 as $$
-declare parent text;
+declare parent text; check_deal boolean := tg_op = 'INSERT'; check_banker boolean := tg_op = 'INSERT';
+  outcome text := case tg_op when 'INSERT' then 'nothing was added' else 'nothing was saved' end;
 begin
   if exists (select 1 from deal_desk_private.trash_restoring t where t.txid = txid_current()) then return new; end if;   -- restore_archive() itself
-  if (tg_table_name = 'deals' and exists (select 1 from public.archived_deals a where a.id = new.id))
+  if tg_op = 'INSERT' and ((tg_table_name = 'deals' and exists (select 1 from public.archived_deals a where a.id = new.id))
      or (tg_table_name = 'bankers' and exists (select 1 from public.archived_bankers a where a.id = new.id))
-     or (tg_table_name = 'notes' and exists (select 1 from public.archived_notes a where a.id = new.id)) then
+     or (tg_table_name = 'notes' and exists (select 1 from public.archived_notes a where a.id = new.id))) then
     raise exception using errcode = 'DD006', message = 'This record is in the trash. Restore it from the trash instead.';
   end if;
   if tg_table_name = 'notes' then
+    -- A note added, or one moved to another deal or banker (an update that changes dealId or bankerId).
+    if tg_op = 'UPDATE' then
+      check_deal := (new.doc->>'dealId') is distinct from (old.doc->>'dealId');
+      check_banker := (new.doc->>'bankerId') is distinct from (old.doc->>'bankerId');
+    end if;
     -- Wait for a move to the trash already under way (key share on the deal or banker row), then check again.
     parent := new.doc->>'dealId';
-    if parent is not null then
+    if check_deal and parent is not null then
       perform 1 from public.deals d where d.id = parent for key share;
       if not found and exists (select 1 from public.archived_deals a where a.id = parent) then
-        raise exception using errcode = 'DD005', message = 'This deal is no longer in the tracker, so nothing was added.';
+        raise exception using errcode = 'DD005', message = format('This deal is no longer in the tracker, so %s.', outcome);
       end if;
     end if;
     parent := new.doc->>'bankerId';
-    if parent is not null then
+    if check_banker and parent is not null then
       perform 1 from public.bankers b where b.id = parent for key share;
       if not found and exists (select 1 from public.archived_bankers a where a.id = parent) then
-        raise exception using errcode = 'DD005', message = 'This banker is no longer in the tracker, so nothing was added.';
+        raise exception using errcode = 'DD005', message = format('This banker is no longer in the tracker, so %s.', outcome);
       end if;
     end if;
   end if;
@@ -657,7 +693,7 @@ create trigger trash_ids_deals before insert on public.deals for each row execut
 drop trigger if exists trash_ids_bankers on public.bankers;
 create trigger trash_ids_bankers before insert on public.bankers for each row execute function public.trash_ids();
 drop trigger if exists trash_ids_notes on public.notes;
-create trigger trash_ids_notes before insert on public.notes for each row execute function public.trash_ids();
+create trigger trash_ids_notes before insert or update on public.notes for each row execute function public.trash_ids();
 
 -- ---------- a record's id never changes ----------
 -- Nothing changes an id: not the page, the restore script (its upserts name the same id), restore_rows() (on conflict
