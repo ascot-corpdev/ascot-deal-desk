@@ -172,7 +172,8 @@ const many=()=>{ const st=["Screening","NDA signed","LOI","Diligence","On hold",
   ok("undo: stage start as it was", undone.stageSince===before1.stageSince, [undone.stageSince, before1.stageSince]);
   ok("undo: says so, no second Undo", (await toastT(p))==="Project Lumen moved back to Screening");
   const h2=await p.evaluate(()=>Object.values(window.__mock.store.history).slice(-1)[0]);
-  ok("undo: history records it", JSON.stringify(h2.changes)==='{"stage":{"from":"LOI","to":"Screening"}}');
+  // (Undo also gives the deal its old activity time back, recorded as activityAt, which the history drawer leaves out)
+  ok("undo: history records it", JSON.stringify(Object.fromEntries(Object.entries(h2.changes).filter(([k])=>k!=="activityAt")))==='{"stage":{"from":"LOI","to":"Screening"}}', h2.changes);
   // old row: Undo takes the stage start away again
   await menuMove(p,"d9","NDA signed");
   ok("old row: moved, stage start added", (await doc(p,"d9")).stage==="NDA signed" && (await doc(p,"d9")).stageSince>now);
