@@ -524,6 +524,7 @@ If step 8's Copilot app is set up instead, the card uses that app and no `MS_` v
 | `history` (the change history) | Yes | Into a replacement project with migration 0010: written back with each change's original time and person (mapped), marked as restored, each row once. Otherwise kept in the file only. |
 | `restore_runs` (the record of each restore, migration 0010) | Yes | Kept in the file; not written back (each project keeps its own). |
 | `deal_desk_private.restoring` (migration 0010) | No | Always empty: it marks a restore's own transaction while it runs. |
+| `deal_desk_private.trash_restoring` (migration 0012) | No | Always empty: it marks a restore from the trash while it runs. |
 | `archives`, `archived_deals`, `archived_bankers`, `archived_notes` (the trash, section 5c) | Yes | Written back into the trash (user ids mapped), never into the live tracker. A trash entry is left out, and the preview says why, when its record is in the tracker or the trash here already; a record in the trash here is never written back into the tracker. A project without the trash can't take a backup with records in the trash: run 0012 first. |
 | `archived_history` (the change history of records in the trash) | Yes | Kept in the file, as for `history`. |
 | Logins in Supabase Auth | Only each login's id, whether its access was removed and, if so, the username, name and role saved then | Used to name removed logins in the preview. Passwords, sessions and email addresses are never backed up. |

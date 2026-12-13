@@ -195,25 +195,39 @@ create index if not exists archives_record on public.archives (record_id);
 create index if not exists archives_time on public.archives (archived_at desc);
 create unique index if not exists archives_one_open on public.archives (kind, record_id) where restored_at is null;
 
-do $$
-declare t text;
-begin
-  foreach t in array array['archived_deals', 'archived_bankers', 'archived_notes'] loop
-    execute format($f$
-      create table if not exists public.%1$I (
-        id         text primary key,
-        doc        jsonb not null,
-        created_at timestamptz not null,
-        updated_at timestamptz not null,
-        updated_by uuid,
-        archive_id text not null references public.archives (id)
-      );
-      create index if not exists %2$I on public.%1$I (archive_id);
-      alter table public.%1$I enable row level security;
-      revoke all on public.%1$I from anon, authenticated;
-    $f$, t, t || '_archive');
-  end loop;
-end $$;
+create table if not exists public.archived_deals (
+  id         text primary key,
+  doc        jsonb not null,
+  created_at timestamptz not null,
+  updated_at timestamptz not null,
+  updated_by uuid,
+  archive_id text not null references public.archives (id)
+);
+create index if not exists archived_deals_archive on public.archived_deals (archive_id);
+alter table public.archived_deals enable row level security;
+revoke all on public.archived_deals from anon, authenticated;
+create table if not exists public.archived_bankers (
+  id         text primary key,
+  doc        jsonb not null,
+  created_at timestamptz not null,
+  updated_at timestamptz not null,
+  updated_by uuid,
+  archive_id text not null references public.archives (id)
+);
+create index if not exists archived_bankers_archive on public.archived_bankers (archive_id);
+alter table public.archived_bankers enable row level security;
+revoke all on public.archived_bankers from anon, authenticated;
+create table if not exists public.archived_notes (
+  id         text primary key,
+  doc        jsonb not null,
+  created_at timestamptz not null,
+  updated_at timestamptz not null,
+  updated_by uuid,
+  archive_id text not null references public.archives (id)
+);
+create index if not exists archived_notes_archive on public.archived_notes (archive_id);
+alter table public.archived_notes enable row level security;
+revoke all on public.archived_notes from anon, authenticated;
 -- No policies on the archived rows: no login reads or writes them. Only the functions below (and the service role).
 
 create table if not exists public.archived_history (
