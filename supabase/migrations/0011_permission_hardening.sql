@@ -59,7 +59,8 @@ create policy "profiles: signed-in read" on public.profiles
 -- The page (postQuestion in web/index.html) inserts {id, doc} with doc =
 --   {kind: "Question", text, dealId, createdAt: Date.now(), authorId, authorName, replyTo (follow-ups only)}.
 -- Each value is checked for its type; anything else in doc is refused. What stays the asker's choice by design: the
--- text, and which deal. Columns: updated_at and updated_by are stamped by the database; created_at must be its default.
+-- text, and which deal. Columns: updated_at and updated_by are stamped by the database; created_at must be the
+-- database's own time (its default; within a minute).
 -- Replaced only where 0005 has been run: whether the CEO may ask questions at all is 0005's switch, not this file's.
 -- (If you run 0005 after this, run this file again.)
 do $$
