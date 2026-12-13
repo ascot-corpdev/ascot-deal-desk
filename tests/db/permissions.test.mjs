@@ -2,6 +2,7 @@
 // would for that login (tests/db/harness.mjs, as()). A baseline for later items to extend: a change that loosens or
 // tightens a rule shows up here. Checks named "FINDING" pin something that allows more than the README or
 // .github/copilot-instructions.md says; they describe the database as it is, and are reported, not fixed.
+// Checks named "CLOSED" were findings until 0011_permission_hardening.sql; they now check the gap stays closed.
 import { startDb, skipWithoutPostgres, checker, LOGINS, lit } from "./harness.mjs";
 
 skipWithoutPostgres("db/permissions");
@@ -53,7 +54,7 @@ try {
     bankers:  { corpdev: { select: R, insert: Y, update: Y, delete: Y }, ceo: { select: R, insert: P, update: Z, delete: Z }, noprofile: { select: Z, insert: P, update: Z, delete: Z }, anon },
     notes:    { corpdev: { select: R, insert: Y, update: Y, delete: Y }, ceo: { select: R, insert: P, update: Z, delete: Z }, noprofile: { select: Z, insert: P, update: Z, delete: Z }, anon },
     settings: { corpdev: { select: R, insert: Y, update: Y, delete: Z }, ceo: { select: R, insert: P, update: Z, delete: Z }, noprofile: { select: Z, insert: P, update: Z, delete: Z }, anon },
-    profiles: { corpdev: { select: R, insert: P, update: Z, delete: Z }, ceo: { select: R, insert: P, update: Z, delete: Z }, noprofile: { select: R, insert: P, update: Z, delete: Z }, anon },
+    profiles: { corpdev: { select: R, insert: P, update: Z, delete: Z }, ceo: { select: R, insert: P, update: Z, delete: Z }, noprofile: { select: Z, insert: P, update: Z, delete: Z }, anon },
     history:  { corpdev: { select: R, insert: P, update: Z, delete: Z }, ceo: { select: R, insert: P, update: Z, delete: Z }, noprofile: { select: Z, insert: P, update: Z, delete: Z }, anon },
     kensho_store: { corpdev: { select: R, insert: G, update: G, delete: G }, ceo: { select: R, insert: G, update: G, delete: G }, noprofile: { select: Z, insert: G, update: G, delete: G }, anon },
   };
@@ -62,7 +63,7 @@ try {
   for (const table of Object.keys(EXPECT)) for (const who of ["corpdev", "ceo", "noprofile", "anon"]) {
     const got = cell(who, table), want = EXPECT[table][who];
     for (const op of ["select", "insert", "update", "delete"]) {
-      const finding = table === "profiles" && who === "noprofile" && op === "select" ? "FINDING: " : "";
+      const finding = table === "profiles" && who === "noprofile" && op === "select" ? "CLOSED (0011): " : "";
       ok(`${finding}${table}, ${who}: ${op} -> ${want[op]}`, got[op] === want[op], got);
     }
   }
@@ -79,14 +80,38 @@ try {
   ok("settings: no login may delete a row, Corp Dev included (no delete policy)", db.q("corpdev", { rollback: true }).count(`delete from public.settings where id = 'links'`).n === 0);
   ok("profiles: no login can change a role, its own included", ["corpdev", "ceo"].every((w) => db.q(w, { rollback: true }).count(`update public.profiles set role = 'corpdev' where id = auth.uid()`).n === 0));
   ok("profiles: a login with no profile cannot give itself one", db.q("noprofile", { rollback: true }).count(ROW.profiles("noprofile")).error?.code === "42501");
-  const leaked = db.q("noprofile").rows(`select username, display_name, role from public.profiles order by username`).rows;
-  ok("FINDING: a login with no profile (e.g. one whose access the signin function just removed, until its token expires) reads every username, display name and role", leaked.length === 3 && leaked.some((p) => p.role === "corpdev"), leaked);
+  const leaked = db.q("noprofile").rows(`select username, display_name, role from public.profiles order by username`);
+  ok("CLOSED (0011): a login with no profile (e.g. one whose access the signin function just removed, until its token expires) reads no username, display name or role, and gets no error", !leaked.error && leaked.rows.length === 0, leaked);
+  // What the page and the functions ask (web/index.html onSignedIn and loadProfiles; deal-alert, league, valuation
+  // read the caller's own row): a login with a profile reads every profile, its own included.
+  for (const who of ["corpdev", "ceo"]) {
+    const all = db.q(who).rows(`select id, username, display_name, role from public.profiles order by username`).rows;
+    ok(`profiles: ${who} reads all three profiles (the page's loadProfiles)`, all?.length === 3, all);
+    const own = db.q(who).rows(`select username, display_name, role from public.profiles where id = ${lit(LOGINS[who].id)}`).rows;
+    ok(`profiles: ${who} reads its own profile (the page's sign-in, and the functions' role check)`, own?.length === 1 && own[0].role === LOGINS[who].role, own);
+  }
+  ok("profiles: the service role reads every profile (signin function, logins script, backups)", db.q("service").rows(`select id from public.profiles`).rows.length === 3);
+  const fn0 = db.rows(`select p.prosecdef, pg_get_userbyid(p.proowner) as owner, pg_get_userbyid(c.relowner) as table_owner, c.relforcerowsecurity as forced from pg_proc p, pg_class c where p.oid = 'public.app_role()'::regprocedure and c.oid = 'public.profiles'::regclass`)[0];
+  ok("profiles: app_role() reads profiles as the table's owner (security definer, row-level security not forced), so the profiles policy cannot call itself", fn0.prosecdef && fn0.owner === fn0.table_owner && !fn0.forced, fn0);
 
   // ---------- the CEO's one write: a Question on a deal, in their own name ----------
   const Q = (doc) => `insert into public.notes (id, doc) values ('q' || floor(random() * 1e9)::text, ${lit(JSON.stringify(doc))})`;
   const ceoTry = db.q("ceo", { rollback: true });
-  const base = { kind: "Question", text: "Where are we on price?", dealId: "harbor", authorId: LOGINS.ceo.id, authorName: "CEO", createdAt: 1767225600000 };
+  // As postQuestion in web/index.html builds it (tests/db/ceo_payloads.test.mjs replays the page's own payloads).
+  const base = { kind: "Question", text: "Where are we on price?", dealId: "harbor", createdAt: Date.now(), authorId: LOGINS.ceo.id, authorName: "CEO" };
   ok("CEO: a Question on a deal in their own name is allowed", ceoTry.count(Q(base)).n === 1);
+  const H = 3600000;
+  const allowed = {
+    "under their username": { ...base, authorName: "ceo" },
+    "with no authorName": { ...base, authorName: undefined },
+    "with an empty authorName": { ...base, authorName: "" },
+    "with createdAt 23 hours behind (a phone clock that is out)": { ...base, createdAt: Date.now() - 23 * H },
+    "with createdAt 23 hours ahead": { ...base, createdAt: Date.now() + 23 * H },
+  };
+  for (const [what, doc] of Object.entries(allowed)) {
+    const r = ceoTry.count(Q(doc));
+    ok(`CEO: a question ${what} is allowed`, r.n === 1, r);
+  }
   const refused = {
     "another kind (Update)": { ...base, kind: "Update" },
     "an Answer": { ...base, kind: "Answer" },
@@ -98,16 +123,33 @@ try {
     "with empty text": { ...base, text: "" },
     "with text over 4,000 characters": { ...base, text: "x".repeat(4001) },
     "as a reply to a note that is not a question": { ...base, replyTo: "n1" },
+    // CLOSED (0011): until then the policy checked only kind, author id, text, deal and reply.
+    "already marked answered (closedAt)": { ...base, closedAt: Date.now() },
+    "backdated (createdAt a year ago)": { ...base, createdAt: Date.now() - 365 * 24 * H },
+    "dated more than a day ahead": { ...base, createdAt: Date.now() + 25 * H },
+    "more than a day behind": { ...base, createdAt: Date.now() - 25 * H },
+    "with createdAt as text": { ...base, createdAt: String(Date.now()) },
+    "with no createdAt": { ...base, createdAt: undefined },
+    "under another login's display name": { ...base, authorName: "Corp Dev 1" },
+    "under another login's username": { ...base, authorName: "corpdev1" },
+    "with authorName that is not text": { ...base, authorName: 7 },
+    "with a field the page never sends": { ...base, pinned: true },
+    "with updatedByName set": { ...base, updatedByName: "Corp Dev 1" },
+    "with text that is not text": { ...base, text: ["Where are we on price?"] },
+    "with dealId that is not text": { ...base, dealId: ["harbor"] },
   };
   for (const [what, doc] of Object.entries(refused)) {
     const r = ceoTry.count(Q(doc));
     ok(`CEO: a question ${what} is refused`, r.error?.code === "42501", r);
   }
   ok("CEO: text of exactly 4,000 characters is allowed", ceoTry.count(Q({ ...base, text: "x".repeat(4000) })).n === 1);
+  const backdatedRow = ceoTry.count(`insert into public.notes (id, doc, created_at) values ('qold', ${lit(JSON.stringify(base))}, '2001-01-01')`);
+  ok("CLOSED (0011): CEO: a question with a backdated created_at column is refused", backdatedRow.error?.code === "42501", backdatedRow);
   const ceo = db.q("ceo");
   ok("CEO: asks a question (committed)", ceo.count(`insert into public.notes (id, doc) values ('q1', ${lit(JSON.stringify(base))})`).n === 1);
   ok("CEO: a follow-up to their question on the same deal is allowed", ceoTry.count(Q({ ...base, replyTo: "q1" })).n === 1);
   ok("CEO: a follow-up that names a question on another deal is refused", ceoTry.count(Q({ ...base, dealId: "lumen", replyTo: "q1" })).error?.code === "42501");
+  ok("CEO: a follow-up whose replyTo is not text is refused", ceoTry.count(Q({ ...base, replyTo: ["q1"] })).error?.code === "42501");
   ok("CEO: cannot edit their own question", ceoTry.count(`update public.notes set doc = jsonb_set(doc, '{text}', '"changed"') where id = 'q1'`).n === 0);
   ok("CEO: cannot delete their own question", ceoTry.count(`delete from public.notes where id = 'q1'`).n === 0);
   ok("CEO: cannot overwrite a note by reusing its id (upsert needs the update policy)", ceoTry.count(`insert into public.notes (id, doc) values ('n1', ${lit(JSON.stringify(base))}) on conflict (id) do update set doc = excluded.doc`).error?.code === "42501");
@@ -115,8 +157,13 @@ try {
   ok("anon cannot ask a question", db.q("anon", { rollback: true }).count(Q(base)).error?.code === "42501");
   const q1 = db.rows(`select updated_by from public.notes where id = 'q1'`)[0];
   ok("the question is stamped with the CEO as updated_by", q1.updated_by === LOGINS.ceo.id, q1);
-  const extra = ceoTry.count(Q({ ...base, closedAt: 1767225600000, createdAt: 946684800000, authorName: "Corp Dev 1" }));
-  ok("NOTE: the policy checks kind, author id, text, deal and reply only; the CEO can set any other field (here closedAt, which the page reads as \"marked answered\", a backdated createdAt and another authorName)", extra.n === 1, extra);
+  const extra = ceoTry.count(Q({ ...base, closedAt: Date.now(), createdAt: 946684800000, authorName: "Corp Dev 1" }));
+  ok("CLOSED (0011): the CEO can no longer set closedAt (\"marked answered\"), a backdated createdAt or another authorName", extra.error?.code === "42501", extra);
+  // Corp Dev's side is unchanged: any note, an Answer to the question, and marking the question answered.
+  ok("Corp Dev: answers the CEO's question (an Answer note, any fields)", db.q("corpdev").count(`insert into public.notes (id, doc) values ('a1', ${lit(JSON.stringify({ kind: "Answer", text: "Price is 1.5x book.", dealId: "harbor", replyTo: "q1", createdAt: Date.now(), authorId: LOGINS.corpdev.id, authorName: "Corp Dev 1" }))})`).n === 1);
+  ok("Corp Dev: marks the question answered (closedAt)", db.q("corpdev").count(`update public.notes set doc = doc || jsonb_build_object('closedAt', ${Date.now()}) where id = 'q1'`).n === 1);
+  ok("Corp Dev: may still write a Question note with any field (its own policy is unchanged)", db.q("corpdev", { rollback: true }).count(Q({ ...base, authorId: LOGINS.corpdev.id, closedAt: 1, createdAt: 946684800000 })).n === 1);
+  ok("CEO: a follow-up after Corp Dev answered and closed is still allowed", ceoTry.count(Q({ ...base, replyTo: "q1" })).n === 1);
 
   // ---------- the history trigger ----------
   const cd = db.q("corpdev"), cd2 = db.q("corpdev2");
@@ -159,7 +206,7 @@ try {
     ok(`${t}: an update's updated_at and updated_by are the database's, whatever is sent`, r.fresh && r.updated_by === LOGINS.corpdev2.id, r);
   }
   const ca = cd.count(`insert into public.deals (id, doc, created_at) values ('backdated', '{}', '2001-01-01')`);
-  ok("NOTE: created_at is not stamped: Corp Dev can set it on insert (the page does not use it)", ca.n === 1 && db.rows(`select extract(year from created_at)::int as y from public.deals where id = 'backdated'`)[0].y === 2001);
+  ok("NOTE: created_at is not stamped: Corp Dev can set it on insert (the page does not use it; a restore sets it, as the service role, to keep a note's date). The CEO cannot (0011)", ca.n === 1 && db.rows(`select extract(year from created_at)::int as y from public.deals where id = 'backdated'`)[0].y === 2001);
 
   // ---------- size limits ----------
   const big = (t, n) => db.q("corpdev", { rollback: true }).count(`insert into public.${t} (id, doc) values ('big', jsonb_build_object('t', repeat('a', ${n})))`);
@@ -175,13 +222,15 @@ try {
   const fn = (who, sql) => db.q(who).rows(sql);
   ok("app_role(): corpdev, ceo, and nothing for a login with no profile", fn("corpdev", "select public.app_role() as r").rows[0].r === "corpdev" && fn("ceo", "select public.app_role() as r").rows[0].r === "ceo" && fn("noprofile", "select public.app_role() as r").rows[0].r === null);
   const anonRole = fn("anon", "select public.app_role() as r");
-  ok("FINDING (harmless): anon can call app_role(); 0001 revokes it from PUBLIC, but Supabase's default privileges grant anon directly. It returns nothing", !anonRole.error && anonRole.rows[0].r === null, anonRole);
+  ok("CLOSED (0011): anon cannot call app_role() (0001 revoked it from PUBLIC, but Supabase's default privileges granted anon directly)", anonRole.error?.code === "42501", anonRole);
   ok("keepalive(): anon may call it (as 0006 intends) and it returns only the time", !!fn("anon", "select public.keepalive() as t").rows[0].t);
   ok("log_change() cannot be called directly by anyone (trigger function)", fn("corpdev", "select public.log_change()").error != null);
   const grants = db.rows(`select table_name, string_agg(privilege_type, ',' order by privilege_type) as p from information_schema.role_table_grants where grantee = 'anon' and table_schema = 'public' group by 1`);
   ok("anon has no privilege on any table", grants.length === 0, grants);
   const trunc = db.rows(`select string_agg(table_name, ',' order by table_name) as t from information_schema.role_table_grants where grantee = 'authenticated' and table_schema = 'public' and privilege_type = 'TRUNCATE'`)[0].t;
-  ok("NOTE: authenticated holds TRUNCATE on every table except kensho_store (Supabase's default privileges; row-level security does not cover TRUNCATE, but PostgREST cannot issue one)", trunc === "bankers,deals,history,notes,profiles,settings", trunc);
+  ok("CLOSED (0011): authenticated holds TRUNCATE on no table (Supabase's default privileges granted it; row-level security does not cover TRUNCATE)", trunc === null, trunc);
+  ok("CLOSED (0011): a Corp Dev login's TRUNCATE is refused", db.q("corpdev", { rollback: true })(`truncate public.notes`).error?.code === "42501");
+  ok("the service role keeps TRUNCATE (unchanged; the functions and scripts never use it)", db.q("service", { rollback: true })(`truncate public.notes`).ok);
 } finally {
   db.close();
 }

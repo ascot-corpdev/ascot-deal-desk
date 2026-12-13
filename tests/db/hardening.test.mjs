@@ -1,0 +1,86 @@
+// supabase/migrations/0011_permission_hardening.sql as the owner would use it: the verify query in its header, running
+// it twice, the roll back statements in its header (run exactly as written there), and running it on a project that
+// skipped an optional migration. What it enforces, under each login, is in db/permissions.test.mjs; the page's own
+// requests against it are in db/ceo_payloads.test.mjs.
+import { readFileSync } from "node:fs";
+import { join, basename } from "node:path";
+import { startDb, skipWithoutPostgres, checker, MIGRATIONS_DIR, LOGINS, lit } from "./harness.mjs";
+
+skipWithoutPostgres("db/hardening");
+const { ok, done } = checker();
+
+const FILE = join(MIGRATIONS_DIR, "0011_permission_hardening.sql");
+const text = readFileSync(FILE, "utf8");
+// The header's indented comment blocks, as the owner would copy them into the SQL editor.
+const block = (from, to) => {
+  const lines = text.split("\n"), i = lines.findIndex((l) => l.startsWith(from)), j = lines.findIndex((l, k) => k > i && (to ? l.startsWith(to) : !/^-- {3}/.test(l)));
+  return lines.slice(i + 1, j).filter((l) => /^-- {3}/.test(l)).map((l) => l.slice(5)).join("\n");
+};
+const VERIFY = block("-- Verify (SQL editor)", null);
+const ROLLBACK = block("-- Roll back (SQL editor", "-- End of roll back.");
+ok("header: has a verify query and roll back statements", /^select/.test(VERIFY) && /drop policy/.test(ROLLBACK) && /grant execute on function public.app_role\(\) to anon;/.test(ROLLBACK), { VERIFY, ROLLBACK });
+
+const policies = (db) => db.rows(`select tablename, policyname, cmd, roles::text, qual, with_check from pg_policies where schemaname = 'public' order by 1, 2`);
+const verify = (db) => db.rows(VERIFY.replace(/;\s*$/, ""))[0];
+const allTrue = (v) => Object.values(v).every((x) => x === true);
+const before = (db) => { for (const f of db.migrationFiles().filter((f) => basename(f) < "0011")) if (!db.applyFile(f).ok) return false; return true; };
+
+const db = startDb();
+try {
+  ok("every migration before 0011 applies", before(db));
+  db.seedLogins();
+  db.q("service").count(`insert into public.deals (id, doc) values ('harbor', '{"codename":"Harbor","stage":"LOI"}')`);
+  db.q("service").count(`insert into public.notes (id, doc) values ('n1', '{"kind":"Update","text":"First call held","dealId":"harbor"}')`);
+  const s0 = db.schemaDump(), d0 = db.dataDump(), p0 = policies(db), v0 = verify(db);
+  ok("verify, before 0011: every column false", Object.values(v0).every((x) => x === false), v0);
+
+  const r1 = db.applyFile(FILE);
+  ok("0011 applies", r1.ok, r1.error);
+  const s1 = db.schemaDump(), d1 = db.dataDump(), v1 = verify(db);
+  ok("verify, after 0011: one row, every column true", allTrue(v1), v1);
+  ok("0011 changes the profiles read policy and the question insert policy, and no other policy", JSON.stringify(policies(db).filter((p) => !(p.tablename === "profiles" || p.policyname === "insert: questions from any login"))) === JSON.stringify(p0.filter((p) => !(p.tablename === "profiles" || p.policyname === "insert: questions from any login"))));
+  ok("0011 keeps every row (a full data dump compares equal)", db.dataDump() === d0);
+
+  const r2 = db.applyFile(FILE);
+  ok("0011 run a second time: applies, and changes nothing (schema and rows)", r2.ok && db.schemaDump() === s1 && db.dataDump() === d1, r2.error);
+
+  const rb = db.psql(ROLLBACK, { user: "postgres", single: true });
+  ok("roll back: the header's statements run as written", rb.ok, rb.error);
+  // Granting app_role() back to anon puts it last in the function's privilege list, so pg_dump lists the same grants
+  // in another order: compare the dump's lines as a set.
+  ok("roll back: returns the schema (policies, grants, functions) to what it was before 0011 (the same lines; grant order aside)", sameLines(db.schemaDump(), s0), firstDiff(s0, db.schemaDump()));
+  ok("roll back: the policies are as they were", JSON.stringify(policies(db)) === JSON.stringify(p0));
+  ok("roll back: verify shows every column false again", Object.values(verify(db)).every((x) => x === false));
+  ok("roll back, then 0011 again: as after the first run", db.applyFile(FILE).ok && db.schemaDump() === s1);
+  ok("roll back run twice is harmless", db.psql(ROLLBACK, { user: "postgres", single: true }).ok && db.psql(ROLLBACK, { user: "postgres", single: true }).ok && sameLines(db.schemaDump(), s0));
+} finally {
+  db.close();
+}
+
+// A project that skipped the optional history (0003) and the questions (0005): 0011 still applies, and does not
+// switch questions on by itself (that is 0005's decision).
+const db2 = startDb();
+try {
+  for (const f of db2.migrationFiles().filter((f) => !/^000[35]_/.test(basename(f)) && basename(f) < "0011")) db2.applyFile(f);
+  db2.seedLogins();
+  db2.q("service").count(`insert into public.deals (id, doc) values ('harbor', '{"codename":"Harbor"}')`);
+  const r = db2.applyFile(FILE);
+  ok("without 0003 and 0005: 0011 applies", r.ok, r.error);
+  ok("without 0005: 0011 does not create the question policy (the CEO still can't ask until 0005 is run)", db2.rows(`select count(*)::int as n from pg_policies where policyname = 'insert: questions from any login'`)[0].n === 0);
+  const q = { kind: "Question", text: "Where are we on price?", dealId: "harbor", createdAt: Date.now(), authorId: LOGINS.ceo.id, authorName: "CEO" };
+  ok("without 0005: the CEO's question is refused, as before 0011", db2.q("ceo", { rollback: true }).count(`insert into public.notes (id, doc) values ('q1', ${lit(JSON.stringify(q))})`).error?.code === "42501");
+  ok("without 0003: the other three changes are in place", (() => { const v = verify(db2); return v.profiles_need_a_profile && v.anon_cannot_call_app_role && v.no_truncate_for_logins; })());
+  ok("0005 run afterwards puts in 0005's own rule (run 0011 again after it, as the README says)", db2.applyFile(join(MIGRATIONS_DIR, "0005_ceo_questions.sql")).ok && db2.rows(`select with_check from pg_policies where policyname = 'insert: questions from any login'`)[0]?.with_check.includes("bankerId"));
+  ok("...and 0011 again then narrows it", db2.applyFile(FILE).ok && allTrue(verify(db2)));
+} finally {
+  db2.close();
+}
+done();
+
+function sameLines(a, b) { return JSON.stringify(a.split("\n").sort()) === JSON.stringify(b.split("\n").sort()); }
+function firstDiff(a, b) {
+  if (a === b) return null;
+  const x = a.split("\n"), y = b.split("\n");
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if (x[i] !== y[i]) return { line: i + 1, before: x.slice(i, i + 3), after: y.slice(i, i + 3) };
+  return null;
+}

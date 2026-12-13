@@ -39,7 +39,7 @@ try {
     cd.count(`insert into public.notes (id, doc) values ('n1', '{"kind":"Update","text":"First call held","dealId":"harbor"}')`),
     cd.count(`insert into public.settings (id, doc) values ('links', '{"snl":"https://lookup.example.test"}'), ('alerts', '{"recipients":[{"name":"Ann Lee","email":"ann.lee@example.test"}]}')`),
     db.q("service").count(`insert into public.kensho_store (id, doc) values ('league:3', '{"rows":[]}')`),
-    db.q("ceo").count(`insert into public.notes (id, doc) values ('q1', ${lit(JSON.stringify({ kind: "Question", text: "Where are we on price?", dealId: "harbor", authorId: LOGINS.ceo.id }))})`),
+    db.q("ceo").count(`insert into public.notes (id, doc) values ('q1', ${lit(JSON.stringify({ kind: "Question", text: "Where are we on price?", dealId: "harbor", createdAt: Date.now(), authorId: LOGINS.ceo.id, authorName: "CEO" }))})`),
   ];
   ok("data seeded in every table (as corpdev, the service role and the CEO)", seeded.every((r) => r.n > 0), seeded);
   const data1 = db.dataDump(), schema3 = db.schemaDump();
