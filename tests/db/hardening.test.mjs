@@ -38,6 +38,8 @@ try {
   ok("0011 applies", r1.ok, r1.error);
   const s1 = db.schemaDump(), d1 = db.dataDump(), v1 = verify(db);
   ok("verify, after 0011: one row, every column true", allTrue(v1), v1);
+  const vq = db.psql(`set search_path = ''; ${VERIFY}`, { user: "postgres" });
+  ok("verify, after 0011, as postgres with no search path (function names then come back schema-qualified): still every column true", vq.ok && vq.out.trim() === "t|t|t|t", vq);
   ok("0011 changes the profiles read policy and the question insert policy, and no other policy", JSON.stringify(policies(db).filter((p) => !(p.tablename === "profiles" || p.policyname === "insert: questions from any login"))) === JSON.stringify(p0.filter((p) => !(p.tablename === "profiles" || p.policyname === "insert: questions from any login"))));
   ok("0011 keeps every row (a full data dump compares equal)", db.dataDump() === d0);
 

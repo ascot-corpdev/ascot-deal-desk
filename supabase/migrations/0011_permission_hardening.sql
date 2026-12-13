@@ -15,7 +15,7 @@
 -- Verify (SQL editor). Expect one row, every column true:
 --   select
 --     (select qual from pg_policies where schemaname = 'public' and tablename = 'profiles'
---        and policyname = 'profiles: signed-in read') = '(app_role() IS NOT NULL)' as profiles_need_a_profile,
+--        and policyname = 'profiles: signed-in read') in ('(app_role() IS NOT NULL)', '(public.app_role() IS NOT NULL)') as profiles_need_a_profile,
 --     (select with_check like '%jsonb_object_keys%createdAt%' from pg_policies
 --        where schemaname = 'public' and tablename = 'notes' and policyname = 'insert: questions from any login') as questions_exact_fields,
 --     not has_function_privilege('anon', 'public.app_role()', 'execute') as anon_cannot_call_app_role,
