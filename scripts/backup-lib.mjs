@@ -1,6 +1,8 @@
 // Shared by backup.mjs and restore.mjs: export and import the tracker tables, and encrypt the backup file.
 // Encryption: AES-256-GCM with a key derived from your passphrase by scrypt (N=2^17, r=8, p=1, 16-byte salt).
 // The file holds only the salt, IV, tag and ciphertext; without the passphrase it can't be read or changed.
+// The file format (the outer JSON, "v": 1) has not changed since the first version: every backup made so far still
+// opens (tests/fixtures/backup-format-v1.json is one, checked by tests/scripts/backup_format.test.mjs).
 
 import { scryptSync, randomBytes, createCipheriv, createDecipheriv } from "node:crypto";
 import { homedir } from "node:os";
@@ -22,15 +24,35 @@ export function encrypt(obj, passphrase) {
     salt: salt.toString("base64"), iv: iv.toString("base64"), tag: c.getAuthTag().toString("base64"), data: data.toString("base64") }) + "\n";
 }
 
+const DAMAGED = "This backup file is damaged or incomplete (it may have been cut short while copying). Use another copy.";
+const b64 = (s, len) => { if (typeof s !== "string" || !/^[A-Za-z0-9+/]*={0,2}$/.test(s)) return null; const b = Buffer.from(s, "base64"); return len == null || b.length === len ? b : null; };
+const pow2 = (n) => Number.isInteger(n) && n >= 2 ** 14 && n <= 2 ** 20 && (n & (n - 1)) === 0;
+
+/** Opens a backup file. Every failure is one plain sentence; nothing is written anywhere. */
 export function decrypt(text, passphrase) {
+  if (typeof text !== "string" || !text.trim()) throw new Error("This file is empty: it isn't a deal desk backup.");
   let f;
-  try { f = JSON.parse(text); } catch { throw new Error("This isn't a deal desk backup file."); }
-  if (f.format !== FORMAT || f.v !== 1) throw new Error("This isn't a deal desk backup file (or it's from a newer version).");
-  const key = scryptSync(passphrase, Buffer.from(f.salt, "base64"), 32, { N: f.N, r: f.r, p: f.p, maxmem: KDF.maxmem });
-  const d = createDecipheriv("aes-256-gcm", key, Buffer.from(f.iv, "base64"));
-  d.setAuthTag(Buffer.from(f.tag, "base64"));
-  try { return JSON.parse(Buffer.concat([d.update(Buffer.from(f.data, "base64")), d.final()]).toString("utf8")); }
+  try { f = JSON.parse(text); } catch {
+    throw new Error(text.trimStart().startsWith(`{"format":"${FORMAT}"`) ? DAMAGED : "This isn't a deal desk backup file.");
+  }
+  if (!f || typeof f !== "object" || f.format !== FORMAT) throw new Error("This isn't a deal desk backup file.");
+  if (f.v !== 1) throw new Error("This isn't a deal desk backup file (or it's from a newer version).");
+  const salt = b64(f.salt, 16), iv = b64(f.iv, 12), tag = b64(f.tag, 16), data = b64(f.data);
+  if (f.kdf !== "scrypt" || !pow2(f.N) || f.r !== 8 || f.p !== 1 || !salt || !iv || !tag || !data || !data.length) throw new Error(DAMAGED);
+  if (typeof passphrase !== "string" || !passphrase) throw new Error("Wrong passphrase, or the file has been changed.");
+  const key = scryptSync(passphrase, salt, 32, { N: f.N, r: f.r, p: f.p, maxmem: KDF.maxmem });
+  const d = createDecipheriv("aes-256-gcm", key, iv);
+  d.setAuthTag(tag);
+  let out;
+  try { out = JSON.parse(Buffer.concat([d.update(data), d.final()]).toString("utf8")); }
   catch { throw new Error("Wrong passphrase, or the file has been changed."); }
+  if (!out || typeof out !== "object" || !out.tables || typeof out.tables !== "object") throw new Error("This file opened, but it doesn't hold deal desk tables.");
+  return out;
+}
+
+/** Reads the envelope only (no passphrase): enough for `backup status` to tell a whole file from a broken one. */
+export function looksWhole(text) {
+  try { const f = JSON.parse(text); return f.format === FORMAT && f.v === 1 && !!b64(f.salt, 16) && !!b64(f.iv, 12) && !!b64(f.tag, 16) && !!b64(f.data); } catch { return false; }
 }
 
 /** Refuse to write backups inside the repository folder (it's public on GitHub). */
