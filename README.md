@@ -131,7 +131,7 @@ Usernames become `username@deal-desk.local` behind the scenes; no email is ever 
 
 ### 4. GitHub Pages
 
-1. **Settings > Pages > Build and deployment > Source:** GitHub Actions. (Pages on a private repository needs a paid GitHub plan; on a free plan, make the repository public. The code holds no secrets.)
+1. **Settings > Pages > Build and deployment > Source:** GitHub Actions. (Pages on a private repository needs a paid GitHub plan; on a free plan, make the repository public. The code holds no secrets. See [`docs/repository-visibility.md`](docs/repository-visibility.md) before changing it.)
 2. **Settings > Secrets and variables > Actions > Variables:** add `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` (and `USERNAME_DOMAIN` if you changed it). Use the publishable key, never the secret key.
 3. Push to `main` (or merge a pull request). The **Tests** workflow tests it and, if every test passes, publishes it. The site appears at `https://YOUR_GITHUB_USER.github.io/REPO_NAME/`.
 4. Recommended: **Settings > Environments > github-pages > Deployment branches and tags:** allow `main` only, so nothing else can ever be published.
@@ -833,4 +833,5 @@ Open http://localhost:8080. Add `http://localhost:8080` to `ALLOWED_ORIGIN` (com
 - **Data model:** each deal, banker and note is a JSON document (`id`, `doc`) so fields can change without migrations. `updated_at` and `updated_by` are stamped by the database.
 - **Live updates:** open pages refresh within a second when anyone saves, through Supabase Realtime.
 - **SharePoint links** are stored as links. Opening one still needs SharePoint access to that file.
+- **Public repository:** this repository is public; the data never is (it is in Supabase, behind its own sign-in). What would change if it were made private (the GitHub Pages copy, Actions minutes, backup artifacts, forks, history, integrations), the steps and the way back: [`docs/repository-visibility.md`](docs/repository-visibility.md). Nothing has been changed.
 - **Costs:** Supabase free tier; GitHub Pages free; Ask Copilot, when switched on, uses your Microsoft 365 Copilot licences (the Chat API is included with them); nothing is billed through this site.
