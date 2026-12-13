@@ -26,9 +26,18 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # unzip: for the Deno installer and the board pack test. postgresql-16 (the version Supabase runs): for the
+      # database tests in tests/db, which start their own throwaway cluster each, so none is created or started here.
+      # The job runs as root in this container; PostgreSQL won't, so the tests run its server as the "postgres" user
+      # the package creates.
       - name: Install packages
+        env:
+          DEBIAN_FRONTEND: noninteractive
         run: |
-          apt-get update -qq && apt-get install -y -qq unzip >/dev/null   # for the Deno installer and the board pack test
+          apt-get update -qq
+          mkdir -p /etc/postgresql-common/createcluster.d && echo "create_main_cluster = false" > /etc/postgresql-common/createcluster.d/no-main.conf
+          apt-get install -y -qq unzip postgresql-16 >/dev/null
+          echo "Installed for the database tests: $(/usr/lib/postgresql/16/bin/postgres --version); the server will run as: $(id postgres)"
           npm ci
 
       - uses: denoland/setup-deno@v2
@@ -36,8 +45,13 @@ jobs:
           deno-version: v2.5.x
 
       # Every suite: the site (tests/web), the Supabase functions (tests/functions, under Deno), the Cloudflare
-      # Worker (tests/worker) and the scripts (tests/scripts). tests/run.mjs finds them by folder.
+      # Worker (tests/worker), the scripts (tests/scripts) and the database (tests/db). tests/run.mjs finds them by
+      # folder and ends with a "Database tests:" line saying how many database suites and checks ran.
+      # REQUIRE_DB_TESTS=1: PostgreSQL was installed above, so a database suite that finds none fails the run
+      # instead of being skipped (on a developer's machine without PostgreSQL they are still skipped).
       - name: Run the tests
+        env:
+          REQUIRE_DB_TESTS: "1"
         run: npm test
 
       - name: Keep screenshots and board packs when something fails

@@ -6,13 +6,14 @@
 // Supabase Edge Functions under Deno against fake Kensho and Resend APIs; they are skipped if Deno isn't installed.
 // Worker suites (tests/worker/*.test.mjs) run the Cloudflare Worker under Node with made-up Access keys.
 // Database suites (tests/db/*.test.mjs) apply supabase/migrations/ to a throwaway local PostgreSQL with stand-ins for
-// Supabase (tests/db/harness.mjs) and check every role's permissions; skipped if PostgreSQL isn't installed.
+// Supabase (tests/db/harness.mjs) and check every role's permissions; skipped if PostgreSQL isn't installed, unless
+// REQUIRE_DB_TESTS=1 (the GitHub workflow sets it), when a missing PostgreSQL fails the run instead.
 // Screenshots, board packs and calendar files land in tests/out/ (not committed).
 import { spawnSync } from "node:child_process";
 import { readdirSync, mkdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { findPgBin } from "./db/harness.mjs";
+import { findPgBin, dbTestsRequired } from "./db/harness.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 mkdirSync(join(here, "out"), { recursive: true });
@@ -20,7 +21,7 @@ const only = process.argv.slice(2);
 const pick = (f) => !only.length || only.some((o) => f.includes(o));
 const deno = process.env.DENO_BIN || "deno";
 const hasDeno = spawnSync(deno, ["--version"], { stdio: "ignore" }).status === 0;
-const hasPg = !!findPgBin();
+const pgBin = findPgBin(), hasPg = !!pgBin, needPg = dbTestsRequired();
 
 const suites = [
   ...readdirSync(join(here, "functions")).filter((f) => f.endsWith(".ts")).filter(pick).map((f) => ({ name: "functions/" + f, cmd: deno, args: ["run", "-A", "--node-modules-dir=none", join(here, "functions", f)], deno: true })),
@@ -32,10 +33,11 @@ const suites = [
   ...readdirSync(join(here, "db")).filter((f) => f.endsWith(".test.mjs")).filter((f) => pick("db/" + f)).map((f) => ({ name: "db/" + f, cmd: process.execPath, args: [join(here, "db", f)], pg: true })),
 ];
 
-let failed = 0, passed = 0;
+let failed = 0, passed = 0, dbSuites = 0, dbChecks = 0;
 const rows = [];
 for (const s of suites) {
   if (s.deno && !hasDeno) { rows.push([s.name, "skipped (Deno not installed)"]); continue; }
+  if (s.pg && !hasPg && needPg) { failed++; rows.push([s.name, "FAILED (PostgreSQL not found, and REQUIRE_DB_TESTS=1 says the database tests must run)"]); continue; }
   if (s.pg && !hasPg) { rows.push([s.name, "skipped (PostgreSQL not found; set PG_BIN)"]); continue; }
   // Browser suites wait on timers, so a slow machine can trip one; run a failing suite a second time before reporting it.
   let r, tries = 0;
@@ -45,6 +47,7 @@ for (const s of suites) {
   const m = out.match(/(\d+) passed, (\d+) failed/g);
   const last = m ? m[m.length - 1].match(/(\d+) passed, (\d+) failed/) : null;
   passed += last ? +last[1] : 0;
+  if (s.pg) { dbSuites++; dbChecks += last ? +last[1] : 0; }
   if (r.status !== 0) {
     failed++;
     rows.push([s.name, `FAILED${last ? ` (${last[1]} passed, ${last[2]} failed)` : ""}`]);
@@ -53,5 +56,10 @@ for (const s of suites) {
 }
 const w = Math.max(...rows.map((r) => r[0].length));
 console.log("\n" + rows.map(([n, v]) => n.padEnd(w + 2) + v).join("\n"));
+const nDb = suites.filter((s) => s.pg).length;
+if (nDb) {
+  const pgVersion = hasPg ? (spawnSync(join(pgBin, "postgres"), ["--version"], { encoding: "utf8" }).stdout || "").trim() : "";
+  console.log(`\nDatabase tests: ${hasPg ? `${dbSuites} of ${nDb} suite${nDb === 1 ? "" : "s"} ran, ${dbChecks} checks passed, on ${pgVersion || "PostgreSQL"} (${pgBin})` : `${nDb} suite${nDb === 1 ? "" : "s"} ${needPg ? "FAILED: PostgreSQL not found and REQUIRE_DB_TESTS=1" : "skipped: PostgreSQL not found"}`}.`);
+}
 console.log(`\n${passed} checks passed; ${failed} suite${failed === 1 ? "" : "s"} failed.`);
 process.exit(failed ? 1 : 0);

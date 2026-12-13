@@ -18,6 +18,15 @@ const bin = findPgBin();
 ok("finds the Postgres binaries", !!bin && existsSync(join(bin, "initdb")), bin);
 ok("PG_BIN pointing at a folder without Postgres: not found (rather than a guess)", findPgBin({ PG_BIN: "/nonexistent" }) === null);
 ok("PG_BIN pointing at the real folder: used", findPgBin({ PG_BIN: bin }) === bin);
+// Without Postgres a suite is skipped (exit 0), unless REQUIRE_DB_TESTS=1 (the GitHub workflow): then it fails.
+const skipRun = (extra) => spawnSync(process.execPath, ["--input-type=module", "-e", `import { skipWithoutPostgres } from ${JSON.stringify("file://" + harness)}; skipWithoutPostgres("db/example"); console.log("ran");`], { encoding: "utf8", env: { PATH: process.env.PATH, PG_BIN: "/nonexistent", ...extra } });
+const sk = skipRun({}), req = skipRun({ REQUIRE_DB_TESTS: "1" });
+ok("no Postgres: the suite says it is skipped and exits 0", sk.status === 0 && /db\/example: skipped \(PostgreSQL not found/.test(sk.stdout) && /0 passed, 0 failed/.test(sk.stdout) && !/ran/.test(sk.stdout), sk.stdout);
+ok("no Postgres with REQUIRE_DB_TESTS=1: the suite fails (exit 1) and says why", req.status === 1 && /FAIL db\/example: PostgreSQL not found, and REQUIRE_DB_TESTS=1/.test(req.stdout) && /0 passed, 1 failed/.test(req.stdout), req.stdout);
+const runner = (extra) => spawnSync(process.execPath, [join(ROOT, "tests", "run.mjs"), "db/harness"], { encoding: "utf8", env: { PATH: process.env.PATH, PG_BIN: "/nonexistent", ...extra } });
+const rs = runner({}), rr = runner({ REQUIRE_DB_TESTS: "1" });
+ok("npm test without Postgres: database suites listed as skipped, the run passes", rs.status === 0 && /db\/harness\.test\.mjs\s+skipped/.test(rs.stdout) && /Database tests: 1 suite skipped/.test(rs.stdout), rs.stdout);
+ok("npm test without Postgres, REQUIRE_DB_TESTS=1: the run fails and names the database suites", rr.status === 1 && /db\/harness\.test\.mjs\s+FAILED \(PostgreSQL not found, and REQUIRE_DB_TESTS=1/.test(rr.stdout), rr.stdout);
 
 // ---------- refusing real targets ----------
 for (const k of ["SUPABASE_URL", "DATABASE_URL", "PGHOST", "SUPABASE_SECRET_KEY", "PGPORT"]) {
