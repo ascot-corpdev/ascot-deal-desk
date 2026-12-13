@@ -14,7 +14,7 @@ const { chromium } = require("playwright"); const fs=require("fs"), path=require
 const WEB=path.join(__dirname,"../../web"); const MOCK=fs.readFileSync(__dirname+"/mock-supabase.js","utf8"); const BASE="http://localhost:8123/";
 const PPTX=fs.readFileSync(path.join(__dirname,"../../node_modules/pptxgenjs/dist/pptxgen.bundle.js"),"utf8");
 const FIXTURE=path.join(__dirname,"../fixtures/onepager-pack-slides.xml");
-const SHOTS=process.env.OP_SHOTS||"/tmp/claude-0/-workspace/53a3716b-de6d-55ad-8392-70c70b8d61ed/scratchpad/shots/export";
+const SHOTS=process.env.OP_SHOTS||require("path").join(__dirname,"../out/shots");
 let pass=0, fail=0; const ok=(n,c,x)=>{ if(c) pass++; else { fail++; console.log("FAIL "+n+"  "+JSON.stringify(x)); } };
 
 const NOW=Date.parse("2026-12-01T12:00:00Z"), DAY=86400000, iso=ms=>new Date(ms).toISOString().slice(0,10);

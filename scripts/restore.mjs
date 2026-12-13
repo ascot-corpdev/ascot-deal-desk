@@ -12,7 +12,8 @@
 //
 // Needs SUPABASE_URL and SUPABASE_SECRET_KEY for the project to restore into. The passphrase is asked for (not
 // shown), or read from BACKUP_PASSPHRASE; never put it on the command line. Logins (profiles) are never created,
-// changed or removed: make them first with `npm run logins`. The change history stays in the file. README, section 10.
+// changed or removed: make them first with `npm run logins`. The change history and each record's original
+// "last saved" stamps come back only into a replacement project that has migration 0010 (the preview says). README, section 10.
 
 import { createClient } from "@supabase/supabase-js";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -71,9 +72,14 @@ try {
 } catch (e) { fail(e instanceof RestoreStopped ? e.message : `Stopped: ${e.message}. Run the same command again to finish; rows already restored will show as unchanged.`); }
 
 // Check: read the project again; nothing from the backup should be left to add or change.
-const again = plan(b, await readDestination(sb, dump), { map, file: name, destHost });
+let reread;
+try { reread = await readDestination(sb, dump); } catch (e) { fail(`The restore finished, but reading the project back to check it failed: ${e.message}. Run the same command again: it writes nothing more if everything is there, and checks again.`); }
+const again = plan(b, reread, { map, file: name, destHost });
 const left = Object.entries(again.rows).map(([t, r]) => [t, r.add.length + r.change.length + (flag("--overwrite-newer") ? r.conflict.length : 0)]).filter(([, n]) => n);
+if (again.historyAdd.length) left.push(["history", again.historyAdd.length]);
 if (left.length) fail(`Check failed: still different from the backup: ${left.map(([t, n]) => `${t} ${n}`).join(", ")}. Run the same command again.`);
-console.log("Check: read back, every restored record matches the backup. The database logged these writes in the change history with no person (shown as \"Someone\"); settings row restore_log records this restore.");
+console.log(again.provenance.keep
+  ? "Check: read back, every restored record and history row matches the backup. Records keep their original last-saved time and person; the history rows are marked as restored; restore_runs records this restore."
+  : `Check: read back, every restored record matches the backup. The database logged these writes in the change history with no person (shown as "Someone"); ${again.provenance.available ? "restore_runs" : "settings row restore_log"} records this restore.`);
 console.log("Next: sign in as each role and compare the counts above with the tracker (README, recovery drill).");
 process.exit(0);

@@ -4,7 +4,10 @@
 -- edit or delete deals, bankers or notes, including their own questions. Run once after 0001; safe to rerun.
 -- (Columns of the new note are written notes.doc: inside the sub-queries a bare "doc" would mean the other table's.)
 
-drop policy if exists "insert: questions from any login" on public.notes;
+-- Created only when missing, so running this file again on its own keeps the narrower rule 0011 puts in its place
+-- (exactly the fields the page sends). On a new project it is created as before, and 0011 narrows it.
+do $$ begin
+if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'notes' and policyname = 'insert: questions from any login') then
 create policy "insert: questions from any login" on public.notes
   for insert to authenticated
   with check (
@@ -18,3 +21,5 @@ create policy "insert: questions from any login" on public.notes
          or exists (select 1 from public.notes q where q.id = notes.doc->>'replyTo'
                     and q.doc->>'kind' = 'Question' and q.doc->>'dealId' = notes.doc->>'dealId'))
   );
+end if;
+end $$;

@@ -23,7 +23,12 @@ create policy "history: any login reads" on public.history
 -- No insert/update/delete policies: only the trigger writes.
 revoke all on public.history from anon;
 
-create or replace function public.log_change()
+-- Created only when missing, so running this file again on its own keeps the version 0010 puts in its place (it
+-- honours a restore's mark). On a new project it is created as before, and 0010 replaces it. A change to this
+-- function goes in a new migration, not here.
+do $do$ begin
+if to_regprocedure('public.log_change()') is null then
+create function public.log_change()
 returns trigger
 language plpgsql security definer
 set search_path = public
@@ -53,6 +58,8 @@ begin
   end if;
   return null;
 end $$;
+end if;
+end $do$;
 revoke all on function public.log_change() from public;
 
 drop trigger if exists history_deals on public.deals;

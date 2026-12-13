@@ -400,6 +400,8 @@ table.wltbl td .t1{overflow-wrap:anywhere}
 .mailbox .acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .mailbox .chk{display:flex;align-items:center;gap:8px;font-size:13px}
 .mailbox .chk input{width:auto}
+.mailbox .mailsent{border-left:4px solid var(--magenta);background:var(--alt);padding:8px 12px;font-size:13px}
+.mailbox .mailsent p{margin:0 0 8px}
 tr.firmrow td{background:var(--tile)!important;border-top:2px solid var(--ink);padding:10px}
 tr.firmrow{cursor:pointer}
 tr.bband td{background:var(--muted)!important;color:#fff;font-weight:bold;padding:6px 10px;border-top:0}tr.bband.live td{background:var(--ink)!important}tr.bband span{font-weight:normal;opacity:.85}
@@ -1103,7 +1105,29 @@ function stagePill(st){
   const steps = n ? `<span class="stp" aria-hidden="true">${ACTIVE.map((_,i)=>`<i${i<n?' class="on"':""}></i>`).join("")}</span>` : "";
   return `<span class="pill ${STAGE_CLASS[st]||"st-hold"}"${n?` title="Step ${n} of ${ACTIVE.length}"`:""}>${steps}${esc(st||"n/d")}</span>`;
 }
+// activity-rule-begin
+/* The deal activity clock: one rule for both logins, every view, the board pack and the weekly digest.
+   supabase/functions/digest/core.ts holds the same rule (dealActivityAt, noteIsActivity, stalledAt), and
+   tests/functions/digest_test.ts runs this block and that one on the same made-up trackers and requires the same
+   answers: change both together. A deal's last activity is the latest of
+   - when it was added (createdAt),
+   - its last genuine edit: activityAt where a write stored one, else updatedAt (see actStampWrite() for which writes
+     count; a deal whose last write was a genuine edit carries no activityAt), and
+   - its latest note that counts. CEO questions and their follow-ups (kind "Question") and the record that an
+     opportunity alert went out (kind "Alert", which the CEO login can't read at all) don't count; every other note
+     does, Corp Dev's answers included. So the CEO's page, which has no Alert notes, gets the same answer.
+   Stalled: an active deal last active STALL_DAYS (30) whole days ago or more, in elapsed time (no time zone). */
 const DAY_MS=86400000, STALL_DAYS=30;
+const ACT_QUIET_KINDS=["Question","Alert"];
+const actNum = v => { const x=Number(v); return Number.isFinite(x) && x>0 ? x : 0; };
+const noteIsActivity = n => !!n && !ACT_QUIET_KINDS.includes(n.kind);
+const actEditAt = d => actNum(d.activityAt) || actNum(d.updatedAt);
+function actNotesByDeal(notes){ const m=new Map();
+  for(const n of notes||[]){ if(!n || n.dealId==null || n.dealId==="" || !noteIsActivity(n)) continue; const k=String(n.dealId); m.set(k, Math.max(m.get(k)||0, actNum(n.createdAt))); }
+  return m; }
+function dealActivityAt(d, lastNote){ const c=actNum(d.createdAt); return Math.max(actEditAt(d), c>1e11?c:0, actNum(lastNote)); }
+const stalledAt = (at, now) => !!at && Math.floor((now-at)/DAY_MS)>=STALL_DAYS;
+// activity-rule-end
 const DEAD_REASONS=["Price / valuation","Lost to another buyer","Strategic fit","Diligence findings","Seller withdrew","Timing / capacity","Other"];
 function daysSince(ms){ return ms ? Math.floor((Date.now()-ms)/DAY_MS) : null; }
 function stageAge(d){ if(d.stageSince) return {n:daysSince(d.stageSince), exact:true}; if(d.createdAt>1e11) return {n:daysSince(d.createdAt), exact:false}; return null; }
@@ -1111,13 +1135,14 @@ function ageHTML(d){
   if(!isActive(d)) return ""; const a=stageAge(d); if(!a||a.n==null) return "";
   return `<div class="t2 age"${a.exact?"":` title="Stage start not recorded; counted from when the deal was added"`}>${a.n}${a.exact?"":"+"} day${a.n===1?"":"s"} in stage</div>`;
 }
-function lastNoteAt(kind,id){
-  const {notes}=D(); if(lastNoteAt.src!==notes){ lastNoteAt.src=notes; lastNoteAt.m={}; for(const n of notes){ if(n.kind==="Question") continue; const k=n.dealId?"d:"+n.dealId:n.bankerId?"b:"+n.bankerId:""; if(k) lastNoteAt.m[k]=Math.max(lastNoteAt.m[k]||0, n.createdAt||0); } }
-  return lastNoteAt.m[(kind==="deal"?"d:":"b:")+id]||0;
+/* The latest note on a deal that counts as activity (cached while the notes in memory are the same array) */
+function lastNoteAt(id){
+  const {notes}=D(); if(lastNoteAt.src!==notes || !(lastNoteAt.m instanceof Map)){ lastNoteAt.src=notes; lastNoteAt.m=actNotesByDeal(notes); }
+  return lastNoteAt.m.get(String(id))||0;
 }
-function lastActivity(d){ return Math.max(d.updatedAt||0, d.createdAt>1e11?d.createdAt:0, lastNoteAt("deal",d.id)); }
-function isStalled(d){ const la=lastActivity(d); return isActive(d) && !!la && daysSince(la)>=STALL_DAYS; }
-function stallTag(d){ return isStalled(d) ? `<span class="stall" title="No updates or notes in ${daysSince(lastActivity(d))} days">Stalled</span>` : ""; }
+function lastActivity(d){ return dealActivityAt(d, lastNoteAt(d.id)); }
+function isStalled(d){ return isActive(d) && stalledAt(lastActivity(d), Date.now()); }
+function stallTag(d){ return isStalled(d) ? `<span class="stall" title="No deal updates or team notes in ${daysSince(lastActivity(d))} days">Stalled</span>` : ""; }
 function snippet(t,q){ t=String(t||""); const i=t.toLowerCase().indexOf(q); if(i<0) return esc(t.slice(0,90));
   const a=Math.max(0,i-40), b=Math.min(t.length,i+q.length+60);
   return (a?"…":"")+esc(t.slice(a,i))+"<b>"+esc(t.slice(i,i+q.length))+"</b>"+esc(t.slice(i+q.length,b))+(b<t.length?"…":""); }
@@ -2689,7 +2714,7 @@ async function bdMove(id, to, how, L){
   if(BD_PARKED.includes(to) && how!=="undo"){ if(d.stage!==to) bdEditor(id, to); return; }
   if(d.stage!==expect){ await refetch("deals",[id]); bdEditor(id, to, {theirs:d.stage, who:nameOf(d._by||d.updatedBy, d.updatedByName)}); return; }
   if(to===d.stage) return;
-  const name=d.codename||"The deal", prevSince=d.stageSince;
+  const name=d.codename||"The deal", prevSince=d.stageSince, prevAct=actEditAt(d);
   const meta={updatedAt:Date.now(), updatedBy:S.meId||"", updatedByName:S.session?.name||""};
   let since=null;
   B.pending[id]={to, from:expect}; render();
@@ -2702,6 +2727,8 @@ async function bdMove(id, to, how, L){
       const doc={...stripMeta(latest), stage:to, ...meta};
       if(how==="undo" && same(latest.stageSince, L.since)){ if(L.prevSince==null) delete doc.stageSince; else doc.stageSince=L.prevSince; }
       else doc.stageSince=since=Date.now();
+      // Undo gives the deal's last activity back too, unless someone has edited it since the move
+      if(how==="undo" && actEditAt(latest)===L.at) return {doc, act:L.prevAct};
       return {doc};
     });
   }catch(e){ err=e; }
@@ -2712,7 +2739,7 @@ async function bdMove(id, to, how, L){
     await refetch("deals",[id]); bdEditor(id, to, {theirs:r.theirs, who:r.who}); return; }
   if(S.view==="deals") render();
   if(how==="undo"){ B.last=null; bdToast(`${name} moved back to ${to}`, false); }
-  else { B.last={id, from:expect, to, since, prevSince}; bdToast(`${name} moved from ${expect} to ${to}`, true); }
+  else { B.last={id, from:expect, to, since, prevSince, prevAct, at:meta.updatedAt}; bdToast(`${name} moved from ${expect} to ${to}`, true); }
 }
 /* The deal editor on this deal with the stage chosen and nothing saved (On hold, Closed, Dead), or with the editor's
    own conflict panel when someone else changed the stage first */
@@ -4194,12 +4221,11 @@ function tdSame(a, b){
 }
 const tdPerson = s => String(s??"").toLowerCase().normalize("NFD").replace(/\p{M}/gu,"").replace(/[^\p{L}\p{N}]+/gu,"");
 const tdMail = s => { const v=String(s??"").trim().toLowerCase(); return v.includes("@") ? v : ""; };
-/* What the stalled line's fingerprint is made from: the deal's last activity WITHOUT opportunity-alert notes. Any login
-   can read the tidy row, but Alert notes are Corp Dev only, so nothing about one (not even that it exists, or when it
-   was recorded) may be recoverable from a stored fingerprint. Everything this reads, the CEO login can read too. */
-function tdQuietAt(d){ let at=Math.max(d.updatedAt||0, d.createdAt>1e11?d.createdAt:0);
-  for(const n of D().notes){ if(n.dealId===d.id && n.kind!=="Alert" && n.kind!=="Question" && (n.createdAt||0)>at) at=n.createdAt; }
-  return at; }
+/* What the stalled line's fingerprint is made from: the deal's last activity, the one clock (lastActivity()), which
+   leaves Alert and Question notes out. Any login can read the tidy row, but Alert notes are Corp Dev only, so nothing
+   about one (not even that it exists, or when it was recorded) may be recoverable from a stored fingerprint.
+   Everything the clock reads, the CEO login can read too. */
+const tdQuietAt = d => lastActivity(d);
 function tdFp(vals){ const s=JSON.stringify(vals.map(v=>v==null?"":v)); let h=0x811c9dc5; for(let i=0;i<s.length;i++){ h^=s.charCodeAt(i); h=Math.imul(h,16777619); } return (h>>>0).toString(36); }
 function tdOr(list){ return list.length>1 ? list.slice(0,-1).join(", ")+" or "+list[list.length-1] : list[0]; }
 /* Every line, dismissed or not. Kept while the data in memory is the same (and for the hour, for "stalled"). */
@@ -4217,7 +4243,7 @@ function tdItems(){
       if(tdBlank(d.nextStep)) A("next/step","no next step","f_nextStep",[d.nextStep]);
       else if(tdBlank(d.nextStepDate)) A("next/stepdate","next step has no date","f_nextStepDate",[d.nextStepDate]);
       if(isOverdue(d)) A("next/overdue",`next step was due ${fmtDate(d.nextStepDate)}`,"f_nextStepDate",[d.nextStepDate]);
-      if(isStalled(d)){ const n=daysSince(lastActivity(d)); A("quiet/stalled",`no updates or notes in ${n} days`,"n_text",[tdQuietAt(d)]); }
+      if(isStalled(d)){ const n=daysSince(lastActivity(d)); A("quiet/stalled",`no deal updates or team notes in ${n} days`,"n_text",[tdQuietAt(d)]); }
       if(LATE.includes(d.stage)){ const at=`at ${d.stage}`;
         if(tdNoNum(d.ev)) A("late/ev",`${at} with no valuation`,"f_ev",[d.ev]);
         const miss=[["gwp","GWP"],["equity","equity"],["netIncome","net income"]].filter(([k])=>tdNoNum(d[k]));
@@ -5753,7 +5779,7 @@ function bankerFormHTML(dr){
       return `<div class="lgnote"><h3 class="sec">League table</h3><p><b>${esc(f.name)}: #${f.rank} of ${sp.of} banks</b> on ${f.deals.length} deal${f.deals.length===1?"":"s"} (${f.buy} buy-side, ${f.sell} sell-side) involving the companies we track since ${monthYear(sp.since)}.${x?` Latest: ${dealParties(x.deal)}, ${monthYear(x.deal.announced)}.`:""} <a href="#bankers" data-act="lg-show" data-k="${esc(f.key)}">See in the league table</a></p></div>`; })()}
     ${(()=>{ const mates=b.firm?S.bankers.filter(x=>x.id!==b.id && firmKey(x.firm)===firmKey(b.firm)):[]; return mates.length?`<div><h3 class="sec">Others at ${esc(b.firm)}</h3><div class="colleagues">${mates.map(m=>`<a href="#banker/${encodeURIComponent(m.id)}" data-act="open-mate" data-id="${esc(m.id)}">${esc(m.name)}</a>${m.title?` <span class="t2">${esc(m.title)}</span>`:""}`).join("<span class=\"t2\">·</span>")}</div></div>`:""; })()}
     <div><h3 class="sec">Interactions</h3>
-      <div class="addnote">${sel("n_kind",NOTE_KINDS,"Call")}<textarea id="n_text" rows="2" placeholder="What was discussed; logging updates last contact"></textarea><button type="button" class="btn sm primary" data-act="add-note">Log interaction</button></div>
+      <div class="addnote">${sel("n_kind",NOTE_KINDS,"Call")}<textarea id="n_text" rows="2" placeholder="What was discussed; a call, meeting or email updates last contact"></textarea><button type="button" class="btn sm primary" data-act="add-note">Log interaction</button></div>
       <div class="notes" id="noteList"></div></div>
     <div><h3 class="sec">History</h3><ul class="mlist hist" id="histList"></ul></div>`}
   </form>
@@ -6174,7 +6200,8 @@ function fuShowOffer(mode, anchor){
   const o=document.getElementById("fuOffer"); o.innerHTML=fuOfferHTML(mode); o.scrollIntoView({block:"nearest"});
 }
 function fuOfferDone(msg){ const o=document.getElementById("fuOffer"); if(!o) return; o.innerHTML=`<p tabindex="-1">${esc(msg)}</p>`; o.firstChild.focus({preventScroll:true}); }
-/* Called once an interaction (or a logged email) has been saved and Last contact moved to today */
+/* Called once real contact (a call, meeting or sent email: CONTACT_KINDS) has been logged and Last contact saved; not
+   after other notes */
 function fuAfterLog(dr){
   if(!canEditNow() || S.drawer!==dr || dr.kind!=="banker" || !dr.id || !fuIsDue(fuDate(val("b_followUpDate")))) return;
   fuShowOffer(dr.base && val("b_followUpDate")===normV(dr.base.followUpDate) ? "now" : "form", document.querySelector("#bankerForm .addnote"));
@@ -6281,6 +6308,9 @@ document.addEventListener("change", e=>{
    marker, badge or "seen" flag. */
 const WHATS_NEW = [
   {date:"2026-12-13", title:"Trash", text:"Deleting a deal or banker now moves it to the trash with everything that went with it: notes, questions and answers, alert records and history. Undo puts it straight back, and Restore in the trash returns it exactly as it was. Nothing in the trash counts or shows anywhere else.", where:"Move to trash at the foot of a deal or banker; the Trash link on the Deals tab.", roles:["corpdev"]},
+  {date:"2026-12-13", title:"Stalled means no real activity", text:"A deal now counts as active only when someone edits it, adds a team note or answers a question. Sending its opportunity alert, a CEO question and bookkeeping such as Later on Look again no longer reset the 30-day clock, so some quiet deals will newly show as stalled.", where:"Stalled tags on the Deals tab, Board and Team tab, Tidy up, the board pack and the weekly digest.", roles:["corpdev"]},
+  {date:"2026-12-13", title:"Stalled means no real activity", text:"A deal now counts as active only when Corp Dev edits it, adds a note or answers a question. A question you ask doesn't reset the 30-day clock, so some quiet deals may newly show as stalled.", where:"Needs attention and the stalled tags on your view.", roles:["ceo"]},
+  {date:"2026-12-13", title:"Last contact follows real contact", text:"A banker's last contact now moves only for a call, a meeting or an email you sent, and never back to an earlier date. After Open in email app, press Log as sent once it's gone; other notes leave the date alone.", where:"Banker CRM: open a banker, then Log interaction or Email.", roles:["corpdev"]},
   {date:"2026-12-13", title:"Every note counts", text:"Open questions, needs attention, stalled deals, searches and exports now use every note in the tracker, however many there are. If a refresh doesn't come through, the page keeps what it last loaded, says when that was and offers Try again.", where:"Everywhere deals and notes are counted or searched.", roles:["ceo","corpdev"]},
   {date:"2026-12-13", title:"Quick find", text:"One box finds deals, bankers and notes, best matches first, with your words highlighted. It searches only what's already on the page and shows only what you can already see.", where:"Find in the header, or press Ctrl+K (Cmd+K on a Mac), or / when you're not typing in a box.", roles:["ceo","corpdev"], show:"find"},
   {date:"2026-12-13", title:"Diligence workstreams", text:"Each deal can list its diligence workstreams, each with an owner, a status, a due date and a note on what's still open; Add the standard workstreams puts in the usual eleven. Where deals are listed, one line sums them up, such as \"Diligence 4 of 11 done, 1 at risk\".", where:"In a deal, under Diligence; the line shows on the Deals table and the CEO view's deal summaries.", roles:["corpdev"]},
@@ -6498,6 +6528,13 @@ function trashGoneShow(dr){
   let el=document.getElementById("drTrash"); if(!el){ el=document.createElement("div"); el.id="drTrash"; el.setAttribute("role","alert"); b.prepend(el); }
   el.innerHTML=trashGoneHTML(dr);
 }
+/* A write the database refused because its deal or banker is in the trash (DD005: a note on it; DD006: its id written
+   again). Corp Dev is told it's in the trash; the CEO, who never sees the trash, that it's no longer in the tracker. */
+function trashRefusal(e){
+  const m=String(e&&e.message||""), banker=/banker/i.test(m), n=banker?"banker":"deal";
+  if(!trashOk()) return m || `This ${n} is no longer in the tracker, so nothing was added.`;
+  return e.code==="DD006" ? "This record is in the trash, so it wasn't saved. Restore it from Deals > Trash first." : `This ${n} is in the trash, so nothing was added. Restore it from Deals > Trash first.`;
+}
 /* The fields this editor changed, as text to paste somewhere (the form stays as it is) */
 async function trashCopy(){
   const dr=S.drawer; if(!dr || !dr.base) return;
@@ -6685,6 +6722,7 @@ async function guard(fn, okMsg){
     const c=e&&e.code;
     if(c==="42501"||c==="denied"){ S.writeLocked=true; toast("Your login can't change the tracker. Ask the tracker owner for a Corp Dev login."); render(); }
     else if(c==="not_found") toast("That record was deleted by someone else. The list has been refreshed.");
+    else if(c==="DD005"||c==="DD006") toast(trashRefusal(e));   // section "the trash"
     else toast((e&&e.message) ? "Couldn't save: "+e.message : "Couldn't save. Check your connection and try again.");
     return false;
   }
@@ -6748,6 +6786,7 @@ async function casWrite(table,id,build){
   for(let i=0;i<2;i++){
     const row=await latestRow(table,id); if(!row){ await refetch(table,[id]); throw {code:"not_found"}; }
     const r=build(row); if(!r||r.stop) return r||{stop:true};
+    if(table==="deals") actStampWrite(row.doc||{}, r);
     const {data,error}=await S.sb.from(table).update({doc:stripMeta(r.doc)}).eq("id",id).eq("updated_at",row.updated_at).select(DATA_COLS);
     if(error) throw error;
     if(data&&data.length){ dataPut(table, dataSeq(table), [id], data); return {ok:true}; }   // the saved row, exactly as stored: no re-read
@@ -6756,6 +6795,24 @@ async function casWrite(table,id,build){
   const now=await latestRow(table,id);
   if(now && last && now.updated_at===last.updated_at) throw {code:"denied"};
   throw {message:"someone else keeps saving this record. Wait a moment and try again"};
+}
+/* Which writes to a deal are activity (the clock is lastActivity(), with the rule block "activity-rule"). Every write
+   still moves updatedAt and updated_at, so concurrent editing is untouched; this only decides activityAt. A write is
+   activity when it changes the deal's substance (actFields(): every editable deal field, the deal team and the outcome,
+   less the look-again bookkeeping) and stamps the deal as updated (its updatedAt moves). Anything else keeps the deal's
+   last activity where it was: Later on Look again, a deleted banker taken off its deals, bankers linked by an import
+   (build returns quiet), and any field added for other bookkeeping. build may also give the time itself (act: Undo
+   on the board puts the old one back). activityAt is stored only while it differs from updatedAt. Every deal write
+   goes through casWrite(); a new deal has its createdAt. */
+const ACT_ADMIN_FIELDS=["lookAgainDate","lookAgainWhy"];
+const actFields = () => DEAL_FIELDS.concat(["teamIds","outcomeDate","deadReason","outcomeNote"]).filter(k=>!ACT_ADMIN_FIELDS.includes(k));
+function actStampWrite(before, r){
+  const doc=r&&r.doc; if(!doc) return;
+  let at;
+  if(r.act!=null) at=actNum(r.act);
+  else if(!r.quiet && actNum(doc.updatedAt)!==actNum(before.updatedAt) && actFields().some(k=>!same(before[k], doc[k]))) at=Math.max(actNum(doc.updatedAt), actEditAt(before));   // never earlier (a clock behind another's)
+  else at=actEditAt(before);
+  if(at && at!==actNum(doc.updatedAt)) doc.activityAt=at; else delete doc.activityAt;
 }
 function whoChanged(row){ const d=row.doc||{}; return (row.updated_by && d.updatedBy && d.updatedBy!==row.updated_by) ? nameOf(row.updated_by) : nameOf(row.updated_by, d.updatedByName); }
 const FIELD_LABELS={codename:"Codename",target:"Target",type:"Deal type",sector:"Sector",stage:"Stage",priority:"Priority",track:"Add / Acquire",ownership:"Ownership",hq:"HQ",keyStats:"Key stats",vision2030:"Vision 2030 type",sellsideAdvisor:"Sell-side advisor",ev:"Valuation",gwp:"Target GWP",equity:"Equity",netIncome:"Net income",stake:"Stake",
@@ -6792,7 +6849,7 @@ function changeLines(kind,row){
   if(row.op==="delete") return ["Deleted"];
   if(row.op==="archive") return ["Moved to the trash"];   // 0012: by whoever moved it (the meta line)
   if(row.op==="restore") return ["Restored from the trash"];
-  return Object.entries(row.changes||{}).map(([k,c])=>{ const L=labelOf(kind,k);
+  return Object.entries(row.changes||{}).filter(([k])=>k!=="activityAt").map(([k,c])=>{ const L=labelOf(kind,k);   // activityAt is the page's own bookkeeping
     if(LONG_FIELDS.includes(k)) return `${L} edited`;
     if(k==="links") return linkChange(c&&c.from, c&&c.to);
     if(k==="workstreams") return wsHistoryLine(c&&c.from, c&&c.to);
@@ -6808,8 +6865,9 @@ function renderHistory(){
   if(!h){ el.innerHTML=`<li><span class="d"></span><p class="t2">Loading history…</p></li>`; return; }
   if(h.err==="missing"){ el.innerHTML=`<li><span class="d"></span><p class="t2">History isn't switched on yet. Run supabase/migrations/0003_history.sql in Supabase to start recording every change.</p></li>`; return; }
   if(h.err){ el.innerHTML=`<li><span class="d"></span><p class="t2">Couldn't load the history: ${esc(h.err)}</p></li>`; return; }
-  if(!h.rows.length){ el.innerHTML=`<li><span class="d"></span><p class="t2">No changes recorded yet.</p></li>`; return; }
-  el.innerHTML=h.rows.map(r=>`<li><span class="d">${esc(fmtWhen(Date.parse(r.changed_at)))}</span><div>${changeLines(kind,r).map(l=>`<p>${esc(l)}</p>`).join("")}<p class="meta">${esc(nameOf(r.changed_by))}</p></div></li>`).join("");
+  const rows=h.rows.filter(r=>changeLines(kind,r).length);
+  if(!rows.length){ el.innerHTML=`<li><span class="d"></span><p class="t2">No changes recorded yet.</p></li>`; return; }
+  el.innerHTML=rows.map(r=>`<li><span class="d">${esc(fmtWhen(Date.parse(r.changed_at)))}</span><div>${changeLines(kind,r).map(l=>`<p>${esc(l)}</p>`).join("")}<p class="meta">${esc(nameOf(r.changed_by))}</p></div></li>`).join("");
 }
 
 /* Recent changes for the board pack's "What changed" slide: from the history table, or from the records themselves
@@ -6941,6 +6999,7 @@ async function recreateRecord(){
   if(kind==="deal"){ const p=dealPayloadFromForm(); if(p.error){ toast(p.error); return; } }
   else if(!val("b_name")){ toast("Add the banker's name."); return; }
   const body={...stripMeta(dr.orig), ...(kind==="deal"?dealFormValues():bankerFormValues()), updatedAt:Date.now(), updatedBy:S.meId||"", updatedByName:S.session?.name||""};
+  if(kind==="deal") actStampWrite(dr.orig||{}, {doc:body});   // activity only if my edits changed the deal, as for a save
   if(await guard(()=>S.db.collection(table).doc(dr.id).set(body), kind==="deal"?"Deal recreated":"Banker recreated")) closeDrawer();
 }
 const saveDeal = () => saveRecord("deal");
@@ -6948,10 +7007,37 @@ const saveBanker = () => saveRecord("banker");
 /* Delete deal / Delete (banker): to the trash, one database transaction (section "the trash"); before 0012, for good */
 async function deleteDeal(id){ if(S.drawer && S.drawer.id===id) await trashMove("deal"); }
 async function deleteBanker(id){ if(S.drawer && S.drawer.id===id) await trashMove("banker"); }
+/* Banker last contact. Only a note that records real contact with the banker moves it: a call, a meeting, or an email
+   (kind "Email": a note the user logs as one, or Log as sent after Open in email app; opening a draft logs nothing).
+   Updates, diligence, Board / IC and decision notes leave it alone. The date is the day of the contact: the note form
+   can't be dated, so that's today here. bankerContact() writes it through casWrite() keeping the later of the stored
+   date and this one, so a backdated entry, or two people logging contact at once (in two time zones), always ends on
+   the newest date. A date typed in the banker editor is a deliberate correction and saves as typed, earlier or not
+   (saveRecord(), with the conflict panel if someone else changed it meanwhile). */
+const CONTACT_KINDS=["Call","Meeting","Email"];
+const isContactKind = k => CONTACT_KINDS.includes(k);
+const laterDay = (a, b) => { const x=realDay(a)?a:"", y=realDay(b)?b:""; return x>y ? x : y; };
+async function bankerContact(id, day){
+  try{ const r=await casWrite("bankers", id, row=>{ const L=row.doc||{}, keep=laterDay(L.lastContact, day);
+      return keep===L.lastContact ? {stop:true, day:keep} : {doc:{...stripMeta(L), lastContact:keep}}; });
+    return {day: r&&r.day ? r.day : day}; }
+  catch(e){ return {error:e||{}}; }
+}
+/* Saves a note. The note first (it's the record of what happened), then, for real contact with a banker, Last contact.
+   Returns false when the note wasn't saved (nothing was written; guard() said why), else {contact}: null when the
+   note isn't contact, {day} with the banker's last contact after the write, or {error, day} when the note saved but the
+   date didn't (the user is told, and the banker editor offers the date to save). */
 async function addNote(target, kind, text){
   const body={kind, text, createdAt:Date.now(), authorId:S.meId||"", authorName:S.session?.name||""}; body[target.kind==="deal"?"dealId":"bankerId"]=target.id;
-  return guard(async()=>{ await S.db.collection("notes").doc("n"+uid()).set(body);
-    if(target.kind==="banker") await S.db.collection("bankers").doc(target.id).update({lastContact:TODAY()}); }, "Note added");
+  const contact = target.kind==="banker" && isContactKind(kind);
+  if(!await guard(()=>S.db.collection("notes").doc("n"+uid()).set(body), contact?null:"Note added")) return false;
+  if(!contact) return {contact:null};
+  const day=TODAY(), r=await bankerContact(target.id, day);
+  if(r.error){ const e=r.error;
+    toast(e.code==="not_found" ? "Note added, but that banker was deleted by someone else, so Last contact wasn't updated."
+      : `Note added, but Last contact wasn't updated${e.message?`: ${e.message}`:""}. Save the banker to keep ${fmtDate(day)}.`);
+    return {contact:{error:e, day}}; }
+  toast("Note added"); return {contact:{day:r.day}};
 }
 function closeDrawer(){
   const dr=S.drawer; const rec = dr && dr.id && ["deal","view-deal","banker","alert","trashed"].includes(dr.kind);
@@ -7328,10 +7414,15 @@ function mailBoxHTML(b){
     <div class="to" id="mailTo">${isEmail(b.email)?`To: <a href="mailto:${esc(String(b.email).trim())}">${esc(String(b.email).trim())}</a>`:`<span class="t2">No email address yet. Add it under Contact above, then write here.</span>`}</div>
     <label class="f">Subject<input type="text" id="m_subject" placeholder="Following up on our call"></label>
     <label class="f">Message<textarea id="m_body" rows="4" placeholder="${MS_PANELS?"Write it here, or draft it with Copilot":"Write it here"}"></textarea></label>
-    <label class="chk"><input type="checkbox" id="m_log" checked> Log it as an email interaction (updates last contact)</label>
+    <label class="chk"><input type="checkbox" id="m_log" checked> Then log it as an email once sent (updates last contact)</label>
     <div class="acts"><button type="button" class="btn primary sm" data-act="mail-send">Open in email app</button>${MS_PANELS?`<button type="button" class="btn sm" data-act="mail-copilot" title="Copies a drafting prompt and opens Microsoft 365 Copilot">Draft with Copilot</button>`:""}</div>
+    ${S.drawer&&S.drawer.mailSent?mailSentHTML():""}
   </div></div>`;
 }
+/* Asked after Open in email app (with the box ticked): the page can't tell whether the draft was sent, so nothing is
+   logged until the user says so. Log as sent records the Email note and moves Last contact; Not sent records nothing. */
+const mailSentHTML = () => `<div class="mailsent" id="mailSent" role="status"><p>Opened in your email app. Once you've sent it, log it here. A draft you don't send isn't logged.</p><div class="acts"><button type="button" class="btn sm primary" data-act="mail-sent">Log as sent</button><button type="button" class="btn sm" data-act="mail-notsent">Not sent</button></div></div>`;
+function mailSentShow(){ document.getElementById("mailSent")?.remove(); if(S.drawer&&S.drawer.mailSent) document.querySelector("#bankerForm .mailbox")?.insertAdjacentHTML("beforeend", mailSentHTML()); }
 /* The one mailto: builder (mailtoHref, in the opportunity alert section): addresses and subject encoded, joined by commas */
 function openMailto(to, subject, body){
   const url=mailtoHref(to, subject, body);
@@ -7344,14 +7435,25 @@ async function mailSend(){
   const to=val("b_email"); if(!isEmail(to)){ toast("Add their email address under Contact first."); document.getElementById("b_email")?.focus(); return; }
   const subject=val("m_subject"), body=(document.getElementById("m_body")?.value||"").trim();
   openMailto([to], subject, body);
-  if(document.getElementById("m_log")?.checked){
-    const text = subject ? `Emailed: ${subject}${body?`\n${clip(body,400)}`:""}` : (body ? `Emailed: ${clip(body,400)}` : "Emailed");
-    if(await addNote({kind:"banker",id:dr.id}, "Email", text)){ syncLastContact(dr); document.getElementById("m_subject").value=""; document.getElementById("m_body").value=""; }
-  }
+  dr.mailSent = document.getElementById("m_log")?.checked ? {text: subject ? `Emailed: ${subject}${body?`\n${clip(body,400)}`:""}` : (body ? `Emailed: ${clip(body,400)}` : "Emailed")} : null;
+  mailSentShow(); document.querySelector('#mailSent [data-act="mail-sent"]')?.focus();
 }
-function syncLastContact(dr){
-  if(dr.kind!=="banker" || S.drawer!==dr) return;
-  const e=document.getElementById("b_lastContact"); if(e && dr.base && e.value===normV(dr.base.lastContact)){ e.value=TODAY(); dr.base.lastContact=TODAY(); } if(dr.orig) dr.orig.lastContact=TODAY();
+async function mailLogSent(t){
+  const dr=S.drawer, m=dr&&dr.kind==="banker"&&dr.mailSent; if(!m||!canEditNow()) return;
+  t.disabled=true; const res=await addNote({kind:"banker",id:dr.id}, "Email", m.text);
+  if(!res){ if(t.isConnected) t.disabled=false; return; }   // not saved: the question stays, to try again
+  dr.mailSent=null; mailSentShow();
+  if(S.drawer===dr){ for(const id of ["m_subject","m_body"]){ const el=document.getElementById(id); if(el) el.value=""; } }
+  syncLastContact(dr, res);
+}
+/* After a note on a banker (res: what addNote() returned). Real contact: the open editor's Last contact follows the
+   stored date (unless the user is typing one), and a due follow-up is offered. If the date didn't save, it's put in
+   the form (unsaved) so Save keeps it. Anything else changes nothing. */
+function syncLastContact(dr, res){
+  const c=res&&res.contact; if(!c || dr.kind!=="banker" || S.drawer!==dr) return;
+  const e=document.getElementById("b_lastContact"), untouched=!!(e && dr.base && e.value===normV(dr.base.lastContact));
+  if(c.error){ if(untouched && laterDay(e.value, c.day)!==e.value) e.value=c.day; return; }
+  if(untouched){ e.value=c.day; dr.base.lastContact=c.day; } if(dr.orig) dr.orig.lastContact=c.day;
   fuAfterLog(dr);
 }
 function mailDraftWithClaude(){
@@ -7512,8 +7614,9 @@ async function importSave(){
       catch(e){ if(!(e&&e.code==="not_found")) throw e; }
       p.id=p.target; }
     await refetch("bankers", rows.map(r=>r.id));   // the new rows (casWrite has the updated ones); over DATA_TARGET_MAX, the table
+    // linking the imported bankers to their deals isn't deal activity (quiet: see actStampWrite)
     const byDeal={}; [...add,...upd].forEach(p=>p.deals.forEach(d=>(byDeal[d]=byDeal[d]||[]).push(p.id)));
-    for(const [dealId,ids] of Object.entries(byDeal)){ try{ await casWrite("deals", dealId, row=>({doc:{...row.doc, bankerIds:[...new Set([...(row.doc.bankerIds||[]), ...ids])], ...meta}})); }catch(e){ if(!(e&&e.code==="not_found")) throw e; } }
+    for(const [dealId,ids] of Object.entries(byDeal)){ try{ await casWrite("deals", dealId, row=>({doc:{...row.doc, bankerIds:[...new Set([...(row.doc.bankerIds||[]), ...ids])], ...meta}, quiet:true})); }catch(e){ if(!(e&&e.code==="not_found")) throw e; } }
   }, [add.length?`Added ${add.length} banker${add.length===1?"":"s"}`:"", upd.length?`${add.length?"updated":"Updated"} ${upd.length}`:""].filter(Boolean).join(" and "));
   if(ok){ S.bgroup=true; closeDrawer(); }
 }
@@ -8037,6 +8140,8 @@ document.addEventListener("click", async e=>{
     case "edit-banker": if(!canEditNow()||demoMode()) return; goRecord("banker",id,"edit"); break;
     case "new-banker": if(!canEditNow()) return; S.drawer={kind:"banker",id:null,seed:t.dataset.firm?{firm:t.dataset.firm}:undefined}; renderDrawer(); break;
     case "mail-send": t.disabled=true; await mailSend(); t.disabled=false; break;
+    case "mail-sent": await mailLogSent(t); break;
+    case "mail-notsent": if(S.drawer){ S.drawer.mailSent=null; mailSentShow(); document.querySelector('button[data-act="mail-send"]')?.focus(); } break;
     case "mail-ai": mailDraftWithClaude(); break;
     case "mail-copilot": if(MS_PANELS) mailDraftWithCopilot(); break;
     case "copilot": if(!MS_PANELS) break; S.lastFocusEl=t;
@@ -8161,8 +8266,8 @@ document.addEventListener("click", async e=>{
     case "cf-pick": { const c=S.drawer&&S.drawer.conflicts&&S.drawer.conflicts[+t.dataset.i]; if(c){ c.choice=t.dataset.c; renderDrAlert(); } break; }
     case "gone-recreate": t.disabled=true; await recreateRecord(); t.disabled=false; break;
     case "add-note": { const txt=val("n_text"); if(!txt){ toast("Write the note first."); return; } t.disabled=true;
-      const dr=S.drawer; if(await addNote({kind:dr.kind,id:dr.id}, val("n_kind"), txt)){ document.getElementById("n_text").value="";
-        syncLastContact(dr); }
+      const dr=S.drawer, res=await addNote({kind:dr.kind,id:dr.id}, val("n_kind"), txt); if(res){ const el=document.getElementById("n_text"); if(el) el.value="";
+        syncLastContact(dr, res); }
       t.disabled=false; break; }
     case "del-note": if(S.drawer.confirmNote===id){ S.drawer.confirmNote=null; await guard(()=>S.db.collection("notes").doc(id).delete(),"Note deleted"); } else { S.drawer.confirmNote=id; refreshNotes(); } break;
     case "export": exportCSV(); break;

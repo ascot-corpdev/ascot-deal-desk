@@ -8,7 +8,7 @@ const OUTDIR=require("path").join(__dirname,"../out"); require("fs").mkdirSync(O
 const { chromium } = require("playwright"); const fs=require("fs"), path=require("path");
 const WEB=path.join(__dirname,"../../web"); const MOCK=fs.readFileSync(__dirname+"/mock-supabase.js","utf8"); const BASE="http://localhost:8123/";
 const MOCK_CEO=MOCK.replace('display_name:"Corp Dev 2", role:"corpdev"','display_name:"Chief Exec", role:"ceo"');
-const SHOTS=process.env.BOARD_SHOTS||"/tmp/claude-0/-workspace/53a3716b-de6d-55ad-8392-70c70b8d61ed/scratchpad/shots/board";
+const SHOTS=process.env.BOARD_SHOTS||require("path").join(__dirname,"../out/shots");
 let pass=0, fail=0; const ok=(n,c,x)=>{ if(c) pass++; else { fail++; console.log("FAIL "+n+"  "+JSON.stringify(x)); } };
 
 const DAY=86400000, now=Date.now(), iso=ms=>{ const d=new Date(ms); return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10); };
@@ -172,7 +172,8 @@ const many=()=>{ const st=["Screening","NDA signed","LOI","Diligence","On hold",
   ok("undo: stage start as it was", undone.stageSince===before1.stageSince, [undone.stageSince, before1.stageSince]);
   ok("undo: says so, no second Undo", (await toastT(p))==="Project Lumen moved back to Screening");
   const h2=await p.evaluate(()=>Object.values(window.__mock.store.history).slice(-1)[0]);
-  ok("undo: history records it", JSON.stringify(h2.changes)==='{"stage":{"from":"LOI","to":"Screening"}}');
+  // (Undo also gives the deal its old activity time back, recorded as activityAt, which the history drawer leaves out)
+  ok("undo: history records it", JSON.stringify(Object.fromEntries(Object.entries(h2.changes).filter(([k])=>k!=="activityAt")))==='{"stage":{"from":"LOI","to":"Screening"}}', h2.changes);
   // old row: Undo takes the stage start away again
   await menuMove(p,"d9","NDA signed");
   ok("old row: moved, stage start added", (await doc(p,"d9")).stage==="NDA signed" && (await doc(p,"d9")).stageSince>now);

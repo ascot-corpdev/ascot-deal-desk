@@ -25,6 +25,8 @@ export const COVERAGE = {
   notes: { backup: true, restore: "rows", why: "Notes, CEO questions and answers, and the record of sent opportunity alerts." },
   history: { backup: true, restore: "kept", why: "The change history (audit log). Kept in the file; not written back, because only the database's own trigger writes it." },
   settings: { backup: true, restore: "rows", why: "Shared settings: site links, league table companies, Valuation settings, alert recipients, Tidy up dismissals, the Watchlist." },
+  restore_runs: { backup: true, restore: "kept", why: "The record of each restore into the project (migration 0010): who ran it, when, which backup. Kept in the file; each project keeps its own." },
+  "deal_desk_private.restoring": { backup: false, why: "Migration 0010's mark that a transaction is a restore: written and removed inside that one transaction, so it is always empty." },
   kensho_store: { backup: false, why: "Saved S&P Global results from Kensho: fetched again with Refresh, and Ascot's Kensho / S&P licence may not allow keeping copies." },
   // The trash (migration 0012): restored into the trash, never into the live tracker (restore-lib.mjs, trashPlan()).
   archives: { backup: true, restore: "trash", why: "The trash's entries: what was moved to the trash, by whom and when, and what went with it. Written back as trash entries." },
@@ -123,7 +125,8 @@ export function writeBackup(dir, name, payload, passphrase) {
 
 export const missing = (e) => e && (e.code === "PGRST205" || e.code === "42P01" || /does not exist|schema cache/i.test(e.message || ""));
 
-/** Read every row of each table, 1,000 at a time. Tables that don't exist yet (history, settings) are skipped. */
+/** Read every row of each table, 1,000 at a time. Tables that don't exist yet (history, settings, restore_runs) are
+    skipped. */
 export async function dump(sb, tables = TABLES) {
   const out = {}, skipped = [];
   for (const t of tables) {

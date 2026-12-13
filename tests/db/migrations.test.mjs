@@ -39,7 +39,7 @@ try {
     cd.count(`insert into public.notes (id, doc) values ('n1', '{"kind":"Update","text":"First call held","dealId":"harbor"}')`),
     cd.count(`insert into public.settings (id, doc) values ('links', '{"snl":"https://lookup.example.test"}'), ('alerts', '{"recipients":[{"name":"Ann Lee","email":"ann.lee@example.test"}]}')`),
     db.q("service").count(`insert into public.kensho_store (id, doc) values ('league:3', '{"rows":[]}')`),
-    db.q("ceo").count(`insert into public.notes (id, doc) values ('q1', ${lit(JSON.stringify({ kind: "Question", text: "Where are we on price?", dealId: "harbor", authorId: LOGINS.ceo.id }))})`),
+    db.q("ceo").count(`insert into public.notes (id, doc) values ('q1', ${lit(JSON.stringify({ kind: "Question", text: "Where are we on price?", dealId: "harbor", createdAt: Date.now(), authorId: LOGINS.ceo.id, authorName: "CEO" }))})`),
   ];
   ok("data seeded in every table (as corpdev, the service role and the CEO)", seeded.every((r) => r.n > 0), seeded);
   const data1 = db.dataDump(), schema3 = db.schemaDump();
@@ -59,17 +59,17 @@ try {
   const data2 = db.dataDump();
   ok("0002 run again: changes nothing", db.applyFile(join(ROOT, "supabase", "migrations", "0002_merge_stages.sql")).ok && db.dataDump() === data2);
 
-  // ---------- re-running one older migration on its own, after 0009 (FINDINGS: pinned as they are today) ----------
+  // ---------- re-running one older migration on its own, after 0009 (fixed with 0011; db/rerun.test.mjs has the full matrix) ----------
   const ceo = db.q("ceo");
   cd.count(`insert into public.notes (id, doc) values ('alert1', '{"kind":"Alert","dealId":"harbor","to":["ann.lee@example.test"]}')`);
   const before = { alertsRow: ceo.rows(`select id from public.settings where id = 'alerts'`).rows.length, alertNote: ceo.rows(`select id from public.notes where id = 'alert1'`).rows.length };
   ok("after 0009: the CEO can read neither the alerts settings row nor an Alert note", before.alertsRow === 0 && before.alertNote === 0, before);
-  db.applyFile(join(ROOT, "supabase", "migrations", "0004_settings.sql"));
+  const r4 = db.applyFile(join(ROOT, "supabase", "migrations", "0004_settings.sql"));
   const after4 = ceo.rows(`select id from public.settings where id = 'alerts'`).rows.length;
-  ok("FINDING: re-running 0004 on its own after 0009 lets the CEO read the alerts row again (0004 recreates the older \"read: any login\" policy)", after4 === 1, after4);
-  db.applyFile(join(ROOT, "supabase", "migrations", "0001_deal_desk.sql"));
+  ok("CLOSED: re-running 0004 on its own after 0009 keeps the alerts row from the CEO (0004 creates its read policy only when missing)", r4.ok && after4 === 0, after4);
+  const r1 = db.applyFile(join(ROOT, "supabase", "migrations", "0001_deal_desk.sql"));
   const after1 = ceo.rows(`select id from public.notes where id = 'alert1'`).rows.length;
-  ok("FINDING: re-running 0001 on its own after 0009 lets the CEO read Alert notes again (0001 recreates the older notes read policy)", after1 === 1, after1);
+  ok("CLOSED: re-running 0001 on its own after 0009 keeps Alert notes from the CEO (0001 creates its read policies only when missing)", r1.ok && after1 === 0, after1);
   db.applyFile(join(ROOT, "supabase", "migrations", "0009_alerts.sql"));
   const after9 = { alertsRow: ceo.rows(`select id from public.settings where id = 'alerts'`).rows.length, alertNote: ceo.rows(`select id from public.notes where id = 'alert1'`).rows.length };
   ok("running 0009 again puts the Corp Dev only reads back", after9.alertsRow === 0 && after9.alertNote === 0, after9);
@@ -93,7 +93,15 @@ try {
   const sent = db.rows(`select method, url, headers, convert_from(body, 'UTF8') as body from net.http_request_queue`);
   ok("digest schedule: the job posts {} to the digest address with the secret header (queued by the stand-in, never sent)", sent.length === 1 && sent[0].method === "POST" && sent[0].url === "https://YOUR_PROJECT_REF.supabase.co/functions/v1/digest" && sent[0].headers["x-digest-secret"] === "THE_SAME_VALUE_AS_DIGEST_SECRET" && sent[0].headers["Content-Type"] === "application/json" && sent[0].body === "{}", sent);
   const d2 = db.applyFile(tmp);
-  ok("FINDING: digest schedule run a second time fails at vault.create_secret (a secret with that name exists) and changes nothing", !d2.ok && d2.error.code === "23505" && db.rows(`select count(*)::int as n from vault.secrets`)[0].n === 2 && db.rows(`select count(*)::int as n from cron.job`)[0].n === 1, d2.error);
+  ok("CLOSED: digest schedule run a second time succeeds, with still two secrets and one job", d2.ok && db.rows(`select count(*)::int as n from vault.secrets`)[0].n === 2 && db.rows(`select count(*)::int as n from cron.job`)[0].n === 1, d2.error);
+  writeFileSync(tmp, script.replaceAll("THE_SAME_VALUE_AS_DIGEST_SECRET", "A_NEW_MADE_UP_SECRET"));
+  const d3 = db.applyFile(tmp);
+  ok("digest schedule run again with a new secret: the secret is updated in place, not added", d3.ok && db.rows(`select decrypted_secret as s from vault.decrypted_secrets where name = 'digest_secret'`).map((r) => r.s).join() === "A_NEW_MADE_UP_SECRET" && db.rows(`select count(*)::int as n from vault.secrets`)[0].n === 2, d3.error);
+  // Unsure whether real Vault refuses a second secret with the same name (the stand-in does): without that rule the
+  // script must still not add duplicates.
+  db.sql(`drop index vault.secrets_name_idx;`, "supabase_admin");
+  const d4 = db.applyFile(tmp);
+  ok("digest schedule run again where Vault would allow two secrets with one name: still one of each", d4.ok && db.rows(`select count(*)::int as n from vault.secrets`)[0].n === 2, d4.error);
   const un = db.psql(`select cron.unschedule('deal-desk-weekly-digest');`, { user: "postgres" });
   ok("digest schedule: 'Stop the digest' (cron.unschedule) removes the job", un.ok && db.rows(`select count(*)::int as n from cron.job`)[0].n === 0);
   ok("digest schedule: logins cannot reach Vault, pg_cron or pg_net", ["vault.decrypted_secrets", "cron.job", "net.http_request_queue"].every((t) => db.q("corpdev").rows(`select * from ${t}`).error?.code === "42501"));

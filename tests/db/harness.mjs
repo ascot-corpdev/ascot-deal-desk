@@ -89,12 +89,13 @@ export const LOGINS = {
 };
 export const EMAIL_DOMAIN = "example.test";
 
-/** The role and JWT claims PostgREST would use for a request from this login. */
+/** The role and JWT claims PostgREST would use for a request from this login: a name from LOGINS, "anon", "service",
+ *  or any other signed-in user by id ({ id, username }), e.g. in a project seeded with its own logins. */
 export function claimsFor(who) {
   if (who === "anon") return { role: "anon", claims: { role: "anon", iss: "supabase-test" } };
   if (who === "service") return { role: "service_role", claims: { role: "service_role", iss: "supabase-test" } };
-  const u = LOGINS[who];
-  if (!u) throw new Error(`Unknown login "${who}": use ${[...Object.keys(LOGINS), "anon", "service"].join(", ")}`);
+  const u = who && typeof who === "object" && typeof who.id === "string" ? { username: "user", ...who } : LOGINS[who];
+  if (!u) throw new Error(`Unknown login "${who}": use ${[...Object.keys(LOGINS), "anon", "service"].join(", ")}, or { id }`);
   return { role: "authenticated", claims: { sub: u.id, role: "authenticated", aud: "authenticated", email: `${u.username}@${EMAIL_DOMAIN}`, app_metadata: { provider: "email" }, user_metadata: { username: u.username }, is_anonymous: false, iss: "supabase-test" } };
 }
 
@@ -183,10 +184,11 @@ export function startDb({ standIns = true } = {}) {
     migrationFiles() {
       return readdirSync(MIGRATIONS_DIR).filter((f) => /^\d+_.*\.sql$/.test(f)).sort((a, b) => parseInt(a, 10) - parseInt(b, 10) || a.localeCompare(b)).map((f) => join(MIGRATIONS_DIR, f));
     },
-    /** Every migration in numeric order; stops at the first that fails. Returns [{file, ok, error}]. */
-    applyMigrations() {
+    /** Every migration in numeric order (or only those numbered upTo and below); stops at the first that fails.
+     *  Returns [{file, ok, error}]. */
+    applyMigrations({ upTo = Infinity } = {}) {
       const out = [];
-      for (const f of db.migrationFiles()) { const r = db.applyFile(f); out.push({ file: f.slice(MIGRATIONS_DIR.length + 1), ok: r.ok, error: r.error }); if (!r.ok) break; }
+      for (const f of db.migrationFiles().filter((x) => parseInt(x.slice(MIGRATIONS_DIR.length + 1), 10) <= upTo)) { const r = db.applyFile(f); out.push({ file: f.slice(MIGRATIONS_DIR.length + 1), ok: r.ok, error: r.error }); if (!r.ok) break; }
       return out;
     },
     /** The three logins scripts/logins.mjs seeds, and one auth user with no profile. Auth users are written as
@@ -249,9 +251,19 @@ export function startDb({ standIns = true } = {}) {
   return db;
 }
 
-/** For a suite's first lines: prints one "skipped" line and exits 0 when Postgres is not found. */
+/** True when the database tests must run (REQUIRE_DB_TESTS=1, set by the GitHub workflow, which installs PostgreSQL):
+ *  then a missing PostgreSQL fails the run instead of skipping it, so the database tests can't quietly stop running. */
+export const dbTestsRequired = (env = process.env) => env.REQUIRE_DB_TESTS === "1";
+
+/** For a suite's first lines: prints one "skipped" line and exits 0 when Postgres is not found (exits 1 instead when
+ *  REQUIRE_DB_TESTS=1). */
 export function skipWithoutPostgres(name) {
   if (findPgBin()) return;
+  if (dbTestsRequired()) {
+    console.log(`FAIL ${name}: PostgreSQL not found, and REQUIRE_DB_TESTS=1 says the database tests must run here (set PG_BIN, or install postgresql-16)`);
+    console.log("0 passed, 1 failed");
+    process.exit(1);
+  }
   console.log(`${name}: skipped (PostgreSQL not found; set PG_BIN to the folder holding initdb, pg_ctl, postgres and psql)`);
   console.log("0 passed, 0 failed");
   process.exit(0);

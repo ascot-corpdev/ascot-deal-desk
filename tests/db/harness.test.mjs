@@ -18,6 +18,19 @@ const bin = findPgBin();
 ok("finds the Postgres binaries", !!bin && existsSync(join(bin, "initdb")), bin);
 ok("PG_BIN pointing at a folder without Postgres: not found (rather than a guess)", findPgBin({ PG_BIN: "/nonexistent" }) === null);
 ok("PG_BIN pointing at the real folder: used", findPgBin({ PG_BIN: bin }) === bin);
+// Without Postgres a suite is skipped (exit 0), unless REQUIRE_DB_TESTS=1 (the GitHub workflow): then it fails.
+const skipRun = (extra) => spawnSync(process.execPath, ["--input-type=module", "-e", `import { skipWithoutPostgres } from ${JSON.stringify("file://" + harness)}; skipWithoutPostgres("db/example"); console.log("ran");`], { encoding: "utf8", env: { PATH: process.env.PATH, PG_BIN: "/nonexistent", ...extra } });
+const sk = skipRun({}), req = skipRun({ REQUIRE_DB_TESTS: "1" });
+ok("no Postgres: the suite says it is skipped and exits 0", sk.status === 0 && /db\/example: skipped \(PostgreSQL not found/.test(sk.stdout) && /0 passed, 0 failed/.test(sk.stdout) && !/ran/.test(sk.stdout), sk.stdout);
+ok("no Postgres with REQUIRE_DB_TESTS=1: the suite fails (exit 1) and says why", req.status === 1 && /FAIL db\/example: PostgreSQL not found, and REQUIRE_DB_TESTS=1/.test(req.stdout) && /0 passed, 1 failed/.test(req.stdout), req.stdout);
+const runner = (extra) => spawnSync(process.execPath, [join(ROOT, "tests", "run.mjs"), "db/harness"], { encoding: "utf8", env: { PATH: process.env.PATH, PG_BIN: "/nonexistent", ...extra } });
+const rs = runner({}), rr = runner({ REQUIRE_DB_TESTS: "1" });
+ok("npm test without Postgres: database suites listed as skipped, the run passes", rs.status === 0 && /db\/harness\.test\.mjs\s+skipped/.test(rs.stdout) && /Database tests: 1 suite skipped/.test(rs.stdout), rs.stdout);
+const rp = spawnSync(process.execPath, [join(ROOT, "tests", "run.mjs"), "db/postgrest_paging"], { encoding: "utf8", env: { PATH: process.env.PATH, REQUIRE_DB_TESTS: "1" } });
+ok("npm test with Postgres but no POSTGREST_BIN, REQUIRE_DB_TESTS=1: the PostgREST suite is skipped, not failed, and counted as skipped", rp.status === 0 && /db\/postgrest_paging\.test\.mjs\s+skipped \(PostgREST not found; set POSTGREST_BIN\)/.test(rp.stdout) && /Database tests: 0 of 1 suite ran, 1 skipped for want of PostgREST/.test(rp.stdout), rp.stdout);
+const rq = spawnSync(process.execPath, [join(ROOT, "tests", "run.mjs"), "db/postgrest_paging"], { encoding: "utf8", env: { PATH: process.env.PATH, POSTGREST_BIN: "/nonexistent" } });
+ok("npm test with POSTGREST_BIN set to a path with no PostgREST: the PostgREST suite fails instead of skipping (as in CI after the checked download)", rq.status === 1 && /db\/postgrest_paging\.test\.mjs\s+FAILED \(POSTGREST_BIN is set, but no PostgREST is there\)/.test(rq.stdout), rq.stdout);
+ok("npm test without Postgres, REQUIRE_DB_TESTS=1: the run fails and names the database suites", rr.status === 1 && /db\/harness\.test\.mjs\s+FAILED \(PostgreSQL not found, and REQUIRE_DB_TESTS=1/.test(rr.stdout), rr.stdout);
 
 // ---------- refusing real targets ----------
 for (const k of ["SUPABASE_URL", "DATABASE_URL", "PGHOST", "SUPABASE_SECRET_KEY", "PGPORT"]) {
