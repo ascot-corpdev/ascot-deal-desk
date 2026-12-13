@@ -217,6 +217,13 @@ function seedOld(extra){
   ok("Try again loads it all and the counts appear, right", /^4Need/.test(await txt(p,'[data-act="ceo-drill"][data-v="attention"]')) && await p.evaluate(n=>S.notes.length===n, NBIG));
   await p.context().close();
 
+  // the failure lines at phone width: no sideways scroll
+  p=await pg({seed:seedOld(10), hash:"#ceo", vp:{width:390,height:800}});
+  await p.evaluate(()=>{ __mock.onRead=i=>i.table==="notes" ? {error:{code:"57014",message:"timeout"}} : null; __mock.ping("notes"); }); await p.waitForTimeout(600);
+  ok("phone: the refresh line fits at 390px, Try again reachable", await p.isVisible("#dataStale [data-act=data-retry]") && await p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth), await p.evaluate(()=>document.documentElement.scrollWidth));
+  await p.screenshot({path:OUTDIR+"/notespaging-stale-phone.png"});
+  await p.context().close();
+
   // ---- Part 5: before the first complete load, counts don't appear at all; a deal address waits for it
   p=await pg({seed:seedBig(), hash:"#deal/d1", noWait:true, init:()=>{ let m; Object.defineProperty(window,"__mock",{configurable:true, get(){ return m; }, set(v){ m=v; let once=true; v.onRead=i=>i.table==="notes" && once ? (once=false, {delay:1500}) : null; }}); }});
   await p.waitForTimeout(1100);
