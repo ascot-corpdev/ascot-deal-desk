@@ -13,9 +13,15 @@
 --      called by anyone but the owner and the service key. They only run as triggers, and triggers run whatever the
 --      caller's privileges, so saves are stamped and logged exactly as before. Re-applied by each run of this file, so
 --      running an old copy of 0001 or 0003 and then this file again ends the same way.
--- Run once, after the others (it needs only 0001); safe to run again. The functions and scripts use the service
+-- Run once: after 0010 and before 0012 when following the README's go-live checklist (section 5e). It needs only 0001,
+-- so any place in the order ends the same way. Safe to run again. The functions and scripts use the service
 -- role and are unaffected. Both sign-in routes read the signed-in login's own profile, which it can still do.
 --
+-- How to check it worked. For the owner: the README's go-live checklist (section 5e) has one query that checks 0010 to
+-- 0013 together and can be pasted as it is. The query below is the same test for this file alone, for someone reading
+-- the file: remove the two dashes and the spaces at the start of each line, then run it. Before this file is run every
+-- column says false (it never stops with an error). On a project where 0005 was never run, questions_exact_fields is
+-- empty instead of true.
 -- Verify (SQL editor). Expect one row, every column true:
 --   select
 --     (select qual from pg_policies where schemaname = 'public' and tablename = 'profiles'
