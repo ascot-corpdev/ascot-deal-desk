@@ -167,9 +167,9 @@ node tests/tools/mutate.mjs              # all of them: about two hours on four 
 
 Set `DENO_BIN` and `POSTGREST_BIN` as for `npm test`; a suite that skips itself is reported as not run, never as a
 pass. The mutants are in `tests/tools/mutants.mjs` (the file, the exact text to find, its replacement, the suites to
-run): 122 today, most of them on the permissions in migrations 0005 and 0009 to 0013, the trash's and the restore's
+run): 132 today, most of them on the permissions in migrations 0005 and 0009 to 0013 and 0017, the trash's and the restore's
 data safety, the page's paging, saving, trash and snapshot logic, the backup and restore scripts, and the release gate.
-It is not part of `npm test`: it takes too long, and a changed line under a mutant would fail a release for no fault
+A suite may carry settings after a `|`: the mutants in 0012's text of the functions 0017 replaces run their database suites as `db/archive.test.mjs|DB_SKIP_MIGRATIONS=0017`, on a project without 0017. It is not part of `npm test`: it takes too long, and a changed line under a mutant would fail a release for no fault
 of the change. Run it after changing one of those areas, and when you add a rule there, add a mutant for it. If the
 text under a mutant has changed, `--check` says which, and the list needs the new text.
 
