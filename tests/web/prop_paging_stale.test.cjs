@@ -1,4 +1,6 @@
-// PENDING (fails today; the runner ignores *.pending.cjs). Found by tests/web/prop_paging.test.cjs (seeds 2 and 3).
+// Was a pending reproduction, now a regression suite: fixed in web/index.html (dataFull clears the notice only for a
+// read newer than the newest that failed, S.sync[table].failed). Found by tests/web/prop_paging.test.cjs (seeds 2 and 3).
+// What used to happen:
 //
 // An older read that finishes after a newer read failed takes the failure notice down and leaves old rows on screen.
 //
@@ -55,6 +57,11 @@ const verdict = async (s, what) => {
     ok("after the failed read the page says so (the notice is up)", !!s.W.S.sync.deals.err, s.W.S.sync.deals);
     slow.res({ data: early.data, error: null }); await WAIT();             // read 1's last answer arrives
     await verdict(s, "a failed targeted read, a failed read, then the older read finishing");
+    // and a read made after the failed one, which succeeds (a retry), takes the notice down and shows the table as it is
+    const again = s.W.X.refetch("deals"); await WAIT();
+    for (let i = 0; i < 10 && s.sent.some((r) => r.q.table === "deals"); i++) { await s.fine("deals", s.sent.find((r) => r.q.table === "deals").q.in ? "ids" : "page"); await WAIT(); }
+    await again; await WAIT();
+    ok("a successful read after the failed one clears the notice, and the page holds the deals as they are now", !s.W.S.sync.deals.err && JSON.stringify(s.held()) === JSON.stringify(s.inTable()), { err: s.W.S.sync.deals.err, page: s.held(), table: s.inTable() });
   }
   { // ---- the socket drops and joins again; the catch-up read fails; the first read finishes
     const s = start();

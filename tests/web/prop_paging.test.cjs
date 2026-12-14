@@ -130,10 +130,10 @@ const syncProp = (patch, opt = {}) => async (t) => {
     else if (what === "wait-over") X.dataBegin();                                                                     // DATA_RT_WAIT ran out before Realtime joined
     else if (what === "drop") { joined = false; drops--; rt.length = 0; }                                             // the socket goes: events on their way are lost
     else if (what === "change") { changes--; table.events.length = 0; change(t, table, fresh, 2 * size); if (joined) rt.push(...table.events); }
-    else if (what === "execute") { const r = take(sent), alone = !!r.q.in || !sent.concat(answered).some((x) => !x.q.in && x.q.table === r.q.table);
-      // a request can fail; but not a page of one full read while another full read of the same table is still on its
-      // way (an older read finishing after a newer one failed: prop_paging_stale.pending.cjs)
-      if (fails > 0 && (alone || opt.overlap) && t.chance(1, 4)) { fails--; r.a = { data: null, error: { message: "upstream request timeout", code: "57014" } }; } else { const a = tables[r.q.table].answer(r.q); r.a = { data: a.data, error: a.error }; } r.hold = slow(); answered.push(r); }
+    else if (what === "execute") { const r = take(sent);
+      // a request can fail, a page of one full read included while another full read of the same table is still on
+      // its way (an older read finishing after a newer one failed: prop_paging_stale.test.cjs)
+      if (fails > 0 && t.chance(1, 4)) { fails--; r.a = { data: null, error: { message: "upstream request timeout", code: "57014" } }; } else { const a = tables[r.q.table].answer(r.q); r.a = { data: a.data, error: a.error }; } r.hold = slow(); answered.push(r); }
     else if (what === "deliver") { const r = take(answered); r.res(r.a); }
     else if (what === "event") X.rtChange(which, rt.shift());
     else if (what === "timer") { const [id, tm] = [...W.timers].sort((a, b) => a[1].at - b[1].at)[0]; W.timers.delete(id); W.clock.now = Math.max(W.clock.now, tm.at); tm.fn(); }

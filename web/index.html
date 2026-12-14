@@ -9202,7 +9202,7 @@ async function readPaged(make, tcol, opt){
     most=Math.max(most,n); last=[data[n-1][tcol], data[n-1][icol]];
   }
 }
-function dataFresh(){ const o={began:0, hiddenAt:0}; TABLES.forEach(t=>{ o[t]={seq:0, base:0, rowSeq:new Map(), at:0, err:null, busy:0}; }); return o; }
+function dataFresh(){ const o={began:0, hiddenAt:0}; TABLES.forEach(t=>{ o[t]={seq:0, base:0, rowSeq:new Map(), at:0, err:null, failed:0, busy:0}; }); return o; }
 function dataState(){ return S.sync || (S.sync=dataFresh()); }
 const dataSeq = table => ++dataState()[table].seq;
 const dataReady = () => S.dbMissing || TABLES.every(t=>S.loaded[t]);
@@ -9227,7 +9227,7 @@ async function refetch(table, ids){
   try{ rows=(await readPaged(()=>S.sb.from(table).select(DATA_COLS), "updated_at")).rows; }catch(e){ err=e||{}; }
   T.busy--;
   if(S.sync!==Y) return;   // signed out meanwhile
-  if(err){ if(s>T.base){ T.err={msg:String(err.message||err.code||"error"), at:Date.now()}; render(); } return; }
+  if(err){ if(s>T.base){ T.err={msg:String(err.message||err.code||"error"), at:Date.now()}; T.failed=Math.max(T.failed||0, s); render(); } return; }
   dataFull(table, s, rows);
 }
 /* Reads the rows a filter matches (make: q=>q.eq(...)) and settles them and the rows in memory that mine(row) says
@@ -9247,7 +9247,9 @@ function dataFull(table, s, rows){
   for(const r of rows) out.set(r.id, r);   // a row read twice (saved mid-read): the later, newer copy wins
   for(const [id,r] of out) out.set(id, dataRec(table, r));
   for(const [id,q] of T.rowSeq){ if(q>s){ const c=cur.get(id); if(c) out.set(id,c); else out.delete(id); } else T.rowSeq.delete(id); }
-  T.base=s; T.at=Date.now(); T.err=null;
+  // the notice comes down only for a read newer than the newest that failed (an older read finishing late is from before
+  // whatever that failed read was for, so the table may still be out of date)
+  T.base=s; T.at=Date.now(); if(!((T.failed||0)>s)) T.err=null;
   // rows already in memory keep their place; new ones follow in the order read (deals and bankers don't jump on a reload)
   const list=[]; for(const id of cur.keys()) if(out.has(id)){ list.push(out.get(id)); out.delete(id); }
   dataSet(table, list.concat([...out.values()]), null);
