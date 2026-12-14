@@ -42,7 +42,7 @@ The menu names above are as GitHub shows them now and may move **[not verified]*
   the GitHub Pages address (`https://<owner>.github.io/<repository>/`) stops working at the moment of the switch, and
   everyone using it must move to the Cloudflare copy (README, section 4a) first. From then on every merge would end
   red at its publish step, because the repository can no longer publish to Pages; the tests still run and the site
-  isn't touched, but each run shows a failure until the publish job is taken out of the workflow **[expected]**.
+  isn't touched, but each run shows a failure until the site and publish jobs are taken out of the workflow **[expected]**.
 - **Pro (personal), Team or Enterprise Cloud (organisation):** Pages works in private repositories **[GitHub docs]**.
   The site itself stays open to anyone on the internet, as now, "if your plan or organization allows it"
   **[GitHub docs]**. Only Enterprise Cloud can limit the site to people with access to the repository **[GitHub docs]**.

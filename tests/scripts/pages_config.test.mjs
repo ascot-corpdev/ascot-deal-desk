@@ -1,4 +1,4 @@
-// scripts/pages-config.mjs: the web/config.js the publish job writes for the GitHub Pages copy. The same checks and
+// scripts/pages-config.mjs: the web/config.js the site job writes for the GitHub Pages copy. The same checks and
 // messages the workflow always had (both variables needed, never a secret key), the same keys as before, and the
 // commit and date the page shows as its version. Called as a function; the file in web/ is never touched here.
 import { readFileSync } from "node:fs";
