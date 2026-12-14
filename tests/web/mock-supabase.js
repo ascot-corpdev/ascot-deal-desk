@@ -405,6 +405,7 @@
        || !isStr(d.capturedByName,80) || d.currency!=="USD" || d.unit!=="$M" || !isObj(d.rules) || !isObj(d.totals) || !Array.isArray(d.deals))
       return bad("This snapshot's version, kind, label, dates, time zone, currency, rules, deals or totals aren't in the form the page writes.");
     if(!realDate(d.reportDate) || isNaN(Date.parse(d.cutoff)) || isNaN(Date.parse(d.capturedAt))) return bad("This snapshot's dates can't be read.");
+    if(!zoneKnown(d.tz)) return bad(`The database doesn't know the time zone "${d.tz.slice(0,64)}".`);
     const R=d.rules, strs=(a)=>Array.isArray(a) && a.length<=20 && a.every(x=>isStr(x,40));
     if(Object.keys(R).length!==7 || Object.keys(R).some(k=>!SNAP_RULE_KEYS.includes(k)) || !strs(R.pipelineStages) || !strs(R.stageOrder) || !isStr(R.missingEv,300) || !isStr(R.stallRule,300) || !isStr(R.exits,300)
        || !isNum(R.stallDays,1,365,true) || !isNum(R.lateAfterMinutes,0,1440,true)) return bad("This snapshot's inclusion rules aren't in the form the page writes.");
@@ -439,7 +440,6 @@
     } else {
       const lab=d.label.trim();
       if(lab.length<1 || lab.length>80) return {error:pgErr("DD010", "A baseline needs a label of 1 to 80 characters.")};
-      if(!zoneKnown(d.tz)) return {error:pgErr("DD014", `The database doesn't know the time zone "${d.tz.slice(0,64)}". Confirm the weekly cutoff with a time zone it knows first.`)};
       if(Object.values(T).filter(s=>s.created_by===by && s.summary.kind==="manual" && Date.parse(s.created_at)>now-86400000).length>=20) return {error:pgErr("DD013", "You've saved 20 baselines in the last 24 hours, the most allowed. Try again tomorrow.")};
       const at=pgNow(); summary={kind:"manual", label:lab, week:null, reportDate:d.reportDate, cutoff:at, tz:d.tz, capturedAt:at, late:false, lateMinutes:0, replaces:null, totals:clone(d.totals), deals:d.deals.length};
     }

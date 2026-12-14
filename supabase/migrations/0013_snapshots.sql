@@ -39,9 +39,10 @@
 --                                                        bytes (the doc as jsonb text), 5,000 deals and 20 baselines per
 --                                                        login in 24 hours.
 --       snapshot_withdraw(snapshot_id, reason)           records a withdrawal (once; a second call says so).
---     Refusals: 42501 (not Corp Dev), DD003 (no such snapshot), DD010 (shape), DD011 (size), DD012 (not due: wrong
---     week, not yet the cutoff by the database's clock, or no schedule), DD013 (too many baselines today), DD014 (a
---     time zone the database doesn't know, or a schedule that isn't a day and time).
+--     Refusals: 42501 (not Corp Dev), DD003 (no such snapshot), DD010 (shape, a time that isn't an ISO instant, or a
+--     document's zone the database doesn't list), DD011 (size), DD012 (not due: wrong week, not yet the cutoff by the
+--     database's clock, or no schedule), DD013 (too many baselines today), DD014 (snapshot_schedule_set only: a zone
+--     the database doesn't know, or a schedule that isn't a day and time).
 --   * Who reads: Corp Dev logins only, for now. A stored snapshot keeps the names, stages, EVs and drop reasons of
 --     deals later moved to the trash, which 0012 keeps from the CEO; whether the CEO should see the weekly report is the
 --     owner's decision (README section 5d has the statement that would open it, not to be run until decided). The CEO,
@@ -87,6 +88,10 @@ commit;
 
 -- One transaction: the whole file applies, or none of it does (with the commit at the end).
 begin;
+-- If a page's request holds one of these tables at the moment the file is pasted, this makes the paste fail after 2
+-- seconds with "canceling statement due to lock timeout" instead of waiting (or deadlocking) behind it; nothing is
+-- changed, and running the file again a moment later is all that's needed.
+set local lock_timeout = '2s';
 
 -- ---------- tables ----------
 create table if not exists public.snapshots (
@@ -284,6 +289,10 @@ begin
   exception when others then
     raise exception using errcode = 'DD010', message = 'This snapshot''s dates can''t be read.';
   end;
+  -- an IANA zone the database lists (not a POSIX form such as "FOO-167", which PostgreSQL would read but nobody lives in)
+  if d->>'tz' !~ '^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}$' or d->>'tz' ~* '^(posix|right)/' or not exists (select 1 from pg_timezone_names z where z.name = d->>'tz') then
+    raise exception using errcode = 'DD010', message = 'The database doesn''t know the time zone "' || left(d->>'tz', 64) || '".';
+  end if;
   -- rules: exactly these keys and types
   if (select count(*) from jsonb_object_keys(d->'rules')) <> 7
      or exists (select 1 from jsonb_object_keys(d->'rules') k where k not in ('pipelineStages', 'stageOrder', 'missingEv', 'stallDays', 'stallRule', 'exits', 'lateAfterMinutes'))
@@ -413,6 +422,11 @@ begin
     wk := substring(snapshot_id from 4 for 10);
     due := public.snapshot_due_for(case when snapshot_id ~ '-r[0-9]+$' then wk else null end, now());
     if due->>'status' is distinct from 'due' or due->>'id' is distinct from snapshot_id then
+      -- another page saved this very id a moment ago (it committed after the first look above): that is a repeat run
+      select * into r from public.snapshots where id = snapshot_id;
+      if r.id is not null then
+        return jsonb_build_object('status', 'exists', 'id', r.id, 'doc', r.doc, 'summary', r.summary, 'created_at', r.created_at, 'created_by', r.created_by);
+      end if;
       raise exception using errcode = 'DD012', message = case due->>'status'
         when 'no_schedule' then 'No weekly cutoff has been confirmed yet, so no weekly snapshot is due.'
         when 'not_yet' then 'The first weekly cutoff hasn''t come yet.'
@@ -428,9 +442,6 @@ begin
   else
     if length(btrim(d->>'label')) not between 1 and 80 then
       raise exception using errcode = 'DD010', message = 'A baseline needs a label of 1 to 80 characters.';
-    end if;
-    if not exists (select 1 from pg_timezone_names where name = d->>'tz') then
-      raise exception using errcode = 'DD014', message = 'The database doesn''t know the time zone "' || left(d->>'tz', 64) || '". Confirm the weekly cutoff with a time zone it knows first.';
     end if;
     if (select count(*) from public.snapshots s where s.created_by = auth.uid() and s.summary->>'kind' = 'manual' and s.created_at > now() - interval '24 hours') >= 20 then
       raise exception using errcode = 'DD013', message = 'You''ve saved 20 baselines in the last 24 hours, the most allowed. Try again tomorrow.';
