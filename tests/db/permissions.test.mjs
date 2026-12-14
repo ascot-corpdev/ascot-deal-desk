@@ -4,7 +4,7 @@
 // .github/copilot-instructions.md says; they describe the database as it is, and are reported, not fixed.
 // Checks named "CLOSED" were findings until 0011_permission_hardening.sql; they now check the gap stays closed.
 import { startDb, skipWithoutPostgres, checker, LOGINS, lit } from "./harness.mjs";
-import { cellOf, EXPECT, ROW, checkName, matches } from "./permission-matrix.mjs";
+import { cellOf, EXPECT, ROW, checkName, matches, DECISION_TABLES } from "./permission-matrix.mjs";
 
 skipWithoutPostgres("db/permissions");
 const { ok, done } = checker();
@@ -31,22 +31,49 @@ try {
   service.count(`insert into public.notes (id, doc) values ('nt', '{"kind":"Update","text":"Old note","dealId":"trashme"}')`);
   service.count(`insert into public.bankers (id, doc) values ('trashb', '{"name":"Ann Lee"}')`);
   const trashed = db.q("corpdev").rows(`select public.archive_deal('trashme', (select updated_at from public.deals where id = 'trashme')) as r, public.archive_banker('trashb', (select updated_at from public.bankers where id = 'trashb')) as b`);
+  const snapDoc = { v: 1, kind: "manual", label: "Seed", reportDate: new Date().toISOString().slice(0, 10), tz: "UTC", cutoff: new Date().toISOString(), capturedAt: new Date().toISOString(), capturedByName: "Seed", currency: "USD", unit: "$M",
+    rules: { pipelineStages: ["LOI"], stageOrder: ["LOI"], missingEv: "x", stallDays: 30, stallRule: "x", exits: "x", lateAfterMinutes: 15 }, deals: [],
+    totals: { deals: 0, pipelineDeals: 0, pipelineEv: 0, pipelineEvKnown: 0, pipelineEvMissing: 0, stalled: 0, decisionsOutstanding: null } };
+  const snapSeed = db.q("corpdev").rows(`select public.snapshot_save('bl-permseed01', ${lit(JSON.stringify(snapDoc))}::jsonb) as r, public.snapshot_withdraw('bl-permseed01', 'Seeded') as w, public.snapshot_save('bl-permseed02', ${lit(JSON.stringify(snapDoc))}::jsonb) as r2, public.snapshot_schedule_set(5, '17:00', 'UTC') as s`);
+  ok("seeded a snapshot, a withdrawal and a schedule through 0013's functions", !snapSeed.error && snapSeed.rows[0].r.status === "saved" && snapSeed.rows[0].w.status === "withdrawn" && snapSeed.rows[0].s.status === "set", snapSeed.error);
   ok("seeded a deal and a banker in the trash (0012)", !trashed.error && db.rows(`select count(*)::int as n from public.archived_history`)[0].n === 4, trashed.error);
+
+  // Decision requests (0014): one open on Harbor, one decided, and one on a deal now in the trash (so the archived copies have rows).
+  service.count(`insert into public.deals (id, doc) values ('dtrash', '{"codename":"Fjord"}')`);
+  const dq = (deal) => db.q("corpdev").rows(`select public.decision_request('${deal}', '{"ask":"Approve the LOI"}') as r`).rows[0].r.decisions[0];
+  const d1 = dq("harbor"); dq("harbor"); dq("dtrash");
+  db.q("corpdev").rows(`select public.decision_record(${lit(d1.id)}, ${lit(d1.updated_at)}, '{"outcome":"approve","decisionMaker":"CEO"}')`);
+  db.q("corpdev").rows(`select public.archive_deal('dtrash', (select updated_at from public.deals where id = 'dtrash'))`);
+  ok("seeded decision requests (0014), one on a deal in the trash", db.rows(`select count(*)::int as n from public.decisions`)[0].n === 2 && db.rows(`select count(*)::int as n from public.archived_decisions`)[0].n === 1);
 
   // ---------- the matrix: every table, every login, select / insert / update / delete ----------
   const cell = (who, table) => cellOf(db, who, table);
   const tables = db.rows(`select tablename from pg_tables where schemaname = 'public' order by 1`).map((r) => r.tablename);
   ok("the matrix covers every table the migrations create", JSON.stringify([...tables].sort()) === JSON.stringify(Object.keys(EXPECT).sort()), tables);
+  // The house rule, table by table: no login is granted the trash's archived rows at all, so nothing in the matrix
+  // below would show row-level security missing there; it is the second lock, and this checks it is on.
+  const noRls = db.rows(`select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity order by 1`).map((r) => r.relname);
+  ok("row-level security is switched on for every table in public, the trash's archived rows included", tables.length >= 14 && noRls.length === 0, noRls);
   for (const table of Object.keys(EXPECT)) for (const who of ["corpdev", "ceo", "noprofile", "anon"]) {
     const got = cell(who, table), want = EXPECT[table][who];
     for (const op of ["select", "insert", "update", "delete"]) {
       ok(checkName(table, who, op), matches(got[op], want[op]), got);
     }
   }
-  const svc = Object.fromEntries(Object.keys(EXPECT).filter((t) => t !== "profiles" && t !== "restore_runs").map((t) => [t, cell("service", t)]));
+  const svc = Object.fromEntries(Object.keys(EXPECT).filter((t) => t !== "profiles" && t !== "restore_runs" && !t.startsWith("snapshot") && !DECISION_TABLES.includes(t)).map((t) => [t, cell("service", t)]));
+  const svcSnaps = ["snapshots", "snapshot_withdrawals", "snapshot_schedules"].map((t) => cell("service", t)), svcSnap = { select: svcSnaps.every((c) => c.select === "rows") ? "rows" : "x", insert: svcSnaps.every((c) => c.insert === "yes") ? "yes" : "x", update: svcSnaps.every((c) => c.update === "no grant") ? "no grant" : "x", delete: svcSnaps.every((c) => c.delete === "no grant") ? "no grant" : "x" };
+  ok("0013's three tables: the service key reads them and inserts (a restore adds missing rows) but can't change or remove one", svcSnap.select === "rows" && svcSnap.insert === "yes" && svcSnap.update === "no grant" && svcSnap.delete === "no grant", svcSnap);
+  const svcDec = Object.fromEntries(DECISION_TABLES.map((t) => [t, cell("service", t)]));
+  ok("0014: the service key reads the decision tables (the backup) but can't insert, update or delete them directly (only restore_decisions adds rows)", Object.values(svcDec).every((c) => c.select === "rows" && c.insert === "no grant" && c.update === "no grant" && c.delete === "no grant"), svcDec);
   ok("the service role (functions, logins script) may do everything on every table, history and kensho_store included, except write archived_history", Object.entries(svc).every(([t, c]) => c.select === "rows" && (t === "archived_history" || (c.insert === "yes" && c.update === "yes" && (c.delete === "yes" || t === "archives")))), svc);
   ok("archived_history (0012): the service key reads it (the backup) but can't write it directly (only the trash functions and restore_trash_history do)", svc.archived_history.insert === "no grant" && svc.archived_history.update === "no grant" && svc.archived_history.delete === "no grant", svc.archived_history);
-  ok("0012: Corp Dev reads the seeded trash entries; the CEO and a login with no profile read none", db.q("corpdev").rows(`select id from public.archives`).rows.length === 2 && db.q("ceo").rows(`select id from public.archives`).rows.length === 0 && db.q("noprofile").rows(`select id from public.archives`).rows.length === 0);
+  // The grants themselves, not only what a write answers: TRUNCATE isn't a write the cells above try, and on snapshots
+  // a trigger refuses an update or delete whoever asks, so a grant given by mistake would not show there.
+  const svcGrant = db.rows(`select has_table_privilege('service_role', 'public.archived_history', 'select') as ah_read, has_table_privilege('service_role', 'public.archived_history', 'insert,update,delete,truncate') as ah_write,
+    has_table_privilege('service_role', 'public.snapshots', 'select') as sn_read, has_table_privilege('service_role', 'public.snapshots', 'insert') as sn_insert, has_table_privilege('service_role', 'public.snapshots', 'update,delete,truncate') as sn_change`)[0];
+  ok("archived_history (0012): the service key is granted reading and none of insert, update, delete or TRUNCATE", svcGrant.ah_read && !svcGrant.ah_write, svcGrant);
+  ok("snapshots (0013): the service key is granted reading and inserting, and nothing that changes, removes or empties (the trigger is the second lock, not the only one)", svcGrant.sn_read && svcGrant.sn_insert && !svcGrant.sn_change, svcGrant);
+  ok("0012: Corp Dev reads the seeded trash entries (two, and the deal 0014's seed moved); the CEO and a login with no profile read none", db.q("corpdev").rows(`select id from public.archives`).rows.length === 3 && db.q("ceo").rows(`select id from public.archives`).rows.length === 0 && db.q("noprofile").rows(`select id from public.archives`).rows.length === 0);
   ok("the service role can't delete a trash entry that still holds records (foreign key from the archived rows): nothing in the trash is lost by deleting its entry", svc.archives.delete === "23503", svc.archives);
   const runs = cell("service", "restore_runs");
   ok("restore_runs (0010): the service key reads it but can't write it directly (only through the restore functions)", runs.select === "rows" && runs.insert === "no grant" && runs.update === "no grant" && runs.delete === "no grant", runs);
@@ -126,6 +153,16 @@ try {
   ok("CEO: text of exactly 4,000 characters is allowed", ceoTry.count(Q({ ...base, text: "x".repeat(4000) })).n === 1);
   const backdatedRow = ceoTry.count(`insert into public.notes (id, doc, created_at) values ('qold', ${lit(JSON.stringify(base))}, '2001-01-01')`);
   ok("CLOSED (0011): CEO: a question with a backdated created_at column is refused", backdatedRow.error?.code === "42501", backdatedRow);
+  // The column's leeway is a minute either side of the database's clock and no more (the page never sends created_at).
+  const colAt = (when) => ceoTry.count(`insert into public.notes (id, doc, created_at) values ('qc' || floor(random() * 1e9)::text, ${lit(JSON.stringify(base))}, ${when})`);
+  ok("CEO: a question whose created_at column is two minutes back, or two minutes ahead, is refused", colAt("now() - interval '2 minutes'").error?.code === "42501" && colAt("now() + interval '2 minutes'").error?.code === "42501");
+  ok("CEO: a question whose created_at column is half a minute either side of the database's clock is allowed", colAt("now() - interval '30 seconds'").n === 1 && colAt("now() + interval '30 seconds'").n === 1);
+  // The rule's own list of fields, as the database stores the policy. The refusals above try three fields the page
+  // never sends; this pins that no field at all has been added to the seven.
+  { const rule = db.rows(`select with_check from pg_policies where schemaname = 'public' and tablename = 'notes' and policyname = 'insert: questions from any login'`)[0]?.with_check || "";
+    const list = /ALL \(ARRAY\[([^\]]*)\]\)/.exec(rule);
+    const fields = list ? list[1].split(",").map((x) => x.trim().replace(/^'(.*)'::text$/, "$1")).sort() : null;
+    ok("CEO: the question rule lists exactly the seven fields the page sends (kind, text, dealId, createdAt, authorId, authorName, replyTo) and no other", JSON.stringify(fields) === JSON.stringify(["authorId", "authorName", "createdAt", "dealId", "kind", "replyTo", "text"]), fields || rule); }
   const ceo = db.q("ceo");
   ok("CEO: asks a question (committed)", ceo.count(`insert into public.notes (id, doc) values ('q1', ${lit(JSON.stringify(base))})`).n === 1);
   ok("CEO: a follow-up to their question on the same deal is allowed", ceoTry.count(Q({ ...base, replyTo: "q1" })).n === 1);
@@ -225,7 +262,7 @@ try {
   const fns = db.rows(`select p.proname as f, p.prorettype = 'trigger'::regtype as trig, has_function_privilege('anon', p.oid, 'execute') as anon, has_function_privilege('authenticated', p.oid, 'execute') as auth from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'deal_desk_private') order by 1`);
   const callable = (k) => fns.filter((x) => x[k] && !x.trig).map((x) => x.f).join(",");
   ok("functions: anon can call keepalive() only (besides trigger functions, which nobody can call directly)", callable("anon") === "keepalive", fns);
-  ok("functions: a signed-in login can call app_role(), keepalive() and 0012's three trash calls only (which refuse anyone but Corp Dev): none of 0010's restore functions, nor 0012's inner ones", callable("auth") === "app_role,archive_banker,archive_deal,keepalive,restore_archive", fns);
+  ok("functions: a signed-in login can call app_role(), keepalive(), 0012's three trash calls, 0013's four snapshot calls (each refuses anyone but Corp Dev) and 0014's seven decision calls only (each refuses the wrong role itself): none of 0010's restore functions, 0012's or 0013's inner ones, or 0014's helpers or restore_decisions", callable("auth") === "app_role,archive_banker,archive_deal,decision_edit,decision_record,decision_reopen,decision_request,decision_respond,decision_supersede,decision_withdraw,keepalive,restore_archive,snapshot_due,snapshot_save,snapshot_schedule_set,snapshot_withdraw", fns);
   for (const who of ["ceo", "noprofile"]) for (const call of ["archive_deal('harbor', now())", "archive_banker('b1', now())", "restore_archive('x')"]) {
     const r = db.q(who, { rollback: true })(`select public.${call}`);
     ok(`functions (0012): ${who} calling ${call.split("(")[0]} is refused inside (42501)`, r.error?.code === "42501" && /Only Corp Dev/.test(r.error.message), r.error);

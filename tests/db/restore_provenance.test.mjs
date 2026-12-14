@@ -38,7 +38,10 @@ const cli = (bridge, script, args) => new Promise((res) => {
   let so = "", se = ""; p.stdout.on("data", (c) => (so += c)); p.stderr.on("data", (c) => (se += c)); p.stdin.end();
   p.on("close", (code) => res({ code, so, se }));
 });
-const writes = (log) => log.filter((l) => l.method !== "GET");
+// a POST that changes nothing: the restore asking whether 0010's functions are there (restore_finish of a run that
+// doesn't exist, refused), once per read of the project
+const isCheck = (l) => l.rpc === "restore_finish" && l.args && l.args.p_run === "00000000-0000-4000-8000-000000000000";
+const writes = (log) => log.filter((l) => l.method !== "GET" && !isCheck(l));
 /** Every function in public (definition, owner-rights, settings, grants) and every trigger: what a rollback must restore. */
 const fnState = (db) => canon({
   fns: db.rows(`select p.proname, pg_get_functiondef(p.oid) as def, p.proacl::text as acl from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' order by 1`),
@@ -108,7 +111,7 @@ try {
   const header = readFileSync(MIG, "utf8"), block = header.slice(header.indexOf("-- ROLLBACK BEGIN\n") + 18, header.indexOf("-- ROLLBACK END"));
   const rollback = block.split("\n").map((l) => l.replace(/^-- ?/, "")).join("\n");
   const rb = dbM.psql(`set role postgres;\n${rollback}`);   // the block has its own begin and commit
-  ok("1: the rollback block in the header runs as written (as postgres, as the SQL editor does), between its own begin and commit, with no warning", rb.ok && block.split("\n").filter(Boolean).every((l) => l.startsWith("-- ")) && /^begin;/.test(rollback.trim()) && /commit;$/.test(rollback.trim()) && !/WARNING/.test(rb.stderr || ""), rb.error);
+  ok("1: the rollback block in the header runs as written (as postgres, as the SQL editor does), between its own begin and commit, with no warning", rb.ok && header.includes("/*\n-- ROLLBACK BEGIN\nbegin;\n") && header.includes("\ncommit;\n-- ROLLBACK END\n*/\n") && !/\/\*|\*\//.test(block) && /^begin;/.test(rollback.trim()) && /commit;$/.test(rollback.trim()) && !/WARNING/.test(rb.stderr || ""), rb.error);
   ok("1: after the rollback every function, trigger, grant and schema is exactly as before 0010", fnState(dbM) === before0010, (() => { const x = JSON.parse(fnState(dbM)), y = JSON.parse(before0010); return { fns: x.fns.filter((f) => !y.fns.some((g) => canon(g) === canon(f))).map((f) => f.proname), triggers: x.triggers.length - y.triggers.length, schemas: x.schemas.join() }; })());
   ok("1: the rollback keeps restored data and its marks (restore_runs and the three history columns)", dbM.rows(`select count(*)::int as n from public.history where restored_source = 'a.example.test' and restored_id = 7`)[0].n === 1 && dbM.rows(`select count(*)::int as n from public.restore_runs`)[0].n === 1);
   dbM.q("corpdev").count(`update public.deals set doc = '{"codename":"Harbor","stage":"LOI"}' where id = 'harbor'`);
@@ -292,7 +295,7 @@ try {
   r = await cli(br, "restore.mjs", [file, "--map", mapFor(br), "--apply", "--yes"]);
   const clean = snapshot(freshB), cleanLog = br.log.slice();
   await br.close();
-  const total = cleanLog.length, writeAt = cleanLog.filter((l) => l.method !== "GET").map((l) => l.n);
+  const total = cleanLog.length, writeAt = writes(cleanLog).map((l) => l.n);
   ok(`6: the clean restore to compare with (${total} requests, ${writeAt.length} writes)`, r.code === 0 && writeAt.length === 7, cleanLog.map((l) => l.shape));
   const cases = [...Array.from({ length: total }, (_, n) => ({ n, mode: "before" })), ...writeAt.map((n) => ({ n, mode: "after" }))];
   const pool = [freshB]; for (let i = 1; i < 4; i++) { const x = makeB(); dbs.push(x); pool.push(x); }

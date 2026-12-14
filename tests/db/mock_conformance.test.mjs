@@ -176,6 +176,59 @@ try {
   const viaM = Object.values(mock.M.store.archives).find((a) => a.record_id === "cove" && !a.restored_at), viaD = db.rows(`select via from public.archives where record_id = 'cove' and restored_at is null`)[0];
   ok("agrees: a Corp Dev delete of a deal (an old page) answers like a delete and moves it to the trash", JSON.stringify(r.mock.data) === '[{"id":"cove"}]' && JSON.stringify(r.db.data) === '[{"id":"cove"}]' && viaM?.via === "delete" && viaD?.via === "delete", { r: show(r), viaM, viaD });
 
+  // ---------- weekly snapshots (0013): the four functions and three tables, as the page calls them ----------
+  mock.ctx.__snapshots = true;
+  const NOW = Date.now(), W = (new Date().getUTCDay() + 5) % 7, eff = new Date(NOW - 30 * 86400000).toISOString();
+  mock.M.seedSchedule({ id: "00000000-0000-4000-8000-0000000005c1", weekday: W, at_time: "12:00", tz: "UTC", effective_from: eff, set_at: eff });
+  db.q("service").count(`insert into public.snapshot_schedules (id, weekday, at_time, tz, effective_from, set_at) values ('00000000-0000-4000-8000-0000000005c1', ${W}, '12:00', 'UTC', '${eff}', '${eff}')`);
+  const RULES = { pipelineStages: ["LOI"], stageOrder: ["LOI"], missingEv: "x", stallDays: 30, stallRule: "x", exits: "x", lateAfterMinutes: 15 };
+  const DEALS = [{ id: "harbor", name: "Harbor", stage: "LOI", track: "Acquire", ev: 1, stageSince: null, createdAt: null, lastActivityAt: null, decisions: null }, { id: "lumen", name: "Lumen", stage: "LOI", track: "Add", ev: null, stageSince: null, createdAt: null, lastActivityAt: null, decisions: null }];
+  const TOT = { deals: 2, pipelineDeals: 2, pipelineEv: 1, pipelineEvKnown: 1, pipelineEvMissing: 1, stalled: 0, decisionsOutstanding: null };
+  r = await both((c) => c.rpc("snapshot_due", { p_week: null }));
+  const D = r.db.data;
+  ok("agrees: snapshot_due: the same week, id, cutoff instant, zone and lateness by the database's clock", r.mock.data?.status === "due" && D?.status === "due" && r.mock.data.id === D.id && Date.parse(r.mock.data.cutoff) === Date.parse(D.cutoff) && r.mock.data.tz === D.tz && r.mock.data.late === D.late && r.mock.data.replaces === D.replaces, show(r));
+  const sdoc = (over = {}) => ({ v: 1, kind: "weekly", label: "", reportDate: D.week, tz: "UTC", cutoff: new Date(Date.parse(D.cutoff)).toISOString(), capturedAt: new Date().toISOString(), capturedByName: "A. Chen", currency: "USD", unit: "$M", rules: RULES, deals: DEALS, totals: TOT, ...over });
+  const man = (over = {}) => sdoc({ kind: "manual", label: "Board", reportDate: new Date().toISOString().slice(0, 10), cutoff: new Date().toISOString(), ...over });
+  r = await both((c) => c.rpc("snapshot_save", { snapshot_id: D.id, snapshot_doc: sdoc() }));
+  ok("agrees: snapshot_save saves the week due (status saved, same keys, the same summary keys and lateness)", r.mock.data?.status === "saved" && r.db.data?.status === "saved" && canon(Object.keys(r.mock.data).sort()) === canon(Object.keys(r.db.data).sort()) && canon(Object.keys(r.mock.data.summary).sort()) === canon(Object.keys(r.db.data.summary).sort()) && r.mock.data.summary.late === r.db.data.summary.late, show(r));
+  r = await both((c) => c.rpc("snapshot_save", { snapshot_id: D.id, snapshot_doc: sdoc({ capturedByName: "Someone else" }) }));
+  ok("agrees: the same id again: exists, the stored doc returned unchanged", r.mock.data?.status === "exists" && r.db.data?.status === "exists" && r.mock.data.doc.capturedByName === "A. Chen" && canon({ ...r.mock.data.doc, capturedAt: 0 }) === canon({ ...r.db.data.doc, capturedAt: 0 }), show(r));
+  r = await both((c) => c.from("snapshots").select("id,summary"));
+  ok("agrees: Corp Dev lists the snapshot with its summary", ids(r.mock).join() === D.id && ids(r.db).join() === D.id && r.mock.data[0].summary.week === r.db.data[0].summary.week, show(r));
+  r = await asCeo((c) => c.from("snapshots").select("id"));
+  ok("agrees: the CEO reads none (empty, no error)", JSON.stringify(r.mock.data) === "[]" && JSON.stringify(r.db.data) === "[]" && !r.mock.error && !r.db.error, show(r));
+  for (const fn of ["snapshot_save", "snapshot_due", "snapshot_withdraw", "snapshot_schedule_set"]) {
+    const args = { snapshot_save: { snapshot_id: "bl-ceotrying0001", snapshot_doc: man() }, snapshot_due: { p_week: null }, snapshot_withdraw: { snapshot_id: D.id, reason: "x" }, snapshot_schedule_set: { p_weekday: 5, p_time: "17:00", p_tz: "UTC" } }[fn];
+    r = await asCeo((c) => c.rpc(fn, args));
+    ok(`agrees: the CEO can't call ${fn}: 42501, same message`, sameErr(r, "42501"), show(r));
+  }
+  r = await both((c) => c.rpc("snapshot_withdraw", { snapshot_id: D.id, reason: " " }));
+  ok("agrees: a withdrawal needs a reason: DD010, same message", sameErr(r, "DD010"), show(r));
+  r = await both((c) => c.rpc("snapshot_withdraw", { snapshot_id: "wk-2001-01-05", reason: "x" }));
+  ok("agrees: withdrawing an unknown snapshot: DD003, same message", sameErr(r, "DD003"), show(r));
+  r = await both((c) => c.rpc("snapshot_withdraw", { snapshot_id: D.id, reason: "Wrong numbers" }));
+  ok("agrees: withdrawn, same keys", r.mock.data?.status === "withdrawn" && r.db.data?.status === "withdrawn" && canon(Object.keys(r.mock.data).sort()) === canon(Object.keys(r.db.data).sort()), show(r));
+  r = await both((c) => c.rpc("snapshot_withdraw", { snapshot_id: D.id, reason: "Again" }));
+  ok("agrees: withdrawn again: already, the first reason kept", r.mock.data?.status === "already" && r.db.data?.status === "already" && r.mock.data.reason === "Wrong numbers" && r.db.data.reason === "Wrong numbers", show(r));
+  r = await both((c) => c.rpc("snapshot_due", { p_week: D.week }));
+  ok("agrees: the replacement due for that week: -r2, replacing the withdrawn one", r.mock.data?.id === D.id + "-r2" && r.db.data?.id === D.id + "-r2" && r.mock.data.replaces === D.id && r.db.data.replaces === D.id, show(r));
+  for (const [what, id, d, code] of [["a key the page doesn't write", "bl-extrakey00001", man({ secret: 1 }), "DD010"], ["a deal with an odd key", "bl-extrakey00002", man({ deals: [{ ...DEALS[0], notes: "x" }] }), "DD010"],
+    ["rules missing a key", "bl-rules0000001", man({ rules: { ...RULES, exits: undefined } }), "DD010"], ["a deal twice", "bl-twice0000001", man({ deals: [DEALS[0], DEALS[0]] }), "DD010"],
+    ["a baseline with no label", "bl-nolabel000001", man({ label: " " }), "DD010"], ["a weekly id that isn't the week due", "wk-2000-01-07", sdoc(), "DD012"], ["an id the page doesn't make", "x", sdoc(), "DD010"],
+    ["a capture time 10 minutes off", "bl-badclock00001", man({ capturedAt: new Date(NOW - 10 * 60000).toISOString() }), "DD010"], ["a zone the database doesn't know", "bl-badzone000001", man({ tz: "Mars/Base" }), "DD010"], ["a POSIX zone nobody lives in", "bl-badzone000002", man({ tz: "FOO-167" }), "DD010"],
+    ["too big", "bl-toobig0000001", man({ deals: [{ ...DEALS[0], name: "x".repeat(120) }].concat(Array.from({ length: 4000 }, (_, i) => ({ ...DEALS[0], id: "d" + i, name: "n".repeat(120) }))) }), "DD011"]]) {
+    r = await both((c) => c.rpc("snapshot_save", { snapshot_id: id, snapshot_doc: d }));
+    ok(`agrees: snapshot_save refuses ${what}: ${code}, same message`, sameErr(r, code), show(r));
+  }
+  r = await both((c) => c.rpc("snapshot_schedule_set", { p_weekday: 5, p_time: "17:00", p_tz: "Mars/Base" }));
+  ok("agrees: a schedule in a zone the database doesn't know: DD014, same message", sameErr(r, "DD014"), show(r));
+  r = await both((c) => c.rpc("snapshot_schedule_set", { p_weekday: 1, p_time: "09:00", p_tz: "Europe/London" }));
+  ok("agrees: a schedule change: set, from the same next cutoff", r.mock.data?.status === "set" && r.db.data?.status === "set" && Date.parse(r.mock.data.effective_from) === Date.parse(r.db.data.effective_from), show(r));
+  r = await both((c) => c.from("snapshots").insert({ id: "bl-directinsert1", doc: {}, summary: {} }));
+  ok("agrees: a direct insert is refused (42501, no grant), same message", sameErr(r, "42501"), show(r));
+  r = await both((c) => c.from("snapshot_withdrawals").update({ reason: "x" }).eq("snapshot_id", D.id));
+  ok("agrees: changing a withdrawal is refused (42501), same message", sameErr(r, "42501"), show(r));
+
   r = await both((c) => c.from("bankers").update({ doc: {} }).eq("id", "b1"));
   ok("agrees: an update or delete without .select() returns no data in both (the mock used to return the matched ids)", r.db.data === null && r.mock.data === null && !r.db.error && !r.mock.error, show(r));
 } finally {

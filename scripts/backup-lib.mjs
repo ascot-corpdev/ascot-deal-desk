@@ -34,7 +34,18 @@ export const COVERAGE = {
   archived_bankers: { backup: true, restore: "trash", why: "Bankers in the trash. Written back into the trash, never into the live tracker." },
   archived_notes: { backup: true, restore: "trash", why: "Notes, questions and alert records that went to the trash with a deal or banker. Written back into the trash." },
   archived_history: { backup: true, restore: "kept", why: "The change history of records in the trash. Into a replacement project with 0010: written back into the trash with the restore's marks (restore_trash_history); otherwise kept in the file, as for history." },
+  // Weekly pipeline snapshots (migration 0013): immutable, so a restore only adds those missing (restore-lib.mjs, snapshotPlan()).
+  snapshots: { backup: true, restore: "insert-only", why: "Weekly pipeline snapshots and meeting baselines: the figures each weekly review was based on. Never changed once saved, so a restore adds only the ones a project doesn't have." },
+  snapshot_withdrawals: { backup: true, restore: "insert-only", why: "Which weekly snapshots were withdrawn, by whom, when and why (0013). Never changed, so a restore adds only those a project doesn't have." },
+  snapshot_schedules: { backup: true, restore: "insert-only", why: "The weekly cutoff as confirmed and changed by Corp Dev (0013), one row per change. Never changed, so a restore adds only those a project doesn't have." },
   "deal_desk_private.trash_restoring": { backup: false, why: "Migration 0012's mark that a transaction is putting a record back from the trash: always empty outside that transaction." },
+  // The CEO decision queue (migration 0014): written back through restore_decisions(), which only adds missing rows.
+  decisions: { backup: true, restore: "rows", why: "Decision requests for the CEO: the deal, the decision asked, Corp Dev's recommendation, owner, deadline, material and status. Missing requests are added back; one already here is left as it is (its timeline only grows)." },
+  decision_events: { backup: true, restore: "rows", why: "The timeline of each decision request (requested, edited, decided, reopened, superseded, withdrawn, responses). Missing events are added back; none is ever changed." },
+  archived_decisions: { backup: true, restore: "trash", why: "Decision requests on deals in the trash. Written back into the trash with their deal, never into the live queue." },
+  archived_decision_events: { backup: true, restore: "trash", why: "The timelines of decision requests on deals in the trash. Written back into the trash with them." },
+  "deal_desk_private.decision_switches": { backup: false, why: "Migration 0014's two owner switches (may the CEO respond in the tracker; is a response binding). Set by the owner by hand in each project, never by a restore." },
+  "deal_desk_private.decision_moving": { backup: false, why: "Migration 0014's mark that a transaction is moving a deal's decisions to or from the trash: always empty outside that transaction." },
 };
 /** Not tables, but worth saying in the same place. */
 export const NOT_IN_TABLES = {
@@ -48,6 +59,9 @@ export const TABLES = Object.keys(COVERAGE).filter((t) => COVERAGE[t].backup);
 export const RESTORE_TABLES = ["bankers", "deals", "notes", "settings"];
 /** The trash (0012), written back after those, entries before the rows that name them. */
 export const TRASH_TABLES = ["archives", "archived_bankers", "archived_deals", "archived_notes"];
+/** The decision queue (0014): live requests and their timelines after the tracker, the trash's after the trash. Written
+    only through restore_decisions() (service key), which adds rows that are missing and never changes one. */
+export const DECISION_TABLES = ["decisions", "decision_events", "archived_decisions", "archived_decision_events"];
 
 export const FORMAT = "ascot-deal-desk-backup";
 /** What's inside the encrypted part. 1: {project, createdAt, counts, tables}. 2 adds contents, projectHost, auth, coverage. */
@@ -81,6 +95,8 @@ export function decrypt(text, passphrase) {
   if (f.v !== 1) throw new Error("This isn't a deal desk backup file (or it's from a newer version).");
   const salt = b64(f.salt, 16), iv = b64(f.iv, 12), tag = b64(f.tag, 16), data = b64(f.data);
   if (f.kdf !== "scrypt" || !pow2(f.N) || f.r !== 8 || f.p !== 1 || !salt || !iv || !tag || !data || !data.length) throw new Error(DAMAGED);
+  // Opening needs 128 * N * r bytes; this tool allows KDF.maxmem (256 MB, room for the N = 2^17 it writes, not 2^18).
+  if (128 * f.N * f.r >= KDF.maxmem) throw new Error("This backup file's key setting needs more memory to open than this tool allows. Backups made by this tool never do, so the file may be damaged or made by something else.");
   if (typeof passphrase !== "string" || !passphrase) throw new Error("Wrong passphrase, or the file has been changed.");
   const key = scryptSync(passphrase, salt, 32, { N: f.N, r: f.r, p: f.p, maxmem: KDF.maxmem });
   const d = createDecipheriv("aes-256-gcm", key, iv);
@@ -149,24 +165,45 @@ async function readTable(sb, t, cols = "*") {
   }
 }
 
-/** The trash's entries as a fingerprint: each entry's id, whether it is open or restored, and its times. A move to the
-    trash or a restore changes it. null when the project has no trash (0012 not run). */
+/** The trash's entries and the decision queue as a fingerprint: each trash entry's id, whether it is open or restored,
+    and its times; each decision request's version and every event's id. A move to the trash, a restore or a decision
+    recorded changes it. null when the project has neither (0012 and 0014 not run). */
 async function trashFingerprint(sb) {
   const rows = await readTable(sb, "archives", "id,archived_at,restored_at");
-  return rows ? JSON.stringify(rows.map((r) => [r.id, r.archived_at, r.restored_at])) : null;
+  // The decision queue (0014) too: a decision recorded while the tables are read would leave a request and its
+  // timeline disagreeing in the file (a decided request restored as open). Each request's version, and every event.
+  const dec = await readTable(sb, "decisions", "id,status,updated_at"), ev = await readTable(sb, "decision_events", "id");
+  const parts = [rows && rows.map((r) => [r.id, r.archived_at, r.restored_at]), dec && dec.map((r) => [r.id, r.status, r.updated_at]), ev && ev.map((r) => r.id)];
+  return parts.some(Boolean) ? JSON.stringify(parts) : null;
 }
+
+/** The order the tables are read in: a table whose rows point at others before the ones they point at (notes before
+    deals and bankers, deals before bankers; the trash's notes before its deals and bankers). A record added while the
+    backup reads is then either in the file with everything it points at, or not in it: a note on a deal added after
+    "deals" was read was added after "notes" was read too, so neither is in the file, a state the project was in.
+    That is enough without a wider fingerprint because, with 0012, nothing a note points at leaves the tracker except
+    by moving to the trash (a Corp Dev delete goes there too), which the trash fingerprint catches and reads again for.
+    What it does not cover: a record deleted for good while the backup reads (a project without 0012, or the service
+    key's own deletes), which can leave a note read before its deal was deleted; the next backup is whole. */
+const READ_FIRST = ["notes", "archived_notes", "deals", "archived_deals", "bankers", "archived_bankers"];
+export const readOrder = (tables) => [...tables].sort((a, b) => rank(a) - rank(b));
+const rank = (t) => { const i = READ_FIRST.indexOf(t); return i < 0 ? READ_FIRST.length : i; };
 
 /** Read every row of each table. Tables that don't exist yet (history, settings, restore_runs, the trash) are skipped.
     A record moved to the trash or restored while the tables are read would be in neither part of the file (or in both),
     so the trash is fingerprinted before and after: if it changed, the read is thrown away and done again, up to
     ATTEMPTS times; then it fails, and no file is written from an inconsistent read. */
-export async function dump(sb, tables = TABLES, { attempts = ATTEMPTS } = {}) {
+export async function dump(sb, tables = TABLES, { attempts = ATTEMPTS, order = "children first" } = {}) {
   for (let i = 1; i <= attempts; i++) {
     const before = await trashFingerprint(sb);
-    const out = {}, skipped = [];
-    for (const t of tables) { const rows = await readTable(sb, t); if (rows === null) skipped.push(t); else out[t] = rows; }
+    const got = {}, missingT = new Set();
+    // "as listed" is only for a test's teeth (tests/scripts/prop_backup_restore.test.mjs)
+    for (const t of order === "as listed" ? tables : readOrder(tables)) { const rows = await readTable(sb, t); if (rows === null) missingT.add(t); else got[t] = rows; }
     const after = await trashFingerprint(sb);
-    if (before === after) return { tables: out, skipped, attempts: i };
+    if (before === after) {
+      const out = {}; for (const t of tables) if (t in got) out[t] = got[t];   // the file keeps the usual table order
+      return { tables: out, skipped: tables.filter((t) => missingT.has(t)), attempts: i };
+    }
   }
   throw new Error(`Someone moved records to the trash or restored them while the tables were being read, ${attempts} times in a row, so nothing was saved. Try again in a few minutes.`);
 }

@@ -44,6 +44,8 @@ ok("not JSON", attempt("hello").msg === "This isn't a deal desk backup file.");
 ok("some other JSON", attempt('{"format":"something else","v":1}').msg === "This isn't a deal desk backup file.");
 ok("a newer file format", attempt(JSON.stringify({ ...f, v: 2 })).msg === "This isn't a deal desk backup file (or it's from a newer version).");
 ok("looksWhole: a cut-short file is not whole", !looksWhole(text.slice(0, -40)) && !looksWhole(""));
+// a key setting this tool can't open (N above 2^17 needs more memory than it allows): one plain sentence, not Node's
+for (const n of [2 ** 18, 2 ** 19, 2 ** 20]) { const r = attempt(JSON.stringify({ ...f, N: n })); ok(`a key setting too large to open (N = 2^${Math.log2(n)}): one plain sentence`, plain(r.msg) && /needs more memory to open than this tool allows/.test(r.msg), r.msg); }
 const notTables = encrypt({ hello: 1 }, FIXTURE_PASS);
 ok("opens, but isn't deal desk tables", attempt(notTables).msg === "This file opened, but it doesn't hold deal desk tables.");
 

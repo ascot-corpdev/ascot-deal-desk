@@ -18,7 +18,9 @@ ok("no readable data in the file", !file.includes("Project Example") && !file.in
 ok("round trip", JSON.stringify(decrypt(file, "correct horse battery")) === JSON.stringify(data));
 ok("fresh salt and IV each time", JSON.parse(encrypt(data, "correct horse battery")).salt !== f.salt);
 ok("wrong passphrase refused", throws(() => decrypt(file, "wrong passphrase!!")) === "Wrong passphrase, or the file has been changed.");
-const tampered = JSON.stringify({ ...f, data: Buffer.from("x" + Buffer.from(f.data, "base64").toString("latin1").slice(1), "latin1").toString("base64") });
+// one bit of the first byte flipped (writing a fixed letter there left the file unchanged whenever that byte already was that letter)
+const changed = Buffer.from(f.data, "base64"); changed[0] ^= 1;
+const tampered = JSON.stringify({ ...f, data: changed.toString("base64") });
 ok("changed file refused", throws(() => decrypt(tampered, "correct horse battery")) === "Wrong passphrase, or the file has been changed.");
 ok("not a backup refused", throws(() => decrypt("{\"a\":1}", "x")).startsWith("This isn't a deal desk backup file") && throws(() => decrypt("garbage", "x")).startsWith("This isn't"));
 
@@ -58,7 +60,7 @@ let sb = fakeSb({ deals: [{ id: "d1" }], bankers: [{ id: "b1" }], notes: many, p
 const d = await dump(sb);
 ok("dump: every table, paged 1,000 at a time", d.tables.notes.length === 2500 && sb.log.filter((l) => l[1] === "notes").length === 3 && d.tables.deals.length === 1);
 ok("dump: tables not set up yet are skipped and named", JSON.stringify(d.skipped) === '["history","settings","restore_runs"]' && !("history" in d.tables));
-ok("counts (the trash tables from 0012 are read too, empty here)", JSON.stringify(counts(d.tables)) === '{"profiles":1,"deals":1,"bankers":1,"notes":2500,"archives":0,"archived_deals":0,"archived_bankers":0,"archived_notes":0,"archived_history":0}', counts(d.tables));
+ok("counts (the trash tables from 0012, the snapshots from 0013 and the decision queue's from 0014 are read too, empty here)", JSON.stringify(counts(d.tables)) === '{"profiles":1,"deals":1,"bankers":1,"notes":2500,"archives":0,"archived_deals":0,"archived_bankers":0,"archived_notes":0,"archived_history":0,"snapshots":0,"snapshot_withdrawals":0,"snapshot_schedules":0,"decisions":0,"decision_events":0,"archived_decisions":0,"archived_decision_events":0}', counts(d.tables));
 let err = null; try { await dump(fakeSb({}, { failOn: "deals" })); } catch (e) { err = e.message; }
 ok("dump: a real error stops the backup", err === "Couldn't read deals: permission denied", err);
 
@@ -109,7 +111,7 @@ ok("dump: a real error stops the backup", err === "Couldn't read deals: permissi
 // profiles are no longer written (a restore never creates or changes a login or role), bankers come before the deals
 // that name them, and a failed write stops the restore instead of carrying on with the next table.
 ok("restore writes bankers, deals, notes, settings in that order; never profiles or history", JSON.stringify(RESTORE_TABLES) === '["bankers","deals","notes","settings"]' && TABLES.includes("history") && TABLES.includes("profiles"));
-ok("coverage: every backed-up table says what a restore does with it, every excluded one why", Object.entries(COVERAGE).every(([, c]) => c.why && (c.backup ? ["rows", "identities", "kept", "trash"].includes(c.restore) : !c.restore)) && !TABLES.includes("kensho_store"));
+ok("coverage: every backed-up table says what a restore does with it, every excluded one why", Object.entries(COVERAGE).every(([, c]) => c.why && (c.backup ? ["rows", "identities", "kept", "trash", "insert-only"].includes(c.restore) : !c.restore)) && !TABLES.includes("kensho_store"));
 
 // ---- the commands themselves (no network: they stop before connecting)
 const run = (script, args, env) => spawnSync(process.execPath, [join(REPO_ROOT, "scripts", script), ...args], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env }, input: "" });

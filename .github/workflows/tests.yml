@@ -1,7 +1,13 @@
 name: Tests
 
-# Runs every test suite on each pull request (and on pushes to main), so a change that breaks the site
-# or a Supabase function shows a red check before it is merged and published.
+# Runs every test suite on each pull request, on each merge to main and when run by hand. A run on main whose tests
+# all pass then publishes that exact commit to GitHub Pages (jobs "release-check" and "publish" below), so a change that
+# breaks the site or a Supabase function shows a red check and is never published. The Cloudflare Worker copy is
+# never deployed from here: the owner deploys it from their own computer (README, section 4a).
+#
+# Manual release: Actions > Tests > Run workflow, on main. It tests main's newest commit and publishes it, nothing else.
+# To go back to an older version, revert the change on GitHub (the Revert button on its merged pull request) and merge
+# the revert: it is tested like any merge (README, section 4). scripts/release-gate.mjs decides, and says why.
 on:
   pull_request:
   push:
@@ -11,6 +17,10 @@ on:
 permissions:
   contents: read
 
+# One run per branch at a time: a newer push (or a manual run) on the same branch cancels the whole older run, its
+# tests and publishing included, even a publish already under way. That is safe: the site keeps whatever was live, and
+# the newer run publishes its own, newer commit once its tests pass. release-check and the publish job also refuse an
+# older commit.
 concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: true
@@ -18,11 +28,15 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Recent runs took 20 to 22 minutes on GitHub, and the suite keeps growing.
+    timeout-minutes: 45
     # Playwright's own image already has Chromium and its system libraries (installing them takes ~10 minutes).
     # Keep its version in step with "playwright" in package.json.
     container:
       image: mcr.microsoft.com/playwright:v1.63.0-noble
+    # The commit tested, for release-check and publish: always the run's own commit, and every job checks out that one.
+    outputs:
+      sha: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v5
 
@@ -64,16 +78,105 @@ jobs:
       # folder and ends with a "Database tests:" line saying how many database suites and checks ran.
       # REQUIRE_DB_TESTS=1: PostgreSQL was installed above, so a database suite that finds none fails the run
       # instead of being skipped (on a developer's machine without PostgreSQL they are still skipped). With
-      # POSTGREST_BIN set (above), a PostgREST suite that can't find it fails too.
+      # POSTGREST_BIN set (above), a PostgREST suite that can't find it fails too. REQUIRE_DENO_TESTS=1: Deno was set up
+      # above, so a function suite that can't start it fails the run instead of being skipped.
       - name: Run the tests
         env:
           REQUIRE_DB_TESTS: "1"
+          REQUIRE_DENO_TESTS: "1"
         run: npm test
 
       - name: Keep screenshots and board packs when something fails
-        if: failure()
+        # Also when the job is cancelled or runs out of time (GitHub cancels a job at its time limit).
+        if: failure() || cancelled()
         uses: actions/upload-artifact@v4
         with:
           name: test-output
           path: tests/out/
           retention-days: 7
+
+  # Decides whether this run may publish (scripts/release-gate.mjs): only after every test passed (needs: test, with no
+  # always() or failure() here, so a failed or cancelled test job skips it), never for a pull request, only the commit
+  # tested, and only if it is still the newest on main. Read-only; publishes nothing itself.
+  release-check:
+    needs: test
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      publish: ${{ steps.gate.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Check this is the commit to publish
+        id: gate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          TESTED_SHA: ${{ needs.test.outputs.sha }}
+          TESTS_RESULT: ${{ needs.test.result }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/release-gate.mjs
+
+  # Publishes the tested commit to GitHub Pages. The only job with Pages permissions. One publish at a time
+  # (group "pages"): another publish waits for this one rather than cutting it off. A newer run on main still cancels
+  # this whole run, this job included (the run-wide group above); the newer run then publishes its own commit.
+  publish:
+    needs: [test, release-check]
+    if: needs.release-check.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      # Asked again here, not taken from release-check: if this job alone is re-run later, after a newer merge, the
+      # old yes no longer holds, and this stops the job (red) before anything is uploaded.
+      - name: Check again that this is still the commit to publish
+        env:
+          GATE_STAGE: publish
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          TESTED_SHA: ${{ needs.test.outputs.sha }}
+          TESTS_RESULT: ${{ needs.test.result }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/release-gate.mjs
+
+      # web/config.js from repository variables (scripts/pages-config.mjs), with the commit and the date, which the
+      # page shows in the account menu ("Version abc1234, built 13 Dec 2026").
+      - name: Write web/config.js from repository variables
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY || vars.SUPABASE_ANON_KEY }}
+          USERNAME_DOMAIN: ${{ vars.USERNAME_DOMAIN }}
+          COPILOT_CLIENT_ID: ${{ vars.COPILOT_CLIENT_ID }}
+          COPILOT_TENANT_ID: ${{ vars.COPILOT_TENANT_ID }}
+          TEAMS_CHAT_ID: ${{ vars.TEAMS_CHAT_ID }}
+          TEAMS_CHAT_NAME: ${{ vars.TEAMS_CHAT_NAME }}
+          MS_CLIENT_ID: ${{ vars.MS_CLIENT_ID }}
+          MS_TENANT_ID: ${{ vars.MS_TENANT_ID }}
+          BUILD_SHA: ${{ needs.test.outputs.sha }}
+        run: node scripts/pages-config.mjs
+
+      # The versions GitHub's "Using custom workflows with GitHub Pages" page shows together (configure-pages v5,
+      # upload-pages-artifact v4, deploy-pages v4). upload-pages-artifact v4 leaves dotfiles out (web/.assetsignore).
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: web
+      - id: deployment
+        uses: actions/deploy-pages@v4

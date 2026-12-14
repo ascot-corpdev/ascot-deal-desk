@@ -66,7 +66,8 @@ const NAMES=/Calloway Insurance|Tarrow Mutual|Northwind Holdings|Founder nearing
   // ---- 1. Where it lives: Deals > Watchlist; the tabs are unchanged
   let p=await pg({hash:"#deals"});
   ok("Deals toolbar: a Watchlist link with the count of companies", await p.isVisible("#wlBtn") && (await p.getAttribute("#wlBtn","href"))==="#watchlist" && /^Watchlist\s*:?\s*4$/.test(await txt(p,"#wlBtn")), await txt(p,"#wlBtn"));
-  ok("no new tab: CEO, Deals, Insights, Banker CRM, Team, Valuation", JSON.stringify(await p.$$eval("nav.tabs a[data-view]",a=>a.filter(x=>!x.hidden).map(x=>x.dataset.view)))==='["ceo","deals","insights","bankers","team","valuation"]');
+  // the Team tab shows only while SHOW_TEAM_TAB is on (the owner asked for it hidden for now)
+  ok("no new tab: CEO, Deals, Insights, Banker CRM, Team (while it is switched on), Valuation", JSON.stringify(await p.$$eval("nav.tabs a[data-view]",a=>a.filter(x=>!x.hidden).map(x=>x.dataset.view)))===JSON.stringify(["ceo","deals","insights","bankers",...(await p.evaluate(()=>SHOW_TEAM_TAB)?["team"]:[]),"valuation"]));
   await p.click("#wlBtn"); await p.waitForTimeout(250);
   ok("opens #watchlist with the Deals tab still current", await p.evaluate(()=>location.hash==="#watchlist" && S.view==="watchlist") && (await p.getAttribute('nav.tabs a[data-view="deals"]',"aria-current"))==="page" && (await p.$$('nav.tabs a[aria-current="page"]')).length===1);
   ok("title, purpose, and the quiet line that it's shared with every login", (await txt(p,"#wlTitle"))==="Watchlist" && /Kept apart from deals/.test(await txt(p,"#view .sub")) && /^Shared with everyone who has a login to the deal desk\. It isn't private\.$/.test(await txt(p,".wlshared")));

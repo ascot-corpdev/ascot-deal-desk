@@ -134,6 +134,29 @@ try {
     restore(ed);
     ok(`F5 race (${order}): restoring the deal then puts everything back as before`, j(live(db)) === j(start2), Object.keys(start2).filter((k) => j(live(db)[k]) !== j(start2[k])));
   }
+  // the same the other way round: the deal's restore racing a move of its note's banker (the restore's key share lock on
+  // the banker, as on the deal above)
+  for (const order of ["move first", "restore first"]) {
+    const edl = arch("deal", "d4");
+    const archiveB4 = `select public.archive_banker('b4', (select updated_at from public.bankers where id = 'b4'))`;
+    let bg, fg;
+    if (order === "move first") {
+      bg = background(db, "corpdev2", archiveB4, 1.5);
+      await sleep(400);
+      fg = rpc(cd, "restore_archive", lit(edl));
+    } else {
+      bg = background(db, "corpdev2", `select public.restore_archive(${lit(edl)})`, 1.5);
+      await sleep(400);
+      fg = cd.rows(`${archiveB4} as r`);
+    }
+    const b = await bg;
+    const ebk = db.rows(`select id from public.archives where kind = 'banker' and record_id = 'b4' and restored_at is null`)[0]?.id;
+    ok(`F5 race, banker side (${order}): both succeed, the deal is back, the banker is in the trash, and the shared note is in the banker's trash entry, not live`,
+      b.code === 0 && !fg.error && !!ebk && db.rows(`select count(*)::int n from public.deals where id = 'd4'`)[0].n === 1
+      && db.rows(`select count(*)::int n from public.notes where id = 'n4'`)[0].n === 0 && trashOf(db, "n4")?.archive_id === ebk, { b, fg: fg.error, ebk, n4: trashOf(db, "n4") });
+    restore(ebk);
+    ok(`F5 race, banker side (${order}): restoring the banker then puts everything back as before`, j(live(db)) === j(start2), Object.keys(start2).filter((k) => j(live(db)[k]) !== j(start2[k])));
+  }
 
   // ---------- F6: the service key and the trash's inner workings ----------
   { const RUN = "11111111-1111-4111-8111-111111111111";

@@ -8,7 +8,7 @@
 //   apply()      writes the plan in a safe order, and says where it stopped if it didn't finish.
 
 import { randomUUID } from "node:crypto";
-import { COVERAGE, RESTORE_TABLES, TRASH_TABLES, hostOf, dump } from "./backup-lib.mjs";
+import { COVERAGE, RESTORE_TABLES, TRASH_TABLES, DECISION_TABLES, hostOf, dump } from "./backup-lib.mjs";
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const GONE = "gone";
@@ -41,6 +41,10 @@ export const USER_ID_PLACES = [
   { place: "archives.archived_by, archives.restored_by", what: "Who moved a record to the trash, and who restored it (0012).", restore: "Mapped; gone empties it (shown as \"Someone\")." },
   { place: "archived_deals / archived_bankers / archived_notes: updated_by and the same doc fields as the live tables", what: "Records in the trash, as they were.", restore: "Mapped as for the live tables, and written back into the trash." },
   { place: "archived_history.changed_by", what: "Who made each change to a record now in the trash.", restore: "Kept in the file only, as for history." },
+  { place: "snapshot_withdrawals.withdrawn_by, snapshot_schedules.set_by", what: "Who withdrew a weekly snapshot, and who set the weekly cutoff (0013; the schedule keeps their name too, set_by_name).", restore: "Mapped; gone empties it (the stored name is kept)." },
+  { place: "snapshots.created_by", what: "Who captured a weekly pipeline snapshot or meeting baseline (0013; the doc keeps only their name, capturedByName).", restore: "Mapped; gone empties it (the stored name is kept)." },
+  { place: "decisions.created_by, decisions.updated_by, decision_events.created_by (and the archived_ copies)", what: "Who made a decision request, who last changed it, and who added each event to its timeline (0014; stamped by the database).", restore: "Mapped; gone empties it (the name stored with it, byName or createdByName, is kept)." },
+  { place: "decisions doc.owner, doc.outcome.decisionMaker, decision_events doc.decisionMaker, byName", what: "The request's owner, who made the decision, and the names shown on the timeline.", restore: "Names only (a decision maker may have no login): kept as written." },
 ];
 
 const clone = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)));
@@ -89,6 +93,13 @@ export function eachUserRef(table, row, visit) {
     return r;
   }
   if (table === "archives") { scalar(r, "archived_by", "archives.archived_by"); scalar(r, "restored_by", "archives.restored_by"); return r; }
+  if (table === "snapshots") { scalar(r, "created_by", "snapshots.created_by"); return r; }
+  if (table === "snapshot_withdrawals") { scalar(r, "withdrawn_by", "snapshot_withdrawals.withdrawn_by"); return r; }
+  if (table === "snapshot_schedules") { scalar(r, "set_by", "snapshot_schedules.set_by"); return r; }
+  if (DECISION_TABLES.includes(table)) {   // 0014: ids in the columns only; the docs hold names
+    for (const col of ["created_by", "updated_by"]) if (isId(r[col])) { const v = visit(r[col], `${table}.${col}`, {}); if (v !== undefined) r[col] = v === DROP || !(v.id ?? v) ? null : v.id ?? v; }
+    return r;
+  }
   if ("updated_by" in r) { const v = isId(r.updated_by) ? visit(r.updated_by, `${table}.updated_by`, {}) : undefined; if (v !== undefined) r.updated_by = v === DROP || !(v.id ?? v) ? null : v.id ?? v; }
   const d = r.doc;
   if (!d || typeof d !== "object") return r;
@@ -208,19 +219,37 @@ export function remap(backup, resolve) {
       if (to === GONE) return place.endsWith("teamIds") || place.endsWith(".fol") ? DROP : place === "history.changed_by" ? "" : { id: "", name: people.get(id)?.display_name || "" };
       return to;
     }));
-    if (t === "history") for (const h of out[t]) if (h.changed_by === "") h.changed_by = null;
+    // A person mapped to gone leaves an empty id; in a uuid column the database refuses "", so it becomes null (empty).
+    for (const c of UUID_COLUMNS[t] || []) for (const r of out[t]) if (r && r[c] === "") r[c] = null;
   }
   return out;
 }
+/** Every uuid column holding a person that a restore writes, per table (updated_by is also nulled by eachUserRef()).
+    tests/scripts/restore_uuid_columns.test.mjs checks this list against the migrations. */
+export const UUID_COLUMNS = {
+  deals: ["updated_by"], bankers: ["updated_by"], notes: ["updated_by"], settings: ["updated_by"],
+  history: ["changed_by"], archived_history: ["changed_by"],
+  archives: ["archived_by", "restored_by"], archived_deals: ["updated_by"], archived_bankers: ["updated_by"], archived_notes: ["updated_by"],
+  snapshots: ["created_by"], snapshot_withdrawals: ["withdrawn_by"], snapshot_schedules: ["set_by"],
+  decisions: ["created_by", "updated_by"], decision_events: ["created_by"], archived_decisions: ["created_by", "updated_by"], archived_decision_events: ["created_by"],
+};
 
-const newer = (a, b) => { const x = Date.parse(a || ""), y = Date.parse(b || ""); return Number.isFinite(x) && Number.isFinite(y) && x > y; };
+/** A timestamp as microseconds since 1970, the database's precision (Date.parse stops at milliseconds), or NaN. */
+export function instantUs(v) {
+  const m = /^(\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d)(?:\.(\d+))?(Z|[+-]\d\d(?::?\d\d)?)?$/.exec(String(v ?? "").trim());
+  if (!m) return Date.parse(v || "") * 1000;
+  const zone = !m[3] ? "Z" : m[3] === "Z" ? "Z" : m[3].length === 3 ? m[3] + ":00" : m[3].includes(":") ? m[3] : m[3].slice(0, 3) + ":" + m[3].slice(3);
+  const sec = Date.parse(m[1].replace(" ", "T") + zone);
+  return sec * 1000 + Number(((m[2] || "") + "000000").slice(0, 6));
+}
+const newer = (a, b) => { const x = instantUs(a), y = instantUs(b); return Number.isFinite(x) && Number.isFinite(y) && x > y; };
 const norm = (s) => String(s || "").trim().toLowerCase();
 
 /**
  * Read only. What a restore of this backup into this project would do. `dest` is {profiles, tables} as read from the
  * project. `map` is the parsed mapping file, or null. Nothing here writes.
  */
-export function plan(backup, dest, { map = null, file = "", destHost = "" } = {}) {
+export function plan(backup, dest, { map = null, file = "", destHost = "", acceptDecisionMismatch = false } = {}) {
   const m = modeOf(backup, dest), errors = [], warnings = [];
   const { people, refs, unknown } = userRefs(backup);
   let res = null;
@@ -238,17 +267,25 @@ export function plan(backup, dest, { map = null, file = "", destHost = "" } = {}
   const moved = new Set([...refs.keys()].filter((id) => resolve(id) !== id));
   const leftovers = [];
   const prov = { available: !!dest.provenance, keep: !!dest.provenance && m.mode === "replacement" };
-  if (!errors.length && (map || m.mode === "in-place")) for (const t of [...RESTORE_TABLES, ...TRASH_TABLES, ...(prov.keep ? ["history", "archived_history"] : [])]) for (const row of tables[t] || []) eachString(row, "", (path, s) => { if (moved.has(s)) leftovers.push({ table: t, row: row.id, path }); });
+  if (!errors.length && (map || m.mode === "in-place")) for (const t of [...RESTORE_TABLES, ...TRASH_TABLES, ...SNAP_TABLES, ...DECISION_TABLES, ...(prov.keep ? ["history", "archived_history"] : [])]) for (const row of tables[t] || []) eachString(row, "", (path, s) => { if (moved.has(s)) leftovers.push({ table: t, row: row.id, path }); });
   if (leftovers.length) errors.push(`${leftovers.length} user id${leftovers.length === 1 ? " is" : "s are"} stored where the restore doesn't know to map ${leftovers.length === 1 ? "it" : "them"} (${leftovers.slice(0, 5).map((l) => `${l.table} ${l.row} ${l.path}`).join("; ")}). Nothing can be restored until the restore knows that field.`);
 
   // Per table: add, change, unchanged, conflict (changed and newer here), only here.
   const rows = {}, conflicts = [], hereAt = {};
   const inTrashHere = trashIds(dest.tables), heldBack = [];   // a record in the trash here is never written back live
+  const liveIds = { deals: new Set((dest.tables.deals || []).map((r) => r.id)), bankers: new Set((dest.tables.bankers || []).map((r) => r.id)) };
+  const liveHere = (t, id) => liveIds[t].has(id), heldParent = [];
+  const parentInTrash = (n) => { const d = n.doc || {};
+    for (const [k, t] of [["dealId", "deals"], ["bankerId", "bankers"]]) if (d[k] != null && inTrashHere[t].has(String(d[k])) && !liveHere(t, String(d[k]))) return `${t.slice(0, -1)} ${d[k]}`;
+    return null; };
   // a record the backup holds in its trash and that is live here (restored since) is never "only here": --remove-extra
   // would otherwise delete for good a record the backup still has
   const inTrashThen = trashIds(tables), trashedThen = [];
   for (const t of RESTORE_TABLES) {
-    const fileRows = (tables[t] || []).filter((r) => !(t === "settings" && r.id === LOG_ID)).filter((r) => !(inTrashHere[t] && inTrashHere[t].has(r.id) && heldBack.push({ table: t, id: r.id })));
+    const fileRows = (tables[t] || []).filter((r) => !(t === "settings" && r.id === LOG_ID)).filter((r) => !(inTrashHere[t] && inTrashHere[t].has(r.id) && heldBack.push({ table: t, id: r.id })))
+      // a note whose deal or banker is in the trash here (and not in the tracker here): the database refuses it (0012,
+      // DD005), so it waits until that record is restored from the trash
+      .filter((r) => !(t === "notes" && parentInTrash(r) && heldParent.push({ table: t, id: r.id, parent: parentInTrash(r) })));
     const here = new Map((dest.tables[t] || []).map((r) => [r.id, r]));
     hereAt[t] = new Map([...here].map(([id, r]) => [id, r.updated_at ?? null]));
     const add = [], change = [], same = [], conflict = [];
@@ -274,6 +311,9 @@ export function plan(backup, dest, { map = null, file = "", destHost = "" } = {}
     return { old: id, username: p.username, role: p.role, to: to ?? null, proposed, toUsername: n?.username || "", toRole: n?.role || "", nameDiffers: !!n && n.display_name !== p.display_name, roleDiffers: !!n && n.role !== p.role };
   });
   for (const u of users) if (u.roleDiffers) warnings.push(`${u.username} is ${u.role} in the backup and ${u.toRole} here; the restore leaves roles as they are here.`);
+  // What a person mapped to gone leaves empty, per place (their names stored on records are kept)
+  const emptied = {};
+  for (const [id, places] of refs) if (resolve(id) === GONE) for (const [pl, n] of Object.entries(places)) if (pl !== "profiles.id") emptied[pl] = (emptied[pl] || 0) + n;
   const unresolved = [...refs.entries()].filter(([id]) => !people.has(id) || people.get(id).source !== "login")
     .map(([id, places]) => ({ id, places, removed: people.get(id)?.username || "", to: res ? res.get(id) ?? null : null }));
 
@@ -283,9 +323,12 @@ export function plan(backup, dest, { map = null, file = "", destHost = "" } = {}
   const leads = (backup.tables.deals || []).map((d) => norm(d.doc && d.doc.lead)).filter(Boolean);
   const leadsLost = leads.filter((l) => fileNames.has(l) && !destNames.has(l)).length;
 
+  if (heldParent.length) warnings.push(`${heldParent.length} note${heldParent.length === 1 ? " isn't" : "s aren't"} written back because ${heldParent.length === 1 ? "its" : "their"} deal or banker is in the trash here (restore it from the trash, then run the restore again): ${heldParent.slice(0, 10).map((h) => `notes ${h.id} (${h.parent})`).join(", ")}${heldParent.length > 10 ? " and more" : ""}.`);
   if (heldBack.length) warnings.push(`${heldBack.length} record${heldBack.length === 1 ? " is" : "s are"} in the trash here, so ${heldBack.length === 1 ? "it isn't" : "they aren't"} written back into the tracker (restore ${heldBack.length === 1 ? "it" : "them"} from the trash instead): ${heldBack.slice(0, 10).map((h) => `${h.table} ${h.id}`).join(", ")}${heldBack.length > 10 ? " and more" : ""}.`);
   if (trashedThen.length) warnings.push(`${trashedThen.length} record${trashedThen.length === 1 ? " was" : "s were"} in the trash in the backup and ${trashedThen.length === 1 ? "is" : "are"} in the tracker here (restored since): left as ${trashedThen.length === 1 ? "it is" : "they are"}, and never removed by --remove-extra: ${trashedThen.slice(0, 10).map((h) => `${h.table} ${h.id}`).join(", ")}${trashedThen.length > 10 ? " and more" : ""}.`);
   const trash = trashPlan(tables, dest.tables, rows, errors, warnings);
+  const snapshots = snapshotPlan(tables, dest.tables, errors, warnings);
+  const decisions = decisionPlan(tables, dest.tables, rows, trash, errors, warnings, { acceptDecisionMismatch });
 
   // History to bring back (replacement project with 0010 only): each row once, by the project it was first recorded in.
   const source = backup.projectHost || hostOf(backup.project) || "unknown project";
@@ -298,7 +341,7 @@ export function plan(backup, dest, { map = null, file = "", destHost = "" } = {}
   const trashHist = prov.keep ? trashHistoryAdd(tables, dest.tables, trash, source) : [];
 
   return { mode: m, source: { file, takenAt: backup.createdAt || "", contents: backup.contents || 1, host: backup.projectHost || hostOf(backup.project) }, provenance: { ...prov, source }, historyAdd, trashHist,
-    destHost, rows, conflicts, hereAt, users, unresolved, unknown, leftovers, leadsLost, errors, warnings, tables, resolve, trash, heldBack, trashedThen,
+    destHost, rows, conflicts, hereAt, emptied, users, unresolved, unknown, leftovers, leadsLost, errors, warnings, tables, resolve, trash, snapshots, decisions, heldBack, heldParent, trashedThen,
     profiles: { inFile: (backup.tables.profiles || []).length, here: dest.profiles.length },
     history: { inFile: (backup.tables.history || []).length, here: dest.tables.history ? dest.tables.history.length : null } };
 }
@@ -330,6 +373,8 @@ export function preview(p) {
   L.push(`  ${pad("profiles", 10)}${lpad(p.profiles.inFile, 9)}${lpad(p.profiles.here, 7)}   logins: never written by a restore (see Users)`);
   L.push(`  ${pad("history", 10)}${lpad(p.history.inFile, 9)}${lpad(p.history.here == null ? "none" : p.history.here, 7)}   change history: ${p.provenance.keep ? `${p.historyAdd.length} to bring back, marked as restored` : "kept in the file, not written back"}`);
   if (p.trash && p.trash.inFile) L.push(`  ${pad("trash", 10)}${lpad(p.trash.inFile, 9)}${lpad(p.trash.here == null ? "none" : p.trash.here, 7)}${lpad(p.trash.add.length, 8)}${lpad(0, 11)}${lpad(p.trash.same.length, 11)}   entries: written back into the trash, never the tracker${p.trash.skipped.length ? `; ${p.trash.skipped.length} left out (see notes)` : ""}`);
+  if (p.snapshots) for (const t of SNAP_TABLES) { const q = p.snapshots[t]; if (q && q.inFile) L.push(`  ${pad(t, 10)}${lpad(q.inFile, 9)}${lpad(q.here == null ? "none" : q.here, 7)}${lpad(q.add.length, 8)}${lpad(0, 11)}${lpad(q.same.length, 11)}   ${SNAP_WORDS[t]}: only missing ones are added; nothing saved is ever changed`); }
+  if (p.decisions && p.decisions.inFile) L.push(`  ${pad("decisions", 10)}${lpad(p.decisions.inFile, 9)}${lpad(p.decisions.here == null ? "none" : p.decisions.here, 7)}${lpad(p.decisions.add.decisions.length + p.decisions.add.archived_decisions.length, 8)}${lpad(0, 11)}${lpad(p.decisions.same, 11)}   requests: missing ones added with their timelines (${p.decisions.add.decision_events.length + p.decisions.add.archived_decision_events.length} events); none changed`);
   L.push(provenanceLine(p));
   L.push("Rows only here are left as they are" + (Object.values(p.rows).some((r) => r.onlyHere.length) ? " (add --remove-extra to remove deals, bankers and notes that aren't in the backup)." : "."), "");
   L.push(p.conflicts.length ? `Conflicts: ${p.conflicts.length} record${p.conflicts.length === 1 ? " was" : "s were"} saved here after the backup was taken and differ${p.conflicts.length === 1 ? "s" : ""} from it:` : "Conflicts: none (nothing here is newer than the backup and different).");
@@ -342,6 +387,7 @@ export function preview(p) {
   L.push(noMatch.length ? `  ${noMatch.length} login${noMatch.length === 1 ? " has" : "s have"} no match here.` : p.users.some((u) => u.proposed) ? "  Every login has a proposed match: confirm them in a mapping." : "  Every login has a match.");
   L.push("", p.unresolved.length ? `User ids that aren't a login in the backup (removed before it was taken): ${p.unresolved.length}` : "User ids that aren't a login in the backup: none");
   for (const u of p.unresolved) L.push(`  ${short(u.id)}${u.removed ? ` (was ${u.removed})` : ""}: ${placeWords(u.places)}${u.to ? ` -> ${u.to === GONE ? "gone" : short(u.to)}` : ""}`);
+  if (p.emptied && Object.keys(p.emptied).length) L.push("", `Emptied for people mapped to gone (no login here; the names stored on records are kept): ${placeWords(p.emptied)}.`);
   if (p.unknown.length) { L.push("", `Id-like values in fields the restore doesn't treat as people: ${p.unknown.length} (left as they are)`); for (const u of p.unknown.slice(0, 10)) L.push(`  ${u.table} ${u.row} ${u.path}`); }
   if (p.leadsLost) L.push("", `Deal leads: ${p.leadsLost} deal${p.leadsLost === 1 ? "'s lead names" : "s' leads name"} a login by a name no login here has; the Team page lists ${p.leadsLost === 1 ? "it" : "them"} under other people until the logins' names match.`);
   for (const w of p.warnings) L.push(`Note: ${w}`);
@@ -377,7 +423,7 @@ export async function apply(sb, p, { keepNewer = false, overwriteNewer = false, 
   const step = async (what, fn) => {
     let r;
     try { r = await fn(); } catch (e) { r = { error: e }; }
-    if (r && r.error) throw new RestoreStopped(`Stopped while ${what}: ${r.error.message || r.error}. ${summary(done, removed)} Nothing was deleted${Object.keys(removed).length ? " except the removals listed" : ""}. Fix the cause and run the same command again: rows already restored will show as unchanged.`);
+    if (r && r.error) throw new RestoreStopped(`Stopped while ${what}: ${String(r.error.message || r.error).replace(/[.\s]+$/, "")}. ${summary(done, removed)} Nothing was deleted${Object.keys(removed).length ? " except the removals listed" : ""}. Fix the cause and run the same command again: rows already restored will show as unchanged.`);
   };
   // With 0010 the restore is recorded in restore_runs (written only by the database's restore functions); before it,
   // in settings row restore_log.
@@ -415,11 +461,38 @@ export async function apply(sb, p, { keepNewer = false, overwriteNewer = false, 
       say(`  ${t}: ${done[t]} of ${todo.length}`);
     }
   }
+  // Weekly pipeline snapshots, their withdrawals and the weekly schedule (0013): never changed once saved, so only the
+  // rows missing here are inserted, with their own times and (mapped) people; snapshots before the withdrawals that name
+  // them. The service key may insert; nobody may update. A row that appeared here between the preview and this write
+  // (a page left open saving the week) is left as it is: the batch is written again one row at a time, skipping it.
+  if (p.snapshots) for (const t of SNAP_TABLES) {
+    const todo = (p.snapshots[t] && p.snapshots[t].add) || [], key = SNAP_KEY[t];
+    for (let i = 0; i < todo.length; i += BATCH) {
+      const batch = todo.slice(i, i + BATCH);
+      let r; try { r = await sb.from(t).insert(batch); } catch (e) { r = { error: e }; }
+      if (r && r.error && String(r.error.code) === "23505") {
+        for (const x of batch) await step(`adding ${t} ${x[key]}`, async () => { const one = await sb.from(t).insert([x]); return one.error && String(one.error.code) === "23505" ? {} : one; });
+      } else await step(`adding ${t} ${i + 1} to ${i + batch.length} of ${todo.length}`, () => r);
+      done[t] = (done[t] || 0) + batch.length;
+      say(`  ${t}: ${done[t]} of ${todo.length}`);
+    }
+  }
   const th = p.trashHist || [];
   for (let i = 0; i < th.length; i += BATCH) {
     const part = th.slice(i, i + BATCH);
     await step(`bringing back the history of records in the trash ${i + 1} to ${i + part.length} of ${th.length}`, () => sb.rpc("restore_trash_history", { p_run: run, p_source: p.provenance.source, p_rows: part }));
     done.archived_history = (done.archived_history || 0) + part.length;
+  }
+  // The decision queue (0014): the live requests and their timelines, then those of deals in the trash (after the
+  // trash entries above). Only rows that are missing are added; restore_decisions() never changes one.
+  if (p.decisions) for (const t of DECISION_TABLES) {
+    const todo = p.decisions.add[t] || [];
+    for (let i = 0; i < todo.length; i += BATCH) {
+      const part = todo.slice(i, i + BATCH);
+      await step(`writing ${t} ${i + 1} to ${i + part.length} of ${todo.length}`, () => run ? sb.rpc("restore_decisions", { p_run: run, p_table: t, p_rows: part }) : Promise.resolve({ error: { message: "decision requests are written inside a restore run, which needs migration 0010" } }));
+      done[t] = (done[t] || 0) + part.length;
+      say(`  ${t}: ${done[t]} of ${todo.length}`);
+    }
   }
   if (removeExtra) for (const t of ["notes", "deals", "bankers"]) {
     const ids = p.rows[t].onlyHere.map((x) => x.id);
@@ -469,6 +542,9 @@ export function planChanges(was, now, { removeExtra = false } = {}) {
   const entries = (p) => new Set((p.trash?.add || []).map((e) => e.id));
   const ta = entries(was), tb = entries(now);
   for (const id of new Set([...ta, ...tb])) if (ta.has(id) !== tb.has(id)) out.push({ table: "trash", id, why: tb.has(id) ? "now to be written back into the trash" : "no longer written back into the trash (it moved here since the preview)" });
+  const dc = (p) => new Set(DECISION_TABLES.flatMap((t) => (p.decisions?.add?.[t] || []).map((r) => `${t} ${r.id}`)));
+  const da = dc(was), db = dc(now);
+  for (const k of new Set([...da, ...db])) if (da.has(k) !== db.has(k)) { const [table, id] = k.split(" "); out.push({ table, id, why: db.has(k) ? "now to be added (it went missing here since the preview)" : "no longer to be added (it appeared or moved here since the preview)" }); }
   const held = (p) => new Set((p.heldBack || []).map((h) => `${h.table} ${h.id}`));
   const ha = held(was), hb = held(now);
   for (const k of new Set([...ha, ...hb])) if (ha.has(k) !== hb.has(k)) { const [table, id] = k.split(" "); out.push({ table, id, why: hb.has(k) ? "moved to the trash here since the preview" : "restored from the trash here since the preview" }); }
@@ -492,10 +568,21 @@ export async function recheck(sb, backup, approved, planOpts = {}, { removeExtra
   return now;
 }
 
+/** Whether 0010's restore functions are there. Its table restore_runs alone doesn't say: 0010's rollback keeps the table
+    (one of the marks that tell restored rows apart) and drops the functions. Asks restore_finish to finish a run that
+    doesn't exist: with 0010 it refuses (no started restore) and changes nothing; without it, "function not found". */
+export async function restoreFunctions(sb) {
+  const { error } = await sb.rpc("restore_finish", { p_run: "00000000-0000-4000-8000-000000000000", p_result: {} });
+  if (!error) return true;
+  if (error.code === "PGRST202" || error.code === "42883" || /could not find the function/i.test(error.message || "")) return false;
+  if (error.code) return true;                     // the function answered (no such restore): it is there
+  throw new Error(error.message || "no answer");   // no answer at all (a dropped connection): stop, as any other read
+}
+
 /** Reads what a preview needs from the destination: logins and every table (read only). */
 export async function readDestination(sb, dump) {
-  const { tables } = await dump(sb, [...RESTORE_TABLES, "profiles", "history", "restore_runs", ...TRASH_TABLES, "archived_history"]);
-  return { profiles: tables.profiles || [], tables, provenance: "restore_runs" in tables };
+  const { tables } = await dump(sb, [...RESTORE_TABLES, "profiles", "history", "restore_runs", ...TRASH_TABLES, "archived_history", ...SNAP_TABLES, ...DECISION_TABLES]);
+  return { profiles: tables.profiles || [], tables, provenance: "restore_runs" in tables && (await restoreFunctions(sb)) };
 }
 
 /* ---------- the trash (migration 0012) ----------
@@ -512,7 +599,10 @@ function trashIds(t) {
 }
 /** Replacement project with 0010: the history of the trash entries written back, as rows for restore_trash_history. */
 function trashHistoryAdd(tables, here, trash, source) {
-  const ids = new Set(trash.add.filter((e) => !e.restored_at).map((e) => e.id));
+  // the entries this run writes, and open entries already here from an earlier run that stopped before their history
+  // was written (rows already brought back are recognised by their marks and skipped)
+  const openHere = new Set((here.archives || []).filter((e) => !e.restored_at).map((e) => e.id));
+  const ids = new Set([...trash.add.filter((e) => !e.restored_at).map((e) => e.id), ...trash.same.filter((e) => !e.restored_at && openHere.has(e.id)).map((e) => e.id)]);
   const seen = new Set([...(here.history || []), ...(here.archived_history || [])].filter((h) => h.restored_source).map((h) => `${h.restored_source} ${h.restored_id}`));
   return (tables.archived_history || []).filter((h) => ids.has(h.archive_id)).map((h) => ({ archive_id: h.archive_id, tbl: h.tbl, record_id: h.record_id, op: h.op, changes: h.changes, changed_at: h.changed_at,
     changed_by: h.changed_by ?? null, restored_source: h.restored_source || "", source_id: h.restored_id ?? h.id })).filter((h) => !seen.has(`${h.restored_source || source} ${h.source_id}`));
@@ -545,6 +635,102 @@ function trashPlan(tables, here, rows, errors, warnings) {
     for (const t of Object.keys(parts)) out.rows[t].push(...mine[t]);
   }
   for (const s of out.skipped) warnings.push(`Trash entry ${s.id} isn't written back: ${s.why}.`);
+  return out;
+}
+
+/* ---------- the decision queue (migration 0014) ----------
+   Requests and timelines are added back only where they are missing: a request already here keeps its state (said when
+   it differs from the backup's), its timeline only grows. A live request comes back only when its deal is in the tracker
+   after this restore (never one whose deal is in the trash here); a trashed deal's requests go back into the trash with
+   the trash entries this restore writes. A project without 0014 can't take a backup that holds any: that stops the
+   restore rather than lose them. */
+/* What a request's status should be after its own timeline: the last event that sets a status. null: none does. */
+export function decisionStatusOf(events) {
+  const SET = { requested: "open", decided: "decided", reopened: "reopened", superseded: "superseded", withdrawn: "withdrawn" };
+  const es = [...events].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)) || String(a.id).localeCompare(String(b.id)));
+  let st = null; for (const e of es) if (SET[e.kind]) st = SET[e.kind];
+  return st;
+}
+function decisionPlan(tables, here, rows, trash, errors, warnings, { acceptDecisionMismatch = false } = {}) {
+  const add = Object.fromEntries(DECISION_TABLES.map((t) => [t, []]));
+  const out = { inFile: (tables.decisions || []).length + (tables.archived_decisions || []).length, here: null, add, same: 0, differ: [], skipped: [], mismatch: [] };
+  // Only rows here: --remove-extra deletes a deal for good (the service key), and its requests stay in the database,
+  // hidden (no login reads a request whose deal isn't in the tracker); a later backup still holds them. Said either way.
+  const extraDeals = new Set((rows.deals?.onlyHere || []).map((r) => r.id));
+  const extraReqs = (here.decisions || []).filter((r) => extraDeals.has(r.deal_id));
+  if (extraReqs.length) warnings.push(`${extraReqs.length} decision request${extraReqs.length === 1 ? " is" : "s are"} on ${extraReqs.length === 1 ? "a deal" : "deals"} only here: with --remove-extra the deal${extraReqs.length === 1 ? " goes" : "s go"} for good and ${extraReqs.length === 1 ? "its request stays" : "their requests stay"} in the database, hidden (decision requests are never deleted): ${extraReqs.slice(0, 5).map((r) => r.id).join(", ")}${extraReqs.length > 5 ? " and more" : ""}.`);
+  if (!out.inFile) return out;
+  if (!("decisions" in here)) { errors.push("The backup has decision requests, and this project has no decision queue yet: run supabase/migrations/0014_decisions.sql first (README, recovery drill)."); return out; }
+  out.here = (here.decisions || []).length;
+  // A request whose status disagrees with its own timeline: a backup taken across a change, or a file edited by hand.
+  for (const [t, et] of [["decisions", "decision_events"], ["archived_decisions", "archived_decision_events"]]) {
+    const by = new Map(); for (const e of tables[et] || []) { if (!by.has(e.decision_id)) by.set(e.decision_id, []); by.get(e.decision_id).push(e); }
+    for (const d of tables[t] || []) { const st = decisionStatusOf(by.get(d.id) || []); if (st && st !== d.status) out.mismatch.push({ id: d.id, status: d.status, timeline: st }); }
+  }
+  if (out.mismatch.length) {
+    const say = `${out.mismatch.length} decision request${out.mismatch.length === 1 ? "'s status disagrees" : "s' statuses disagree"} with ${out.mismatch.length === 1 ? "its" : "their"} own timeline in the backup (it may have been taken while someone recorded a decision): ${out.mismatch.slice(0, 5).map((m) => `${m.id} (${m.status}, the timeline says ${m.timeline})`).join(", ")}${out.mismatch.length > 5 ? " and more" : ""}.`;
+    if (acceptDecisionMismatch) warnings.push(say + " Restored as the backup holds them (--accept-decision-mismatch).");
+    else errors.push(say + " Take a new backup, or run again with --accept-decision-mismatch to restore them as they are.");
+  }
+  const hereD = new Map((here.decisions || []).map((r) => [r.id, r])), hereE = new Set((here.decision_events || []).map((r) => r.id));
+  const hereAD = new Set((here.archived_decisions || []).map((r) => r.id)), hereAE = new Set((here.archived_decision_events || []).map((r) => r.id));
+  const dealsAfter = new Set([...(here.deals || []).map((r) => r.id), ...(rows.deals?.add || []).map((r) => r.id)]);
+  const live = new Set();
+  for (const d of tables.decisions || []) {
+    const h = hereD.get(d.id);
+    if (h) { live.add(d.id); if (h.status === d.status && sameJson(h.doc, d.doc)) out.same++; else out.differ.push(d.id); continue; }
+    if (hereAD.has(d.id)) { out.skipped.push({ id: d.id, why: "it is in the trash here, with its deal" }); continue; }
+    if (!dealsAfter.has(d.deal_id)) { out.skipped.push({ id: d.id, why: `its deal (${d.deal_id}) isn't in the tracker here` }); continue; }
+    add.decisions.push(d); live.add(d.id);
+  }
+  add.decision_events = (tables.decision_events || []).filter((e) => !hereE.has(e.id) && live.has(e.decision_id));
+  // The trash: every deal entry still open in the backup that is open here too after this restore, whether this restore
+  // writes the entry or it is here already (written by an earlier run that stopped, say).
+  const openHere = new Map((here.archives || []).filter((e) => !e.restored_at).map((e) => [e.id, e]));
+  const entries = new Set([...(trash.add || []).filter((e) => !e.restored_at && e.kind === "deal").map((e) => e.id),
+    ...(tables.archives || []).filter((e) => !e.restored_at && e.kind === "deal" && openHere.has(e.id) && openHere.get(e.id).record_id === e.record_id).map((e) => e.id)]);
+  if ("archived_decisions" in here) {
+    for (const r of tables.archived_decisions || []) {
+      if (hereAD.has(r.id)) continue;
+      if (hereD.has(r.id)) { out.skipped.push({ id: r.id, why: "it is in the tracker here (restored since)" }); continue; }
+      if (!entries.has(r.archive_id)) { out.skipped.push({ id: r.id, why: `its deal's trash entry (${r.archive_id}) isn't open here` }); continue; }
+      add.archived_decisions.push(r);
+    }
+    const ids = new Set([...add.archived_decisions.map((r) => r.id), ...hereAD]);
+    add.archived_decision_events = (tables.archived_decision_events || []).filter((r) => entries.has(r.archive_id) && !hereAE.has(r.id) && ids.has(r.decision_id));
+  }
+  if (out.differ.length) warnings.push(`${out.differ.length} decision request${out.differ.length === 1 ? " is" : "s are"} here already and differ${out.differ.length === 1 ? "s" : ""} from the backup: left as ${out.differ.length === 1 ? "it is" : "they are"} here (a request's timeline only grows; missing events are added): ${out.differ.slice(0, 10).join(", ")}${out.differ.length > 10 ? " and more" : ""}.`);
+  if (out.skipped.length) warnings.push(`${out.skipped.length} decision request${out.skipped.length === 1 ? " isn't" : "s aren't"} written back: ${out.skipped.slice(0, 5).map((x) => `${x.id} (${x.why})`).join(", ")}${out.skipped.length > 5 ? " and more" : ""}.`);
+  return out;
+}
+
+/* ---------- weekly pipeline snapshots (migration 0013) ----------
+   Immutable: a snapshot in the backup that isn't here is added as it was (its own created_at, created_by mapped); one
+   that is here already is left alone, and if it differs from the backup's copy that is said, never overwritten. A
+   project without the snapshots table can't take them: that stops the restore rather than lose them. */
+export const SNAP_TABLES = ["snapshots", "snapshot_withdrawals", "snapshot_schedules"];
+const SNAP_KEY = { snapshots: "id", snapshot_withdrawals: "id", snapshot_schedules: "id" };
+// how a row in the backup is matched with one here: a snapshot by its id; a withdrawal by the snapshot it withdraws (one
+// per snapshot, its own id is random, so the same snapshot withdrawn in both projects is one withdrawal, never two); a
+// weekly cutoff by its id
+const SNAP_MATCH = { snapshots: "id", snapshot_withdrawals: "snapshot_id", snapshot_schedules: "id" };
+const SNAP_WORDS = { snapshots: "weekly snapshots", snapshot_withdrawals: "withdrawals", snapshot_schedules: "weekly cutoffs" };
+function snapshotPlan(tables, here, errors, warnings) {
+  const out = {};
+  for (const t of SNAP_TABLES) {
+    const file = tables[t] || [], key = SNAP_MATCH[t];
+    const q = out[t] = { inFile: file.length, here: here[t] ? here[t].length : null, add: [], same: [], differ: [] };
+    if (!file.length) continue;
+    if (!(t in here)) { errors.push(`The backup has ${SNAP_WORDS[t]}, and this project has no ${t} table yet: run supabase/migrations/0013_snapshots.sql first (README, recovery drill).`); continue; }
+    const have = new Map(here[t].map((r) => [r[key], r]));
+    const body = (r) => { const o = { ...r }; if (key !== "id") delete o.id; delete o.created_by; delete o.withdrawn_by; delete o.set_by; return o; };   // people may be mapped
+    for (const r of file) { const h = have.get(r[key]); if (!h) q.add.push(r); else if (sameJson(body(h), body(r))) q.same.push(r); else q.differ.push(r); }
+    if (q.differ.length) warnings.push(`${q.differ.length} of the ${SNAP_WORDS[t]} here ${q.differ.length === 1 ? "differs" : "differ"} from the backup's copy ${key === "id" ? "with the same id" : "for the same snapshot"}; nothing saved there is ever changed, so ${q.differ.length === 1 ? "it is" : "they are"} kept: ${q.differ.slice(0, 10).map((r) => r[key]).join(", ")}.`);
+  }
+  // a withdrawal names its snapshot: one whose snapshot is neither here nor coming can't be written
+  const snaps = new Set([...(here.snapshots || []).map((r) => r.id), ...out.snapshots.add.map((r) => r.id)]);
+  const orphan = out.snapshot_withdrawals.add.filter((r) => !snaps.has(r.snapshot_id));
+  if (orphan.length) { out.snapshot_withdrawals.add = out.snapshot_withdrawals.add.filter((r) => snaps.has(r.snapshot_id)); warnings.push(`${orphan.length} withdrawal${orphan.length === 1 ? " names a snapshot" : "s name snapshots"} that ${orphan.length === 1 ? "isn't" : "aren't"} in the backup or here, so ${orphan.length === 1 ? "it isn't" : "they aren't"} written back.`); }
   return out;
 }
 

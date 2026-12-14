@@ -182,6 +182,7 @@ try {
   r = rpc(cd, "archive_banker", `'b1', ${lit(vb)}`);
   const be = r.rows?.[0]?.r || {};
   ok("Corp Dev moves A. Chen to the trash: the banker and their 2 notes go, the trash entry remembers the linked deals", !r.error && be.counts.bankers === 1 && be.counts.allNotes === 2 && j(be.links) === j({ deals: ["harbor", "lumen"] }) && db.rows(`select count(*)::int n from public.notes where doc->>'bankerId' = 'b1'`)[0].n === 0, r.error || be);
+  ok("and its counts say how many deals link to the banker (2), in the answer and in the stored trash entry", be.counts?.linkedDeals === 2 && db.rows(`select (counts->>'linkedDeals')::int n from public.archives where id = ${lit(be.archive_id)}`)[0]?.n === 2, be.counts);
   ok("the linked deals are not rewritten: they keep b1 in bankerIds and their version", db.rows(`select id from public.deals where doc->'bankerIds' ? 'b1' order by id`).map((x) => x.id).join() === "harbor,lumen");
   must(cd2(`update public.deals set doc = doc || '{"stage":"Diligence"}' where id = 'lumen'`), "edit lumen");
   const lumenAfterEdit = db.rows(`select doc::text d, updated_at from public.deals where id = 'lumen'`)[0];
@@ -209,6 +210,48 @@ try {
   const bgq = await bg;
   ok("a CEO question committed while the move waits goes to the trash with the deal (never left behind)", bgq.code === 0 && !r.error && db.rows(`select count(*)::int n from public.notes where id = 'q7'`)[0].n === 0 && db.rows(`select count(*)::int n from public.archived_notes where id = 'q7'`)[0].n === 1, { bg: bgq, err: r.error });
   must(rpc(cd, "restore_archive", lit(r.rows[0].r.archive_id)), "restore after race");
+
+  // ---------- the same for a banker, and what else the mutation pass (tests/tools/mutate.mjs) found unpinned ----------
+  // Each check here failed to exist: a planted bug (a lock on the banker's row removed, the version check loosened, a
+  // reply left behind, bankers left out of the clash check, the trash entry read without a lock) passed every suite.
+  { const vb2 = version(db, "bankers", "b2");
+    bg = background(db, "corpdev2", `update public.bankers set doc = doc || '{"relationship":"Edited at the same moment"}' where id = 'b2'`, 1.5);
+    await sleep(400);
+    r = rpc(cd, "archive_banker", `'b2', ${lit(vb2)}`);
+    const bgb = await bg;
+    ok("Corp Dev 2 saves a banker while Corp Dev 1 confirms the move: the move waits, then is refused (DD001) and their edit is kept", bgb.code === 0 && r.error?.code === "DD001" && db.rows(`select doc->>'relationship' s from public.bankers where id = 'b2'`)[0]?.s === "Edited at the same moment"
+      && db.rows(`select count(*)::int n from public.archives where record_id = 'b2' and restored_at is null`)[0].n === 0, { bg: bgb, err: r.error });
+    bg = background(db, "corpdev2", `insert into public.notes (id, doc) values ('bn7', '{"kind":"Call","text":"Logged at the same moment","bankerId":"b2"}')`, 1.5);
+    await sleep(400);
+    r = rpc(cd, "archive_banker", `'b2', ${lit(version(db, "bankers", "b2"))}`);
+    const bgn = await bg, eb2 = r.rows?.[0]?.r?.archive_id;
+    ok("a note on a banker committed while the move waits goes to the trash with the banker (never left behind)", bgn.code === 0 && !r.error && db.rows(`select count(*)::int n from public.notes where id = 'bn7'`)[0].n === 0 && db.rows(`select count(*)::int n from public.archived_notes where id = 'bn7' and archive_id = ${lit(eb2)}`)[0].n === 1, { bg: bgn, err: r.error });
+    // a clash on restore, for a banker
+    db.sql(`set session_replication_role = replica; insert into public.bankers (id, doc) values ('b2', '{"name":"Ann Lee (made again)"}');`, "supabase_admin");
+    const sBk = snapshot(db);
+    r = rpc(cd, "restore_archive", lit(eb2));
+    ok("restoring a banker when one with the same id is in the tracker: DD004, naming it, nothing changed", r.error?.code === "DD004" && /Ann Lee can't be restored: a record is already in the tracker with the same id\. Nothing was changed\./.test(r.error.message) && sameSnap(snapshot(db), sBk), r.error);
+    db.sql(`set session_replication_role = replica; delete from public.bankers where id = 'b2';`, "supabase_admin");
+    // two people restore the same entry at the same moment
+    bg = background(db, "corpdev2", `select public.restore_archive(${lit(eb2)})`, 1.5);
+    await sleep(400);
+    r = rpc(cd, "restore_archive", lit(eb2));
+    const bgr2 = await bg;
+    ok("two people restore the same entry at the same moment: the second waits, then is told it was already restored and by whom; the banker and their notes are back once", bgr2.code === 0 && !r.error && r.rows[0].r.status === "already_restored" && r.rows[0].r.restored_by === LOGINS.corpdev2.id
+      && db.rows(`select count(*)::int n from public.bankers where id = 'b2'`)[0].n === 1 && db.rows(`select count(*)::int n from public.notes where id = 'bn7'`)[0].n === 1 && db.rows(`select count(*)::int n from public.archived_notes`)[0].n === 0, { bg: bgr2, err: r.error, rows: r.rows });
+    // the version must be the record's own: one it never had is refused, whichever side of it
+    const sLater = snapshot(db);
+    r = rpc(cd, "archive_deal", `'summit', ${lit(version(db, "deals", "summit"))}::timestamptz + interval '1 second'`);
+    ok("an expected_updated_at later than the record's own is refused too (DD001): the check is for the same version, not for none newer", r.error?.code === "DD001" && sameSnap(snapshot(db), sLater), r.error);
+    // a reply found only by its replyTo (no dealId of its own) goes with the question's deal, and comes back with it
+    must(cd(`insert into public.deals (id, doc) values ('kestrel', '{"codename":"Project Kestrel","stage":"Screening"}')`), "kestrel");
+    must(ceo(`insert into public.notes (id, doc) values ('qk', ${lit(j({ kind: "Question", text: "Is Kestrel still live?", dealId: "kestrel", authorId: LOGINS.ceo.id, authorName: "CEO", createdAt: Date.now() }))})`), "qk");
+    must(cd(`insert into public.notes (id, doc) values ('ak', '{"kind":"Answer","text":"Yes, bids are due in March.","replyTo":"qk"}')`), "ak");
+    const ek = rpc(cd, "archive_deal", `'kestrel', ${lit(version(db, "deals", "kestrel"))}`), ekr = ek.rows?.[0]?.r || {};
+    ok("a reply that carries only replyTo (no dealId of its own) goes to the trash with the question's deal, and is counted", !ek.error && db.rows(`select count(*)::int n from public.notes where id in ('qk', 'ak')`)[0].n === 0
+      && db.rows(`select count(*)::int n from public.archived_notes where id in ('qk', 'ak') and archive_id = ${lit(ekr.archive_id)}`)[0].n === 2 && ekr.counts?.allNotes === 2 && ekr.counts?.qa === 2 && ekr.counts?.questions === 1, ek.error || ekr);
+    must(rpc(cd, "restore_archive", lit(ekr.archive_id)), "restore kestrel");
+    ok("and it comes back with the deal", db.rows(`select count(*)::int n from public.notes where id in ('qk', 'ak')`)[0].n === 2 && db.rows(`select count(*)::int n from public.archived_notes`)[0].n === 0); }
 
   // ---------- a clash on restore refuses and changes nothing ----------
   const ce = rpc(cd, "archive_deal", `'summit', ${lit(version(db, "deals", "summit"))}`).rows[0].r;
@@ -293,10 +336,13 @@ try {
   ok("the header has a rollback script", i > 0 && a > i && b > a && /drop table if exists public\.archived_history/.test(rollback));
   const before = startDb(), after = startDb();
   try {
-    for (const f of before.migrationFiles()) if (!/0012_/.test(f)) must({ error: before.applyFile(f).error }, f);
+    // 0014 and 0017 need 0012 (and refuse without it), so both projects leave them out: 0012's rollback with 0014 installed is in
+    // decisions_review.test.mjs, and 0017 is rolled back first (newest first): trash_fixes.test.mjs
+    for (const f of before.migrationFiles()) if (!/[\\/]001[247]_/.test(f)) must({ error: before.applyFile(f).error }, f);
     const schemaBefore = before.schemaDump();
-    ok("(the comparison database has 0001 to 0011)", !/archives/.test(schemaBefore) && /restore_runs/.test(schemaBefore) && /history_restored_guard/.test(schemaBefore));
-    after.applyMigrations(); after.seedLogins(); seed(after);
+    ok("(the comparison database has every migration but 0012: 0001 to 0011, and any later one, such as 0014, that runs without it)", !/CREATE TABLE public\.archives /.test(schemaBefore) && /restore_runs/.test(schemaBefore) && /history_restored_guard/.test(schemaBefore));
+    for (const f of after.migrationFiles()) if (!/[\\/]001[47]_/.test(f)) must({ error: after.applyFile(f).error }, f);
+    after.seedLogins(); seed(after);
     const cd = after.q("corpdev");
     const e1 = rpc(cd, "archive_deal", `'harbor', ${lit(version(after, "deals", "harbor"))}`).rows[0].r;
     rpc(cd, "archive_banker", `'b2', ${lit(version(after, "bankers", "b2"))}`);

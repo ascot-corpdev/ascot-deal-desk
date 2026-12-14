@@ -166,8 +166,8 @@ try {
   const shapes = (log) => [...new Set(log.map((l) => shapeOf(l.method, l.path + l.query, l.prefer)))].sort();
   const sf = shapes(fake.state.log.slice(f0)), sd = shapes(bridge.log.slice(d0));
   ok("agrees: the scripts make the same kinds of request of both (method, path, query keys and filter operators, Prefer)", canon(sf) === canon(sd), { fake: sf, db: sd });
-  const MISSING = ["restore_runs", "archives", "archived_deals", "archived_bankers", "archived_notes", "archived_history"];   // before 0010 and 0012, as in the stand-in
-  ok("the bridge answered every one of them (nothing it doesn't implement; restore_runs and 0012's trash tables are missing before 0010 and 0012, as in the stand-in, and the scripts skip them)", bridge.log.slice(d0).every((l) => l.status < 400 || (MISSING.includes(l.table) && l.status === 404)), bridge.log.slice(d0).filter((l) => l.status >= 400 && !MISSING.includes(l.table)));
+  const MISSING = ["restore_runs", "archives", "archived_deals", "archived_bankers", "archived_notes", "archived_history", "snapshots", "snapshot_withdrawals", "snapshot_schedules", "decisions", "decision_events", "archived_decisions", "archived_decision_events"];   // before 0010, 0012, 0013 and 0014, as in the stand-in
+  ok("the bridge answered every one of them (nothing it doesn't implement; restore_runs, 0012's trash tables, 0013's snapshots and 0014's decision tables are missing before those migrations, as in the stand-in, and the scripts skip them)", bridge.log.slice(d0).every((l) => l.status < 400 || (MISSING.includes(l.table) && l.status === 404)), bridge.log.slice(d0).filter((l) => l.status >= 400 && !MISSING.includes(l.table)));
   await fake.close(); await bridge.close();
 } finally {
   db.close();
