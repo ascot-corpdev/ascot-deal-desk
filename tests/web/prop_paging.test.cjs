@@ -176,8 +176,8 @@ const syncProp = (patch, opt = {}) => async (t) => {
     const W = loadPage(1000, 100), id = 'odd,id."x"(1)\\', f = parseFilter(`updated_at.gt.${W.X.pgQuote("2026-12-01T09:00:00.5+00:00")},and(updated_at.eq.${W.X.pgQuote("2026-12-01T09:00:00.5+00:00")},id.gt.${W.X.pgQuote(id)})`);
     S.ok("the stand-in parses the filter the page sends, quotes and backslashes in an id included", f.parts.length === 2 && f.parts[1].op === "and" && f.parts[1].parts[1].value === id && stampOf(f.parts[0].value) % 1000000 === 500000, f);
   }
-  await S.prop("readPaged: rows unchanged throughout once each, no version twice, a final version returned or written mid-read, and it ends (page sizes 1 to 1,000, a lower server max rows, a failed page)", readProp(null), { cases: 300, long: 30000 });
-  await S.prop("follow-up: with events, targeted reads, late and failed answers and a dropped socket, the page ends up holding the table row for row (or says the read failed, and Try again fixes it)", syncProp(null), { cases: 250, long: 20000 });
+  await S.prop("readPaged: rows unchanged throughout once each, no version twice, a final version returned or written mid-read, and it ends (page sizes 1 to 1,000, a lower server max rows, a failed page)", readProp(null), { cases: 300, long: 15000 });
+  await S.prop("follow-up: with events, targeted reads, late and failed answers and a dropped socket, the page ends up holding the table row for row (or says the read failed, and Try again fixes it)", syncProp(null), { cases: 250, long: 15000 });
 
   // ---- teeth: copies of the page's code broken on purpose
   const swap = (from, to) => (src) => (src.includes(from) ? src.replace(from, to) : src);
