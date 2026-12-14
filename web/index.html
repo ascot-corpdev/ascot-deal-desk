@@ -2966,7 +2966,7 @@ function renderBankers(){
   <section><h2 class="action-title">${bankers.length} banker${bankers.length===1?"":"s"} across ${firms} firm${firms===1?"":"s"}; ${cold} not contacted in 90 days</h2>
     <p class="sub">Coverage, relationship strength and the deals each banker is linked to.</p></section>
   ${fuBankersHTML(ex, edit, X)}
-  ${reconnect.length?`<section><h3 class="sec">Reconnect</h3><p class="t2" style="margin:-4px 0 8px">Strong or active relationships with no contact in 60 days.</p><ul class="mlist">${reconnect.map(b=>{ const n=daysUntil(b.lastContact); const m=deals.filter(d=>isActive(d)&&(d.bankerIds||[]).includes(b.id)).length;
+  ${SHOW_RECONNECT && reconnect.length?`<section><h3 class="sec">Reconnect</h3><p class="t2" style="margin:-4px 0 8px">Strong or active relationships with no contact in 60 days.</p><ul class="mlist">${reconnect.map(b=>{ const n=daysUntil(b.lastContact); const m=deals.filter(d=>isActive(d)&&(d.bankerIds||[]).includes(b.id)).length;
     return `<li${edit&&!ex?` class="click" data-act="edit-banker" data-id="${esc(b.id)}" tabindex="0"`:""}><span class="d over">${b.lastContact?`${-n} days`:"Never"}</span><div><p><b>${esc(b.name)}</b>${X} · ${esc(b.firm||"")}</p><p class="meta">${esc(b.relationship)} relationship · last contact ${b.lastContact?fmtDate(b.lastContact):"not recorded"} · ${m} live mandate${m===1?"":"s"}</p></div></li>`; }).join("")}</ul></section>`:""}
   <section class="toolbar">
     <div class="grow"><input type="search" id="bq" placeholder="Search bankers and their notes" aria-label="Search bankers and their notes"></div>
@@ -3046,6 +3046,9 @@ function allFirmsOpen(){ const ks=firmKeysShown(); return ks.length>0 && ks.ever
 const BX_MIN=5;                   // fewer introduced deals with a known furthest stage than this: counts only, no rate
 const BX_COLD_DAYS=90;            // no real contact for longer than this: due (the CRM's "not contacted in 90 days")
 const BX_LIVE_DAYS=30;            // on an active deal with no real contact (on the banker or a call, meeting or email on the deal) for longer than this: due
+/* The Reconnect list on the Bankers view (Strong or Active relationships with no contact in BX_RECONNECT_DAYS) is hidden
+   at the owner's request; its rule still feeds "Relationships due" in Introductions. true shows the list again. */
+let SHOW_RECONNECT=false;
 const BX_RECONNECT_DAYS=60;       // a Strong or Active relationship with no contact for longer than this: due (the Bankers list's Reconnect rule)
 const BX_MARKET_STALE_DAYS=30;    // market data older than this is stale: nothing is shown from it
 const BX_NONE="none";             // introducedBy: not introduced by a banker
@@ -3302,7 +3305,7 @@ function bxTableHTML(M, rows, who){
 /* A reason in words; html: the active deals as a count that lists them (key: its list) */
 function bxReasonText(w, M, key){
   if(w.k==="cold") return w.last ? `No contact in ${w.days} days (last ${fmtDate(w.last)})` : "No contact recorded";
-  if(w.k==="reconnect") return `${w.rel} relationship, no contact in ${w.days} days (the Reconnect rule on the Bankers list)`;
+  if(w.k==="reconnect") return `${w.rel} relationship, no contact in ${w.days} days (a Strong or Active relationship with no contact in ${BX_RECONNECT_DAYS} days)`;
   if(w.k==="live") return `On ${M&&key&&M.lists[key] ? bxN(M, key, w.n, `${M.lists[key].label}`)+` active deal${w.n===1?"":"s"}` : bxPl(w.n,"active deal")} with ${w.last?`no call, meeting or email in ${BX_LIVE_DAYS} days`:"no contact recorded"}`;
   if(w.k==="followup") return w.dates.length===1 ? `Follow-up due ${fmtDate(w.dates[0])}` : `${w.dates.length} follow-ups due, the first ${fmtDate(w.dates[0])}`;
   return "";

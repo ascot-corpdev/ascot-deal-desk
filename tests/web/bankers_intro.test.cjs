@@ -280,7 +280,7 @@ LEAGUE.errors={"ZZZ":"Kensho had no M&A list for this company"}; LEAGUE.dropped=
   p=await pg({ceo:true});
   ok("CEO: the page constant is off", await p.evaluate(()=>typeof BX_CEO!=="undefined" && BX_CEO===false && bxOk()===false));
   ok("CEO: two views only (Bankers, League table); a stored Introductions mode shows the Bankers list", JSON.stringify(await p.$$eval('[data-act="bmode"]',bs=>bs.map(b=>b.textContent+":"+b.getAttribute("aria-pressed"))))==='["Bankers:true","League table:false"]' && !(await p.$("#bxH")) && !!(await p.$("#bq")));
-  ok("CEO: the Bankers list as before (no Add, Import or follow-ups; Reconnect kept; no new words)", !(await p.$('[data-act="new-banker"]')) && !(await p.$('[data-act="import-open"]')) && !(await p.$("#fuBankers")) && (await txt(p,"#view")).includes("Reconnect") && !/Introduc|coverage gap/i.test(await txt(p,"#view")));
+  ok("CEO: the Bankers list as before (no Add, Import or follow-ups; the Reconnect list hidden; no new words)", !(await p.$('[data-act="new-banker"]')) && !(await p.$('[data-act="import-open"]')) && !(await p.$("#fuBankers")) && !(await txt(p,"#view")).includes("Reconnect") && !/Introduc|coverage gap/i.test(await txt(p,"#view")));
   ok("CEO: the Bankers tab reads no change history", await p.evaluate(()=>!(window.__mock.reads||[]).some(r=>r.table==="history")));
   await p.click('[data-act="bmode"][data-v="league"]'); await p.waitForTimeout(400);
   ok("CEO: league table without the gaps section", (await p.$$("table.lgtbl tr.lgrow")).length>0 && !(await p.$("#bxGaps")) && !(await p.$('[data-act="lg-edit"]')));
@@ -363,7 +363,10 @@ LEAGUE.errors={"ZZZ":"Kensho had no M&A list for this company"}; LEAGUE.dropped=
     D("kd",{stage:"LOI",bankerIds:["k1"]}), D("fd",{stage:"LOI",bankerIds:["f1"]}),
     ["notes","nk",{dealId:"kd",kind:"Call",text:"Price call",createdAt:Date.parse("2026-06-12T12:00:00Z"),authorId:"u2",authorName:"Corp Dev 1"}]]});
   const due2=await p.$$eval("#bxDue .insfrom > div:first-child li",ls=>ls.map(l=>l.innerText.replace(/\s+/g," ").trim()));
-  ok("due: a call logged on the banker's active deal counts; the Reconnect rule named; no negative days", JSON.stringify(due2)===JSON.stringify(["70 days Sue Strong · Sfirm Example Strong relationship, no contact in 70 days (the Reconnect rule on the Bankers list)"]), due2);
+  ok("due: a call logged on the banker's active deal counts; the Reconnect rule named; no negative days", JSON.stringify(due2)===JSON.stringify(["70 days Sue Strong · Sfirm Example Strong relationship, no contact in 70 days (a Strong or Active relationship with no contact in 60 days)"]), due2);
+  await p.evaluate(()=>{ location.hash="#bankers"; }); await p.waitForTimeout(300);
+  ok("Reconnect: hidden from the Bankers list (SHOW_RECONNECT off), its rule still used above", await p.evaluate(()=>{ S.bmode="list"; render(); return SHOW_RECONNECT===false && !/Reconnect/.test(document.getElementById("view").textContent); }));
+  ok("Reconnect: switching SHOW_RECONNECT on shows the list again", await p.evaluate(()=>{ SHOW_RECONNECT=true; S.bmode="list"; render(); const on=/Reconnect/.test(document.getElementById("view").textContent); SHOW_RECONNECT=false; render(); return on; }));
   await p.context().close();
 
   ok("no page errors", errs.length===0, errs);
