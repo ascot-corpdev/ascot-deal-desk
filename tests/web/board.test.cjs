@@ -8,7 +8,7 @@ const OUTDIR=require("path").join(__dirname,"../out"); require("fs").mkdirSync(O
 const { chromium } = require("playwright"); const fs=require("fs"), path=require("path");
 const WEB=path.join(__dirname,"../../web"); const MOCK=fs.readFileSync(__dirname+"/mock-supabase.js","utf8"); const BASE="http://localhost:8123/";
 const MOCK_CEO=MOCK.replace('display_name:"Corp Dev 2", role:"corpdev"','display_name:"Chief Exec", role:"ceo"');
-const SHOTS=process.env.BOARD_SHOTS||"/tmp/claude-0/-workspace/53a3716b-de6d-55ad-8392-70c70b8d61ed/scratchpad/shots/board";
+const SHOTS=process.env.BOARD_SHOTS||require("path").join(__dirname,"../out/shots");
 let pass=0, fail=0; const ok=(n,c,x)=>{ if(c) pass++; else { fail++; console.log("FAIL "+n+"  "+JSON.stringify(x)); } };
 
 const DAY=86400000, now=Date.now(), iso=ms=>{ const d=new Date(ms); return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10); };
@@ -53,6 +53,13 @@ const many=()=>{ const st=["Screening","NDA signed","LOI","Diligence","On hold",
   const txt=(p,sel)=>p.textContent(sel).then(t=>(t||"").replace(/\s+/g," ").trim()).catch(()=>"");
   const doc=(p,id)=>p.evaluate(i=>window.__mock.doc("deals",i),id);
   const writes=p=>p.evaluate(()=>window.__mock.log.filter(l=>["insert","update","upsert","delete"].includes(l.op)).length);
+  // Waits until the page has finished catching up with its own last save. A save comes back as a live update, and the
+  // page re-reads that row about a quarter of a second later (S.sync[table].seq counts its requests). A test that then
+  // changes a row behind the page's back must wait for that re-read first, or a slow machine lets the re-read pick up
+  // the hidden change and there is no conflict left to test.
+  const settle=async p=>{ let last="", same=0;
+    for(let i=0;i<100;i++){ const s=await p.evaluate(()=>["deals","bankers","notes"].map(t=>S.sync[t].seq+":"+S.sync[t].busy).join(","));
+      if(s===last){ if(++same>=5) return; } else { same=0; last=s; } await p.waitForTimeout(100); } };
   const noScroll=p=>p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth);
   const shot=async(p,name,full)=>{ await p.waitForTimeout(150); await p.screenshot({path:path.join(OUTDIR,name), fullPage:!!full}); fs.copyFileSync(path.join(OUTDIR,name), path.join(SHOTS,name)); };
   const col=(p,st)=>p.$$eval(`[data-bdcol="${st}"] li.bdcard`,x=>x.map(e=>e.dataset.id));
@@ -60,8 +67,10 @@ const many=()=>{ const st=["Screening","NDA signed","LOI","Diligence","On hold",
   const menuMove=async(p,id,st)=>{ await p.click(`[data-act="bd-menu"][data-id="${id}"]`); await p.waitForTimeout(50); await p.click(`.bdmenu [data-act="bd-move"][data-id="${id}"][data-v="${st}"]`); await p.waitForTimeout(250); };
   const toastT=p=>p.innerText("#toastRoot").then(t=>t.replace(/\s+/g," ").trim()).catch(()=>"");
   async function drag(p,id,st,{mid}={}){
-    const c=await p.$(`li.bdcard[data-id="${id}"] .t1`); const a=await c.boundingBox();
-    const t=await p.$(`[data-bdcol="${st}"] .bdlist`); const z=await t.boundingBox();
+    // The board re-draws shortly after a save (the write comes back as a live update), which can detach an element
+    // between finding it and measuring it: measure again until it is there.
+    const box=async sel=>{ for(let i=0;i<40;i++){ const el=await p.$(sel), b=el && await el.boundingBox().catch(()=>null); if(b) return b; await p.waitForTimeout(50); } throw new Error("Nothing to measure at "+sel); };
+    const a=await box(`li.bdcard[data-id="${id}"] .t1`), z=await box(`[data-bdcol="${st}"] .bdlist`);
     await p.mouse.move(a.x+10,a.y+5); await p.mouse.down(); await p.mouse.move(a.x+30,a.y+20,{steps:3});
     await p.mouse.move(z.x+z.width/2, z.y+Math.min(40,z.height/2), {steps:6});
     if(mid) await mid();
@@ -172,7 +181,8 @@ const many=()=>{ const st=["Screening","NDA signed","LOI","Diligence","On hold",
   ok("undo: stage start as it was", undone.stageSince===before1.stageSince, [undone.stageSince, before1.stageSince]);
   ok("undo: says so, no second Undo", (await toastT(p))==="Project Lumen moved back to Screening");
   const h2=await p.evaluate(()=>Object.values(window.__mock.store.history).slice(-1)[0]);
-  ok("undo: history records it", JSON.stringify(h2.changes)==='{"stage":{"from":"LOI","to":"Screening"}}');
+  // (Undo also gives the deal its old activity time back, recorded as activityAt, which the history drawer leaves out)
+  ok("undo: history records it", JSON.stringify(Object.fromEntries(Object.entries(h2.changes).filter(([k])=>k!=="activityAt")))==='{"stage":{"from":"LOI","to":"Screening"}}', h2.changes);
   // old row: Undo takes the stage start away again
   await menuMove(p,"d9","NDA signed");
   ok("old row: moved, stage start added", (await doc(p,"d9")).stage==="NDA signed" && (await doc(p,"d9")).stageSince>now);
@@ -267,6 +277,7 @@ const many=()=>{ const st=["Screening","NDA signed","LOI","Diligence","On hold",
   ok("restored data layer: undo saved", (await doc(p,"d1")).stage==="Screening");
 
   // ---- 13. Someone else changed the stage first: the editor's conflict panel decides
+  await settle(p);
   await p.evaluate(()=>window.__mock.otherSave("deals","d1",{stage:"LOI"},{notify:false}));
   await p.evaluate(()=>window.__mock.log.length=0);
   await menuMove(p,"d1","Diligence");
@@ -286,6 +297,7 @@ const many=()=>{ const st=["Screening","NDA signed","LOI","Diligence","On hold",
   await menuMove(p,"d1","LOI");
   ok("other field changed meanwhile: moved, their change kept", (await doc(p,"d1")).stage==="LOI" && (await doc(p,"d1")).nextStep==="Their new step");
   // already where it was dropped
+  await settle(p);
   await p.evaluate(()=>window.__mock.otherSave("deals","d1",{stage:"Diligence"},{notify:false}));
   await p.evaluate(()=>{ window.__mock.bumpBeforeNextUpdate=null; window.__mock.log.length=0; });
   await p.evaluate(()=>{ S.deals.find(x=>x.id==="d1").stage="LOI"; render(); });

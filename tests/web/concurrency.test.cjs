@@ -12,7 +12,7 @@ function check(name, cond, extra){ if(cond){ pass++; console.log("  ok   " + nam
 const DEAL = {codename:"Harbor", target:"Harbor MGA", type:"Acquisition", sector:"E&S casualty", stage:"Screening", priority:"Medium", ev:6.5, gwp:40, stake:100,
   origin:"Banker-led", lead:"Corp Dev 2", nextStep:"Mgmt call", nextStepDate:"2026-11-20", ceoSummary:"Good fit.", keyRisks:"Reserves", bankerIds:["b1"],
   links:[{label:"IC memo", url:"https://x.sharepoint.com/memo.docx"}], createdAt:1, createdBy:"u2", updatedAt:1, updatedBy:"u2", updatedByName:"Corp Dev 1"};
-const BANKER = {name:"Ann Lee", firm:"Marsh", website:"", title:"MD", coverage:"Specialty", email:"ann@marsh.com", phone:"1", relationship:"Strong", lastContact:"2026-10-01", context:"Warm", createdAt:1, updatedBy:"u2", updatedByName:"Corp Dev 1"};
+const BANKER = {name:"Ann Lee", firm:"Ashgrove", website:"", title:"MD", coverage:"Specialty", email:"ann@ashgrove.example.test", phone:"1", relationship:"Strong", lastContact:"2026-10-01", context:"Warm", createdAt:1, updatedBy:"u2", updatedByName:"Corp Dev 1"};
 
 async function freshPage(browser){
   const page = await browser.newPage();
@@ -28,7 +28,7 @@ async function freshPage(browser){
   });
   // Seed before the app boots
   await page.addInitScript(({DEAL, BANKER}) => {
-    window.__seed=[["bankers","b1",BANKER],["bankers","b2",{...BANKER, name:"Lou Medway", firm:"Aon"}],["deals","d1",DEAL],["deals","d2",{...DEAL, codename:"Quay", stage:"LOI"}]];
+    window.__seed=[["bankers","b1",BANKER],["bankers","b2",{...BANKER, name:"Lou Medway", firm:"Acorn"}],["deals","d1",DEAL],["deals","d2",{...DEAL, codename:"Quay", stage:"LOI"}]];
   }, {DEAL, BANKER});
   await page.goto(BASE + "#deals");
   await page.waitForSelector('button[data-act="edit-deal"][data-id="d1"]');
@@ -73,7 +73,7 @@ async function save(page){ await page.click('.drawer-f button[data-act="save-dea
     await p.click('button[data-act="edit-banker"][data-id="b1"]'); await p.waitForSelector("#bankerForm");
     await p.fill("#b_title", "Managing Director"); await p.click('.drawer-f button[data-act="save-banker"]'); await p.waitForTimeout(150);
     const b = await doc(p, "bankers", "b1");
-    check("banker title saved, rest unchanged", b.title === "Managing Director" && b.firm === "Marsh" && b.relationship === "Strong", b);
+    check("banker title saved, rest unchanged", b.title === "Managing Director" && b.firm === "Ashgrove" && b.relationship === "Strong", b);
     check("no page errors", p.errors.length === 0, p.errors);
     await p.close(); }
 

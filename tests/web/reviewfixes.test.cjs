@@ -11,7 +11,7 @@ const { chromium } = require("playwright"); const fs=require("fs"), path=require
 const WEB=path.join(__dirname,"../../web"); const MOCK=fs.readFileSync(__dirname+"/mock-supabase.js","utf8"); const BASE="http://localhost:8123/";
 const MOCK_CEO=MOCK.replace('display_name:"Corp Dev 2", role:"corpdev"','display_name:"Chief Exec", role:"ceo"');
 const PPTX=fs.readFileSync(path.join(__dirname,"../../node_modules/pptxgenjs/dist/pptxgen.bundle.js"),"utf8");
-const SHOTS=process.env.RF_SHOTS||"/tmp/claude-0/-workspace/53a3716b-de6d-55ad-8392-70c70b8d61ed/scratchpad/shots/reviewfixes";
+const SHOTS=process.env.RF_SHOTS||require("path").join(__dirname,"../out/shots");
 let pass=0, fail=0; const ok=(n,c,x)=>{ if(c) pass++; else { fail++; console.log("FAIL "+n+"  "+JSON.stringify(x)); } };
 
 const DAY=86400000, now=Date.now(), iso=ms=>{ const d=new Date(ms); return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10); };
@@ -64,7 +64,7 @@ const base={type:"Acquisition",priority:"Medium",origin:"Proprietary",vision2030
     await p.evaluate(t=>{ window.__mock.store.notes.na.doc.createdAt=t; window.__mock.ping("notes"); }, alertAt+3*DAY); await p.waitForTimeout(500);
     ok("S1: the Alert note's time changing changes nothing: same fingerprint, still dismissed", await p.evaluate(f=>{ const i=tdItems().find(x=>x.key==="stalled:q1"); return !!i && i.fp===f && !tdOpenItems().some(x=>x.key==="stalled:q1"); }, fp));
     await p.evaluate(t=>{ window.__mock.seed("notes","nd",{kind:"Call",dealId:"q1",text:"a newer call",authorId:"u2",createdAt:t}); window.__mock.ping("notes"); }, now-33*DAY); await p.waitForTimeout(500);
-    ok("S1: a real change (a newer call, still quiet) brings the line back", await p.evaluate(()=>tdOpenItems().some(x=>x.key==="stalled:q1")) && (await txt(p,"#tdPanel")).includes("Project Quiet: no updates or notes in 33 days"));
+    ok("S1: a real change (a newer call, still quiet) brings the line back", await p.evaluate(()=>tdOpenItems().some(x=>x.key==="stalled:q1")) && (await txt(p,"#tdPanel")).includes("Project Quiet: no deal updates or team notes in 33 days"));
     await p.close();
     // every other fingerprint: the same with and without what only Corp Dev can read (Alert notes, the alerts row)
     const rich=[["deals","r1",{...base,codename:"Project Harbor",target:"Calloway Insurance Co",stage:"LOI",lead:"",ev:"",keyRisks:"",updatedAt:now-60*DAY,createdAt:now-200*DAY}],

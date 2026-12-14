@@ -2,7 +2,7 @@ const { chromium } = require("playwright"); const fs=require("fs");
 const OUTDIR=require("path").join(__dirname,"../out"); require("fs").mkdirSync(OUTDIR,{recursive:true});
 const WEB=require("path").join(__dirname,"../../web"); const MOCK=fs.readFileSync(__dirname+"/mock-supabase.js","utf8"); const BASE="http://deal.test/";
 let pass=0,fail=0; const ok=(n,c,x)=>{ if(c){pass++;} else {fail++; console.log("FAIL "+n+" "+JSON.stringify(x));} };
-const seed=[["bankers","b1",{name:"Ann",firm:"Marsh",relationship:"Strong",lastContact:"2026-10-01"}]];
+const seed=[["bankers","b1",{name:"Ann",firm:"Ashgrove",relationship:"Strong",lastContact:"2026-10-01"}]];
 // Next-step dates relative to today, so A stays due in the future and B and E stay overdue whenever this runs
 const dIn=n=>{ const x=new Date(); x.setDate(x.getDate()+n); return new Date(x.getTime()-x.getTimezoneOffset()*60000).toISOString().slice(0,10); };
 [["A","Screening",50,dIn(20),3],["B","LOI",800,dIn(-70),1],["C","Diligence","", "",2],["D","Dead",5,dIn(-100),4],["E","IOI",6.5,dIn(-55),5]]

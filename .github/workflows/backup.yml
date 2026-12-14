@@ -1,0 +1,81 @@
+name: Encrypted backup (off until set up)
+
+# Opt-in weekly backup of the tracker (README, section 10). The owner has agreed to a GitHub-scheduled backup, so
+# the weekly schedule is on, but each run does nothing and finishes green until BOTH repository secrets
+# BACKUP_SUPABASE_SECRET_KEY and BACKUP_PASSPHRASE are set. Adding the two secrets is the switch.
+# With them it runs `npm run backup` and keeps the encrypted file as that run's artifact for 35 days.
+#
+# The repository is public. GitHub lets anyone with read access download a run's artifacts, and in a public
+# repository that is anyone signed in to GitHub. So the file's only protection is its encryption, with a
+# passphrase that lives only in this repository's secrets (and your password manager). If that isn't acceptable,
+# don't add the secrets: back up from your own computer on a schedule instead (README, section 10).
+# The output is counts only: never deal content, the key or the passphrase. A failed backup turns the run red, and
+# GitHub emails whoever last changed this file's schedule.
+on:
+  schedule:
+    - cron: "23 4 * * 0"   # Sundays 04:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check backups are switched on
+        id: on
+        env:
+          HAS_KEY: ${{ secrets.BACKUP_SUPABASE_SECRET_KEY != '' }}
+          HAS_PASS: ${{ secrets.BACKUP_PASSPHRASE != '' }}
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+        run: |
+          if [ "$HAS_KEY" != "true" ] || [ "$HAS_PASS" != "true" ]; then
+            echo "Backups are off: add repository secrets BACKUP_SUPABASE_SECRET_KEY and BACKUP_PASSPHRASE to switch them on (README, section 10). Nothing was done."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -z "$SUPABASE_URL" ]; then
+            echo "::error::Add the repository variable SUPABASE_URL (Settings > Secrets and variables > Actions > Variables)."
+            exit 1
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v5
+        if: steps.on.outputs.ready == 'true'
+
+      - uses: actions/setup-node@v4
+        if: steps.on.outputs.ready == 'true'
+        with:
+          node-version: 22
+
+      - name: Install
+        if: steps.on.outputs.ready == 'true'
+        run: npm ci --omit=dev --no-audit --no-fund
+
+      - name: Back up
+        if: steps.on.outputs.ready == 'true'
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.BACKUP_SUPABASE_SECRET_KEY }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: node scripts/backup.mjs --out "$RUNNER_TEMP/deal-desk-backup"
+
+      - name: Check the backup is there and recent
+        if: steps.on.outputs.ready == 'true'
+        run: node scripts/backup.mjs status --out "$RUNNER_TEMP/deal-desk-backup" --max-age-days 1
+
+      - name: Keep the encrypted file (35 days)
+        if: steps.on.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: deal-desk-backup-${{ github.run_number }}
+          path: ${{ runner.temp }}/deal-desk-backup/*.enc
+          retention-days: 35
+          if-no-files-found: error
+          compression-level: 0

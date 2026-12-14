@@ -10,6 +10,27 @@ const STAGE_ALIAS: Record<string, string> = { IOI: "LOI", Signed: "Closed" };
 const STALL_DAYS = 30;
 const DAY = 86_400_000;
 
+// The deal activity clock: the same rule as web/index.html's block between "activity-rule-begin" and
+// "activity-rule-end" (tests/functions/digest_test.ts runs both on the same made-up trackers and requires the same
+// answers; change them together). A deal's last activity is the latest of when it was added (createdAt), its last
+// genuine edit (activityAt where the page stored one, else updatedAt) and its latest note that counts. CEO questions
+// and follow-ups ("Question") and records of a sent opportunity alert ("Alert", which the CEO login can't read) don't
+// count; every other note, Corp Dev's answers included, does. Stalled: 30 whole days of elapsed time or more.
+export const ACT_QUIET_KINDS = ["Question", "Alert"];
+const actNum = (v: unknown) => { const x = Number(v); return Number.isFinite(x) && x > 0 ? x : 0; };
+export const noteIsActivity = (n: Doc | null | undefined) => !!n && !ACT_QUIET_KINDS.includes(String(n.kind ?? ""));
+const actEditAt = (d: Doc) => actNum(d.activityAt) || actNum(d.updatedAt);
+export function actNotesByDeal(notes: Doc[]): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const n of notes ?? []) {
+    if (!n || n.dealId == null || n.dealId === "" || !noteIsActivity(n)) continue;
+    const k = String(n.dealId); m.set(k, Math.max(m.get(k) ?? 0, actNum(n.createdAt)));
+  }
+  return m;
+}
+export function dealActivityAt(d: Doc, lastNote: number): number { const c = actNum(d.createdAt); return Math.max(actEditAt(d), c > 1e11 ? c : 0, actNum(lastNote)); }
+export const stalledAt = (at: number, now: number) => !!at && Math.floor((now - at) / DAY) >= STALL_DAYS;
+
 const stageOf = (d: Doc) => { const s = String(d.stage ?? ""); return STAGE_ALIAS[s] ?? s; };
 const isActive = (d: Doc) => ACTIVE.includes(stageOf(d));
 const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
@@ -39,19 +60,14 @@ export function buildDigest(input: {
   const site = (input.siteUrl ?? "").replace(/\/+$/, "");
   const link = (kind: string, id: string) => (site ? `${site}/#${kind}/${encodeURIComponent(id)}` : "");
 
-  const lastNote: Record<string, number> = {};
-  for (const n of notes) {
-    if (n.kind === "Question") continue;   // a CEO question isn't deal activity; Corp Dev's answer is
-    const k = n.dealId ? "d:" + n.dealId : n.bankerId ? "b:" + n.bankerId : "";
-    if (k) lastNote[k] = Math.max(lastNote[k] ?? 0, Number(n.createdAt) || 0);
-  }
-  const lastActivity = (d: Doc) => Math.max(Number(d.updatedAt) || 0, Number(d.createdAt) > 1e11 ? Number(d.createdAt) : 0, lastNote["d:" + d.id] ?? 0);
+  const lastNote = actNotesByDeal(notes);
+  const lastActivity = (d: Doc) => dealActivityAt(d, lastNote.get(String(d.id)) ?? 0);
 
   const active = deals.filter(isActive);
   const ev = active.reduce((t, d) => t + (Number(d.ev) || 0), 0);
   const overdue = active.filter((d) => d.nextStepDate && daysBetween(today, String(d.nextStepDate)) < 0)
     .sort((a, b) => String(a.nextStepDate).localeCompare(String(b.nextStepDate)));
-  const stalled = active.filter((d) => { const la = lastActivity(d); return la > 0 && Math.floor((now - la) / DAY) >= STALL_DAYS; })
+  const stalled = active.filter((d) => stalledAt(lastActivity(d), now))
     .sort((a, b) => lastActivity(a) - lastActivity(b));
   const dueThisWeek = active.filter((d) => { if (!d.nextStepDate) return false; const n = daysBetween(today, String(d.nextStepDate)); return n >= 0 && n <= 7; })
     .sort((a, b) => String(a.nextStepDate).localeCompare(String(b.nextStepDate)));
@@ -83,7 +99,7 @@ export function buildDigest(input: {
   type Item = { text: string; href?: string };
   const sections: { title: string; items: Item[]; empty: string }[] = [
     { title: "Overdue next steps", empty: "None.", items: overdue.map((d) => ({ text: `${d.codename}: ${d.nextStep || "next step not set"} (due ${fmtDate(String(d.nextStepDate))}, ${stageOf(d)})`, href: link("deal", d.id) })) },
-    { title: `Stalled: no update or note in ${STALL_DAYS} days`, empty: "None.", items: stalled.map((d) => ({ text: `${d.codename} (${stageOf(d)}): quiet for ${Math.floor((now - lastActivity(d)) / DAY)} days`, href: link("deal", d.id) })) },
+    { title: `Stalled: no deal update or team note in ${STALL_DAYS} days`, empty: "None.", items: stalled.map((d) => ({ text: `${d.codename} (${stageOf(d)}): quiet for ${Math.floor((now - lastActivity(d)) / DAY)} days`, href: link("deal", d.id) })) },
     { title: "Next steps due this week", empty: "None.", items: dueThisWeek.map((d) => ({ text: `${fmtDate(String(d.nextStepDate))}: ${d.codename}, ${d.nextStep || "next step not set"}`, href: link("deal", d.id) })) },
     { title: "Bankers not contacted in 90 days", empty: "None.", items: cold.slice(0, 15).map((b) => ({ text: `${b.name}${b.firm ? ` (${b.firm})` : ""}: last contact ${b.lastContact ? fmtDate(String(b.lastContact)) : "not recorded"}`, href: link("banker", b.id) })) },
   ];

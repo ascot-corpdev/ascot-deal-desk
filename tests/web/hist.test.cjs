@@ -6,7 +6,7 @@ const WEB=require("path").join(__dirname,"../../web"); const MOCK=fs.readFileSyn
 let pass=0, fail=0; const ok=(n,c,x)=>{ if(c) pass++; else { fail++; console.log("FAIL "+n+"  "+JSON.stringify(x)); } };
 const DAY=86400000, now=Date.now(), iso=ms=>new Date(ms).toISOString().slice(0,10);
 const seed=[
-  ["bankers","b1",{name:"Ann Lee",firm:"Marsh",relationship:"Strong",lastContact:iso(now-5*DAY),title:"MD"}],
+  ["bankers","b1",{name:"Ann Lee",firm:"Ashgrove",relationship:"Strong",lastContact:iso(now-5*DAY),title:"MD"}],
   ["deals","dA",{codename:"Alpha",target:"T-A",stage:"LOI",stageSince:now-10*DAY,createdAt:now-90*DAY,updatedAt:now-2*DAY,ev:100,lead:"Lead A",bankerIds:["b1"],links:[]}],
   ["deals","dB",{codename:"Bravo",target:"T-B",stage:"Screening",createdAt:now-3*DAY,updatedAt:now-3*DAY,ev:20,lead:"Lead B",bankerIds:[]}]
 ];
@@ -63,7 +63,7 @@ const seed=[
   ok("what changed: new doc", w.includes("New doc on Alpha: IC memo"), w);
   ok("what changed: summary", w.includes("CEO summary updated for Alpha"), w);
   ok("what changed: new deal", w.includes("New deal: Zulu"), w);
-  ok("what changed: deleted deal named", w.includes("Bravo deleted"), w);
+  ok("what changed: a deal moved to the trash isn't listed at all (its history went to the trash with it; 0012)", !w.includes("Bravo"), w);
   ok("what changed: old EV change outside 7 days hidden", !w.includes("EV $80M"), w);
   const w30=await items(30); await p.evaluate(()=>{ S.chgDays=7; S.changes=null; });
   ok("30 days includes the older EV change", w30.includes("Alpha EV $80M → $100M"), w30);

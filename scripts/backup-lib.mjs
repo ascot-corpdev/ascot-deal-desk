@@ -1,17 +1,61 @@
-// Shared by backup.mjs and restore.mjs: export and import the tracker tables, and encrypt the backup file.
+// Shared by backup.mjs and restore.mjs: what the backup covers, reading the tables, and the encrypted file.
 // Encryption: AES-256-GCM with a key derived from your passphrase by scrypt (N=2^17, r=8, p=1, 16-byte salt).
 // The file holds only the salt, IV, tag and ciphertext; without the passphrase it can't be read or changed.
+// The file format (the outer JSON, "v": 1) has not changed since the first version: every backup made so far still
+// opens (tests/fixtures/backup-format-v1.json is one, checked by tests/scripts/backup_format.test.mjs).
 
 import { scryptSync, randomBytes, createCipheriv, createDecipheriv } from "node:crypto";
 import { homedir } from "node:os";
-import { join, resolve, relative, isAbsolute, dirname } from "node:path";
+import { join, resolve, relative, isAbsolute, dirname, basename } from "node:path";
 import { fileURLToPath } from "node:url";
+import { writeFileSync, renameSync, unlinkSync, readFileSync } from "node:fs";
 
-export const TABLES = ["profiles", "deals", "bankers", "notes", "history", "settings"];
+/**
+ * Every table the migrations create, and what the backup does with it. THE single list: a migration that adds a
+ * table must add it here, backed up or excluded with a reason, or tests/scripts/backup_coverage.test.mjs fails.
+ *   backup:  read into the file;
+ *   restore: "rows" (written back, user ids mapped), "identities" (read to map user ids; never written: logins are
+ *            made with npm run logins), "kept" (stays in the file for reference; not written back);
+ *   why:     in plain words, for the README table and the preview.
+ */
+export const COVERAGE = {
+  profiles: { backup: true, restore: "identities", why: "Each login's username, name and role. Used to match people between projects; a restore never creates, changes or removes a login." },
+  deals: { backup: true, restore: "rows", why: "The deals." },
+  bankers: { backup: true, restore: "rows", why: "The Banker CRM." },
+  notes: { backup: true, restore: "rows", why: "Notes, CEO questions and answers, and the record of sent opportunity alerts." },
+  history: { backup: true, restore: "kept", why: "The change history (audit log). Kept in the file; not written back, because only the database's own trigger writes it." },
+  settings: { backup: true, restore: "rows", why: "Shared settings: site links, league table companies, Valuation settings, alert recipients, Tidy up dismissals, the Watchlist." },
+  restore_runs: { backup: true, restore: "kept", why: "The record of each restore into the project (migration 0010): who ran it, when, which backup. Kept in the file; each project keeps its own." },
+  "deal_desk_private.restoring": { backup: false, why: "Migration 0010's mark that a transaction is a restore: written and removed inside that one transaction, so it is always empty." },
+  kensho_store: { backup: false, why: "Saved S&P Global results from Kensho: fetched again with Refresh, and Ascot's Kensho / S&P licence may not allow keeping copies." },
+  // The trash (migration 0012): restored into the trash, never into the live tracker (restore-lib.mjs, trashPlan()).
+  archives: { backup: true, restore: "trash", why: "The trash's entries: what was moved to the trash, by whom and when, and what went with it. Written back as trash entries." },
+  archived_deals: { backup: true, restore: "trash", why: "Deals in the trash. Written back into the trash, never into the live tracker." },
+  archived_bankers: { backup: true, restore: "trash", why: "Bankers in the trash. Written back into the trash, never into the live tracker." },
+  archived_notes: { backup: true, restore: "trash", why: "Notes, questions and alert records that went to the trash with a deal or banker. Written back into the trash." },
+  archived_history: { backup: true, restore: "kept", why: "The change history of records in the trash. Into a replacement project with 0010: written back into the trash with the restore's marks (restore_trash_history); otherwise kept in the file, as for history." },
+  "deal_desk_private.trash_restoring": { backup: false, why: "Migration 0012's mark that a transaction is putting a record back from the trash: always empty outside that transaction." },
+};
+/** Not tables, but worth saying in the same place. */
+export const NOT_IN_TABLES = {
+  "auth.users": "Logins themselves (passwords, sessions, email addresses). Supabase keeps them; only each login's id, whether its access was removed, and the username/name/role saved for a removed login are recorded, to help match people.",
+  "storage": "The deal desk stores no files in Supabase Storage (documents are SharePoint links, which are backed up as links).",
+  "functions and secrets": "Edge Function code is in this repository; their secrets (Resend, Kensho, Cloudflare) are not backed up: keep them in your password manager.",
+};
+export const TABLES = Object.keys(COVERAGE).filter((t) => COVERAGE[t].backup);
+/** Written back by a restore, in this order: referenced records before the ones that point at them (deals name
+    bankers, notes name deals and bankers), settings last. */
+export const RESTORE_TABLES = ["bankers", "deals", "notes", "settings"];
+/** The trash (0012), written back after those, entries before the rows that name them. */
+export const TRASH_TABLES = ["archives", "archived_bankers", "archived_deals", "archived_notes"];
+
 export const FORMAT = "ascot-deal-desk-backup";
+/** What's inside the encrypted part. 1: {project, createdAt, counts, tables}. 2 adds contents, projectHost, auth, coverage. */
+export const CONTENTS_VERSION = 2;
 const KDF = { N: 2 ** 17, r: 8, p: 1, maxmem: 256 * 1024 * 1024 };
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const DEFAULT_DIR = join(homedir(), "Documents", "ascot-deal-desk-backups");
+export const MIN_PASSPHRASE = 12;
 
 export function encrypt(obj, passphrase) {
   const salt = randomBytes(16), iv = randomBytes(12);
@@ -22,15 +66,35 @@ export function encrypt(obj, passphrase) {
     salt: salt.toString("base64"), iv: iv.toString("base64"), tag: c.getAuthTag().toString("base64"), data: data.toString("base64") }) + "\n";
 }
 
+const DAMAGED = "This backup file is damaged or incomplete (it may have been cut short while copying). Use another copy.";
+const b64 = (s, len) => { if (typeof s !== "string" || !/^[A-Za-z0-9+/]*={0,2}$/.test(s)) return null; const b = Buffer.from(s, "base64"); return len == null || b.length === len ? b : null; };
+const pow2 = (n) => Number.isInteger(n) && n >= 2 ** 14 && n <= 2 ** 20 && (n & (n - 1)) === 0;
+
+/** Opens a backup file. Every failure is one plain sentence; nothing is written anywhere. */
 export function decrypt(text, passphrase) {
+  if (typeof text !== "string" || !text.trim()) throw new Error("This file is empty: it isn't a deal desk backup.");
   let f;
-  try { f = JSON.parse(text); } catch { throw new Error("This isn't a deal desk backup file."); }
-  if (f.format !== FORMAT || f.v !== 1) throw new Error("This isn't a deal desk backup file (or it's from a newer version).");
-  const key = scryptSync(passphrase, Buffer.from(f.salt, "base64"), 32, { N: f.N, r: f.r, p: f.p, maxmem: KDF.maxmem });
-  const d = createDecipheriv("aes-256-gcm", key, Buffer.from(f.iv, "base64"));
-  d.setAuthTag(Buffer.from(f.tag, "base64"));
-  try { return JSON.parse(Buffer.concat([d.update(Buffer.from(f.data, "base64")), d.final()]).toString("utf8")); }
+  try { f = JSON.parse(text); } catch {
+    throw new Error(text.trimStart().startsWith(`{"format":"${FORMAT}"`) ? DAMAGED : "This isn't a deal desk backup file.");
+  }
+  if (!f || typeof f !== "object" || f.format !== FORMAT) throw new Error("This isn't a deal desk backup file.");
+  if (f.v !== 1) throw new Error("This isn't a deal desk backup file (or it's from a newer version).");
+  const salt = b64(f.salt, 16), iv = b64(f.iv, 12), tag = b64(f.tag, 16), data = b64(f.data);
+  if (f.kdf !== "scrypt" || !pow2(f.N) || f.r !== 8 || f.p !== 1 || !salt || !iv || !tag || !data || !data.length) throw new Error(DAMAGED);
+  if (typeof passphrase !== "string" || !passphrase) throw new Error("Wrong passphrase, or the file has been changed.");
+  const key = scryptSync(passphrase, salt, 32, { N: f.N, r: f.r, p: f.p, maxmem: KDF.maxmem });
+  const d = createDecipheriv("aes-256-gcm", key, iv);
+  d.setAuthTag(tag);
+  let out;
+  try { out = JSON.parse(Buffer.concat([d.update(data), d.final()]).toString("utf8")); }
   catch { throw new Error("Wrong passphrase, or the file has been changed."); }
+  if (!out || typeof out !== "object" || !out.tables || typeof out.tables !== "object") throw new Error("This file opened, but it doesn't hold deal desk tables.");
+  return out;
+}
+
+/** Reads the envelope only (no passphrase): enough for `backup status` to tell a whole file from a broken one. */
+export function looksWhole(text) {
+  try { const f = JSON.parse(text); return f.format === FORMAT && f.v === 1 && !!b64(f.salt, 16) && !!b64(f.iv, 12) && !!b64(f.tag, 16) && !!b64(f.data); } catch { return false; }
 }
 
 /** Refuse to write backups inside the repository folder (it's public on GitHub). */
@@ -40,42 +104,104 @@ export function checkOutDir(dir) {
   return abs;
 }
 
-const missing = (e) => e && (e.code === "PGRST205" || e.code === "42P01" || /does not exist|schema cache/i.test(e.message || ""));
-
-/** Read every row of each table, 1,000 at a time. Tables that don't exist yet (history, settings) are skipped. */
-export async function dump(sb, tables = TABLES) {
-  const out = {}, skipped = [];
-  for (const t of tables) {
-    const rows = [];
-    for (let from = 0; ; from += 1000) {
-      const { data, error } = await sb.from(t).select("*").order("id", { ascending: true }).range(from, from + 999);
-      if (error) { if (missing(error) && !rows.length) { skipped.push(t); break; } throw new Error(`Couldn't read ${t}: ${error.message}`); }
-      rows.push(...(data || []));
-      if (!data || data.length < 1000) break;
-    }
-    if (!skipped.includes(t)) out[t] = rows;
-  }
-  return { tables: out, skipped };
+/** The passphrase from BACKUP_PASSPHRASE (scheduled runs), never from the command line. null when it isn't set. */
+export function passphraseFromEnv(env = process.env) {
+  const p = env.BACKUP_PASSPHRASE;
+  if (p == null || p === "") return null;
+  if (p.length < MIN_PASSPHRASE) throw new Error(`BACKUP_PASSPHRASE is shorter than ${MIN_PASSPHRASE} characters. Use a longer one.`);
+  return p;
 }
 
-/** Tables a restore writes back. History is kept in the backup as a record but not written back: it is the
-    audit log (append-only, ids generated by the database), so a restore adds its own entries instead. */
-export const RESTORE_TABLES = TABLES.filter((t) => t !== "history");
+/** Writes the file whole or not at all: to a ".partial" name first, then renamed. Then opens it again to check it. */
+export function writeBackup(dir, name, payload, passphrase) {
+  const file = join(dir, name), tmp = file + ".partial";
+  try {
+    writeFileSync(tmp, encrypt(payload, passphrase), { mode: 0o600 });
+    const back = decrypt(readFileSync(tmp, "utf8"), passphrase);
+    for (const t of Object.keys(payload.tables)) if ((back.tables[t] || []).length !== payload.tables[t].length) throw new Error(`the saved file didn't read back the same (${t})`);
+    renameSync(tmp, file);
+  } catch (e) { try { unlinkSync(tmp); } catch {} throw new Error(`Couldn't save the backup: ${e.message}`); }
+  return file;
+}
 
-/** Upsert rows by id, 500 at a time, in the order of RESTORE_TABLES. Returns counts and any table errors. */
-export async function restore(sb, tables) {
-  const done = {}, errors = {};
-  for (const t of RESTORE_TABLES) {
-    const rows = tables[t]; if (!rows || !rows.length) continue;
-    done[t] = 0;
-    for (let i = 0; i < rows.length; i += 500) {
-      const { error } = await sb.from(t).upsert(rows.slice(i, i + 500), { onConflict: "id" });
-      if (error) { errors[t] = error.message; break; }
-      done[t] += Math.min(500, rows.length - i);
-    }
+export const missing = (e) => e && (e.code === "PGRST205" || e.code === "42P01" || /does not exist|schema cache/i.test(e.message || ""));
+
+/** Every table's key, for reading it in key order (one page after another by "key greater than the last one read").
+    All of them are "id" today (text for the tracker and the trash, a number for history and archived_history, a uuid
+    for profiles and restore_runs); a table with another key says so in COVERAGE (key). */
+export const keyOf = (t) => (COVERAGE[t] && COVERAGE[t].key) || "id";
+export const PAGE = 1000;
+/** How many times a backup reads everything again when the trash changed while it was reading. */
+export const ATTEMPTS = 3;
+
+/** Every row of one table, 1,000 at a time in key order: each page starts after the last key read, so a row deleted or
+    moved away meanwhile never makes a later page skip a row that is still there. null when the table doesn't exist. */
+async function readTable(sb, t, cols = "*") {
+  const key = keyOf(t), rows = [];
+  for (let last = null; ;) {
+    let q = sb.from(t).select(cols).order(key, { ascending: true });
+    if (last !== null) q = q.gt(key, last);
+    const { data, error } = await q.limit(PAGE);
+    if (error) { if (missing(error) && !rows.length && last === null) return null; throw new Error(`Couldn't read ${t}: ${error.message}`); }
+    rows.push(...(data || []));
+    if (!data || data.length < PAGE) return rows;
+    last = data[data.length - 1][key];
   }
-  return { done, errors };
+}
+
+/** The trash's entries as a fingerprint: each entry's id, whether it is open or restored, and its times. A move to the
+    trash or a restore changes it. null when the project has no trash (0012 not run). */
+async function trashFingerprint(sb) {
+  const rows = await readTable(sb, "archives", "id,archived_at,restored_at");
+  return rows ? JSON.stringify(rows.map((r) => [r.id, r.archived_at, r.restored_at])) : null;
+}
+
+/** Read every row of each table. Tables that don't exist yet (history, settings, restore_runs, the trash) are skipped.
+    A record moved to the trash or restored while the tables are read would be in neither part of the file (or in both),
+    so the trash is fingerprinted before and after: if it changed, the read is thrown away and done again, up to
+    ATTEMPTS times; then it fails, and no file is written from an inconsistent read. */
+export async function dump(sb, tables = TABLES, { attempts = ATTEMPTS } = {}) {
+  for (let i = 1; i <= attempts; i++) {
+    const before = await trashFingerprint(sb);
+    const out = {}, skipped = [];
+    for (const t of tables) { const rows = await readTable(sb, t); if (rows === null) skipped.push(t); else out[t] = rows; }
+    const after = await trashFingerprint(sb);
+    if (before === after) return { tables: out, skipped, attempts: i };
+  }
+  throw new Error(`Someone moved records to the trash or restored them while the tables were being read, ${attempts} times in a row, so nothing was saved. Try again in a few minutes.`);
+}
+
+/**
+ * The logins Supabase Auth holds, reduced to what helps match people in another project: the id, whether the
+ * Cloudflare sign-on function removed its access (and the username, name and role it saved then), and whether it
+ * signs in through Cloudflare. Never an email address, password or token. Returns null if Auth can't be listed.
+ */
+export async function dumpAuth(sb) {
+  const out = [];
+  try {
+    for (let page = 1; page < 1000; page++) {
+      const { data, error } = await sb.auth.admin.listUsers({ page, perPage: 200 });
+      if (error) return null;
+      const users = data?.users || [];
+      for (const u of users) {
+        const m = u.app_metadata || {}, p = m.dealdesk_profile;
+        out.push({ id: String(u.id), cloudflare: m.dealdesk_signon === "cloudflare", removed: !!m.dealdesk_removed,
+          ...(p && typeof p === "object" ? { saved: { username: String(p.username || ""), display_name: String(p.display_name || ""), role: String(p.role || "") } } : {}) });
+      }
+      if (users.length < 200) break;
+    }
+  } catch { return null; }
+  return out;
 }
 
 export const counts = (tables) => Object.fromEntries(Object.entries(tables).map(([t, r]) => [t, r.length]));
 export const stamp = (d = new Date()) => d.toISOString().slice(0, 16).replace("T", "-").replace(":", "");
+export const cleanUrl = (u) => String(u || "").trim().replace(/\/+$/, "").replace(/\/(rest|auth)\/v1$/, "");
+export const hostOf = (u) => { try { return new URL(cleanUrl(u)).host; } catch { return ""; } };
+
+/** Backup files in a folder, newest first, by the time in their name (UTC, as written by stamp()). */
+export function backupFiles(names) {
+  return names.map((n) => ({ n, m: /^ascot-deal-desk-(\d{4})-(\d{2})-(\d{2})-(\d{2})(\d{2})(?:-(\d+))?\.enc$/.exec(basename(n)) }))
+    .filter((x) => x.m).map(({ n, m }) => ({ name: n, at: new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5])), seq: +(m[6] || 1) }))
+    .sort((a, b) => b.at - a.at || b.seq - a.seq);   // two in the same minute: "-2" is the later one
+}
