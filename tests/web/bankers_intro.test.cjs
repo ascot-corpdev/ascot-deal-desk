@@ -48,7 +48,9 @@ const LEAGUE={asOf:NOW,since:"2023-06-15",years:3,source:"S&P Global Capital IQ 
     LG("2","2026-03-01","Lone Example Co",[A("Northwind Capital International","Financial Advisor","sell","Lone Example Co"),A("Big Law LLP","Legal Advisor","sell","Lone Example Co")]),
     LG("3","2025-05-01","Stranger Example Ltd",[A("Example Boutique Partners LLC","Financial Advisor","sell","Stranger Example Ltd")]),
     LG("4","2026-02-01","Buy Example Inc",[A("Calloway Advisory Group L.L.C.","Financial Advisor","buy","Alpha Example Corp")]),
-    LG("5","2025-11-01","Trash Target Co",[A("Tarrow Partners, Inc.","Financial Advisor","sell","Trash Target Co")])]};
+    LG("5","2025-11-01","Trash Target Co",[A("Tarrow Partners, Inc.","Financial Advisor","sell","Trash Target Co")]),
+    LG("6","2026-02-15","Same A Example Co",[A("Northwind Capital LLC","Financial Advisor","sell","Same A Example Co")])]};   // in the tracker under its codename (Project Same A)
+LEAGUE.errors={"ZZZ":"Kensho had no M&A list for this company"}; LEAGUE.dropped=3;
 
 (async()=>{
   const b=await chromium.launch(); const errs=[];
@@ -178,14 +180,27 @@ const LEAGUE={asOf:NOW,since:"2023-06-15",years:3,source:"S&P Global Capital IQ 
   // ---- possible coverage gaps under the league table (q6 in the trash: its market deal is a gap now)
   await p.click('[data-act="bmode"][data-v="league"]'); await p.waitForTimeout(400);
   ok("league table loads as before (one request)", p.calls.length===1);
-  ok("gaps: the plain warning", (await txt(p,"#bxGaps .bxwarn"))==="The tracker not having a record of a deal does not show that the bank didn't approach us. Each line is a deal to ask about, not a miss.");
-  const G=await rows(p,"#bxGaps table");
-  ok("gaps: banks in our CRM; matched, buy-side and lawyers left out; each labelled", JSON.stringify(G)===JSON.stringify(["Mar 2026|Lone Example Co (Alpha Example Corp) Possible coverage gap|Northwind Capital|Avery One, Blake Two","Nov 2025|Trash Target Co (Alpha Example Corp) Possible coverage gap|Tarrow Partners|Tess Four"]), G);
-  ok("gaps: the count and what matched", (await txt(p,"#bxGapsRead"))==="2 possible coverage gaps: deals with a sell-side bank we know and no record in the tracker. 1 deal matched one in the tracker.", await txt(p,"#bxGapsRead"));
+  ok("gaps: the warning says what no match means, and what else shows here", (await txt(p,"#bxGaps .bxwarn"))==="The tracker having no deal whose codename or target matches a name does not show that the bank didn't approach us. A deal held under a codename, a description or a different legal name will show here too. Each line is a deal to ask about, not a miss.", await txt(p,"#bxGaps .bxwarn"));
+  const G=await rows(p,"#bxGaps table.bxgaps");
+  ok("gaps: target first, then the date; matched (by target and by codename), buy-side and lawyers left out; each labelled", G.length===2 && G[0].startsWith("Lone Example Co (Alpha Example Corp) Possible coverage gap No deal whose codename or target matches this name|Mar 2026|Northwind Capital|Avery One, Blake Two") && G[1].startsWith("Trash Target Co (Alpha Example Corp) Possible coverage gap") && G[1].includes("|Nov 2025|Tarrow Partners|Tess Four"), G);
+  ok("gaps: the count never says no record in the tracker", (await txt(p,"#bxGapsRead"))==="2 possible coverage gaps: deals with a sell-side bank at a firm in our CRM and no deal in the tracker whose codename or target matches the name." && !/no record in the tracker/.test(await txt(p,"#bxGaps")), await txt(p,"#bxGapsRead"));
+  ok("gaps: what was compared, in counts (review M1)", (await txt(p,"#bxGapsCounts"))==="6 market deals in the saved data: 5 with a sell-side bank recorded, 4 of them at a firm in our CRM. 2 matched a deal in the tracker.", await txt(p,"#bxGapsCounts"));
+  ok("gaps: the league table's own notes repeated: companies left out, older deals dropped", (await txt(p,"#bxGaps")).includes("Not included in the market data: ZZZ (Kensho had no M&A list for this company).") && (await txt(p,"#bxGaps")).includes("Only the 6 most recent deals are in the market data; 3 older ones were left out."));
+  ok("gaps: the earliest dates said (review L3)", (await txt(p,"#bxGaps")).includes("The market data goes back to 15 Jun 2023; the earliest deal in the tracker was added on 1 Jan, so deals from before then are more likely to show here."), await txt(p,"#bxGaps .source"));
+  await p.click('[data-act="bx-matched"]'); await p.waitForTimeout(60);
+  const MT=await rows(p,"#bxMatched table");
+  ok("gaps: the matched count lists each market target beside the tracker deal it matched (review M2)", JSON.stringify(MT)===JSON.stringify(["Same A Example Co|Project Same A Shared Target Holdings|Codename","Shared Target Inc|Project Same A Shared Target Holdings|Target"]), MT);
+  await p.click('[data-act="bx-matched"]'); await p.waitForTimeout(40);
+  ok("gaps: the list closes again", !(await p.$("#bxMatched table")));
+  await p.evaluate(()=>{ S.league.data={...S.league.data, deals:S.league.data.deals.map(d=>({...d, advisors:(d.advisors||[]).map(a=>({...a, name:"Unknown Example Bank LLC"}))}))}; render(); });
+  ok("gaps: nothing at a CRM firm: says nothing was compared, never 'every deal matches' (review M1)", (await txt(p,"#bxGapsRead"))==="None of the 5 market deals with a sell-side bank had one at a firm in our CRM, so nothing was compared." && !(await p.$("#bxGaps table.bxgaps")), await txt(p,"#bxGapsRead"));
+  await p.evaluate(()=>{ S.league.data={...S.league.data, deals:[null, 7, {id:"b2", advisors:"x"}, {id:"b4", announced:20260101, target:{a:1}, buyers:"Alpha Example Corp", advisors:[{name:"Northwind Capital LLC", type:"Financial Advisor", side:"sell"}]}, {id:"b5", announced:"2026-05-01", target:"Odd Buyers Example", buyers:"Alpha Example Corp", advisors:[{name:"Northwind Capital LLC", type:"Financial Advisor", side:"sell"}]}]}; S.leagueDefault=null; render(); });
+  ok("gaps and league table: one bad stored market row doesn't blank the view (review L9)", !!(await p.$("#bxGaps table.bxgaps")) && !!(await p.$("table.lgtbl")) && (await rows(p,"#bxGaps table.bxgaps")).some(r=>r.startsWith("Odd Buyers Example")));
+  p.lgMode="ok"; await p.click('[data-act="lg-refresh"]'); await p.waitForTimeout(300);
   await p.click('[data-act="bx-gaps"][data-v="any"]'); await p.waitForTimeout(80);
-  ok("gaps: any bank adds the boutique's deal", (await rows(p,"#bxGaps table")).length===3 && (await txt(p,"#bxGaps table")).includes("Example Boutique Partners") && (await p.getAttribute('[data-act="bx-gaps"][data-v="any"]',"aria-pressed"))==="true");
+  ok("gaps: any bank adds the boutique's deal", (await rows(p,"#bxGaps table.bxgaps")).length===3 && (await txt(p,"#bxGaps table")).includes("Example Boutique Partners") && (await p.getAttribute('[data-act="bx-gaps"][data-v="any"]',"aria-pressed"))==="true");
   await p.click('[data-act="bx-gaps"][data-v="crm"]');
-  ok("gaps: says no new request is made", (await txt(p,"#bxGaps .source")).includes("Nothing new is asked of Kensho for this list") && p.calls.length===1);
+  ok("gaps: says no new request is made (the one refresh above is the league table's own button)", (await txt(p,"#bxGaps .source")).includes("Nothing new is asked of Kensho for this list") && p.calls.length===2);
   await p.evaluate(()=>{ S.league.at=Date.now()-31*86400000; render(); });
   ok("stale by age: said, nothing shown", (await txt(p,"#bxGapsState")).includes("more than 30 days ago") && !(await p.$("#bxGaps table")));
   await p.evaluate(()=>{ S.league.at=Date.now(); S.league.stale=true; render(); });
@@ -196,11 +211,19 @@ const LEAGUE={asOf:NOW,since:"2023-06-15",years:3,source:"S&P Global Capital IQ 
   p.lgMode="404"; await p.click('[data-act="lg-refresh"]'); await p.waitForTimeout(300);
   ok("unavailable: said, nothing shown", (await txt(p,"#bxGapsState")).startsWith("Market data isn't available right now") && !(await p.$("#bxGaps table")));
   p.lgMode="ok"; await p.click('[data-act="lg-refresh"]'); await p.waitForTimeout(300);
-  ok("back when it answers", (await rows(p,"#bxGaps table")).length===2);
+  ok("back when it answers", (await rows(p,"#bxGaps table.bxgaps")).length===2);
   await p.screenshot({path:OUTDIR+"/bankers-gaps.png",fullPage:true});
   // phone
   await p.setViewportSize({width:390,height:844}); await p.waitForTimeout(150);
   ok("phone: league and gaps, no sideways scroll", await noScroll(p));
+  // a gap card with a long legal name, at 390 and 320: the name first, the date under it, nothing overlapping (review M9)
+  await p.evaluate(()=>{ S.league.data={...S.league.data, deals:[...S.league.data.deals, {id:"L", announced:"2026-05-20", target:"Longname Example Specialty Insurance Holdings Group International Reinsurance Company, Ltd.", buyers:["Alpha Example Financial Corporation"], advisors:[{name:"Northwind Capital LLC", type:"Financial Advisor", side:"sell"}]}]}; render(); });
+  for(const w of [390,320]){ await p.setViewportSize({width:w,height:844}); await p.waitForTimeout(150);
+    const card=await p.evaluate(()=>{ const tr=[...document.querySelectorAll("#bxGaps table.bxgaps tbody tr")].find(r=>/Longname/.test(r.textContent)); const n=tr.children[0].querySelector(".t1"), d=tr.children[1];
+      const rn=n.getBoundingClientRect(), rd=d.getBoundingClientRect(); return {nameFirst:tr.children[0].contains(n), dateBelow:rd.top>=rn.bottom-1, overlap:!(rd.top>=rn.bottom-1 || rd.bottom<=rn.top || rd.left>=rn.right || rd.right<=rn.left), date:d.textContent.trim()}; });
+    ok(`phone ${w}: a long gap name first, the date below it, no overlap, no sideways scroll`, card.nameFirst && card.dateBelow && !card.overlap && /May 2026/.test(card.date) && await noScroll(p), card);
+    await p.screenshot({path:OUTDIR+`/bankers-gaps-${w}.png`,fullPage:true}); }
+  await p.setViewportSize({width:390,height:844}); await p.waitForTimeout(100);
   await p.screenshot({path:OUTDIR+"/bankers-gaps-phone.png",fullPage:true});
   await p.click('[data-act="bmode"][data-v="intro"]'); await p.waitForTimeout(200);
   ok("phone: Introductions, no sideways scroll; the switch on one line", await noScroll(p) && await p.$eval(".bmode .seg",e=>e.scrollWidth<=e.clientWidth+1));

@@ -13,7 +13,7 @@ ok("the pure block is marked in the page", a > 0 && b > a);
 const code = html.slice(a, b);
 ok("the pure block touches no DOM, page state or network", !/\b(document|window|S\.|fetch|localStorage|sessionStorage|render\(|esc\(|XMLHttpRequest)/.test(code), code.match(/\b(document|window|S\.|fetch|localStorage|render\(|esc\()/));
 const ctx = vm.createContext({ Date, Math, JSON, Number, String, Array, Object, Map, Set, isNaN, console });
-vm.runInContext(code + "\n;this.X={bxSource, bxModel, bxDue, bxMarket, bxGaps, bxCounts, bxGroup, bxDaysAgo, BX_MIN, BX_NONE, BX_COLD_DAYS, BX_LIVE_DAYS, BX_MARKET_STALE_DAYS, BX_REACH};", ctx);
+vm.runInContext(code + "\n;this.X={bxSameName, bxNameKey, bxSource, bxModel, bxDue, bxMarket, bxGaps, bxCounts, bxGroup, bxDaysAgo, BX_MIN, BX_NONE, BX_COLD_DAYS, BX_LIVE_DAYS, BX_MARKET_STALE_DAYS, BX_REACH};", ctx);
 const X = ctx.X;
 const J = (v) => JSON.stringify(v);
 
@@ -28,7 +28,8 @@ const rules = {
   day: (s) => (/^\d{4}-\d{2}-\d{2}$/.test(String(s || "")) ? s : ""),
   followUp: (bk) => (bk.fu && bk.fu <= "2026-06-15" ? bk.fu : ""),
   brandOf: (n) => String(n || "").replace(/\s+(LLC|Inc\.?|& Co\.?)$/i, "").trim(),
-  sameTarget: (t, d) => !!t && String(t).toLowerCase() === String(d.target || "").toLowerCase(),
+  // a name to compare, as the page's tdNorm gives it (lower case, no punctuation, company words and "project" dropped)
+  norm: (t, codename) => String(t ?? "").toLowerCase().replace(/[.'’]/g, "").replace(/[^a-z0-9]+/g, " ").trim().split(" ").filter((w) => w && !["inc", "ltd", "llc", "co", "corporation", "holdings", "group", "insurance", "the"].includes(w) && !(codename && w === "project")).join(" "),
 };
 const BK = [
   { id: "a1", name: "Avery One", firm: "Northwind" }, { id: "a2", name: "Blake Two", firm: "Northwind" },
@@ -161,6 +162,31 @@ const GA = X.bxGaps({ market: MK, deals: DEALS, crm, any: true }, rules);
 ok("gaps: any bank adds Stranger's deal", J(GA.gaps.map((g) => g.m.id)) === J(["6", "2", "3"]) && GA.gaps[2].advisers[0].crm === false);
 ok("gaps: a tracker deal in the trash is no record (it isn't in the tracker given)", X.bxGaps({ market: MK, deals: DEALS.filter((d) => !/^s/.test(d.id)), crm, any: false }, rules).gaps.length === 3);
 ok("gaps: no market data, no gaps", X.bxGaps({ market: undefined, deals: DEALS, crm, any: true }, rules).gaps.length === 0);
+
+// ---- names: a market target against a tracker deal's codename and target (review H1, M2)
+const N = (t, c) => X.bxNameKey(rules.norm(t, c));
+ok("names: initials joined (W. R. Berkley = WR Berkley)", N("W. R. Berkley Example Corporation") === "wr berkley example" && X.bxSameName(N("W. R. Berkley Example Corporation"), N("WR Berkley Example")));
+ok("names: equal after company words and punctuation", X.bxSameName(N("Argo Example Group International Holdings, Ltd."), N("Argo Example International")));
+ok("names: a one-word name needs exact equality", !X.bxSameName(N("National Insurance Group"), N("First National Example Title Company")) && !X.bxSameName(N("Axis"), N("AXIS Example Capital Holdings Limited")) && X.bxSameName(N("Axis"), N("Axis Ltd")));
+ok("names: two words or more may be held whole inside a longer name", X.bxSameName(N("Vantage Example"), N("Vantage Example Group Holdings Ltd.")) && !X.bxSameName(N("Vantage Example"), N("Vantagepoint Example Re")));
+ok("names: empty never matches", !X.bxSameName("", "") && !X.bxSameName(N(""), N("Anything Here")));
+const GT = [deal("v1", { codename: "Vantage Example", target: "" }), deal("w1", { codename: "Project Berk", target: "WR Berkley Example" }), deal("l1", { codename: "Project Lone", target: "UK motor MGA" })];
+const GM = [
+  { id: "a", announced: "2026-04-05", target: "Vantage Example Group Holdings Ltd.", advisors: [A("Northwind LLC", "Financial Advisor", "sell")] },
+  { id: "b", announced: "2026-04-03", target: "W. R. Berkley Example Corporation", advisors: [A("Northwind LLC", "Financial Advisor", "sell")] },
+  { id: "c", announced: "2026-04-01", target: "Lone Example Motor Limited", advisors: [A("Northwind LLC", "Financial Advisor", "sell")] }];
+const GG = X.bxGaps({ market: GM, deals: GT, crm, any: false }, rules);
+ok("gaps: a deal held under its codename is matched (codename and target both compared)", GG.matched.some((x) => x.m.id === "a" && x.d.id === "v1" && x.on === "codename") && GG.matched.some((x) => x.m.id === "b" && x.on === "target"), GG.matched.map((x) => [x.m.id, x.d.id, x.on]));
+ok("gaps: a deal written as a description stays a possible gap", J(GG.gaps.map((g) => g.m.id)) === J(["c"]));
+ok("gaps: counts of what was compared (review M1)", GG.marketDeals === 3 && GG.withBank === 3 && GG.atCrm === 3 && GG.considered === 3);
+const GN = X.bxGaps({ market: GM, deals: GT, crm: new Set(["somebody else"]), any: false }, rules);
+ok("gaps: nothing at a CRM firm: nothing compared, said by the counts", GN.considered === 0 && GN.atCrm === 0 && GN.withBank === 3 && GN.gaps.length === 0);
+// one bad stored row can't stop the list (review L9)
+const BAD = [null, 7, "x", { id: "b1" }, { id: "b2", advisors: "Northwind" }, { id: "b3", target: { a: 1 }, announced: 20260101, advisors: [null, 5, { name: null, type: "Financial Advisor", side: "sell" }, { name: ["Northwind"], type: 5, side: "sell" }, A("Northwind LLC", "Financial Advisor", "sell")] },
+  { id: "b4", target: "Buyers a string", buyers: "Alpha Example Corp", advisors: [A("Northwind LLC", "Financial Advisor", "sell")] }];
+let GB = null; try { GB = X.bxGaps({ market: BAD, deals: GT, crm, any: true }, rules); } catch (e) { GB = String(e); }
+ok("gaps: odd stored market rows are skipped or read as text, never thrown on", GB && typeof GB === "object" && GB.gaps.length === 2 && GB.gaps.every((g) => typeof g.target === "string" && Array.isArray(g.buyers)), GB && GB.gaps ? GB.gaps.map((g) => [g.target, g.buyers]) : GB);
+ok("gaps: each name normalised once (tracker names once each, market names once each)", (() => { let n = 0; const r2 = { ...rules, norm: (t, c) => { n++; return rules.norm(t, c); } }; X.bxGaps({ market: GM, deals: GT, crm, any: true }, r2); return n === GT.length * 2 + GM.length; })());
 
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
