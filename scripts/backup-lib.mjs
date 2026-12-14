@@ -83,6 +83,8 @@ export function decrypt(text, passphrase) {
   if (f.v !== 1) throw new Error("This isn't a deal desk backup file (or it's from a newer version).");
   const salt = b64(f.salt, 16), iv = b64(f.iv, 12), tag = b64(f.tag, 16), data = b64(f.data);
   if (f.kdf !== "scrypt" || !pow2(f.N) || f.r !== 8 || f.p !== 1 || !salt || !iv || !tag || !data || !data.length) throw new Error(DAMAGED);
+  // Opening needs 128 * N * r bytes; this tool allows KDF.maxmem (256 MB, room for the N = 2^17 it writes, not 2^18).
+  if (128 * f.N * f.r >= KDF.maxmem) throw new Error("This backup file's key setting needs more memory to open than this tool allows. Backups made by this tool never do, so the file may be damaged or made by something else.");
   if (typeof passphrase !== "string" || !passphrase) throw new Error("Wrong passphrase, or the file has been changed.");
   const key = scryptSync(passphrase, salt, 32, { N: f.N, r: f.r, p: f.p, maxmem: KDF.maxmem });
   const d = createDecipheriv("aes-256-gcm", key, iv);
