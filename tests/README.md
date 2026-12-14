@@ -224,12 +224,14 @@ TRASH_RANDOM_REPLAY=tests/out/trash_random-20261226.json node tests/db/trash_ran
 **When one fails** it prints the seed, the shortest prefix of the sequence that still fails, and a shorter list of
 operations it shrank that to, with what the model expected and what the database held or answered. The shrunk list is
 also written to `tests/out/<suite>-<seed>.json` for `_REPLAY`. A sequence is replayed against an empty database, so a
-failure that comes back is a property of the sequence, not of what ran before it.
+failure that comes back is a property of the sequence, not of what ran before it. The run stops there; the trash
+suite's long mode goes on to the next seed instead (up to five failures), so one long run shows every way it failed.
 
 **Two requests at the same moment** are run on two connections kept open for the whole suite (`db/pgwire.mjs`): the
 first is sent and held before its commit, the second is sent and either finishes or is seen waiting for the first
 (`pg_blocking_pids`), and then both end, in either order or with the first rolled back. The result must be what one of
-the two orders, run one after the other, would give. Nothing depends on timing.
+the two orders, run one after the other, would give. Nothing depends on timing. (The snapshots suite also sends some
+pairs at once and lets them race: whichever the database takes first, the same check must hold.)
 
 **Known defects.** Where a suite found something that is still open, the default run steers round exactly that case
 (`knownDefect()` in the trash suite, `KNOWN_DAMAGE` in the snapshots suite) and a `*.pending.mjs` file reproduces it on
