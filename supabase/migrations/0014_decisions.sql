@@ -160,7 +160,7 @@ create table if not exists public.decisions (
   created_by uuid,
   updated_at timestamptz not null default now(),
   updated_by uuid,
-  restored_from uuid references public.restore_runs (id)   -- set only by restore_decisions(): the restore run that added it
+  restored_from uuid   -- set only by restore_decisions(): the restore run that added it (no foreign key: emptying restore_runs by hand never reaches the timeline)
 );
 create index if not exists decisions_deal on public.decisions (deal_id);
 create index if not exists decisions_waiting on public.decisions (status) where status in ('open', 'reopened');
@@ -172,7 +172,7 @@ create table if not exists public.decision_events (
   doc         jsonb not null default '{}'::jsonb check (jsonb_typeof(doc) = 'object' and octet_length(doc::text) <= 65536),
   created_at  timestamptz not null default clock_timestamp(),
   created_by  uuid,
-  restored_from uuid references public.restore_runs (id)
+  restored_from uuid
 );
 create index if not exists decision_events_decision on public.decision_events (decision_id, created_at);
 
@@ -199,7 +199,7 @@ create table if not exists public.archived_decisions (
   created_by uuid,
   updated_at timestamptz not null,
   updated_by uuid,
-  restored_from uuid references public.restore_runs (id),
+  restored_from uuid,
   archive_id text not null        -- the trash entry (public.archives.id); no foreign key, so 0012's rollback can drop its tables
 );
 create index if not exists archived_decisions_archive on public.archived_decisions (archive_id);
@@ -210,7 +210,7 @@ create table if not exists public.archived_decision_events (
   doc         jsonb not null check (jsonb_typeof(doc) = 'object'),
   created_at  timestamptz not null,
   created_by  uuid,
-  restored_from uuid references public.restore_runs (id),
+  restored_from uuid,
   archive_id  text not null
 );
 create index if not exists archived_decision_events_archive on public.archived_decision_events (archive_id);
