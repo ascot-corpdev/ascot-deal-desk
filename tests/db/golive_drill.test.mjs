@@ -33,7 +33,7 @@ try {
   const envA = { childEnv: (x) => frontA.childEnv({ HOME: home, ...x }) };
 
   // ---------- step 1: back up, note the counts
-  let r = await runScript(envA, "backup", [], { npm: true, typed: [PASS, PASS] });
+  let r = await runScript(envA, "backup", [], { npm: true, typed: [["Passphrase for this backup", PASS], ["Type it again", PASS]] });
   const dir = join(home, "Documents", "ascot-deal-desk-backups"), files = existsSync(dir) ? readdirSync(dir) : [];
   const printed = Object.fromEntries([...r.so.matchAll(/^\s+([a-z_]+): (\d+)$/gm)].map((m) => [m[1], +m[2]])), have = tableCounts(dbA, TABLES);
   ok("step 1: npm run backup asks for the passphrase twice and saves ~/Documents/ascot-deal-desk-backups/ascot-deal-desk-YYYY-MM-DD-HHMM.enc", r.code === 0 && /Passphrase for this backup \(12\+ characters, not shown\)/.test(r.so) && /Type it again/.test(r.so) && files.length === 1 && /^ascot-deal-desk-\d{4}-\d\d-\d\d-\d{4}\.enc$/.test(files[0]), [r.so.slice(-400), r.se, files]);
@@ -60,7 +60,7 @@ try {
 
   // ---------- step 6: preview and draft the mapping
   const map = join(dir, "drill-map.json");
-  r = await runScript(envB, "restore", [file, "--draft-map", map], { npm: true, typed: [PASS] });
+  r = await runScript(envB, "restore", [file, "--draft-map", map], { npm: true, typed: [["Backup passphrase:", PASS]] });
   ok("step 6: it asks for the passphrase, and the preview's first line says a recovery into a replacement project", r.code === 0 && /Backup passphrase: /.test(r.so) && /This looks like a recovery into a replacement project: none of the backup's 3 logins are here with the same id/.test(r.so), [r.so.slice(0, 400), r.se]);
   ok("step 6: nothing written; history, the trash and the snapshots are all promised", /Nothing was written \(this was a preview\)/.test(r.so) && /history\s+\d+\s+0\s+change history: \d+ to bring back, marked as restored/.test(r.so) && /^  trash\s+4\s+0\s+4\s/m.test(r.so) && /^  snapshots\s+3\s+0\s+3\s/m.test(r.so) && dbB.rows(`select count(*)::int as n from public.deals`)[0].n === 0, r.so);
   const draft = JSON.parse(readFileSync(map, "utf8"));
@@ -68,7 +68,7 @@ try {
   draft.status = "confirmed"; writeFileSync(map, JSON.stringify(draft, null, 2));   // "Check drill-map.json and set "status": "confirmed""
 
   // ---------- step 7: restore
-  r = await runScript(envB, "restore", [file, "--map", map, "--apply", "--operator", "Drill"], { npm: true, typed: [PASS, "restore"] });
+  r = await runScript(envB, "restore", [file, "--map", map, "--apply", "--operator", "Drill"], { npm: true, typed: [["Backup passphrase:", PASS], ['Type "restore" to write to', "restore"]] });
   ok('step 7: it asks to type "restore", writes, reads back and says every record and history row matches the backup', r.code === 0 && /Type "restore" to write to /.test(r.so) && /Check: read back, every restored record and history row matches the backup\./.test(r.so), [r.so.slice(-900), r.se]);
 
   // ---------- step 8: compare counts
