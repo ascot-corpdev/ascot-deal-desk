@@ -366,6 +366,11 @@ th[aria-sort="none"] .sorth:is(:hover,:focus-visible) .ar::before{content:"↕";
 .insz{color:var(--muted);font-variant-numeric:tabular-nums;padding:0 3px}
 .inscopy textarea{width:100%;font-size:12px}
 @media (max-width:480px){.instbl .insopt{display:none}.instbl th,.instbl td{padding:6px 5px;font-size:12px}}
+/* Banker introductions and possible coverage gaps (Banker CRM; section "banker effectiveness"): Insights' tables and counts */
+.bxsec{margin:18px 0 0}.bxsrc{font-size:14px}.bxtbl td:first-child{min-width:120px}.bxfew{font-style:italic}
+.bxwarn{margin:0;padding:8px 12px;border-left:4px solid var(--magenta);background:var(--tile);font-size:13px}
+.bxgap{display:inline-block;margin-top:3px;font-size:11px;font-weight:bold;padding:1px 6px;border:1px solid var(--magenta);color:var(--magenta);white-space:nowrap}
+.bxintro{margin-top:10px}
 /* Weekly pipeline snapshots (Insights tab; section "weekly pipeline snapshots") */
 .snapsec{margin-bottom:8px}.snapctl{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end}.snapctl .grow{flex:1 1 0}
 .snappick{min-width:0;max-width:100%}.snappick select{max-width:100%}
@@ -1016,7 +1021,7 @@ const PRIORITIES = ["High","Medium","Low"];
 const ORIGINS = ["Banker-led","Proprietary","Inbound","Auction"];
 const RELS = ["Strong","Active","Developing","Dormant"];
 const NOTE_KINDS = ["Update","Call","Email","Meeting","Diligence","Board / IC","Decision"];
-const DEAL_FIELDS = ["codename","target","type","sector","stage","priority","origin","track","ownership","hq","keyStats","vision2030","sellsideAdvisor","ev","gwp","equity","netIncome","stake","lead","nextStep","nextStepDate","ceoSummary","keyRisks","bankerIds","links","workstreams","lookAgainDate","lookAgainWhy",...ALERT_FIELDS,"exclusivityDate","signingDate","regulatoryDate","closingDate","datesDone","otherDates"];
+const DEAL_FIELDS = ["codename","target","type","sector","stage","priority","origin","track","ownership","hq","keyStats","vision2030","sellsideAdvisor","ev","gwp","equity","netIncome","stake","lead","nextStep","nextStepDate","ceoSummary","keyRisks","bankerIds","introducedBy","links","workstreams","lookAgainDate","lookAgainWhy",...ALERT_FIELDS,"exclusivityDate","signingDate","regulatoryDate","closingDate","datesDone","otherDates"];
 const BANKER_FIELDS = ["name","firm","title","email","phone","coverage","relationship","lastContact","context","followUpDate","followUpNote"];
 /* Diligence workstreams on a deal (d.workstreams; section "diligence workstreams" below). Here because the example data uses them. */
 const WS_STATUSES = ["Not started","On track","At risk","Blocked","Done"];
@@ -1791,10 +1796,10 @@ async function saveLookupSettings(){
 const LEAGUE_YEARS=[1,3,5];
 const BMODE_KEY="dealdesk.bankerMode";
 function bankerMode(){
-  if(!S.bmode){ let v=null; try{ v=localStorage.getItem(BMODE_KEY); }catch{} S.bmode = v==="league" ? "league" : "list"; }
+  if(!S.bmode){ let v=null; try{ v=localStorage.getItem(BMODE_KEY); }catch{} S.bmode = v==="league"||v==="intro" ? v : "list"; }
   return S.bmode;
 }
-function setBankerMode(v){ S.bmode = v==="league" ? "league" : "list"; try{ localStorage.setItem(BMODE_KEY,S.bmode); }catch{} }
+function setBankerMode(v){ S.bmode = v==="league"||v==="intro" ? v : "list"; try{ localStorage.setItem(BMODE_KEY,S.bmode); }catch{} }
 const LEAGUE_MAX=40;
 /* The list the retired Comps tab used when no peers were saved; the league table starts from it in that case. */
 const LEAGUE_DEFAULT=["WRB","MKL","RLI","KNSL","SKWD","ACGL","AXS","EG","HG","BOW","PLMR","SIGI","LSE:HSX","LSE:LRE"];
@@ -2913,10 +2918,11 @@ function renderTeam(){
 
 function bankerModeHTML(){
   const m=bankerMode();
-  return `<section class="bmode"><div class="seg" role="group" aria-label="Banker CRM view">${[["list","Bankers"],["league","League table"]].map(([v,l])=>`<button type="button" class="btn sm" data-act="bmode" data-v="${v}" aria-pressed="${m===v}">${l}</button>`).join("")}</div></section>`;
+  return `<section class="bmode"><div class="seg" role="group" aria-label="Banker CRM view">${[["list","Bankers"],["intro","Introductions"],["league","League table"]].map(([v,l])=>`<button type="button" class="btn sm" data-act="bmode" data-v="${v}" aria-pressed="${m===v}">${l}</button>`).join("")}</div></section>`;
 }
 function renderBankers(){
-  if(bankerMode()==="league") return bankerModeHTML()+renderLeague();
+  if(bankerMode()==="league") return bankerModeHTML()+renderLeague()+bxGapsHTML();
+  if(bankerMode()==="intro") return bankerModeHTML()+renderBankerMeasures();   // section "banker effectiveness"
   loadLeague(false);
   const {bankers,deals}=D(); const ex=demoMode()||S.dbMissing; const edit=canEditNow();
   const X = ex ? `<span class="ex">Example</span>` : "";
@@ -2989,6 +2995,320 @@ function firmOpen(k){
 function setFold(k,open){ loadFolds()[k]=!!open; saveFolds(); }
 function firmKeysShown(){ return [...new Set(D().bankers.map(b=>firmKey(b.firm)||"~"))]; }
 function allFirmsOpen(){ const ks=firmKeysShown(); return ks.length>0 && ks.every(firmOpen); }
+
+/* ---------- banker effectiveness: introductions, relationships due for attention, possible coverage gaps ----------
+   The Banker CRM's Introductions view (bankerMode "intro") and the Possible coverage gaps section under the league
+   table. Everyone who sees the Banker CRM sees both (the CEO login too); follow-up reasons are Corp Dev's only, as the
+   follow-ups are (fuShown()). The source of a deal is one optional deal field, introducedBy: a banker's id, BX_NONE
+   ("not introduced by a banker"), or nothing (not recorded). It is never worked out from bankerIds or their order.
+   Every other banker linked to the deal is an adviser on it. Furthest stage: insFacts() (the Insights tab's rule:
+   the change history where it has the deal, its current stage otherwise), and Tidy up's tdNorm()/tdSame() decide
+   when two records are the same deal (counted once). Coverage gaps use only the league table's market data already in
+   memory (S.league: the saved kensho_store row or the league function's last answer); nothing new is requested, and
+   nothing about a deal is sent. No score, grade or ranking: rows are listed by name, never by a rate. Nothing is
+   stored or sent. Kept out of the CSV, board pack, digest, pipeline slide and Copilot brief. */
+// banker-measures-begin
+/* Pure: no DOM, no page state, no requests (tests/web/bankermeasures.test.cjs runs this block alone under Node).
+   rules (from the page): reach(d) -> {reach: index in the funnel Screening 0, NDA signed 1, LOI 2, Diligence 3,
+   Closed 4, or null when not known; basis: "history" | "current"}, sameDeal(a, b), firmOf(banker) -> a firm key
+   ("~" for none), isActive(d), day(s) -> "YYYY-MM-DD" or "", followUp(b) -> the date of a due follow-up or "",
+   brandOf(adviser name), sameTarget(market target, tracker deal). */
+const BX_MIN=5;                   // fewer introduced deals with a known furthest stage than this: counts only, no rate
+const BX_COLD_DAYS=90;            // no real contact for longer than this: due (the CRM's "not contacted in 90 days")
+const BX_LIVE_DAYS=30;            // on an active deal with no real contact for longer than this: due
+const BX_MARKET_STALE_DAYS=30;    // market data older than this is stale: nothing is shown from it
+const BX_NONE="none";             // introducedBy: not introduced by a banker
+const BX_REACH=[["nda",1,"Reached NDA"],["loi",2,"Reached LOI"],["closed",4,"Closed"]];
+const bxList = v => Array.isArray(v) ? v : [];
+/* Where a deal came from: {kind:"banker", id} | {kind:"none"} | {kind:"unknown"} | {kind:"gone", id} (the banker
+   named is no longer in the CRM: in the trash or deleted, so it counts for no one) */
+function bxSource(d, byId){
+  const v=d ? d.introducedBy : null;
+  if(v===BX_NONE) return {kind:"none"};
+  if(typeof v!=="string" || !v.trim()) return {kind:"unknown"};
+  return byId.has(v) ? {kind:"banker", id:v} : {kind:"gone", id:v};
+}
+function bxDayNum(s){ const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s||"")); return m ? Math.round(Date.UTC(+m[1],+m[2]-1,+m[3])/86400000) : null; }
+function bxDaysAgo(day, today){ const a=bxDayNum(day), b=bxDayNum(today); return a==null || b==null ? null : b-a; }
+/* Records that look like the same deal go together (each record once) */
+function bxGroup(deals, same){
+  const groups=[], seen=new Set();
+  for(const d of deals){ if(seen.has(d.id)) continue; seen.add(d.id);
+    const hit=groups.filter(g=>g.some(x=>same(x,d)));
+    if(!hit.length){ groups.push([d]); continue; }
+    const keep=hit[0]; keep.push(d);
+    for(const g of hit.slice(1)){ keep.push(...g); groups.splice(groups.indexOf(g),1); } }
+  return groups;
+}
+function bxItem(g, facts){
+  const fs=g.map(d=>facts.get(d.id)||{reach:null, basis:"current"}), known=fs.filter(f=>f.reach!=null).map(f=>f.reach);
+  return {d:g[0], deals:g, reach:known.length ? Math.max(...known) : null, basis:fs.some(f=>f.basis==="history") ? "history" : "current"};
+}
+/* Counts for a list of introduced deals; a rate only with BX_MIN or more of them whose furthest stage is known */
+function bxCounts(items){
+  const known=items.filter(x=>x.reach!=null), out={n:items.length, known:known.length, unknown:items.length-known.length, rateOk:known.length>=BX_MIN};
+  for(const [k,i] of BX_REACH){ const n=known.filter(x=>x.reach>=i).length; out[k]={n, pct:out.rateOk ? Math.round(n/known.length*100) : null}; }
+  return out;
+}
+function bxModel(input, rules){
+  const deals=bxList(input.deals).filter(d=>d && d.id!=null), bankers=bxList(input.bankers).filter(b=>b && b.id!=null);
+  const byId=new Map(bankers.map(b=>[String(b.id), b]));
+  const facts=new Map(deals.map(d=>[d.id, rules.reach(d)]));
+  const src=new Map(deals.map(d=>[d.id, bxSource(d, byId)]));
+  const linked=new Map(deals.map(d=>{ const s=new Set(bxList(d.bankerIds).filter(i=>typeof i==="string" && byId.has(i))), x=src.get(d.id);
+    if(x.kind==="banker") s.add(x.id); return [d.id, s]; }));
+  const lists={};
+  const put=(key, label, items)=>{ lists[key]={label, items}; return items; };
+  const grouped=(key, label, ds)=>put(key, label, bxGroup(ds, rules.sameDeal).map(g=>bxItem(g, facts)));
+  const single=(key, label, ds)=>put(key, label, ds.map(d=>bxItem([d], facts)));
+  const measure=(key, name, intro, advised, nosrc)=>{
+    const it=grouped(key+":intro", `${name}: introduced`, intro), c=bxCounts(it);
+    for(const [k,i,lab] of BX_REACH) put(key+":"+k, `${name}: introduced, ${lab.toLowerCase()}`, it.filter(x=>x.reach!=null && x.reach>=i));
+    put(key+":unk", `${name}: introduced, furthest stage not known`, it.filter(x=>x.reach==null));
+    const adv=grouped(key+":adv", `${name}: advised, not introduced`, advised);
+    const ns=grouped(key+":nosrc", `${name}: linked, source not recorded`, nosrc);
+    return {key, name, c, adv:adv.length, nosrc:ns.length};
+  };
+  const isBy = (d, test) => { const s=src.get(d.id); return s.kind==="banker" && test(s.id); };
+  const known = d => src.get(d.id).kind!=="unknown";
+  const firmOf = id => rules.firmOf(byId.get(id));
+  const people=[];
+  for(const b of bankers){ const id=String(b.id), mine=deals.filter(d=>linked.get(d.id).has(id)); if(!mine.length) continue;
+    const name=String(b.name||"").trim() || "Unnamed banker";
+    people.push({id, b, firm:firmOf(id), ...measure("p:"+id, name,
+      mine.filter(d=>isBy(d, x=>x===id)), mine.filter(d=>known(d) && !isBy(d, x=>x===id)), mine.filter(d=>!known(d)))}); }
+  const firmNames=new Map();
+  for(const b of bankers){ const k=rules.firmOf(b); if(!firmNames.has(k) && (k==="~" || String(b.firm||"").trim())) firmNames.set(k, k==="~" ? "No firm recorded" : String(b.firm).trim()); }
+  const firms=[];
+  for(const [k,name] of firmNames){ const at=d=>[...linked.get(d.id)].some(i=>firmOf(i)===k), mine=deals.filter(at); if(!mine.length) continue;
+    firms.push({k, ...measure("f:"+k, name, mine.filter(d=>isBy(d, x=>firmOf(x)===k)), mine.filter(d=>known(d) && !isBy(d, x=>firmOf(x)===k)), mine.filter(d=>!known(d)))}); }
+  const byName=(a,b)=>String(a).localeCompare(String(b));
+  firms.sort((a,b)=>(a.k==="~")-(b.k==="~") || byName(a.name,b.name));
+  people.sort((a,b)=>(a.firm==="~")-(b.firm==="~") || byName(firmNames.get(a.firm)||"", firmNames.get(b.firm)||"") || byName(a.name,b.name));
+  const of = kind => deals.filter(d=>src.get(d.id).kind===kind);
+  const totals={all:deals.length,
+    banker:single("t:banker", "Introduced by a banker", of("banker")).length,
+    none:single("t:none", "Not introduced by a banker", of("none")).length,
+    unknown:single("t:unknown", "No recorded source", of("unknown")).length,
+    gone:single("t:gone", "Introduced by a banker no longer in the CRM", of("gone")).length};
+  return {people, firms, totals, lists, firmNames, quiet:bankers.length-people.length};
+}
+/* Relationships due for attention, each with its reasons (not a score): no real contact for BX_COLD_DAYS, a due
+   follow-up (rules.followUp gives "" where follow-ups aren't shown), or active deals with no contact for BX_LIVE_DAYS.
+   Firms: no one at the firm contacted, follow-ups due for someone there, the firm's active deals quiet. Oldest
+   contact first. */
+function bxDue(input, rules){
+  const today=input.today, deals=bxList(input.deals).filter(d=>d && d.id!=null), bankers=bxList(input.bankers).filter(b=>b && b.id!=null);
+  const ids=new Set(bankers.map(b=>String(b.id)));
+  const on=(d,id)=>bxList(d.bankerIds).includes(id) || d.introducedBy===id;
+  const reasons=(last, act, fus)=>{ const ago=bxDaysAgo(last, today), out=[];
+    if(!last) out.push({k:"cold", last:"", days:null}); else if(ago>BX_COLD_DAYS) out.push({k:"cold", last, days:ago});
+    if(act.length && (!last || ago>BX_LIVE_DAYS)) out.push({k:"live", n:act.length, deals:act, last, days:ago});
+    if(fus.length) out.push({k:"followup", dates:fus});
+    return out; };
+  const people=[];
+  for(const b of bankers){ const id=String(b.id), last=rules.day(b.lastContact)||"", act=deals.filter(d=>rules.isActive(d) && on(d,id)), fu=rules.followUp(b)||"";
+    const why=reasons(last, act, fu?[fu]:[]); if(why.length) people.push({id, b, name:String(b.name||"").trim()||"Unnamed banker", firm:rules.firmOf(b), last, why}); }
+  const groups=new Map();
+  for(const b of bankers){ const k=rules.firmOf(b); if(k==="~") continue; if(!groups.has(k)) groups.set(k,[]); groups.get(k).push(b); }
+  const firms=[];
+  for(const [k,ppl] of groups){ const last=ppl.map(b=>rules.day(b.lastContact)||"").sort().pop()||"";
+    const pIds=new Set(ppl.map(b=>String(b.id))), act=deals.filter(d=>rules.isActive(d) && [...pIds].some(i=>ids.has(i) && on(d,i)));
+    const fus=ppl.map(b=>rules.followUp(b)||"").filter(Boolean).sort();
+    const why=reasons(last, act, fus); if(why.length) firms.push({k, name:String(ppl[0].firm||"").trim(), people:ppl, last, why}); }
+  const order=(a,b)=>String(a.last).localeCompare(String(b.last)) || String(a.name).localeCompare(String(b.name));
+  return {people:people.sort(order), firms:firms.sort(order)};
+}
+/* Whether market data may be used: {ok} or {ok:false, state, why} for loading, not configured, unavailable, stale */
+function bxMarket(c, now){
+  if(!c || c.loading) return {ok:false, state:"loading"};
+  if(c.err==="not_configured") return {ok:false, state:"not_configured"};
+  if(c.err) return {ok:false, state:"unavailable", why:String(c.msg||c.err)};
+  if(!c.data || !Array.isArray(c.data.deals)) return {ok:false, state:"unavailable", why:""};
+  if(c.stale) return {ok:false, state:"stale", why:"list"};
+  if(!(c.at>0) || now-c.at>BX_MARKET_STALE_DAYS*86400000) return {ok:false, state:"stale", why:"age"};
+  return {ok:true};
+}
+/* Possible coverage gaps: market deals with a sell-side bank (S&P's financial advisor to the target or a seller)
+   whose target matches no deal in the tracker. input.any: any bank, else only banks with someone in the CRM. */
+function bxGaps(input, rules){
+  const crm=input.crm||new Set(), deals=bxList(input.deals), out={withBank:0, considered:0, matched:[], gaps:[]};
+  for(const m of bxList(input.market)){ if(!m) continue;
+    const names=new Map();
+    for(const a of bxList(m.advisors)){ if(!a || a.side!=="sell" || !/financial/i.test(a.type||"")) continue; const n=rules.brandOf(a.name); if(n && !names.has(n.toLowerCase())) names.set(n.toLowerCase(), n); }
+    if(!names.size) continue; out.withBank++;
+    const advisers=[...names.entries()].map(([k,name])=>({name, crm:crm.has(k)}));
+    if(!input.any && !advisers.some(a=>a.crm)) continue;
+    out.considered++;
+    const hit=deals.find(d=>rules.sameTarget(m.target, d));
+    if(hit) out.matched.push({m, d:hit}); else out.gaps.push({m, advisers});
+  }
+  out.gaps.sort((a,b)=>String(b.m.announced||"").localeCompare(String(a.m.announced||"")) || String(a.m.target||"").localeCompare(String(b.m.target||"")));
+  return out;
+}
+// banker-measures-end
+
+/* ---------- the page side of banker effectiveness ---------- */
+function bxS(){ if(S.bx && S.bx.me!==S.meId) S.bx=null; return S.bx || (S.bx={me:S.meId, drill:null, gapsAny:false, dueAll:false}); }
+const BX_DUE_SHOW=12;
+/* Example data: the example deals (and Insights' made-up past deals and history) with made-up sources, this view only */
+function bxExample(){
+  const ex=insExample(), src={xd1:"xb1", xd2:BX_NONE, xd3:"xb1", xd5:"xb3", xe1:"xb1", xe2:BX_NONE, xe3:"xb3", xe4:BX_NONE, xe5:"xb1", xe6:"xb4"};
+  return {...ex, deals:ex.deals.map(d=>src[d.id] ? {...d, introducedBy:src[d.id]} : d)};
+}
+function bxRules(H){
+  return {
+    reach: d=>{ const h=H[d.id]; return {reach:insFacts(d, h).reach, basis:h && h.moves && h.moves.length ? "history" : "current"}; },
+    sameDeal: (a,b)=>a.id===b.id || tdSame(tdNorm(a.target), tdNorm(b.target)),
+    firmOf: b=>(b && firmKey(b.firm)) || "~",
+    isActive, day: s=>realDay(s),
+    followUp: b=>fuShown() && fuIsDue(fuBankerDate(b)) ? fuBankerDate(b) : "",
+    brandOf: advisorBrand,
+    sameTarget: (t,d)=>tdSame(tdNorm(t), tdNorm(d.target))
+  };
+}
+function bxData(){
+  const I=insState(), ex=demoMode()||S.dbMissing;
+  const src = ex ? bxExample() : {deals:D().deals, bankers:D().bankers, rows:(I.hist&&I.hist.rows)||null};
+  const hs = ex ? "example" : (!I.hist || (I.hist.loading && !I.hist.rows)) ? "loading" : I.hist.err==="missing" ? "missing" : I.hist.err ? "error" : !(src.rows||[]).length ? "empty" : "ok";
+  const rules=bxRules(insHistIndex(src.rows));
+  return {ex, hs, err:I.hist&&I.hist.err, rules, src, M:bxModel(src, rules), due:bxDue({...src, today:TODAY()}, rules)};
+}
+function bxHistLine(hs, err){
+  const only="so how far each deal got is from its current stage only; a deal dropped or on hold counts as not known.";
+  if(hs==="example") return "Example deals with made-up sources and a made-up change history, so you can see how the view reads. Nothing here is saved.";
+  if(hs==="loading") return "Loading the change history… Until it arrives, how far each deal got is from its current stage.";
+  if(hs==="missing") return `The change history isn't switched on (supabase/migrations/0003_history.sql), ${only}`;
+  if(hs==="error") return `Couldn't load the change history (${err}), ${only}`;
+  if(hs==="empty") return `The change history has no records yet, ${only}`;
+  return "How far each deal got uses the change history where it has the deal, and its current stage otherwise; each deal in a list says which.";
+}
+const bxPl = (n,one,many) => `${n} ${n===1?one:(many||one+"s")}`;
+function bxN(M, key, n, label){
+  if(!n) return `<span class="insz">0</span>`;
+  return `<button type="button" class="insn" data-act="bx-drill" data-k="${esc(key)}" aria-pressed="${bxS().drill===key}" aria-label="${esc(`${label||M.lists[key].label}: ${bxPl(n,"deal")}. Show the list`)}" title="Show these deals below">${n}</button>`;
+}
+function bxItemNote(x){
+  const where = x.basis==="history" ? "from the change history" : "from its current stage";
+  const st = x.reach==null ? "Furthest stage not known (dropped or on hold, and no record of how far it got)" : `Furthest stage: ${INS_FUNNEL[x.reach]} (${where})`;
+  const more = x.deals.length>1 ? ` Counted once with ${x.deals.slice(1).map(d=>d.codename||"an untitled deal").join(", ")}: the same target (Tidy up's rule).` : "";
+  return st+"."+more;
+}
+function bxDrillHTML(M, ex, prefix){
+  const k=bxS().drill; if(!k || !M.lists[k] || !prefix.some(p=>k.startsWith(p))) return "";
+  const {label, items}=M.lists[k];
+  return `<div class="insdrill" id="bxDrill"><p class="drillbar" role="status"><span>Showing <b>${esc(label)}</b>: ${bxPl(items.length,"deal")}</span><button type="button" class="btn sm" data-act="bx-drill-clear">Hide list</button></p>
+    <div class="tbl-wrap cardwrap"><table class="cards insdl"><thead><tr><th>Deal</th><th>Stage</th><th>Detail</th><th><span class="sr">Open</span></th></tr></thead><tbody>
+    ${items.map(x=>{ const d=x.d; return `<tr class="${TRACK_CLASS[trackOf(d)]}"><td><div class="t1">${esc(d.codename||"Untitled deal")}${ex?`<span class="ex">Example</span>`:""}</div><div class="t2">${esc(d.target||"")}</div></td><td class="c-side">${stagePill(d.stage)}</td><td class="c-full" data-label="Detail">${esc(bxItemNote(x))}</td><td class="c-full">${d._insEx?`<span class="t2">Example only: not in the tracker</span>`:`<button type="button" class="btn sm" data-act="view-deal" data-id="${esc(d.id)}" aria-label="Open ${esc(d.codename||"the deal")}">Open deal</button>`}</td></tr>`; }).join("")}
+    </tbody></table></div></div>`;
+}
+function bxTableHTML(M, rows, who){
+  const cell=(r,k)=>{ const c=r.c[k]; return `${bxN(M, r.key+":"+k, c.n)}${c.pct!=null?` <span class="t2">(${c.pct}%)</span>`:""}`; };
+  return `<div class="tbl-wrap"><table class="instbl bxtbl"><thead><tr><th>${who==="firm"?"Firm":"Banker"}</th><th class="num">Introduced</th>${BX_REACH.map(([,,l])=>`<th class="num">${esc(l)}</th>`).join("")}<th class="num">Stage not known</th><th class="num">Advised, not introduced</th><th class="num">Linked, source not recorded</th></tr></thead><tbody>
+    ${rows.map(r=>`<tr><td><b>${esc(r.name)}</b>${who==="person"?`<div class="t2">${esc(M.firmNames.get(r.firm)||"No firm recorded")}</div>`:""}${r.c.n && !r.c.rateOk?`<div class="t2 bxfew">Too few to show a rate</div>`:""}</td>
+      <td class="num">${bxN(M, r.key+":intro", r.c.n)}</td>${BX_REACH.map(([k])=>`<td class="num">${cell(r,k)}</td>`).join("")}
+      <td class="num">${bxN(M, r.key+":unk", r.c.unknown)}</td><td class="num">${bxN(M, r.key+":adv", r.adv)}</td><td class="num">${bxN(M, r.key+":nosrc", r.nosrc)}</td></tr>`).join("")}
+    </tbody></table></div>`;
+}
+function bxReasonText(w){
+  if(w.k==="cold") return w.last ? `No contact in ${w.days} days (last ${fmtDate(w.last)})` : "No contact recorded";
+  if(w.k==="live") return `On ${bxPl(w.n,"active deal")} with ${w.last?`no contact in ${BX_LIVE_DAYS} days`:"no contact recorded"}`;
+  if(w.k==="followup") return w.dates.length===1 ? `Follow-up due ${fmtDate(w.dates[0])}` : `${w.dates.length} follow-ups due, the first ${fmtDate(w.dates[0])}`;
+  return "";
+}
+function bxDueHTML(due, ex){
+  const B=bxS(), edit=canEditNow()&&!ex, X=ex?`<span class="ex">Example</span>`:"";
+  const ago=r=>{ const n=bxDaysAgo(r.last, TODAY()); return r.last ? `<span class="d over">${n} day${n===1?"":"s"}</span>` : `<span class="d over">Never</span>`; };
+  const cap=xs=>B.dueAll ? xs : xs.slice(0,BX_DUE_SHOW);
+  const person=r=>`<li${edit?` class="click" data-act="edit-banker" data-id="${esc(r.id)}" tabindex="0"`:""}>${ago(r)}<div><p><b>${esc(r.name)}</b>${X}${String(r.b.firm||"").trim()?` · ${esc(r.b.firm)}`:""}</p><p class="meta">${r.why.map(w=>esc(bxReasonText(w))).join(" · ")}</p></div></li>`;
+  const firm=r=>`<li>${ago(r)}<div><p><b>${esc(r.name)}</b>${X} <span class="t2">${bxPl(r.people.length,"person","people")}</span></p><p class="meta">${r.why.map(w=>esc(w.k==="cold"?(w.last?`No one contacted in ${w.days} days (last ${fmtDate(w.last)})`:"No contact recorded with anyone there"):bxReasonText(w))).join(" · ")}</p></div></li>`;
+  const many=due.people.length>BX_DUE_SHOW || due.firms.length>BX_DUE_SHOW;
+  return `<section class="inssec bxsec" id="bxDue" aria-labelledby="bxDueH"><h3 class="sec" id="bxDueH">Relationships due for attention</h3>
+    <p class="insread">${due.people.length||due.firms.length?`${bxPl(due.people.length,"person","people")} and ${bxPl(due.firms.length,"firm")} due for attention.`:"No one is due for attention."}</p>
+    <div class="insfrom"><div><h4 class="insh">People (${due.people.length})</h4>${due.people.length?`<ul class="mlist">${cap(due.people).map(person).join("")}</ul>`:`<p class="t2">None.</p>`}</div>
+    <div><h4 class="insh">Firms (${due.firms.length})</h4>${due.firms.length?`<ul class="mlist">${cap(due.firms).map(firm).join("")}</ul>`:`<p class="t2">None.</p>`}</div></div>
+    ${many?`<p><button type="button" class="btn sm ghost" data-act="bx-due-all">${B.dueAll?"Show fewer":"Show all"}</button></p>`:""}
+    <p class="source">A list with the reason for each, not a score; oldest contact first. Due: no real contact (a call, meeting or email logged, or a date typed in Last contact) in ${BX_COLD_DAYS} days; ${fuShown()?"a follow-up due today or late; ":""}or on an active deal with no contact in ${BX_LIVE_DAYS} days. A firm is due when no one there has been contacted in those times${fuShown()?" or someone there has a follow-up due":""}.</p></section>`;
+}
+function renderBankerMeasures(){
+  const B=bxS(); const {ex, hs, err, M, due}=bxData();
+  if(!ex) insLoadHist(false);
+  const T=M.totals, X=ex?`<span class="ex">Example</span>`:"";
+  const src=`${bxN(M,"t:banker",T.banker)} introduced by a banker, ${bxN(M,"t:none",T.none)} not introduced by a banker, ${bxN(M,"t:unknown",T.unknown)} with no recorded source${T.gone?`, ${bxN(M,"t:gone",T.gone)} introduced by a banker no longer in the CRM`:""}.`;
+  const rateNote=`Rates are shares of a row's introduced deals whose furthest stage is known, shown only when there are ${BX_MIN} or more; under that, the counts show with "too few to show a rate". Rows are listed by name, not ranked.`;
+  const nosrcNote=`${bxPl(T.unknown,"deal")} in the tracker ${T.unknown===1?"has":"have"} no recorded source and count${T.unknown===1?"s":""} for no one as introduced; the last column shows each row's share of them.`;
+  const dupNote="A deal counts once for a person or firm: a reopened deal is the same deal, and two records with the same target (Tidy up's rule) count once.";
+  return `
+  <section><h2 class="action-title" id="bxH">${T.all?`${bxPl(T.all,"deal")} in the tracker; ${T.banker} with a banker recorded as the source`:"No deals in the tracker yet"}</h2>
+    <p class="sub">Introductions by person and firm, how far those deals got, the deals each banker advised on but didn't introduce, and relationships due for attention. The source is recorded on each deal by Corp Dev (Introduced by, in the deal editor); it is never worked out from who was linked first.</p></section>
+  <p class="insstat" role="status">${esc(bxHistLine(hs, err))}</p>
+  <p class="insread bxsrc">${X}Source: ${src}</p>
+  ${bxDrillHTML(M, ex, ["t:"])}
+  <section class="inssec bxsec" id="bxFirms" aria-labelledby="bxFirmsH"><h3 class="sec" id="bxFirmsH">By firm</h3>
+    ${M.firms.length?bxTableHTML(M, M.firms, "firm"):`<p class="t2">No deal has a banker linked yet.</p>`}
+    <p class="source">${esc(nosrcNote)} ${esc(dupNote)} Firms are matched as the Banker CRM groups them (the firm name as typed). ${esc(rateNote)}</p>
+    ${bxDrillHTML(M, ex, ["f:"])}</section>
+  <section class="inssec bxsec" id="bxPeople" aria-labelledby="bxPeopleH"><h3 class="sec" id="bxPeopleH">By person</h3>
+    ${M.people.length?bxTableHTML(M, M.people, "person"):`<p class="t2">No deal has a banker linked yet.</p>`}
+    <p class="source">${esc(nosrcNote)} Advised, not introduced: deals the banker is linked to whose recorded source is someone else or not a banker. ${M.quiet?esc(`${bxPl(M.quiet,"banker")} with no deals linked ${M.quiet===1?"isn't":"aren't"} listed.`):""}</p>
+    ${bxDrillHTML(M, ex, ["p:"])}</section>
+  ${bxDueHTML(due, ex)}
+  <p class="source">Source: Corp Dev deal tracker and banker CRM${ex?" (example rows)":""}. Reached NDA, LOI and closed use the furthest stage each deal is known to have reached (the Insights tab's rule). Counts are buttons: click one to list its deals.</p>`;
+}
+/* Possible coverage gaps, under the league table */
+function bxGapsHTML(){
+  const B=bxS(), c=S.league, mk=bxMarket(c, Date.now());
+  const head=`<section class="inssec bxsec" id="bxGaps" aria-labelledby="bxGapsH"><h3 class="sec" id="bxGapsH">Possible coverage gaps</h3>
+    <p class="bxwarn">The tracker not having a record of a deal does not show that the bank didn't approach us. Each line is a deal to ask about, not a miss.</p>`;
+  if(!mk.ok){
+    const why = mk.state==="loading" ? "Market data is still loading; possible coverage gaps show once it's here."
+      : mk.state==="not_configured" ? "Market data isn't available: Kensho isn't connected to the league function. Nothing is shown here."
+      : mk.state==="stale" && mk.why==="list" ? "The market data was fetched for a different list of companies, so nothing is shown here until it's refreshed."
+      : mk.state==="stale" ? `The market data was fetched ${c&&c.at?`on ${fmtWhen(c.at)}, `:""}more than ${BX_MARKET_STALE_DAYS} days ago, so nothing is shown here until it's refreshed.`
+      : `Market data isn't available right now${mk.why?` (${mk.why})`:""}, so nothing is shown here.`;
+    return head+`<p class="insstat" id="bxGapsState" role="status">${esc(why)}</p></section>`;
+  }
+  const {deals}=D(), rules=bxRules({});
+  const crm=new Set(S.bankers.map(b=>brandKey(b.firm)).filter(Boolean));
+  const G=bxGaps({market:c.data.deals, deals, crm, any:B.gapsAny}, rules);
+  const people=n=>{ const ps=bankersAtBrand(n.toLowerCase()); return ps.length ? ps.slice(0,3).map(b=>esc(b.name)).join(", ")+(ps.length>3?` <span class="t2">+${ps.length-3}</span>`:"") : `<span class="t2">No one</span>`; };
+  const rows=G.gaps.map(g=>`<tr><td class="c-side">${monthYear(g.m.announced)}</td><td><div class="t1">${dealParties(g.m)}</div><span class="bxgap">Possible coverage gap</span></td><td class="c-full" data-label="Sell-side bank">${g.advisers.map(a=>esc(a.name)).join(", ")}</td><td class="c-full" data-label="In our CRM">${g.advisers.filter(a=>a.crm).map(a=>people(a.name)).join("; ")||`<span class="t2">No one</span>`}</td></tr>`).join("");
+  return head+`<div class="seg" role="group" aria-label="Banks">${[["crm","Banks in our CRM"],["any","Any bank"]].map(([v,l])=>`<button type="button" class="btn sm" data-act="bx-gaps" data-v="${v}" aria-pressed="${(v==="any")===!!B.gapsAny}">${l}</button>`).join("")}</div>
+    <p class="insread" id="bxGapsRead">${G.gaps.length?`${bxPl(G.gaps.length,"possible coverage gap")}: ${G.gaps.length===1?"a deal":"deals"} with a sell-side bank${B.gapsAny?"":" we know"} and no record in the tracker.`:`No possible coverage gaps: every deal with a sell-side bank${B.gapsAny?"":" we know"} matches a deal in the tracker.`} ${G.matched.length?`${bxPl(G.matched.length,"deal")} matched one in the tracker.`:""}</p>
+    ${G.gaps.length?`<div class="tbl-wrap cardwrap"><table class="cards bxgaps"><thead><tr><th>Announced</th><th>Target (buyer)</th><th>Sell-side bank</th><th>In our CRM</th></tr></thead><tbody>${rows}</tbody></table></div>`:""}
+    <p class="source">From the league table's market data, fetched ${esc(fmtWhen(c.at))} (S&amp;P Global Capital IQ via Kensho): deals involving the companies we track in which S&amp;P records a bank advising the target or a seller, whose target matches no deal in the tracker by name (Tidy up's rule; a deal in the trash is no record). S&amp;P's data here has no sector, so "relevant" means deals involving the companies we track. Nothing new is asked of Kensho for this list.</p></section>`;
+}
+/* The deal editor's Introduced by: the banker who brought the deal, chosen from the bankers ticked above it */
+function bxIntroName(v){
+  if(v===BX_NONE) return "Not introduced by a banker";
+  if(typeof v!=="string" || !v) return "Not recorded";
+  const b=S.bankers.find(x=>x.id===v); return b ? `${b.name||"Unnamed"}${b.firm?` (${b.firm})`:""}` : (trashName("banker",v) || "A banker no longer in the CRM");
+}
+function bxIntroOptions(ids, cur){
+  const list=[...ids]; if(cur && cur!==BX_NONE && !list.includes(cur)) list.push(cur);
+  return `<option value=""${cur?"":" selected"}>Not recorded</option><option value="${BX_NONE}"${cur===BX_NONE?" selected":""}>Not introduced by a banker</option>`
+    + list.map(i=>`<option value="${esc(i)}"${i===cur?" selected":""}>${esc(bxIntroName(i))}${ids.includes(i)?"":" (not ticked above)"}</option>`).join("");
+}
+function bxIntroFormHTML(d){
+  const ids=asList(d.bankerIds).filter(i=>typeof i==="string" && i), cur=typeof d.introducedBy==="string" ? d.introducedBy : "";
+  return `<div class="fgrid bxintro"><label class="f full">Introduced by <em>(the banker who brought us the deal, from those ticked; every other banker ticked is an adviser on it)</em><select id="f_introducedBy">${bxIntroOptions(ids, cur)}</select></label></div>`;
+}
+/* Ticking or unticking a banker redraws the choices; the chosen one is never dropped silently */
+function bxIntroSync(keep){
+  const el=document.getElementById("f_introducedBy"); if(!el) return;
+  const cur=keep!==undefined ? String(keep??"") : el.value;
+  el.innerHTML=bxIntroOptions([...document.querySelectorAll('#drawerRoot input[name=bk]:checked')].map(e=>e.value), cur);
+  el.value=cur;
+}
+function bxIntroVal(){ const dr=S.drawer, v=val("f_introducedBy"); return v || (dr && dr.orig && "introducedBy" in dr.orig ? "" : undefined); }
+function bxAct(a, t){
+  const B=bxS(); let focus=null;
+  if(a==="bx-drill"){ const k=t.dataset.k; B.drill = B.drill===k ? null : k; focus=`[data-act="bx-drill"][data-k="${CSS.escape(k)}"]`; }
+  else if(a==="bx-drill-clear"){ const k=B.drill; B.drill=null; if(k) focus=`[data-act="bx-drill"][data-k="${CSS.escape(k)}"]`; }
+  else if(a==="bx-gaps"){ B.gapsAny = t.dataset.v==="any"; focus=`[data-act="bx-gaps"][data-v="${B.gapsAny?"any":"crm"}"]`; }
+  else if(a==="bx-due-all"){ B.dueAll=!B.dueAll; focus='[data-act="bx-due-all"]'; }
+  render(); if(focus) document.querySelector(focus)?.focus();
+}
 
 /* ---------- watchlist: companies worth knowing before they are deals (Corp Dev only) ----------
    The Watchlist view (#watchlist, opened from Watchlist in the Deals toolbar; the Deals tab stays marked as current,
@@ -3619,7 +3939,7 @@ async function insLoadHist(force){
   catch(e){ err=historyErr(e); }
   if(S.ins!==I || I.hist!==h) return;
   I.hist = err ? {src:h.src, err} : {src:h.src, rows, partial};
-  if(S.view==="insights") render();
+  if(S.view==="insights" || (S.view==="bankers" && bankerMode()==="intro")) render();   // the Banker CRM's Introductions use it too
 }
 function insModel(){
   const I=insState(), ex=demoMode()||S.dbMissing;
@@ -6184,6 +6504,7 @@ function dealFormHTML(dr){
     <div><h3 class="sec">Bankers on this deal</h3>
       ${S.bankers.length?`<div class="checks">${S.bankers.map(b=>`<label><input type="checkbox" name="bk" value="${esc(b.id)}"${(d.bankerIds||[]).includes(b.id)?" checked":""}><span>${esc(b.name)} <span class="t2">${esc(b.firm||"")}</span></span></label>`).join("")}</div>`:`<p class="t2">Add bankers in the Banker CRM tab to link them here.</p>`}
       ${trashBankerChecks(d)}
+      ${bxIntroFormHTML(d)}
     </div>
     ${isNew?"":wsEditHTML(dr)}
     ${isNew?"":questionsSectionHTML(d.id, "Questions")}
@@ -6245,7 +6566,7 @@ function refreshNotes(){
 }
 function rerenderDrawer(){ if(S.drawer){ captureForm(); S.drawer.rendered=false; renderDrawer(); restoreForm(); refreshNotes(); } }
 function captureForm(){ const dr=S.drawer; if(!dr) return; dr.vals={}; document.querySelectorAll("#drawerRoot [id^=f_],#drawerRoot [id^=b_],#drawerRoot [id^=n_]").forEach(e=>dr.vals[e.id]=e.value); dr.checked=[...document.querySelectorAll('#drawerRoot input[name=bk]:checked')].map(e=>e.value); dr.tmChecked=[...document.querySelectorAll('#drawerRoot input[name=tm]:checked')].map(e=>e.value); readLinks(); wsRead(); }
-function restoreForm(){ const dr=S.drawer; if(!dr||!dr.vals) return; for(const [k,v] of Object.entries(dr.vals)){ const e=document.getElementById(k); if(e) e.value=v; } if(dr.checked) document.querySelectorAll('#drawerRoot input[name=bk]').forEach(e=>e.checked=dr.checked.includes(e.value)); if(dr.tmChecked) document.querySelectorAll('#drawerRoot input[name=tm]').forEach(e=>e.checked=dr.tmChecked.includes(e.value)); }
+function restoreForm(){ const dr=S.drawer; if(!dr||!dr.vals) return; for(const [k,v] of Object.entries(dr.vals)){ const e=document.getElementById(k); if(e) e.value=v; } if(dr.checked) document.querySelectorAll('#drawerRoot input[name=bk]').forEach(e=>e.checked=dr.checked.includes(e.value)); if(dr.tmChecked) document.querySelectorAll('#drawerRoot input[name=tm]').forEach(e=>e.checked=dr.tmChecked.includes(e.value)); if(dr.vals.f_introducedBy!==undefined) bxIntroSync(dr.vals.f_introducedBy); }
 function readLinks(){ const dr=S.drawer; if(!dr||!dr.links) return; document.querySelectorAll("#linkRows [data-li]").forEach(e=>{ const i=+e.dataset.li; if(dr.links[i]) dr.links[i][e.dataset.lf]=e.value; }); }
 
 /* ---------- paste a deal: fill the new deal form from a pasted "Field / Entry" block ----------
@@ -6265,7 +6586,7 @@ const PD_ALT={codename:["Project","Project name","Code name"], target:["Company"
   ndaDate:["NDA"], ioiDate:["IOI"], loiDate:["LOI"], bidDeadline:["Bid date","Bids due"],
   exclusivityDate:["Exclusivity","Exclusivity end date","End of exclusivity","Exclusivity expires"], signingDate:["Signing","Signing date","Expected signing","Target signing"],
   regulatoryDate:["Regulatory approval date","Regulatory approvals","Approval date"], closingDate:["Closing","Closing date","Expected closing","Target close","Close date"],
-  links:["Other docs","Links"], profile:["Profile","Company profile"]};
+  links:["Other docs","Links"], profile:["Profile","Company profile"], introducedBy:["Introducer","Introducing banker","Source banker","Brought by","Brought to us by"]};
 /* A suggestion is shown only when exactly one choice's wording matches, and applied only when the reader clicks it. */
 const PD_SUGGEST={
   stage:[[/\bpre[- ]?nda\b|\bpreliminary\b|\bteaser\b|\binitial (look|review)\b/i,"Screening"],[/\bnda (signed|executed|in place)\b|\bunder nda\b/i,"NDA signed"],
@@ -6350,7 +6671,7 @@ function pdFields(){
   if(!form) return {list, find:()=>null, headings:new Set()};
   form.querySelectorAll(".f").forEach(w=>{
     const el=w.querySelector("input[id^=f_],select[id^=f_],textarea[id^=f_]"); let key, kind;
-    if(el){ key=el.id.slice(2); kind = el.tagName==="SELECT"?"choice" : el.tagName==="TEXTAREA"?"long" : el.type==="number"?"number" : el.type==="date"?"date" : "text"; }
+    if(el){ key=el.id.slice(2); kind = key==="introducedBy"?"introducer" : el.tagName==="SELECT"?"choice" : el.tagName==="TEXTAREA"?"long" : el.type==="number"?"number" : el.type==="date"?"date" : "text"; }
     else if(w.querySelector("input[name=tm]")){ key="teamIds"; kind="team"; }
     else return;
     const c=w.cloneNode(true); c.querySelectorAll("em,input,select,textarea,datalist,.checks").forEach(x=>x.remove());
@@ -6363,6 +6684,7 @@ function pdFields(){
   if(bk) list.push({key:"bankerIds", kind:"bankers", wrap:bk.parentElement, label:"Bankers on this deal"});
   if(ln){ list.push({key:"profile", kind:"links", ltype:"profile", wrap:ln.parentElement, label:"Profile"});
     list.push({key:"links", kind:"links", ltype:"other", wrap:ln.parentElement, label:"Other docs"}); }
+  const ix=list.findIndex(f=>f.kind==="introducer"); if(ix>=0) list.push(list.splice(ix,1)[0]);   // after the bankers, so its banker is ticked first
   for(const f of list) name(f,[f.label]);
   for(const f of list) name(f,[f.key==="links"?"Profile and other docs":labelOf("deal",f.key), ...(PD_ALT[f.key]||[])]);
   return {list, find:l=>map.get(pdNorm(l))||null, headings:new Set([...form.querySelectorAll("h3.sec")].map(h=>pdNorm(h.textContent)))};
@@ -6377,6 +6699,11 @@ function pdConvert(f, entry){
     const sug=[...new Set((PD_SUGGEST[f.key]||[]).filter(([re])=>re.test(e)).map(([,c])=>c))].filter(c=>f.choices.includes(c));
     out.need={wording:e, suggested:sug.length===1?sug[0]:""}; return out;
   }
+  if(f.kind==="introducer"){   // a banker in the CRM by name, or plainly not a banker; anything else stays not recorded
+    if(/^(not (introduced )?(by )?a banker|no banker|not a banker)\b/i.test(e)){ out.value=BX_NONE; return out; }
+    if(pdNoValue(e)){ remark(e,"none"); return out; }
+    const k=personKey(e.replace(/\s*\([^()]*\)\s*$/,"")), hit=S.bankers.filter(b=>b.name && personKey(b.name)===k);
+    if(hit.length===1) out.value=hit[0].id; else remark(e,"nobanker"); return out; }
   if(pdNoValue(e)){ remark(e,"none"); return out; }
   if(f.kind==="number"){ const r=pdNumber(e);
     if(!r){ remark(e,"nonum"); return out; }
@@ -6430,7 +6757,9 @@ function pdTouched(t){
 }
 function pdSet(f, v){
   const dr=S.drawer, P=pdState();
-  if(f.kind==="team" || f.kind==="bankers"){ document.querySelectorAll(`#drawerRoot input[name=${f.kind==="team"?"tm":"bk"}]`).forEach(e=>{ e.checked=v.includes(e.value); }); return; }
+  if(f.kind==="team" || f.kind==="bankers"){ document.querySelectorAll(`#drawerRoot input[name=${f.kind==="team"?"tm":"bk"}]`).forEach(e=>{ e.checked=v.includes(e.value); }); if(f.kind==="bankers") bxIntroSync(); return; }
+  if(f.kind==="introducer"){ if(v!==BX_NONE){ const box=[...document.querySelectorAll('#drawerRoot input[name=bk]')].find(e=>e.value===v); if(box) box.checked=true; }   // the introducer is on the deal
+    bxIntroSync(v); f.el.dispatchEvent(new Event("input",{bubbles:true})); f.el.dispatchEvent(new Event("change",{bubbles:true})); return; }
   if(f.kind==="links"){ readLinks();
     for(const l of v){ const i=dr.links.findIndex(x=>!String(x.url||"").trim() && isProfile(x)===(l.type==="profile")); if(i>=0) dr.links[i]={...l}; else dr.links.push({...l}); P.links.push(l.url); }
     const el=document.getElementById("linkRows"); if(el) el.innerHTML=linkRowsHTML(dr.links); return; }
@@ -6754,6 +7083,9 @@ document.addEventListener("change", e=>{
    tests/web/whatsnew.test.cjs runs it; an entry it faults is left out of the panel. Nothing is stored: no unread
    marker, badge or "seen" flag. */
 const WHATS_NEW = [
+  {date:"2026-12-13", title:"Banker introductions", text:"Record who introduced each deal (Introduced by, under the bankers on a deal). Introductions in the Banker CRM then shows, by person and by firm, the deals introduced and how many reached NDA, LOI and closing, the deals advised but not introduced, and relationships due for attention with the reason.", where:"Banker CRM, Introductions; the source is set in the deal editor.", roles:["corpdev"], show:"bankers-intro"},
+  {date:"2026-12-13", title:"Banker introductions", text:"See, by person and by firm, the deals each banker introduced and how many reached NDA, LOI and closing, the deals they advised on, and relationships due for attention with the reason. Corp Dev records who introduced each deal.", where:"The Bankers tab, under Introductions.", roles:["ceo"], show:"bankers-intro"},
+  {date:"2026-12-13", title:"Possible coverage gaps", text:"Under the league table, deals involving the companies we track where a bank advised the seller and the tracker has no record. Each is a deal to ask about: no record here doesn't show the bank didn't approach us. Nothing shows when the market data is unavailable or out of date.", where:"The Bankers tab, at the foot of the League table.", roles:["ceo","corpdev"], show:"coverage-gaps"},
   {date:"2026-12-13", title:"Weekly pipeline snapshots", text:"The pipeline is saved each week while the tracker is open, and Capture baseline saves it for a meeting. The report shows opening and closing EV, new deals, stage moves, valuation changes, exits by reason and stalled deals, and stays the same after later edits.", where:"The Insights tab, under Weekly pipeline snapshots.", roles:["corpdev"], show:"snapshots"},
   {date:"2026-12-13", title:"Weekly pipeline snapshots", text:"Corp Dev now saves the pipeline each week. The report shows opening and closing EV, new deals, stage moves, valuation changes, exits by reason and stalled deals, and stays the same after later edits.", where:"The Insights tab, once the first snapshot is saved.", roles:["ceo"], show:"snapshots"},
   {date:"2026-12-13", title:"Which version you're using", text:"The account menu now ends with the version of the tracker you're using, when it was published and which copy it is (GitHub Pages or Cloudflare), so it's easy to tell whether a copy is up to date.", where:"The account menu, behind your initials.", roles:["ceo","corpdev"]},
@@ -6793,6 +7125,8 @@ const WN_SHOW = {
   compare:    {roles:["corpdev"], hash:"#deals", prep:()=>{ bd().mode="table"; }, focus:["#view .cmptick","#view h2"]},
   keydates:   {roles:["corpdev"], hash:"#deals", prep:()=>{ bd().mode="table"; }, focus:['#view [data-act="ics-all"]',"#view h2"]},
   followups:  {roles:["corpdev"], hash:"#bankers", prep:()=>{ S.bmode="list"; }, focus:["#fuBankersH","#fuDue","#view h2"]},
+  "bankers-intro": {roles:["ceo","corpdev"], hash:"#bankers", prep:()=>{ S.bmode="intro"; }, focus:["#bxH","#view h2"]},
+  "coverage-gaps": {roles:["ceo","corpdev"], hash:"#bankers", prep:()=>{ S.bmode="league"; }, focus:["#bxGapsH","#view h2"]},
   watchlist:  {roles:["corpdev"], ok:()=>wlOk(), hash:"#watchlist", focus:["#wlTitle"]},
   "ceo-next": {roles:["ceo"], hash:"#ceo", prep:()=>{ S.ceoMode="dash"; S.ceoFold.next=true; }, focus:[()=>wnSecHead("next")]},
   "ceo-deals":{roles:["ceo"], hash:"#ceo", prep:()=>{ S.ceoMode="dash"; S.ceoFold.deals=true; }, focus:[()=>wnSecHead("deals")]}
@@ -7210,7 +7544,7 @@ function dealFormValues(){
     website:(w=>w.error?val("f_website"):w.url)(cleanWebsite(val("f_website"))), business:val("f_business").slice(0,ALERT_TEXT_MAX), cor:numOrBlank(val("f_cor")), opportunity:val("f_opportunity").slice(0,ALERT_TEXT_MAX),
     process:PROCESSES.includes(val("f_process"))?val("f_process"):"", ndaDate:val("f_ndaDate"), ioiDate:val("f_ioiDate"), loiDate:val("f_loiDate"), bidDeadline:val("f_bidDeadline"),
     outcomeDate:val("f_outcomeDate"), deadReason:val("f_deadReason"), outcomeNote:val("f_outcomeNote"),
-    bankerIds:[...document.querySelectorAll('#drawerRoot input[name=bk]:checked')].map(e=>e.value),
+    bankerIds:[...document.querySelectorAll('#drawerRoot input[name=bk]:checked')].map(e=>e.value), introducedBy:bxIntroVal(),
     teamIds:[...document.querySelectorAll('#drawerRoot input[name=tm]:checked')].map(e=>e.value),
     links:(S.drawer.links||[]).map(l=>({label:(l.label||"").trim(), url:(l.url||"").trim(), type:isProfile(l)?"profile":"other"})).filter(l=>l.url),
     lookAgainDate:fuVal("f_lookAgainDate","lookAgainDate"), lookAgainWhy:fuVal("f_lookAgainWhy","lookAgainWhy",true),
@@ -7279,7 +7613,7 @@ function actStampWrite(before, r){
 }
 function whoChanged(row){ const d=row.doc||{}; return (row.updated_by && d.updatedBy && d.updatedBy!==row.updated_by) ? nameOf(row.updated_by) : nameOf(row.updated_by, d.updatedByName); }
 const FIELD_LABELS={codename:"Codename",target:"Target",type:"Deal type",sector:"Sector",stage:"Stage",priority:"Priority",track:"Add / Acquire",ownership:"Ownership",hq:"HQ",keyStats:"Key stats",vision2030:"Vision 2030 type",sellsideAdvisor:"Sell-side advisor",ev:"Valuation",gwp:"Target GWP",equity:"Equity",netIncome:"Net income",stake:"Stake",
-  origin:"Origin",lead:"Deal lead",nextStep:"Next step",nextStepDate:"Next step date",ceoSummary:"CEO summary",keyRisks:"Key risks",bankerIds:"Bankers",teamIds:"Deal team",links:"Profile and other docs",workstreams:"Diligence workstreams",
+  origin:"Origin",lead:"Deal lead",nextStep:"Next step",nextStepDate:"Next step date",ceoSummary:"CEO summary",keyRisks:"Key risks",bankerIds:"Bankers",introducedBy:"Introduced by",teamIds:"Deal team",links:"Profile and other docs",workstreams:"Diligence workstreams",
   name:"Name",firm:"Firm",website:"Firm website",title:"Title",coverage:"Coverage",email:"Email",phone:"Phone",relationship:"Relationship",lastContact:"Last contact",context:"Relationship context",outcomeDate:"Outcome date",deadReason:"Reason dropped",outcomeNote:"Outcome note",
   followUpDate:"Follow up on",followUpNote:"Follow-up about",lookAgainDate:"Look again on",lookAgainWhy:"Why look again",
   business:"Business",cor:"Combined ratio (COR)",opportunity:"Opportunity",process:"Process",ndaDate:"NDA date",ioiDate:"IOI date",loiDate:"LOI date",bidDeadline:"Bid deadline",
@@ -7377,6 +7711,7 @@ function changeItems(){
 function showVal(k,v){
   if(k==="bankerIds"){ const a=Array.isArray(v)?v:[]; return a.map(i=>(S.bankers.find(b=>b.id===i)||{}).name||trashName("banker",i)||"a removed banker").join(", ")||"none"; }
   if(k==="teamIds"){ const a=Array.isArray(v)?v:[]; return a.map(i=>nameOf(i)).join(", ")||"none"; }
+  if(k==="introducedBy") return bxIntroName(v);
   if(k==="links"){ const a=Array.isArray(v)?v:[]; return a.map(l=>l.label||l.url).join(", ")||"none"; }
   if(k==="workstreams"){ const a=wsList({workstreams:v}); return a.length ? `${a.length} workstream${a.length===1?"":"s"}, ${wsSummary(a)}` : "none"; }
   if(k==="datesDone"||k==="otherDates") return kdShowVal(k,v);
@@ -7392,6 +7727,7 @@ function setFormField(k,v){
   if(k==="datesDone"||k==="otherDates"){ kdSetField(k,v); return; }
   if(k==="bankerIds"){ const a=Array.isArray(v)?v:[]; document.querySelectorAll('#drawerRoot input[name=bk]').forEach(e=>e.checked=a.includes(e.value)); return; }
   if(k==="teamIds"){ const a=Array.isArray(v)?v:[]; document.querySelectorAll('#drawerRoot input[name=tm]').forEach(e=>e.checked=a.includes(e.value)); return; }
+  if(k==="introducedBy"){ bxIntroSync(normV(v)); return; }
   const e=document.getElementById((dr.kind==="deal"?"f_":"b_")+k); if(e) e.value=normV(v);
 }
 function openEditor(kind,id){
@@ -8087,9 +8423,9 @@ async function importSave(){
 /* ---------- CSV export ---------- */
 async function exportCSV(){
   const {bankers}=D(); const rows=filteredDeals();
-  const cols=["Codename","Target","Type","Add / Acquire","Ownership","HQ","Key stats","Vision 2030 type","Sell-side advisor","Sector","Stage","Priority","Valuation ($M)","GWP ($M)","Equity ($M)","Net income ($M)","P/BV (calculated)","P/E (calculated)","Stake (%)","Origin","Lead","Deal team","Next step","Next step date","Bankers","CEO summary","Key risks","Links","Website","Business","COR (%)","Opportunity","Process","NDA date","IOI date","LOI date","Bid deadline"];
+  const cols=["Codename","Target","Type","Add / Acquire","Ownership","HQ","Key stats","Vision 2030 type","Sell-side advisor","Sector","Stage","Priority","Valuation ($M)","GWP ($M)","Equity ($M)","Net income ($M)","P/BV (calculated)","P/E (calculated)","Stake (%)","Origin","Lead","Deal team","Next step","Next step date","Bankers","CEO summary","Key risks","Links","Website","Business","COR (%)","Opportunity","Process","NDA date","IOI date","LOI date","Bid deadline","Introduced by"];
   const q=v=>`"${String(v??"").replace(/"/g,'""')}"`;
-  const lines=[cols.map(q).join(",")].concat(rows.map(d=>[d.codename,d.target,d.type,trackOf(d),d.ownership,d.hq,d.keyStats,d.vision2030,d.sellsideAdvisor,d.sector,d.stage,d.priority,d.ev,d.gwp,d.equity,d.netIncome,dealPB(d)==null?"":dealPB(d).toFixed(2),dealPE(d)==null?"":dealPE(d).toFixed(1),d.stake,d.origin,d.lead,(d.teamIds||[]).map(i=>nameOf(i)).join("; "),d.nextStep,d.nextStepDate,(d.bankerIds||[]).map(i=>bankers.find(b=>b.id===i)).filter(Boolean).map(b=>`${b.name} (${b.firm})`).join("; "),d.ceoSummary,d.keyRisks,(d.links||[]).map(l=>l.url).join(" "),safeUrl(d.website||"")||"",d.business,d.cor,d.opportunity,d.process,d.ndaDate,d.ioiDate,d.loiDate,d.bidDeadline].map(q).join(",")));
+  const lines=[cols.map(q).join(",")].concat(rows.map(d=>[d.codename,d.target,d.type,trackOf(d),d.ownership,d.hq,d.keyStats,d.vision2030,d.sellsideAdvisor,d.sector,d.stage,d.priority,d.ev,d.gwp,d.equity,d.netIncome,dealPB(d)==null?"":dealPB(d).toFixed(2),dealPE(d)==null?"":dealPE(d).toFixed(1),d.stake,d.origin,d.lead,(d.teamIds||[]).map(i=>nameOf(i)).join("; "),d.nextStep,d.nextStepDate,(d.bankerIds||[]).map(i=>bankers.find(b=>b.id===i)).filter(Boolean).map(b=>`${b.name} (${b.firm})`).join("; "),d.ceoSummary,d.keyRisks,(d.links||[]).map(l=>l.url).join(" "),safeUrl(d.website||"")||"",d.business,d.cor,d.opportunity,d.process,d.ndaDate,d.ioiDate,d.loiDate,d.bidDeadline,d.introducedBy?bxIntroName(d.introducedBy):""].map(q).join(",")));
   const url=URL.createObjectURL(new Blob(["\ufeff"+lines.join("\r\n")],{type:"text/csv;charset=utf-8"}));
   const a=document.createElement("a"); a.href=url; a.download=`deal-tracker-${TODAY()}.csv`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),2000);
 }
@@ -8687,6 +9023,7 @@ document.addEventListener("click", async e=>{
     case "bd-mode": case "bd-fold": case "bd-park": case "bd-menu": case "bd-move": case "bd-undo": case "bd-stay": await bdAct(a, t); break;
     case "ins-period": case "ins-track": case "ins-drill": case "ins-drill-clear": case "ins-copy": await insAct(a, t); break;
     case "snap-retry": case "snap-bl": case "snap-bl-cancel": await snapAct(a, t); break;
+    case "bx-drill": case "bx-drill-clear": case "bx-gaps": case "bx-due-all": bxAct(a, t); break;
     case "bmode": setBankerMode(t.dataset.v); render(); document.querySelector(`[data-act="bmode"][data-v="${bankerMode()}"]`)?.focus(); break;
     case "lg-side": S.lgSide=t.dataset.v; S.lgOpen=null; render(); document.querySelector(`[data-act="lg-side"][data-v="${t.dataset.v}"]`)?.focus(); break;
     case "lg-kind": S.lgKind=t.dataset.v; S.lgOpen=null; render(); document.querySelector(`[data-act="lg-kind"][data-v="${t.dataset.v}"]`)?.focus(); break;
@@ -8807,6 +9144,7 @@ document.addEventListener("change", e=>{
   if(e.target.matches && e.target.matches("input[data-imi]")){ const p=S.drawer&&S.drawer.im&&S.drawer.im.people[+e.target.dataset.imi]; if(p){ p.take=e.target.checked; renderImportPreview(); } return; }
   if(e.target.id==="f_type"){ const t=document.getElementById("f_track"); if(t && t.dataset.auto==="1") t.value=defaultTrack(e.target.value); }
   if(e.target.id==="f_track"){ e.target.dataset.auto="0"; }
+  if(e.target.name==="bk") bxIntroSync();   // Introduced by follows the bankers ticked
   if(e.target.dataset && e.target.dataset.wf) wsChanged();
   if(e.target.id==="f_stage" || (e.target.closest && e.target.closest("#kdBox"))) kdChanged();
   if(e.target.id==="f_stage"){ const st=e.target.value, box=document.getElementById("outcomeBox"); if(!box) return;
@@ -9060,7 +9398,7 @@ function forgetSession(){
   stopData(); S.session=null; S.drawer=null; S.ai.open=false; S.ai.msgs=[]; S.ai.api=[]; S.sample=null;
   if(S.cp.ctrl) S.cp.ctrl.abort(); if(S.cp.cancelSignIn) S.cp.cancelSignIn(); S.cp=cpFresh(); S.tc=tcFresh(); S.league=null; S.leagueCache=null; S.leagueDefault=null; S.lgEdit=false; S.lgOpen=null; S.storeMissing=false; S.compsMoved=false; S.valIn={}; S.valuation=null; S.valuationCache=null; S.valIdx=null; S.pc=null;
   // the newer views' state and caches hold the last login's deals, bankers, searches and picks: all of it goes
-  S.ins=null; S.td=null; S.wl=null; S.cmp=null; S.bd=null; S.fuUndo=null; S.qf=null; S.cs=null; S.trash=null; S.trashUndo=null; S.snap=null; tdItems.m=null; lastNoteAt.src=null; lastNoteAt.m={};
+  S.ins=null; S.td=null; S.wl=null; S.cmp=null; S.bd=null; S.fuUndo=null; S.qf=null; S.cs=null; S.trash=null; S.trashUndo=null; S.snap=null; S.bx=null; tdItems.m=null; lastNoteAt.src=null; lastNoteAt.m={};
   // and the settings rows (the watchlist, Tidy up's dismissals, Corp Dev's alert list), the last calendar event and alert
   // email copied, and records still waiting to be focused
   S.settings=undefined; S.qfRow=null; S.qfFlash=null; S.qfLand=false; S.fuJump=null; S.fuStage=null; S.wnLand=null; S.wnKeep=null; S.lastIcs=null; S.lastAlertCopy=null;
