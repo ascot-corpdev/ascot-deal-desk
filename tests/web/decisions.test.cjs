@@ -237,8 +237,8 @@ const HOSTILE='<img src=x onerror="window.__xss=1">Price & "terms"';
     const doc=await p.evaluate(async()=>{
       // as just after opening: the queue's first read still on its way when the snapshot is built
       S.dc=null; window.__mock.onRead=i=>i.table==="decisions"?{delay:500}:null; dcLoad();
-      const id="bl-"+snapBlId(), r=await snapSave("manual", {id, label:"Decisions check"}); window.__mock.onRead=null;
-      return r.error ? {err:r.error} : (window.__mock.store.snapshots[id]||{}).doc; });
+      const id="bl-"+snapBlId(), r=await snapCapture("manual", {id, label:"Decisions check"}); window.__mock.onRead=null;
+      return r.error||r.wait ? {err:r.error||"waited: the fresh read before capture was not clean"} : (window.__mock.store.snapshots[id]||{}).doc; });
     const per=doc && doc.deals ? Object.fromEntries(doc.deals.map(r=>[r.id, r.decisions])) : null;
     if(!noDec) ok("weekly snapshots with 0014 installed: each deal's outstanding decisions are recorded (Harbor 2, Lumen 1, Summit 1, Cedar 1) and the total is 5, even when the snapshot is taken while the queue is still loading",
       !!per && per.d1===2 && per.d2===1 && per.d3===1 && per.d4===1 && doc.totals.decisionsOutstanding===5, doc);

@@ -388,6 +388,10 @@ th[aria-sort="none"] .sorth:is(:hover,:focus-visible) .ar::before{content:"↕";
 .snapwarn{border-left:4px solid var(--magenta);background:var(--tile);padding:8px 12px;margin:0}
 .snapweeks{list-style:none;margin:0;padding:0;font-size:13px}.snapweeks li{display:flex;flex-wrap:wrap;gap:4px 12px;padding:4px 0;border-bottom:1px solid var(--grid)}
 .snapfrom{margin:0;overflow-wrap:anywhere}
+.snapconf{border-left:4px solid var(--blue);background:var(--tile);padding:10px 12px}.snapconf p{margin:0 0 8px}
+.snapsf{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end}.snapsf .f{min-width:0}.snapsf input[type=text]{min-width:min(100%,240px)}
+.snapwdn{flex-basis:100%;font-size:12px;color:var(--muted);overflow-wrap:anywhere}.snapwdf{flex-basis:100%}.snapnote{margin:0}
+.snaplist table{table-layout:fixed;width:100%}.snaplist th:first-child,.snaplist td:first-child{width:46%}.snaplist td{overflow-wrap:anywhere;word-break:break-word}.snaplist td.num,.snaplist th{white-space:normal}
 #snapReport{display:flex;flex-direction:column;gap:12px}
 /* Watchlist (Deals > Watchlist, Corp Dev): companies worth knowing before they are deals (section "watchlist") */
 #wlBtn{text-decoration:none}#wlBtn .wln{font-weight:normal;color:var(--muted);font-variant-numeric:tabular-nums}
@@ -1243,6 +1247,7 @@ function route(){
   if(/^compare(\/|$)/.test(r.view||"")){ S.compsMoved=false; cmpRoute(); return; }   // section "compare deals"
   if(/^watchlist(\/|$)/.test(r.view||"")){ S.compsMoved=false; wlRoute(r.view); return; }   // section "watchlist"
   if(r.view==="trash"){ S.compsMoved=false; trashRoute(); return; }   // section "the trash"
+  if(/^insights\//.test(r.view||"")){ snapRoute(r.view); r.view="insights"; }   // a report's own address (section "weekly pipeline snapshots")
   if(r.view==="comps"){ S.compsMoved=true; r.view="valuation"; history.replaceState(null,"","#valuation"); }
   let v = ["ceo","deals","bankers","team","valuation","insights"].includes(r.view) ? r.view : "ceo";
   if(v==="team" && !SHOW_TEAM_TAB) v = isCEO() ? "ceo" : "deals";   // the Team tab is hidden: old #team links land on the usual first view
@@ -1324,7 +1329,7 @@ function render(){
   document.getElementById("pwBtn").hidden = !S.session || CF_SIGNON;
   if(CF_SIGNON) document.querySelectorAll('#whoMenu [data-act="change-pw"]').forEach(b=>{ b.hidden=true; });   // Cloudflare signs people in: no password here
   document.getElementById("tabDeals").hidden = isCEO();
-  // Corp Dev only; the CEO's Insights tab holds only the weekly snapshots, once there is one (section "weekly pipeline snapshots")
+  // Corp Dev only (the weekly snapshots would give the CEO a tab holding only them, behind SNAP_CEO, which is off)
   document.getElementById("tabInsights").hidden = isCEO() && !snapCeoOk(); if(((S.view==="insights" && !snapCeoOk())||S.view==="watchlist"||S.view==="trash") && isCEO()) S.view="ceo";
   const who = S.session ? (S.session.email||S.session.username||"") : "";   // the email address on the Cloudflare route
   const wn=document.getElementById("whoName"); wn.textContent = S.session ? S.session.name : ""; wn.title = S.session ? `${who} · ${ROLES[S.session.role]||""}` : "";
@@ -1344,7 +1349,9 @@ function render(){
   if(!dataReady()){ v.classList.remove("dated"); v.innerHTML=statusBanner(); renderDrawer(); renderAI(); renderCP(); return; }
   v.classList.toggle("dated", dataDated());   // a later refresh failed: counts may be out of date (statusBanner says so)
   const html = S.view==="ceo" ? renderCEO() : S.view==="deals" ? renderDeals() : S.view==="team" ? renderTeam() : S.view==="insights" ? renderInsights() : S.view==="watchlist" ? renderWatchlist() : S.view==="trash" ? renderTrash() : S.view==="valuation" ? renderValuation() : S.view==="compare" ? renderCompare() : renderBankers();
+  const keepSnap=snapKeep();
   v.innerHTML = statusBanner() + (S.view==="valuation" ? compsMovedHTML() : "") + html;
+  keepSnap();
   const sq=document.getElementById("q"); if(sq){ sq.value=S.q; } const bq=document.getElementById("bq"); if(bq){ bq.value=S.bq; }
   renderDrawer(); renderAI(); renderCP();
 }
@@ -1662,7 +1669,6 @@ async function loadSettings(){
   catch{ S.settingsMissing=true; }
   renderLookupBtn(); refreshLookupDeal();
   if(["ceo","valuation","bankers","watchlist"].includes(S.view) && S.session){ render(); wlOpenPending(); }
-  if(S.snap) snapTick();   // the weekly cutoff lives in the settings
 }
 /* Saved Kensho results (table kensho_store, migration 0007): the league table and Valuation tab open from the
    last fetch, which every login can read. Kensho is asked only when someone clicks Refresh, when nothing is saved yet,
@@ -4203,8 +4209,9 @@ function insDrillHTML(M, prefix){
     </tbody></table></div></div>`;
 }
 function renderInsights(){
-  if(isCEO()) return `<section class="inshead"><div><h2 class="action-title">Pipeline insights</h2><p class="sub">Weekly snapshots of the pipeline, saved by Corp Dev.</p></div></section>${snapSectionHTML()}`;
-  if(S.snap && S.snap.state==="ok" && Date.now()-(S.snap.at||0)>5*60000) snapLoad();   // others' captures: settings and snapshots have no live updates
+  if(isCEO()){ if(S.snap && S.snap.state==="ok" && Date.now()-(S.snap.at||0)>SNAP_REFRESH_MS) snapLoad();   // off unless SNAP_CEO
+    return `<section class="inshead"><div><h2 class="action-title">Pipeline insights</h2><p class="sub">Weekly snapshots of the pipeline, saved by Corp Dev.</p></div></section>${snapSectionHTML()}`; }
+  if(S.snap && S.snap.state==="ok" && Date.now()-(S.snap.at||0)>SNAP_REFRESH_MS) snapLoad();   // others' captures: these tables have no live updates
   insLoadHist(false);
   const M=insModel(), I=M.I, rd=insReadings(M), inP=M.inP;
   const days = (v, exact) => v==null ? "n/d" : `${v}${exact===false?"+":""} ${v===1&&exact!==false?"day":"days"}`;
@@ -4249,7 +4256,7 @@ function renderInsights(){
   const yearsNote = `Added: when the deal was created in the tracker${M.hasHist||M.ex?" (or first recorded in the change history)":""}. Closed and dropped: the date on the deal, else when its stage last changed, else its last save.`;
   const pressed = (v,cur) => `aria-pressed="${v===cur}"`;
   return `
-  <section class="inshead"><div><h2 class="action-title">Pipeline insights</h2><p class="sub">How far deals get, how long they take, where they come from and why they're dropped. Worked out in your browser from the tracker; nothing is saved or sent.</p></div></section>
+  <section class="inshead"><div><h2 class="action-title">Pipeline insights</h2><p class="sub">How far deals get, how long they take, where they come from and why they're dropped. The weekly snapshots are saved copies kept in the database; everything below them is worked out in your browser from the tracker, and nothing of it is saved or sent.</p></div></section>
   ${snapSectionHTML()}
   <section class="insctl" aria-label="Insight filters">
     <div class="seg" role="group" aria-label="Period">${INS_PERIODS.map(([v,l])=>`<button type="button" class="btn sm" data-act="ins-period" data-v="${v}" ${pressed(v,I.period)}>${l}</button>`).join("")}</div>
@@ -4312,20 +4319,21 @@ async function insAct(a, t){
 }
 
 /* ---------- weekly pipeline snapshots (Insights tab; supabase/migrations/0013_snapshots.sql) ----------
-   Dated copies of the pipeline for the weekly review, and meeting baselines Corp Dev captures by hand. Each snapshot is
-   one immutable row in table "snapshots" (written only through rpc snapshot_save, Corp Dev only, insert-if-absent):
-   its doc holds the reporting date, time zone, cutoff, capture time, currency and unit, the inclusion rules in force
-   (as data), each deal's values at that moment and the totals worked out then. The report between two snapshots is
-   snapReport(open, close), a pure function of the two docs, so it reads the same after later edits, renames or a move
-   to the trash. Ids make a repeat run harmless: a weekly snapshot's id is its cutoff's date ("wk-2026-12-11"), a
-   baseline's is made once when its form opens ("bl-..."). The weekly cutoff (day, time, time zone) is settings row
-   "snapshots", written once with a default (Friday 17:00 in the first Corp Dev browser's time zone).
-   Capture: Corp Dev's "Capture baseline", or automatically while a Corp Dev page is open and the latest cutoff has
-   passed with no snapshot for it (snapTick; values as of the capture, labelled "captured late" when that is more than
-   SNAP_LATE_MIN after the cutoff). A week nobody captured is a gap, never filled in. Nothing runs on a server.
-   Who sees it: Corp Dev on the Insights tab; the CEO gets an Insights tab with this section only, once a snapshot
-   exists. Before 0013 is run, Corp Dev sees one plain line and the CEO nothing. State S.snap (cleared on sign-out).
-   Outstanding decisions come from the hook window.decisionsOutstanding (null until the decision queue exists). */
+   Dated copies of the pipeline for the weekly review, and meeting baselines Corp Dev captures by hand. Corp Dev only for
+   now: the database lets no other login read them (0013), and the CEO's rendering is kept behind SNAP_CEO, off, until
+   the owner decides (README 5d). Nothing is ever deleted: a wrong snapshot is withdrawn (snapshot_withdrawals, with a
+   reason), left out of every report and shown as withdrawn; a withdrawn week can be captured again (id wk-...-r2).
+   Tables: snapshots {id, doc, summary, created_at, created_by} (the page lists id and summary only, and fetches the two
+   docs a report needs: snapFetchDocs), snapshot_withdrawals, snapshot_schedules. Writes go only through Corp Dev
+   functions: snapshot_schedule_set (the weekly cutoff, confirmed by a person: never written silently; a change applies
+   from the week after the current one), snapshot_due (which weekly id, cutoff and zone are due, by the database's
+   clock), snapshot_save (insert-if-absent; the database decides "captured late" from its own clock) and
+   snapshot_withdraw. Capture, automatic (snapTick, once a schedule is confirmed) or by hand (Capture baseline), first
+   reads the whole tracker again through the page's own full read (snapFreshRead) and goes ahead only if that read
+   finished with no error and nothing changed underneath it; otherwise it waits for the next tick. The report between
+   two snapshots is snapReport(), a pure function of the two docs (block "snapshot-report" below). State S.snap (cleared
+   on sign-out). Outstanding decisions come from the hook window.decisionsOutstanding (null until the decision queue
+   exists, shown as n/d). */
 
 // snapshot-report-begin
 /* The pure part: no DOM, no page state, no requests. Everything it needs comes in as arguments, so it can move to its
@@ -4333,11 +4341,19 @@ async function insAct(a, t){
    capturedAt); a deal's own dates are milliseconds as the deals store them; money is $M; null means not known and is
    never counted as 0. */
 const SNAP_V = 1, SNAP_DAY_MS = 86400000;
-const snapNum = v => (v===""||v==null||typeof v==="boolean"||isNaN(+v)) ? null : +v;
+const snapNum = v => { if(typeof v==="number") return Number.isFinite(v) ? v : null; if(typeof v!=="string" || !v.trim()) return null; const x=+v; return Number.isFinite(x) ? x : null; };
 const snapMs = v => { const x=Number(v); return Number.isFinite(x) && x>1e11 ? x : null; };
-const snapRound = x => Math.round(x*1e6)/1e6;   // $M to the dollar: sums of decimals compare exactly
+const snapRound = x => Math.round(x*1e6)/1e6;   // $M to the dollar
 const snapIso = ms => new Date(ms).toISOString();
 const SNAP_WD = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+/* Two JSON values the same by value, whatever order their keys are in (a stored doc comes back in jsonb's key order) */
+function snapSame(a, b){
+  if(a===b) return true;
+  if(Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length===b.length && a.every((x,i)=>snapSame(x,b[i]));
+  if(!a || !b || typeof a!=="object" || typeof b!=="object") return false;
+  const ka=Object.keys(a).filter(k=>a[k]!==undefined), kb=Object.keys(b).filter(k=>b[k]!==undefined);
+  return ka.length===kb.length && ka.every(k=>Object.prototype.hasOwnProperty.call(b,k) && snapSame(a[k], b[k]));
+}
 /* Wall-clock parts of an instant in an IANA time zone */
 function snapTzParts(ms, tz){
   const f=new Intl.DateTimeFormat("en-US",{timeZone:tz, hourCycle:"h23", weekday:"short", year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit", second:"2-digit"});
@@ -4346,94 +4362,121 @@ function snapTzParts(ms, tz){
 }
 const snapTzOk = tz => { try{ if(typeof tz!=="string" || !tz) return false; new Intl.DateTimeFormat("en-US",{timeZone:tz}); return true; }catch{ return false; } };
 function snapOffset(ms, tz){ const p=snapTzParts(ms, tz); return Date.UTC(p.y,p.mo-1,p.d,p.h,p.mi,p.s) - Math.floor(ms/1000)*1000; }
-/* The instant a wall-clock time happens in a time zone (the earlier one when clocks go back) */
-function snapInstant(y, mo, d, h, mi, tz){ const g=Date.UTC(y,mo-1,d,h,mi); const t1=g-snapOffset(g,tz); const t2=g-snapOffset(t1,tz); return Math.min(t1,t2); }
+/* The instant a wall-clock time happens in a time zone: the earlier one when clocks go back; when it doesn't exist
+   (clocks go forward through it), the moment just after the gap, as PostgreSQL reads it. Offsets are tried from a day
+   before and a day after, so the day before a change is right too. */
+function snapInstant(y, mo, d, h, mi, tz){
+  const g=Date.UTC(y,mo-1,d,h,mi);
+  const cands=[...new Set([g-snapOffset(g-SNAP_DAY_MS,tz), g-snapOffset(g,tz), g-snapOffset(g+SNAP_DAY_MS,tz)])];
+  const fits=cands.filter(t=>{ const p=snapTzParts(t,tz); return p.y===y && p.mo===mo && p.d===d && p.h===h && p.mi===mi; });
+  if(fits.length) return Math.min(...fits);
+  return g-snapOffset(g-SNAP_DAY_MS,tz);   // in a gap: the earlier offset puts it just after the gap
+}
 const snapPad = n => String(n).padStart(2,"0");
 function snapLocalDate(ms, tz){ const p=snapTzParts(ms, tz); return `${p.y}-${snapPad(p.mo)}-${snapPad(p.d)}`; }
 const snapWeekId = (cutoffMs, tz) => "wk-"+snapLocalDate(cutoffMs, tz);
-/* A weekly cutoff setting, or null: {weekday 0-6 (Sunday 0), time "HH:MM", tz, since (ISO)} */
+const snapWeekOf = id => { const m=/^wk-(\d{4}-\d{2}-\d{2})(?:-r(\d+))?$/.exec(String(id||"")); return m ? {week:m[1], n:m[2]?+m[2]:1} : null; };
+/* One weekly schedule (a snapshot_schedules row) or null: {weekday 0-6 (Sunday 0), at_time "HH:MM", tz, effective_from} */
 function snapScheduleOf(x){
   if(!x || typeof x!=="object") return null;
-  const wd=x.weekday, m=/^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(x.time||"")), since=Date.parse(x.since);
-  if(!Number.isInteger(wd) || wd<0 || wd>6 || !m || !snapTzOk(x.tz) || isNaN(since)) return null;
-  return {weekday:wd, time:x.time, h:+m[1], mi:+m[2], tz:x.tz, since};
+  const wd=x.weekday, time=x.at_time ?? x.time, m=/^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(time||"")), from=Date.parse(x.effective_from ?? x.since), at=Date.parse(x.set_at ?? x.since);
+  if(!Number.isInteger(wd) || wd<0 || wd>6 || !m || !snapTzOk(x.tz) || isNaN(from)) return null;
+  return {weekday:wd, time, h:+m[1], mi:+m[2], tz:x.tz, from, setAt:isNaN(at)?from:at, since:from, id:x.id||"", by:x.set_by_name||""};
 }
-/* The cutoff the given local date's week ends on: that date's cutoff time, in the schedule's zone */
 const snapCutoffOn = (y, mo, d, sch) => snapInstant(y, mo, d, sch.h, sch.mi, sch.tz);
-/* The latest cutoff at or before now */
+/* The latest cutoff of one schedule at or before now */
 function snapLatestCutoff(sch, now){
   const p=snapTzParts(now, sch.tz); let back=(p.wd - sch.weekday + 7) % 7;
   for(let i=0;i<3;i++, back+=7){ const u=new Date(Date.UTC(p.y,p.mo-1,p.d-back)); const t=snapCutoffOn(u.getUTCFullYear(), u.getUTCMonth()+1, u.getUTCDate(), sch);
     if(t<=now) return t; }
   return null;
 }
-/* The cutoff a week before (or after, n=+1) another, on the calendar of the schedule's zone */
+/* The cutoff a week before (n=-1) or after (n=+1) another, on the calendar of the schedule's zone */
 function snapStepCutoff(t, sch, n){ const p=snapTzParts(t, sch.tz); const u=new Date(Date.UTC(p.y,p.mo-1,p.d+7*n)); return snapCutoffOn(u.getUTCFullYear(), u.getUTCMonth()+1, u.getUTCDate(), sch); }
-/* Every cutoff from the schedule's start to now, newest first (at most max) */
-function snapCutoffs(sch, now, max){
-  const out=[]; let t=snapLatestCutoff(sch, now);
-  while(t!=null && t>=sch.since && out.length<(max||520)){ out.push(t); t=snapStepCutoff(t, sch, -1); }
-  return out;
+/* Every cutoff of a list of schedules (oldest set first) up to now, newest first: each schedule covers its cutoffs after
+   its effective_from (from it, for the first) up to the next schedule's effective_from. The database's
+   snapshot_latest() applies the same rule. [{t, tz, sch}] */
+function snapCutoffsAll(scheds, now, max){
+  const out=[]; max=max||520;
+  scheds.forEach((s,i)=>{ const until=i+1<scheds.length ? scheds[i+1].from : Infinity;
+    let t=snapLatestCutoff(s, Math.min(now, until)), k=0;
+    while(t!=null && (t>s.from || (i===0 && t>=s.from)) && k<max){ out.push({t, tz:s.tz, sch:s}); t=snapStepCutoff(t, s, -1); k++; } });
+  out.sort((a,b)=>b.t-a.t);
+  return out.filter((x,i)=>!i || x.t!==out[i-1].t).slice(0, max);
 }
 /* Is a deal in the pipeline under a snapshot's own rules */
 const snapInPipe = (doc, r) => !!r && (doc.rules.pipelineStages||[]).includes(r.stage);
 /* Totals worked out from a snapshot's own rows and rules (at capture, and again on reading to check the stored ones) */
 function snapTotals(doc){
-  const rules=doc.rules||{}, at=Date.parse(doc.capturedAt), pipe=(doc.deals||[]).filter(r=>snapInPipe(doc,r));
+  const pipe=(doc.deals||[]).filter(r=>snapInPipe(doc,r));
   const known=pipe.filter(r=>snapNum(r.ev)!=null);
-  const stalled=pipe.filter(r=>snapStalled(doc, r));
   const dec=(doc.deals||[]).map(r=>r.decisions);
   return {deals:(doc.deals||[]).length, pipelineDeals:pipe.length, pipelineEv:snapRound(known.reduce((s,r)=>s+snapNum(r.ev),0)), pipelineEvKnown:known.length,
-    pipelineEvMissing:pipe.length-known.length, stalled:stalled.length,
-    decisionsOutstanding: dec.every(x=>Number.isInteger(x) && x>=0) ? dec.reduce((s,x)=>s+x,0) : null};
+    pipelineEvMissing:pipe.length-known.length, stalled:pipe.filter(r=>snapStalled(doc, r)).length,
+    decisionsOutstanding: dec.length && dec.every(x=>Number.isInteger(x) && x>=0) ? dec.reduce((s,x)=>s+x,0) : null};   // no deals: not known (n/d), never 0
 }
 /* Stalled, by the rule stored with the snapshot: a pipeline deal whose last activity is stallDays whole days or more
    before the capture (the page's activity rule, block "activity-rule") */
 function snapStalled(doc, r){ const a=snapMs(r.lastActivityAt), at=Date.parse(doc.capturedAt), n=(doc.rules||{}).stallDays;
   return snapInPipe(doc, r) && a!=null && !isNaN(at) && Number.isInteger(n) && Math.floor((at-a)/SNAP_DAY_MS)>=n; }
-/* Builds a snapshot's doc from rows the page gathered. kind "weekly" (cutoff: the week's cutoff instant) or "manual"
-   (cutoff: the capture itself); the report date is the cutoff's date in the zone. */
+/* Builds a snapshot's doc from rows the page gathered. kind "weekly" (cutoff and tz: the week's, from the database) or
+   "manual" (cutoff: the capture itself); the report date is the cutoff's date in the zone. */
 function snapBuild({kind, label, tz, cutoff, capturedAt, capturedByName, rules, deals}){
   const doc={v:SNAP_V, kind, label:kind==="manual" ? String(label||"").trim().slice(0,80) : "", reportDate:snapLocalDate(cutoff, tz), tz,
     cutoff:snapIso(cutoff), capturedAt:snapIso(capturedAt), capturedByName:String(capturedByName||"").slice(0,80), currency:"USD", unit:"$M", rules, deals};
   doc.totals=snapTotals(doc);
   return doc;
 }
-/* Captured late: more than rules.lateAfterMinutes after a weekly cutoff (a baseline is never late) */
-function snapLate(doc){ if(!doc || doc.kind!=="weekly") return false; const c=Date.parse(doc.cutoff), a=Date.parse(doc.capturedAt), g=((doc.rules||{}).lateAfterMinutes ?? 0)*60000;
+/* An upper bound on the size the database measures (octet_length of the jsonb as text): the UTF-8 bytes of the JSON,
+   plus one byte for every comma and colon (jsonb's text puts a space after each). One rule on both sides. */
+function snapBytes(doc){
+  const s=JSON.stringify(doc); let n=0;
+  for(let i=0;i<s.length;i++){ const c=s.charCodeAt(i); n += c<0x80 ? 1 : c<0x800 ? 2 : (c>=0xD800 && c<=0xDBFF) ? (i++, 4) : 3; if(c===44||c===58) n++; }
+  return n;
+}
+/* Captured late, from what the database recorded (summary.late) when given; else from the doc (a baseline never is) */
+function snapLate(doc, meta){ if(meta && typeof meta.late==="boolean") return meta.late; if(!doc || doc.kind!=="weekly") return false; const c=Date.parse(doc.cutoff), a=Date.parse(doc.capturedAt), g=((doc.rules||{}).lateAfterMinutes ?? 0)*60000;
   return !isNaN(c) && !isNaN(a) && a-c>g; }
 /* What can't be trusted in a stored doc, in plain words (empty when it reads cleanly) */
 function snapProblems(doc){
   const p=[];
-  if(!doc || typeof doc!=="object") return ["The snapshot is empty."];
-  if(doc.v!==SNAP_V) p.push(`It was saved by a different version of the page (${JSON.stringify(doc.v)}).`);
-  if(!doc.rules || !Array.isArray(doc.rules.pipelineStages)) p.push("Its inclusion rules are missing.");
-  if(!Array.isArray(doc.deals)) p.push("Its deals are missing.");
-  if(isNaN(Date.parse(doc.capturedAt)) || isNaN(Date.parse(doc.cutoff))) p.push("Its dates can't be read.");
+  if(!doc || typeof doc!=="object" || Array.isArray(doc)) return ["The snapshot is empty."];
+  if(doc.v!==SNAP_V) p.push("It was saved by a different version of the page.");
+  if(!["weekly","manual"].includes(doc.kind)) p.push("Its kind can't be read.");
+  if(!doc.rules || typeof doc.rules!=="object" || !Array.isArray(doc.rules.pipelineStages) || !doc.rules.pipelineStages.every(x=>typeof x==="string")) p.push("Its inclusion rules are missing.");
+  if(!Array.isArray(doc.deals) || !doc.deals.every(r=>r && typeof r==="object" && typeof r.id==="string" && r.id)) p.push("Its deals can't be read.");
+  else if(new Set(doc.deals.map(r=>r.id)).size!==doc.deals.length) p.push("A deal appears twice in it.");
+  else if(doc.deals.some(r=>r.ev!=null && (snapNum(r.ev)==null || Math.abs(snapNum(r.ev))>1e12))) p.push("A deal's EV in it isn't a number the page can use.");
+  if(isNaN(Date.parse(doc.capturedAt)) || isNaN(Date.parse(doc.cutoff)) || typeof doc.tz!=="string") p.push("Its dates can't be read.");
   return p;
 }
 /* The comparison between two snapshots: every figure on the report, and the EV bridge, which must reconcile:
-     opening + new + reopened + revisions + filled in - cleared - exits = closing.
+     opening + new + reopened + revisions + entered - removed - exits = closing.
    Stage moves inside the pipeline are a memo with no effect on EV, so nothing is counted twice. A deal counts as in
-   the pipeline by each snapshot's own rules. ok is false (and why says so) when the bridge doesn't add up to both
-   stored totals, or a snapshot can't be read: the page then shows the reason instead of the figures. */
-function snapReport(A, B){
+   the pipeline by each snapshot's own rules. "New" is one list (the tile, the bridge line and the list): deals not in
+   the opening snapshot that are in the pipeline at the close and were added after the opening capture (a deal with no
+   date added counts as new); deals added and already out of the pipeline are listed apart. A deal missing from the
+   opening snapshot but added before it was in the trash then (the capture reads the whole tracker first), so it reads as
+   back in the tracker. ok is false (and why says so) when the bridge doesn't equal the closing total (to a part in a
+   thousand million of the amounts involved), a stored total doesn't match its own deals, or a snapshot can't be read:
+   the page then shows the reason instead of the figures. mA, mB: what the database recorded ({late, capturedAt}). */
+function snapReport(A, B, mA, mB){
   const why=[...snapProblems(A).map(x=>"Opening: "+x), ...snapProblems(B).map(x=>"Closing: "+x)];
   if(why.length) return {ok:false, why};
-  if(Date.parse(B.capturedAt) < Date.parse(A.capturedAt)) return {ok:false, why:["The closing snapshot was captured before the opening one."]};
+  const atA=Date.parse((mA&&mA.capturedAt)||A.capturedAt), atB=Date.parse((mB&&mB.capturedAt)||B.capturedAt);
+  if(atB < atA) return {ok:false, why:["The closing snapshot was captured before the opening one."]};
   const oBy=new Map(A.deals.map(r=>[r.id,r])), cBy=new Map(B.deals.map(r=>[r.id,r]));
   const ids=[...new Set([...A.deals.map(r=>r.id), ...B.deals.map(r=>r.id)])];
-  const openAt=Date.parse(A.capturedAt);
-  const ev=r=>r?snapNum(r.ev):null, name=(o,c)=>(c&&c.name)||(o&&o.name)||"Untitled deal";
-  const L={newDeals:[], reopened:[], exits:[], advances:[], regressions:[], revisions:[], filled:[], cleared:[], noEvNew:[], newOutside:[]};
+  const ev=r=>r?snapNum(r.ev):null, name=(o,c)=>String((c&&c.name)||(o&&o.name)||"Untitled deal");
+  const L={newDeals:[], reopened:[], exits:[], advances:[], regressions:[], revisions:[], filled:[], cleared:[], newOutside:[]};
   const order=B.rules.pipelineStages;
   for(const id of ids){
     const o=oBy.get(id)||null, c=cBy.get(id)||null, oIn=snapInPipe(A,o), cIn=snapInPipe(B,c);
-    const base={id, name:name(o,c), was:o?o.name:null, from:o?o.stage:null, to:c?c.stage:null, evOpen:ev(o), evClose:ev(c), track:(c||o).track||""};
-    if(!o && c){   // not in the opening snapshot: new, or back in the tracker (restored from the trash) when it was added before
-      const back = snapMs(c.createdAt)!=null && snapMs(c.createdAt) < openAt;
-      if(cIn) (back ? L.reopened : L.newDeals).push({...base, back});
-      else if(!back) L.newOutside.push(base);   // added and already out of the pipeline (closed, dropped or on hold)
+    const base={id, name:name(o,c), was:o?String(o.name||""):null, from:o?o.stage:null, to:c?c.stage:null, evOpen:ev(o), evClose:ev(c)};
+    if(!o && c){
+      const back = snapMs(c.createdAt)!=null && snapMs(c.createdAt) < atA;
+      if(cIn) (back ? L.reopened : L.newDeals).push({...base, back, noDate:snapMs(c.createdAt)==null});
+      else if(!back) L.newOutside.push(base);
       continue;
     }
     if(!oIn && cIn){ L.reopened.push({...base, back:false}); continue; }
@@ -4441,57 +4484,73 @@ function snapReport(A, B){
       const reason = !c ? "No longer in the tracker" : c.stage==="Closed" ? "Closed" : c.stage==="Dead" ? `Dropped: ${c.deadReason||"no reason recorded"}` : c.stage==="On hold" ? "On hold" : `Moved to ${c.stage||"no stage"}`;
       L.exits.push({...base, reason}); continue;
     }
-    if(!oIn || !cIn) continue;   // outside the pipeline both times
+    if(!oIn || !cIn) continue;
     const i=order.indexOf(o.stage), j=order.indexOf(c.stage);
     if(i!==j) (j>i ? L.advances : L.regressions).push(base);
     const a=ev(o), b=ev(c);
     if(a!=null && b!=null && snapRound(b-a)!==0) L.revisions.push({...base, delta:snapRound(b-a)});
     else if(a==null && b!=null) L.filled.push({...base, delta:b});
-    else if(a!=null && b==null) L.cleared.push({...base, delta:-a});
+    else if(a!=null && b==null) L.cleared.push({...base, delta:a===0 ? 0 : -a});
   }
   const sum=(list,f)=>snapRound(list.reduce((s,x)=>s+(f(x)??0),0)), miss=(list,f)=>list.filter(x=>f(x)==null).length;
   const TA=snapTotals(A), TB=snapTotals(B);
+  const line=(k,label,list,f,sign)=>{ const n=list.length, m=f?miss(list,f):0; const v=sum(list, x=>f?f(x):x.delta); return {k, label, ev:sign<0?snapRound(-v):v, n, missing:m, allMissing:n>0 && m===n}; };
   const bridge=[
-    {k:"open", label:"Opening pipeline EV", ev:TA.pipelineEv, n:TA.pipelineDeals, missing:TA.pipelineEvMissing},
-    {k:"new", label:"New opportunities", ev:sum(L.newDeals,x=>x.evClose), n:L.newDeals.length, missing:miss(L.newDeals,x=>x.evClose), sign:1},
-    {k:"reopened", label:"Reopened or back in the tracker", ev:sum(L.reopened,x=>x.evClose), n:L.reopened.length, missing:miss(L.reopened,x=>x.evClose), sign:1},
-    {k:"revisions", label:"Valuation revisions", ev:sum(L.revisions,x=>x.delta), n:L.revisions.length, sign:1},
-    {k:"filled", label:"EV entered where it was missing", ev:sum(L.filled,x=>x.delta), n:L.filled.length, sign:1},
-    {k:"cleared", label:"EV removed (now missing)", ev:sum(L.cleared,x=>x.delta), n:L.cleared.length, sign:1},
-    {k:"exits", label:"Exits", ev:snapRound(-sum(L.exits,x=>x.evOpen)), n:L.exits.length, missing:miss(L.exits,x=>x.evOpen), sign:1},
+    {k:"open", label:"Opening pipeline EV", ev:TA.pipelineEv, n:TA.pipelineDeals, missing:TA.pipelineEvMissing, allMissing:TA.pipelineDeals>0 && TA.pipelineEvMissing===TA.pipelineDeals},
+    line("new","New opportunities",L.newDeals,x=>x.evClose,1),
+    line("reopened","Reopened or back in the tracker",L.reopened,x=>x.evClose,1),
+    line("revisions","Valuation revisions",L.revisions,null,1),
+    line("filled","EV entered where it was missing",L.filled,null,1),
+    line("cleared","EV removed (now missing)",L.cleared,null,1),
+    line("exits","Exits",L.exits,x=>x.evOpen,-1),
   ];
   const total=snapRound(bridge.reduce((s,x)=>s+x.ev,0));
-  bridge.push({k:"close", label:"Closing pipeline EV", ev:TB.pipelineEv, n:TB.pipelineDeals, missing:TB.pipelineEvMissing});
-  const stored=(T,saved)=>!saved || (snapRound(+saved.pipelineEv)===T.pipelineEv && saved.pipelineDeals===T.pipelineDeals);
+  bridge.push({k:"close", label:"Closing pipeline EV", ev:TB.pipelineEv, n:TB.pipelineDeals, missing:TB.pipelineEvMissing, allMissing:TB.pipelineDeals>0 && TB.pipelineEvMissing===TB.pipelineDeals});
+  const scale=Math.max(1, bridge.reduce((s,x)=>s+Math.abs(x.ev),0));
+  const near=(a,b)=>Math.abs(a-b)<=1e-9*scale;
+  // every stored total must be what the snapshot's own rows give (worked out the same way at capture, so exactly)
+  const stored=(T,saved)=>!!saved && typeof saved==="object" && Object.keys(T).every(k=> k==="pipelineEv" ? (typeof saved[k]==="number" && Math.round(saved[k]*1e6)===Math.round(T[k]*1e6)) : saved[k]===T[k]);
   const fails=[];
-  if(snapRound(total-TB.pipelineEv)!==0) fails.push(`The EV bridge comes to ${total} but the closing pipeline EV is ${TB.pipelineEv} ($M).`);
+  if(!near(total, TB.pipelineEv)) fails.push(`The EV bridge comes to ${total} but the closing pipeline EV is ${TB.pipelineEv} ($M).`);
   if(!stored(TA, A.totals)) fails.push("The opening snapshot's stored totals don't match its own deals.");
   if(!stored(TB, B.totals)) fails.push("The closing snapshot's stored totals don't match its own deals.");
-  // Exits by reason, EV at the opening value
   const reasons=new Map(); for(const x of L.exits){ const g=reasons.get(x.reason)||{reason:x.reason, n:0, ev:0, missing:0, items:[]}; g.n++; g.items.push(x); if(x.evOpen==null) g.missing++; else g.ev=snapRound(g.ev+x.evOpen); reasons.set(x.reason, g); }
   const stalledA=new Set(A.deals.filter(r=>snapStalled(A,r)).map(r=>r.id));
-  const stalled=B.deals.filter(r=>snapStalled(B,r)).map(r=>({id:r.id, name:r.name||"Untitled deal", stage:r.stage, lastActivityAt:snapMs(r.lastActivityAt), days:Math.floor((Date.parse(B.capturedAt)-snapMs(r.lastActivityAt))/SNAP_DAY_MS), isNew:!stalledA.has(r.id)}));
-  const decisions=B.deals.filter(r=>Number.isInteger(r.decisions) && r.decisions>0).map(r=>({id:r.id, name:r.name||"Untitled deal", n:r.decisions}));
-  // What makes the period incomplete, said plainly
+  const stalled=B.deals.filter(r=>snapStalled(B,r)).map(r=>({id:r.id, name:String(r.name||"Untitled deal"), stage:r.stage, days:Math.floor((Date.parse(B.capturedAt)-snapMs(r.lastActivityAt))/SNAP_DAY_MS), isNew:!stalledA.has(r.id)}));
+  const decisions=B.deals.filter(r=>Number.isInteger(r.decisions) && r.decisions>0).map(r=>({id:r.id, name:String(r.name||"Untitled deal"), n:r.decisions}));
   const incomplete=[];
-  if(snapLate(A)) incomplete.push(`The opening snapshot was captured late (${A.capturedAt}), after its ${A.cutoff} cutoff: its figures are as of the capture.`);
-  if(snapLate(B)) incomplete.push(`The closing snapshot was captured late (${B.capturedAt}), after its ${B.cutoff} cutoff: its figures are as of the capture.`);
+  if(snapLate(A, mA)) incomplete.push({k:"late", which:"opening", at:(mA&&mA.capturedAt)||A.capturedAt, cutoff:A.cutoff, tz:A.tz});
+  if(snapLate(B, mB)) incomplete.push({k:"late", which:"closing", at:(mB&&mB.capturedAt)||B.capturedAt, cutoff:B.cutoff, tz:B.tz});
   let weeks=null;
-  if(A.kind==="weekly" && B.kind==="weekly"){ weeks=Math.round((Date.parse(B.cutoff)-Date.parse(A.cutoff))/(7*SNAP_DAY_MS)); if(weeks>1) incomplete.push(`It covers ${weeks} weeks: no snapshot was captured for ${weeks-1===1?"the week":"the "+(weeks-1)+" weeks"} in between.`); }
-  if(JSON.stringify(A.rules)!==JSON.stringify(B.rules)) incomplete.push("The inclusion rules changed between the two snapshots; each side is counted by its own rules.");
-  if(TB.decisionsOutstanding==null) incomplete.push("Outstanding decisions weren't recorded (n/d).");
-  return {ok:!fails.length, why:fails, A, B, TA, TB, bridge, total, weeks, lists:L, exitsByReason:[...reasons.values()].sort((a,b)=>b.n-a.n||a.reason.localeCompare(b.reason)),
-    stalled, decisions, decisionsOpen:TA.decisionsOutstanding, decisionsClose:TB.decisionsOutstanding, incomplete,
-    newCount:L.newDeals.length+L.newOutside.length};
+  if(A.kind==="weekly" && B.kind==="weekly"){ weeks=Math.round((Date.parse(B.cutoff)-Date.parse(A.cutoff))/(7*SNAP_DAY_MS)); if(weeks>1) incomplete.push({k:"weeks", weeks}); }
+  if(!snapSame(A.rules, B.rules)) incomplete.push({k:"rules"});
+  if(TB.decisionsOutstanding==null) incomplete.push({k:"decisions"});
+  const p=snapDrawPrecision(bridge);
+  if(p==null && !fails.length) fails.push("Its lines can't be drawn so that they add up to the closing figure.");
+  return {ok:!fails.length, p, why:fails, A, B, TA, TB, bridge, total, weeks, lists:L, exitsByReason:[...reasons.values()].sort((a,b)=>b.n-a.n||a.reason.localeCompare(b.reason)),
+    stalled, decisions, decisionsOpen:TA.decisionsOutstanding, decisionsClose:TB.decisionsOutstanding, incomplete, newCount:L.newDeals.length};
+}
+/* The fewest decimals (0 to 6) at which the bridge's lines, each rounded as drawn, add up to the closing figure as
+   drawn, and no amount that isn't 0 is drawn as 0; a line where no deal has an EV is drawn n/d and adds nothing. null
+   when there is none (the report is then refused rather than drawn wrong). */
+function snapDrawPrecision(bridge){
+  const lines=bridge.filter(x=>x.k!=="close"), close=bridge.find(x=>x.k==="close");
+  for(let p=0;p<=6;p++){ const f=10**p, r=x=>Math.round(x*f);
+    if(bridge.some(x=>!x.allMissing && x.ev!==0 && r(Math.abs(x.ev))===0)) continue;
+    if(lines.reduce((s,x)=>s+(x.allMissing?0:r(x.ev)),0)===(close.allMissing?0:r(close.ev))) return p; }
+  return null;
 }
 // snapshot-report-end
 
-/* ---------- the page side: gathering, saving, loading, the schedule and the section ---------- */
-const SNAP_SETTINGS = "snapshots";            // settings row: the weekly cutoff
-const SNAP_LATE_MIN = 15;                      // minutes after the cutoff before a capture counts as late
-const SNAP_MAX_BYTES = 950000;                 // the page's own limit (the database refuses over 1,000,000)
+/* ---------- the page side: loading, the schedule, capture, withdrawal and the section ---------- */
+const SNAP_CEO = false;                        // the CEO's view of the weekly report: off until the owner decides (README 5d)
+const SNAP_MAX_BYTES = 1000000;                // the database's limit, measured the same way (snapBytes)
 const SNAP_WEEKS_SHOWN = 8;
-const SNAP_RETRY_MS = 10*60000;
+const SNAP_RETRY_MS = 10*60000;                // after a refusal or a failed save
+const SNAP_REFRESH_MS = 5*60000;               // other people's captures: no live updates on these tables
+const SNAP_SETTLE_MS = 1000;                   // after the full read, how long to wait for a late live event before trusting it
+const SNAP_MISSING = /^(PGRST205|PGRST202|42P01|42883)$/;
+const SNAP_WD_LONG = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
 /* The decision queue (built separately) replaces this hook: given a deal id, the number of decisions outstanding on it
    (an integer, 0 or more). Until it exists every answer is null, which the report shows as n/d, never 0. */
 if(typeof window.decisionsOutstanding!=="function") window.decisionsOutstanding = function(dealId){ return null; };
@@ -4500,118 +4559,182 @@ function snapDecisions(id){ try{ const v=window.decisionsOutstanding(id); return
 function snapRulesNow(){
   return {pipelineStages:[...ACTIVE], stageOrder:[...STAGES], missingEv:"a deal with no EV (missing) is left out of EV totals and counted separately, never as 0",
     stallDays:STALL_DAYS, stallRule:"an active deal with no deal edit or team note (CEO questions and alert records don't count) for this many whole days before the capture",
-    exits:"a deal that leaves the pipeline stages: closed, dropped (with its reason), on hold, or no longer in the tracker", lateAfterMinutes:SNAP_LATE_MIN};
+    exits:"a deal that leaves the pipeline stages: closed, dropped (with its reason), on hold, or no longer in the tracker", lateAfterMinutes:15};
 }
 /* One deal as a snapshot keeps it: only fields every login can read (no notes' text, nothing from alerts) */
 function snapDealRow(d){
   const ev=snapNum(d.ev);
-  const r={id:String(d.id), name:String(d.codename||d.target||"Untitled deal").slice(0,120), stage:STAGE_ALIAS[d.stage]||d.stage||"", track:trackOf(d), ev:ev==null?null:snapRound(ev)};
+  const r={id:String(d.id), name:String(d.codename||d.target||"Untitled deal").slice(0,120), stage:String(STAGE_ALIAS[d.stage]||d.stage||"").slice(0,40), track:trackOf(d), ev:ev==null||Math.abs(ev)>1e12?null:snapRound(ev)};
   if(r.stage==="Dead" && d.deadReason) r.deadReason=String(d.deadReason).slice(0,120);
   if((r.stage==="Dead"||r.stage==="Closed") && realDay(d.outcomeDate)) r.outcomeDate=d.outcomeDate;
-  r.stageSince=snapMs(d.stageSince); r.createdAt=snapMs(d.createdAt);
-  const la=lastActivity(d); r.lastActivityAt=la>1e11 ? la : null;
+  const ms=v=>{ const x=snapMs(v); return x!=null && x<=1e14 ? Math.round(x) : null; };
+  r.stageSince=ms(d.stageSince); r.createdAt=ms(d.createdAt);
+  r.lastActivityAt=ms(lastActivity(d));
   r.decisions=snapDecisions(r.id);
   return r;
 }
-function snapState(){ if(S.snap && S.snap.me!==S.meId) S.snap=null; return S.snap || (S.snap={me:S.meId, state:"idle", list:[], pick:null, bl:null, busy:false, tried:{}, msg:null}); }
-const snapMissingErr = e => /PGRST205|PGRST202|42P01|42883|snapshot/i.test(String(e&&e.code||"")+" "+String(e&&e.message||""));
-const snapDocOf = id => { const x=snapState().list.find(s=>s.id===id); return x ? x.doc : null; };
-function snapSchedule(){ return snapScheduleOf(S.settings && S.settings[SNAP_SETTINGS]); }
-/* The CEO sees the section (and an Insights tab holding only it) once there is something to show */
-const snapCeoOk = () => isCEO() && !!S.snap && S.snap.state==="ok" && S.snap.list.length>0;
-const snapCanCapture = () => canEditNow() && !demoMode() && !S.dbMissing && dataReady() && !dataDated() && !!S.snap && S.snap.state==="ok";
-/* Reads every snapshot (paged: there's one a week, and baselines) */
+function snapState(){ if(S.snap && S.snap.me!==S.meId) S.snap=null;
+  return S.snap || (S.snap={me:S.meId, state:"idle", list:[], skipped:0, docs:{}, docErr:null, wd:{}, scheds:[], schedBad:0, pick:null, pickIds:null, bl:null, sf:null, wf:null, busy:false, tried:{}, msg:null, refreshErr:null}); }
+const snapMissingErr = e => !!e && (SNAP_MISSING.test(String(e.code||"")) || /could not find the (table|function) .*snapshot/i.test(String(e.message||"")));
+/* A refusal or failure in plain words, never a raw browser error, ending with one full stop */
+function snapErrText(e){
+  const m=String((e&&e.message)||(e&&e.code)||"").trim();
+  const s = /failed to fetch|networkerror|load failed|network request failed|typeerror/i.test(m) || !m ? "The database couldn't be reached" : m;
+  return s.replace(/[.\s]+$/,"")+".";
+}
+const snapUseOk = () => !!S.session && (!isCEO() || SNAP_CEO);
+const snapCeoOk = () => SNAP_CEO && isCEO() && !!S.snap && S.snap.state==="ok" && snapLive().length>0;
+const snapScheds = () => (S.snap && S.snap.scheds) || [];
+/* The schedule in force now (the latest set whose effective_from has come), and one waiting to start */
+function snapSchedNow(){ const L=snapScheds(), now=Date.now(); let cur=null, next=null; for(const s of L){ if(s.from<=now) cur=s; else next=s; } return {cur, next}; }
+const snapWithdrawn = id => !!(S.snap && S.snap.wd[id]);
+const snapLive = () => (S.snap ? S.snap.list.filter(x=>!snapWithdrawn(x.id)) : []);
+const snapCanCapture = (fresh) => canEditNow() && !demoMode() && !S.dbMissing && dataReady() && (fresh || !dataDated()) && !!S.snap && S.snap.state==="ok";
+/* A listed row: {id, summary, created_at, created_by}; the summary is the database's own header */
+function snapRowOk(r){ const s=r && r.summary;
+  return !!r && typeof r.id==="string" && !!s && typeof s==="object" && ["weekly","manual"].includes(s.kind) && !isNaN(Date.parse(s.cutoff)) && !isNaN(Date.parse(s.capturedAt)) && snapTzOk(s.tz) && typeof s.late==="boolean"; }
+/* Reads the list (ids and summaries only), the withdrawals and the schedules. A failed refresh keeps what was loaded. */
 async function snapLoad(){
-  if(!S.sb || !S.session) return;
+  if(!S.sb || !snapUseOk()) return;
   const st=snapState(), me=st; if(st.loading) return; st.loading=true;
   if(st.state==="idle") st.state="loading";
-  let rows=null, err=null;
-  try{ rows=(await readPaged(()=>S.sb.from("snapshots").select("id,doc,created_at,created_by"), "created_at")).rows; }catch(e){ err=e||{}; }
+  let rows=null, wd=null, sc=null, err=null;
+  try{
+    [rows, wd, sc] = await Promise.all([
+      readPaged(()=>S.sb.from("snapshots").select("id,summary,created_at,created_by"), "created_at").then(r=>r.rows),
+      readPaged(()=>S.sb.from("snapshot_withdrawals").select("id,snapshot_id,reason,withdrawn_at,withdrawn_by"), "withdrawn_at").then(r=>r.rows),
+      readPaged(()=>S.sb.from("snapshot_schedules").select("id,weekday,at_time,tz,effective_from,set_at,set_by_name"), "set_at").then(r=>r.rows)]);
+  }catch(e){ err=e||{}; }
   if(S.snap!==me) return;
   st.loading=false; st.at=Date.now();
-  if(err){ st.state = snapMissingErr(err) ? "missing" : "error"; st.err=String(err.message||err.code||"error"); }
-  else { st.state="ok"; st.err=null; st.list=(rows||[]).filter(r=>r && r.doc && typeof r.doc==="object"); }
-  if(snapCeoOk() && S.view==="ceo" && location.hash==="#insights") S.view="insights";   // the CEO's link to #insights, once there's something there
+  if(err){
+    if(snapMissingErr(err)){ st.state="missing"; st.err=null; }
+    else if(st.state==="ok"){ st.refreshErr=snapErrText(err); }   // keep the reports on screen; the tick tries again
+    else { st.state="error"; st.err=snapErrText(err); }
+  } else {
+    st.state="ok"; st.err=null; st.refreshErr=null;
+    st.list=(rows||[]).filter(snapRowOk); st.skipped=(rows||[]).length-st.list.length;
+    st.wd={}; for(const w of wd||[]) if(w && typeof w.snapshot_id==="string") st.wd[w.snapshot_id]={reason:String(w.reason||""), at:w.withdrawn_at, by:w.withdrawn_by};
+    const parsed=(sc||[]).map(snapScheduleOf); st.schedBad=parsed.filter(x=>!x).length;
+    st.scheds=parsed.filter(Boolean).sort((a,b)=>a.setAt-b.setAt || (a.id<b.id?-1:1));
+  }
+  if(snapCeoOk() && S.view==="ceo" && /^#insights/.test(location.hash)) S.view="insights";
   render();
   snapTick();
 }
-/* The weekly cutoff: written once, by the first Corp Dev page that finds none (insert only; another page's row wins) */
-async function snapEnsureSchedule(){
-  const st=snapState();
-  if(snapSchedule() || !canEditNow() || demoMode() || S.dbMissing || S.settings===undefined || S.settingsMissing || st.state!=="ok" || st.schedBusy) return;
-  st.schedBusy=true;
-  let tz="UTC"; try{ tz=Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC"; }catch{}
-  const doc={weekday:5, time:"17:00", tz:snapTzOk(tz)?tz:"UTC", since:new Date().toISOString(), setByName:S.session.name};
-  try{ const {error}=await S.sb.from("settings").insert({id:SNAP_SETTINGS, doc}); if(!error) S.settings[SNAP_SETTINGS]=doc; else if(String(error.code)==="23505") await loadSettings(); }catch{}
-  st.schedBusy=false; if(S.view==="insights") render();
+/* The two docs a report needs, fetched when it is chosen and kept for the page's life */
+async function snapFetchDocs(ids){
+  const st=snapState(), want=ids.filter(id=>id && !st.docs[id]);
+  if(!want.length || st.docBusy) return;
+  st.docBusy=true;
+  try{ const {data, error}=await S.sb.from("snapshots").select("id,doc").in("id", want); if(error) throw error;
+    for(const r of data||[]) st.docs[r.id]=r.doc; st.docErr=null; }
+  catch(e){ st.docErr=snapErrText(e); }
+  st.docBusy=false;
+  if(S.snap===st && S.view==="insights") render();
 }
-/* Saves one snapshot. Returns {status:"saved"|"exists", row} or {error}. */
-async function snapSave(kind, {id, label, cutoff}){
+/* Before any capture: read the whole tracker again through the page's own full read, and go ahead only if every table
+   read completely, with no error, and nothing changed underneath while it read (no live event arrived, no other read
+   started). A sleeping laptop, a dropped socket or a page that never got live updates can't capture stale data. */
+async function snapFreshRead(){
+  const Y=S.sync; if(!Y || !dataReady() || S.dbMissing) return false;
+  const rt0=S.rtSeen||0, s0={}; for(const t of TABLES) s0[t]=Y[t].seq;
+  await Promise.all(TABLES.map(t=>refetch(t)));
+  await new Promise(r=>setTimeout(r, SNAP_SETTLE_MS));   // a live event for a save made while it read arrives a moment later
+  if(S.sync!==Y) return false;
+  return TABLES.every(t=>!Y[t].err && Y[t].seq===s0[t]+1 && Y[t].base===s0[t]+1) && (S.rtSeen||0)===rt0 && !dataDated();
+}
+/* Saves one snapshot: a weekly one with what snapshot_due gave (id, cutoff, tz), or a baseline. {status, row} | {wait}
+   | {error} */
+async function snapCapture(kind, {id, cutoff, tz, label}){
+  const st=snapState();
   // a snapshot never changes, so wait for the decision queue's first read (section "the decision queue") rather than
-  // record its counts as unknown for good because the page had only just opened
+  // record its counts as unknown for good because the page had only just opened; the full read below comes after it
   if(typeof window.decisionsSettled==="function") await window.decisionsSettled();
-  const st=snapState(), now=Date.now(), sch=snapSchedule();
-  const tz = sch ? sch.tz : (()=>{ try{ return Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC"; }catch{ return "UTC"; } })();
-  const doc=snapBuild({kind, label, tz, cutoff:kind==="weekly"?cutoff:now, capturedAt:now, capturedByName:S.session&&S.session.name, rules:snapRulesNow(), deals:D().deals.map(snapDealRow)});
-  if(JSON.stringify(doc).length>SNAP_MAX_BYTES) return {error:{message:"The tracker is too big for one snapshot."}};
+  if(!(await snapFreshRead())) return {wait:true};
+  if(S.snap!==st || !snapCanCapture()) return {wait:true};
+  const now=Date.now(), sc=snapSchedNow().cur;
+  const zone = kind==="weekly" ? tz : sc ? sc.tz : (()=>{ try{ return Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC"; }catch{ return "UTC"; } })();
+  const doc=snapBuild({kind, label, tz:zone, cutoff:kind==="weekly"?Date.parse(cutoff):now, capturedAt:now, capturedByName:S.session&&S.session.name, rules:snapRulesNow(), deals:D().deals.map(snapDealRow)});
+  if(snapBytes(doc)>SNAP_MAX_BYTES) return {error:{message:"The tracker is too big for one snapshot (over 1,000,000 bytes)"}};
   let res;
   try{ res=await S.sb.rpc("snapshot_save", {snapshot_id:id, snapshot_doc:doc}); }catch(e){ res={error:e||{}}; }
   if(res.error){ if(snapMissingErr(res.error)){ st.state="missing"; render(); } return {error:res.error}; }
   const d=res.data||{};
-  const row = d.status==="exists" ? {id:d.id, doc:d.doc, created_at:d.created_at, created_by:d.created_by} : {id:d.id||id, doc, created_at:d.created_at, created_by:d.created_by};
-  if(!st.list.some(x=>x.id===row.id)) st.list.push(row);
+  const row={id:d.id||id, summary:d.summary, created_at:d.created_at, created_by:d.created_by};
+  st.docs[row.id] = d.status==="exists" ? d.doc : doc;
+  if(snapRowOk(row) && !st.list.some(x=>x.id===row.id)) st.list.push(row);
   return {status:d.status==="exists"?"exists":"saved", row};
 }
-/* Automatic weekly capture: the latest cutoff has passed and there's no snapshot for it */
+/* Automatic weekly capture: a schedule is confirmed, the latest cutoff has passed and there's no live snapshot for that
+   week. The database says what is due (its clock, its schedule); a refusal is shown with its reason and tried again
+   in ten minutes; a read that wasn't clean waits for the next tick (a minute). */
 async function snapTick(){
-  const st=S.snap; if(!st || !snapCanCapture()) return;
-  if(!snapSchedule()){ snapEnsureSchedule(); return; }
-  const sch=snapSchedule(), t=snapLatestCutoff(sch, Date.now());
-  if(t==null || t<sch.since) return;
-  const id=snapWeekId(t, sch.tz);
-  if(st.list.some(x=>x.id===id) || st.busy || (st.tried[id] && Date.now()-st.tried[id]<SNAP_RETRY_MS)) return;
-  st.busy=true; st.tried[id]=Date.now();
-  const r=await snapSave("weekly", {id, cutoff:t});
+  const st=S.snap; if(!st) return;
+  if((st.state==="error" || st.refreshErr) && Date.now()-(st.at||0)>60000){ snapLoad(); return; }
+  if(st.state==="ok" && Date.now()-(st.at||0)>SNAP_REFRESH_MS && S.view==="insights"){ snapLoad(); return; }
+  if(!snapCanCapture(true) || st.busy) return;   // a refresh that failed earlier is settled by the capture's own full read
+  const L=snapScheds(); if(!L.length) return;   // nothing is captured until a person confirms the weekly cutoff
+  const c=snapCutoffsAll(L, Date.now(), 1)[0]; if(!c) return;
+  const week=snapLocalDate(c.t, c.tz);
+  if(st.list.some(x=>{ const w=snapWeekOf(x.id); return w && w.week===week && !snapWithdrawn(x.id); })) return;
+  if(st.list.some(x=>{ const w=snapWeekOf(x.id); return w && w.week===week; })) return;   // withdrawn: replaced only by a person (Capture again)
+  if(st.tried[week] && Date.now()-st.tried[week].at < st.tried[week].wait) return;
+  st.busy=true;
+  let r=null, due=null;
+  try{ const x=await S.sb.rpc("snapshot_due", {p_week:null}); if(x.error) throw x.error; due=x.data||{}; }catch(e){ r={error:e}; }
+  if(!r){
+    if(due.status==="due") r=await snapCapture("weekly", {id:due.id, cutoff:due.cutoff, tz:due.tz});
+    else if(due.status==="taken"){ st.busy=false; st.tried[week]={at:Date.now(), wait:60000}; snapLoad(); return; }
+    else r={wait:true};   // not yet by the database's clock: next tick
+  }
   st.busy=false;
   if(S.snap!==st) return;
-  if(r.error) st.msg={err:true, text:`Couldn't save this week's snapshot: ${r.error.message||r.error.code||"unknown error"}. The page will try again in ten minutes.`};
-  else st.msg={text: r.status==="exists" ? "This week's snapshot was already saved (by another page); nothing changed." : snapLate(r.row.doc) ? "This week's snapshot was saved late, labelled captured late." : "This week's snapshot was saved."};
+  if(r.wait) st.tried[week]={at:Date.now(), wait:60000};
+  else if(r.error){ if(snapMissingErr(r.error)) return; st.tried[week]={at:Date.now(), wait:SNAP_RETRY_MS};
+    st.msg={err:true, text:`This week's snapshot wasn't saved. ${snapErrText(r.error)} The page tries again in ten minutes.`}; }
+  else { st.tried[week]=null;
+    st.msg={text: r.status==="exists" ? "This week's snapshot had already been saved by another page; nothing changed." : r.row.summary && r.row.summary.late ? "This week's snapshot was saved late, and is labelled captured late." : "This week's snapshot was saved."}; }
   if(S.view==="insights") render();
 }
-setInterval(()=>{ if(S.snap && S.snap.state==="ok") snapTick(); }, 60000);
-/* Pairs to report on: each weekly snapshot against the weekly before it; each baseline against the latest snapshot
-   captured after it */
+setInterval(()=>{ if(S.snap) snapTick(); }, 60000);
+/* Pairs to report on, from live (not withdrawn) snapshots: each weekly against the weekly before it; each baseline
+   against the latest snapshot captured after it; and a pair named in the address (#insights/<open>/<close>) */
 function snapPeriods(){
-  const st=snapState(), ok=st.list.filter(x=>!snapProblems(x.doc).length);
-  const at=x=>Date.parse(x.doc.capturedAt), wk=ok.filter(x=>x.doc.kind==="weekly").sort((a,b)=>Date.parse(b.doc.cutoff)-Date.parse(a.doc.cutoff));
+  const st=snapState(), live=snapLive();
+  const at=x=>Date.parse(x.summary.capturedAt), wk=live.filter(x=>x.summary.kind==="weekly").sort((a,b)=>Date.parse(b.summary.cutoff)-Date.parse(a.summary.cutoff));
   const out=[];
-  wk.forEach((c,i)=>{ const o=wk[i+1]; if(o) out.push({k:"w:"+c.id, open:o.id, close:c.id, label:`Week to ${snapWhenDay(c.doc.cutoff, c.doc.tz)}${snapLate(c.doc)?" (captured late)":""}`}); });
-  ok.filter(x=>x.doc.kind==="manual").sort((a,b)=>at(b)-at(a)).forEach(b=>{
-    const later=ok.filter(x=>x.id!==b.id && at(x)>at(b)).sort((x,y)=>at(y)-at(x))[0];
-    out.push({k:"b:"+b.id, open:b.id, close:later?later.id:null, label:`Since baseline "${b.doc.label}" (${snapWhenDay(b.doc.capturedAt, b.doc.tz)})`}); });
+  wk.forEach((c,i)=>{ const o=wk[i+1]; if(o) out.push({k:"w:"+c.id, open:o.id, close:c.id, label:`Week to ${snapWhenDay(c.summary.cutoff, c.summary.tz)}${c.summary.late?" (captured late)":""}`}); });
+  live.filter(x=>x.summary.kind==="manual").sort((a,b)=>at(b)-at(a)).forEach(b=>{
+    const later=live.filter(x=>x.id!==b.id && at(x)>at(b)).sort((x,y)=>at(y)-at(x))[0];
+    out.push({k:"b:"+b.id, open:b.id, close:later?later.id:null, label:`Since baseline "${String(b.summary.label||"")}" (${snapWhenDay(b.summary.capturedAt, b.summary.tz)})`}); });
+  const P=st.pickIds;
+  if(P && !out.some(p=>p.open===P[0] && p.close===P[1]) && live.some(x=>x.id===P[0]) && live.some(x=>x.id===P[1]))
+    out.unshift({k:"x:"+P[0]+"/"+P[1], open:P[0], close:P[1], label:"From the link: "+P[0]+" to "+P[1]});
   return out;
 }
+const snapMeta = id => { const x=snapState().list.find(r=>r.id===id); return x ? {late:!!x.summary.late, capturedAt:x.summary.capturedAt} : null; };
 /* "Fri 11 Dec" (the year when it isn't this year), in the snapshot's own time zone; with the time, "Fri 11 Dec, 17:00" */
 const SNAP_MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 function snapWhenDay(isoS, tz, withTime){
   const ms=Date.parse(isoS); if(isNaN(ms)) return "n/d";
-  let p; try{ p=snapTzParts(ms, tz); }catch{ p=snapTzParts(ms, "UTC"); tz="UTC"; }
+  let p; try{ p=snapTzParts(ms, tz); }catch{ p=snapTzParts(ms, "UTC"); }
   const y = p.y!==new Date().getFullYear() ? " "+p.y : "";
   return `${SNAP_WD[p.wd]} ${p.d} ${SNAP_MON[p.mo-1]}${y}${withTime?`, ${snapPad(p.h)}:${snapPad(p.mi)}`:""}`;
 }
 const snapWhen = (isoS, tz) => snapWhenDay(isoS, tz, true);
+/* $M to p decimals, with thousands separators ("$1,234.5M"); n/d for null */
+function snapFmt(v, p){ if(v==null) return "n/d"; if(v===0) return "$0M";
+  const f=10**p, n=Math.round(v*f);   // rounded exactly as snapDrawPrecision rounds, so the drawn lines add up
+  return (n<0?"-":"")+"$"+(Math.abs(n)/f).toLocaleString("en-US",{minimumFractionDigits:p, maximumFractionDigits:p})+"M"; }
+const snapFmtSigned = (v, p) => v==null ? "n/d" : v===0 ? "$0M" : Math.round(Math.abs(v)*10**p)===0 ? (v>0?"+":"-")+"$0M" : (v>0?"+":"")+snapFmt(v,p);
 const snapMoney = v => v==null ? "n/d" : money(v);
-const snapSigned = v => v==null ? "n/d" : v>0 ? "+"+money(v) : v<0 ? "-"+money(-v) : "$0M";
-function snapEvCell(ev, missing, n){
-  // a real zero shows as $0M; a total with nothing known behind it is n/d
-  const known = n - (missing||0);
-  return (n && !known) ? `<span class="t2">n/d</span>` : esc(money(ev));
-}
+const snapSignedM = v => v==null ? "n/d" : v===0 ? "$0M" : v>0 ? "+"+money(v) : "-"+money(-v);   // a deal's own change, in the lists
+const snapNd = `<span class="t2">n/d</span>`;
 function snapMissingNote(missing){ return missing ? `<div class="t2">${missing} with no EV, not counted</div>` : ""; }
-/* One snapshot's line: when, kind, late */
-function snapTag(doc){
-  const late=snapLate(doc);
-  return `${doc.kind==="manual"?`Baseline "${esc(doc.label)}" captured ${esc(snapWhen(doc.capturedAt, doc.tz))}`:`Week to ${esc(snapWhen(doc.cutoff, doc.tz))}`}${late?` <span class="snaplate">Captured late: ${esc(snapWhen(doc.capturedAt, doc.tz))}; figures as of then</span>`:""}`;
+function snapTag(doc, meta){
+  const late=snapLate(doc, meta), at=(meta&&meta.capturedAt)||doc.capturedAt;
+  return `${doc.kind==="manual"?`Baseline "${esc(doc.label)}" captured ${esc(snapWhen(at, doc.tz))}`:`Week to ${esc(snapWhen(doc.cutoff, doc.tz))}`}${late?` <span class="snaplate">Captured late: ${esc(snapWhen(at, doc.tz))}; figures as of then</span>`:""}`;
 }
 function snapListHTML(title, items, cols){
   if(!items.length) return "";
@@ -4619,78 +4742,147 @@ function snapListHTML(title, items, cols){
     ${items.map(x=>`<tr><td>${esc(x.name)}${x.was && x.was!==x.name?`<div class="t2">then ${esc(x.was)}</div>`:""}</td>${cols.map(c=>`<td${c.num?' class="num"':""}>${c.f(x)}</td>`).join("")}</tr>`).join("")}</tbody></table></div></div>`;
 }
 const snapStage = s => s ? esc(s) : `<span class="t2">not in the tracker</span>`;
-function snapReportHTML(R){
+function snapIncText(x, tz){
+  if(x.k==="late") return `The ${x.which} snapshot was captured late (${snapWhen(x.at, x.tz||tz)}), after its ${snapWhen(x.cutoff, x.tz||tz)} cutoff: its figures are as of the capture.`;
+  if(x.k==="weeks") return `It covers ${x.weeks} weeks: no snapshot was captured for ${x.weeks-1===1?"the week":"the "+(x.weeks-1)+" weeks"} in between.`;
+  if(x.k==="rules") return "The inclusion rules changed between the two snapshots; each side is counted by its own rules.";
+  return "Outstanding decisions weren't recorded (n/d).";
+}
+function snapReportHTML(R, mA, mB){
   if(!R.ok) return `<p class="snapwarn" role="alert"><b>This report doesn't add up, so its figures aren't shown.</b> ${R.why.map(esc).join(" ")}</p>`;
-  const A=R.A, B=R.B, L=R.lists;
+  const A=R.A, B=R.B, L=R.lists, p=R.p;
+  const ev = x => x.allMissing ? snapNd : esc(x.k==="open"||x.k==="close" ? snapFmt(x.ev,p) : snapFmtSigned(x.ev,p));
   const tile=(n,l,s)=>`<div class="snaptile"><b>${n}</b><span>${esc(l)}</span>${s?`<small>${s}</small>`:""}</div>`;
-  const dec = v => v==null ? `<span class="t2">n/d</span>` : String(v);
+  const dec = v => v==null ? snapNd : String(v);
   const exits=R.exitsByReason.reduce((s,g)=>s+g.n,0);
+  const bo=R.bridge[0], bc=R.bridge[R.bridge.length-1];
   const tiles=`<div class="snaptiles">
-    ${tile(snapEvCell(R.TA.pipelineEv,R.TA.pipelineEvMissing,R.TA.pipelineDeals),"Opening pipeline EV",`${R.TA.pipelineDeals} deal${R.TA.pipelineDeals===1?"":"s"}${R.TA.pipelineEvMissing?`; ${R.TA.pipelineEvMissing} with no EV`:""}`)}
-    ${tile(snapEvCell(R.TB.pipelineEv,R.TB.pipelineEvMissing,R.TB.pipelineDeals),"Closing pipeline EV",`${R.TB.pipelineDeals} deal${R.TB.pipelineDeals===1?"":"s"}${R.TB.pipelineEvMissing?`; ${R.TB.pipelineEvMissing} with no EV`:""}`)}
+    ${tile(ev(bo),"Opening pipeline EV",`${R.TA.pipelineDeals} deal${R.TA.pipelineDeals===1?"":"s"}${R.TA.pipelineEvMissing?`; ${R.TA.pipelineEvMissing} with no EV`:""}`)}
+    ${tile(ev(bc),"Closing pipeline EV",`${R.TB.pipelineDeals} deal${R.TB.pipelineDeals===1?"":"s"}${R.TB.pipelineEvMissing?`; ${R.TB.pipelineEvMissing} with no EV`:""}`)}
     ${tile(R.newCount,"New opportunities")}${tile(L.advances.length,"Advances")}${tile(L.regressions.length,"Regressions")}
     ${tile(R.stalled.length,"Stalled at close",R.stalled.filter(x=>x.isNew).length?`${R.stalled.filter(x=>x.isNew).length} newly stalled`:"")}
     ${tile(exits,"Exits")}${tile(dec(R.decisionsClose),"Outstanding decisions",R.decisionsClose==null?"not recorded":"")}</div>`;
   const bridge=`<div class="tbl-wrap"><table class="instbl snapbridge" aria-label="EV bridge"><thead><tr><th>EV bridge ($M)</th><th class="num">Deals</th><th class="num">EV</th></tr></thead><tbody>
-    ${R.bridge.map(x=>{ const end=x.k==="open"||x.k==="close"; return `<tr class="${end?"instot":""}" data-k="${x.k}"><td>${esc(x.label)}${snapMissingNote(x.missing)}</td><td class="num">${x.n}</td><td class="num">${end?snapEvCell(x.ev,x.missing,x.n):esc(snapSigned(x.ev))}</td></tr>`; }).join("")}
+    ${R.bridge.map(x=>`<tr class="${x.k==="open"||x.k==="close"?"instot":""}" data-k="${x.k}"><td>${esc(x.label)}${snapMissingNote(x.missing)}</td><td class="num">${x.n}</td><td class="num">${ev(x)}</td></tr>`).join("")}
     </tbody></table></div>
-    <p class="source">Opening + new + reopened + revisions + entered - removed - exits = closing. Exits leave at their opening EV; new and reopened deals come in at their closing EV. Deals with no EV aren't counted in any line.${L.advances.length||L.regressions.length?` Memo: ${L.advances.length} advance${L.advances.length===1?"":"s"} and ${L.regressions.length} regression${L.regressions.length===1?"":"s"} between pipeline stages, no effect on EV.`:""}</p>`;
+    <p class="source">Opening + new + reopened + revisions + entered - removed - exits = closing, to ${p?`${p} decimal place${p===1?"":"s"}`:"the whole $M"}. Exits leave at their opening EV; new and reopened deals come in at their closing EV. Deals with no EV aren't counted in any line, and a line where no deal has one shows n/d.${L.advances.length||L.regressions.length?` Memo: ${L.advances.length} advance${L.advances.length===1?"":"s"} and ${L.regressions.length} regression${L.regressions.length===1?"":"s"} between pipeline stages, no effect on EV.`:""}</p>`;
   const stageMove=x=>`${snapStage(x.from)} to ${snapStage(x.to)}`;
   const lists=[
-    snapListHTML("New opportunities", [...L.newDeals, ...L.newOutside], [{h:"Stage", f:x=>snapStage(x.to)},{h:"EV", num:true, f:x=>esc(snapMoney(x.evClose))}]),
+    snapListHTML("New opportunities", L.newDeals, [{h:"Stage", f:x=>snapStage(x.to)+(x.noDate?` <span class="t2">(no date added)</span>`:"")},{h:"EV", num:true, f:x=>esc(snapMoney(x.evClose))}]),
+    snapListHTML("Added and already out of the pipeline", L.newOutside, [{h:"Stage", f:x=>snapStage(x.to)},{h:"EV", num:true, f:x=>esc(snapMoney(x.evClose))}]),
     snapListHTML("Reopened or back in the tracker", L.reopened, [{h:"Stage", f:x=>x.from?stageMove(x):`${snapStage(x.to)} <span class="t2">(back in the tracker)</span>`},{h:"EV", num:true, f:x=>esc(snapMoney(x.evClose))}]),
     snapListHTML("Advances", L.advances, [{h:"Stage", f:stageMove}]),
     snapListHTML("Regressions", L.regressions, [{h:"Stage", f:stageMove}]),
-    snapListHTML("Changes in valuation", [...L.revisions, ...L.filled, ...L.cleared], [{h:"Was", num:true, f:x=>esc(snapMoney(x.evOpen))},{h:"Now", num:true, f:x=>esc(snapMoney(x.evClose))},{h:"Change", num:true, f:x=>esc(x.evOpen==null?"entered "+snapSigned(x.delta):x.evClose==null?"removed "+snapSigned(x.delta):snapSigned(x.delta))}]),
+    snapListHTML("Changes in valuation", [...L.revisions, ...L.filled, ...L.cleared], [{h:"Was", num:true, f:x=>esc(snapMoney(x.evOpen))},{h:"Now", num:true, f:x=>esc(snapMoney(x.evClose))},{h:"Change", num:true, f:x=>esc(x.evOpen==null?"entered "+snapSignedM(x.delta):x.evClose==null?"removed "+snapSignedM(x.delta):snapSignedM(x.delta))}]),
     R.exitsByReason.length ? `<div class="snaplist"><h4 class="insh">Exits by reason (${exits})</h4><div class="tbl-wrap"><table class="instbl"><thead><tr><th>Reason</th><th class="num">Deals</th><th class="num">EV at opening</th></tr></thead><tbody>
-      ${R.exitsByReason.map(g=>`<tr><td>${esc(g.reason)}<div class="t2">${g.items.map(x=>esc(x.name)).join(", ")}</div></td><td class="num">${g.n}</td><td class="num">${g.n===g.missing?`<span class="t2">n/d</span>`:esc(money(g.ev))}${snapMissingNote(g.missing)}</td></tr>`).join("")}</tbody></table></div></div>` : "",
+      ${R.exitsByReason.map(g=>`<tr><td>${esc(g.reason)}<div class="t2">${g.items.map(x=>esc(x.name)).join(", ")}</div></td><td class="num">${g.n}</td><td class="num">${g.n===g.missing?snapNd:esc(snapMoney(g.ev))}${snapMissingNote(g.missing)}</td></tr>`).join("")}</tbody></table></div></div>` : "",
     snapListHTML("Stalled at close", R.stalled, [{h:"Stage", f:x=>esc(x.stage)},{h:"Quiet for", num:true, f:x=>`${x.days} days${x.isNew?` <span class="t2">(new)</span>`:""}`}]),
     R.decisionsClose==null ? `<p class="t2">Outstanding decisions: n/d (not recorded in ${R.decisionsOpen==null?"either snapshot":"the closing snapshot"}).</p>` : snapListHTML("Outstanding decisions", R.decisions, [{h:"Open", num:true, f:x=>String(x.n)}])
   ].join("");
-  return `${R.incomplete.length?`<div class="snapinc" role="note"><b>Incomplete period.</b><ul>${R.incomplete.map(x=>`<li>${esc(snapNiceTimes(x, B.tz))}</li>`).join("")}</ul></div>`:""}
-    <p class="t2 snapfrom">From: ${snapTag(A)}<br>To: ${snapTag(B)}</p>${tiles}${bridge}<div class="snaplists">${lists}</div>`;
+  return `${R.incomplete.length?`<div class="snapinc" role="note"><b>Incomplete period.</b><ul>${R.incomplete.map(x=>`<li>${esc(snapIncText(x, B.tz))}</li>`).join("")}</ul></div>`:""}
+    <p class="t2 snapfrom">From: ${snapTag(A, mA)}<br>To: ${snapTag(B, mB)}</p>${tiles}${bridge}<div class="snaplists">${lists}</div>`;
 }
-/* The report's sentences carry ISO times; show them in the snapshot's zone */
-const snapNiceTimes = (s, tz) => s.replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, m=>snapWhen(m, tz));
+/* Withdraw: a reason box under the snapshot's line */
+function snapWdFormHTML(id){
+  const f=snapState().wf; if(!f || f.id!==id) return `<button type="button" class="btn sm ghost" data-act="snap-wd" data-id="${esc(id)}">Withdraw</button>`;
+  return `<form class="snapbl snapwdf" id="snapWdForm" novalidate><label class="f">Why withdraw it (kept for good, with your name)<input type="text" id="snap_wd" maxlength="200" value="${esc(f.reason||"")}" autocomplete="off"></label>
+    <div class="inline"><button type="submit" class="btn sm primary" ${f.busy?"disabled":""}>${f.busy?"Withdrawing…":"Withdraw"}</button><button type="button" class="btn sm" data-act="snap-wd-cancel">Cancel</button></div>${f.err?`<p class="err" role="alert">${esc(f.err)}</p>`:""}</form>`;
+}
 function snapWeeksHTML(){
-  const sch=snapSchedule(); if(!sch) return "";
-  const st=snapState(), cut=snapCutoffs(sch, Date.now(), SNAP_WEEKS_SHOWN);
-  if(!cut.length) return `<p class="t2">The first weekly snapshot is due ${esc(snapWhen(snapIso(snapStepCutoff(snapLatestCutoff(sch, Date.now())??sch.since, sch, 1)), sch.tz))}.</p>`;
-  return `<div class="snaplist"><h4 class="insh">Recent weeks</h4><ul class="snapweeks">${cut.map(t=>{ const id=snapWeekId(t, sch.tz), x=st.list.find(s=>s.id===id);
-    return `<li data-id="${esc(id)}"><span>Week to ${esc(snapWhenDay(snapIso(t), sch.tz))}</span>${x?(snapLate(x.doc)?`<span class="snaplate">Captured late: ${esc(snapWhen(x.doc.capturedAt, x.doc.tz))}</span>`:`<span class="t2">Captured ${esc(snapWhen(x.doc.capturedAt, x.doc.tz))}</span>`):`<span class="snapgap">No snapshot for this week</span>`}</li>`; }).join("")}</ul></div>`;
+  const st=snapState(), L=snapScheds(); if(!L.length) return "";
+  const now=Date.now(), cut=snapCutoffsAll(L, now, SNAP_WEEKS_SHOWN), edit=canEditNow() && !demoMode() && !S.dbMissing;
+  if(!cut.length){ const {cur}=snapSchedNow(), s=cur||L[0]; const first=snapStepCutoff(snapLatestCutoff(s, Math.max(now, s.from)) ?? s.from, s, 1);
+    return `<p class="t2">The first weekly snapshot is due ${esc(snapWhen(snapIso(first), s.tz))}.</p>`; }
+  const latest=cut[0].t;
+  return `<div class="snaplist"><h4 class="insh">Recent weeks</h4><ul class="snapweeks">${cut.map(({t,tz})=>{
+    const week=snapLocalDate(t, tz), chain=st.list.filter(x=>{ const w=snapWeekOf(x.id); return w && w.week===week; }).sort((a,b)=>snapWeekOf(a.id).n-snapWeekOf(b.id).n);
+    const live=chain.find(x=>!snapWithdrawn(x.id));
+    const done=chain.filter(x=>snapWithdrawn(x.id)).map(x=>{ const w=st.wd[x.id]; return `<span class="snapwdn">Withdrawn${x.summary.replaces?" (a replacement)":""}: ${esc(w.reason)} <span class="t2">(${esc(nameOf(w.by))}, ${esc(snapWhen(w.at, tz))})</span></span>`; }).join("");
+    let state;
+    if(live) state=`${live.summary.late?`<span class="snaplate">Captured late: ${esc(snapWhen(live.summary.capturedAt, tz))}</span>`:`<span class="t2">Captured ${esc(snapWhen(live.summary.capturedAt, tz))}</span>`}${live.summary.replaces?` <span class="t2">(replaces a withdrawn one)</span>`:""}${edit?snapWdFormHTML(live.id):""}`;
+    else if(chain.length) state=edit?`<button type="button" class="btn sm" data-act="snap-again" data-v="${esc(week)}" ${snapCanCapture()&&!st.busy?"":"disabled"}>Capture again now</button>`:"";
+    else if(t===latest) state=`<span class="t2">${st.busy?"Being saved…":"Not saved yet: it's saved the next time a Corp Dev login has the tracker open."}</span>`;
+    else state=`<span class="snapgap">No snapshot for this week</span>`;
+    return `<li data-week="${esc(week)}"><span>Week to ${esc(snapWhenDay(snapIso(t), tz))}</span>${state}${done}</li>`; }).join("")}</ul></div>`;
+}
+function snapBaselinesHTML(){
+  const st=snapState(), bl=st.list.filter(x=>x.summary.kind==="manual").sort((a,b)=>Date.parse(b.summary.capturedAt)-Date.parse(a.summary.capturedAt)).slice(0,10);
+  if(!bl.length) return "";
+  const edit=canEditNow() && !demoMode() && !S.dbMissing;
+  return `<div class="snaplist"><h4 class="insh">Baselines</h4><ul class="snapweeks">${bl.map(x=>{ const w=st.wd[x.id];
+    return `<li data-id="${esc(x.id)}"><span>"${esc(x.summary.label)}"</span><span class="t2">Captured ${esc(snapWhen(x.summary.capturedAt, x.summary.tz))}</span>${w?`<span class="snapwdn">Withdrawn: ${esc(w.reason)} <span class="t2">(${esc(nameOf(w.by))})</span></span>`:edit?snapWdFormHTML(x.id):""}</li>`; }).join("")}</ul></div>`;
+}
+/* The weekly cutoff: confirmed by a person, never written silently; Change afterwards (from the week after this one) */
+function snapSchedHTML(){
+  const st=snapState(), L=snapScheds(), {cur, next}=snapSchedNow(), edit=canEditNow() && !demoMode() && !S.dbMissing;
+  const desc=s=>`${SNAP_WD_LONG[s.weekday]} at ${esc(s.time)} (${esc(s.tz)})`;
+  const bad=st.schedBad?`<p class="snapstat">${st.schedBad===1?"A saved weekly cutoff":`${st.schedBad} saved weekly cutoffs`} can't be read by this page, so ${st.schedBad===1?"it is":"they are"} left out.</p>`:"";
+  const f=st.sf;
+  const form = f ? (()=>{ let zones=[]; try{ zones=Intl.supportedValuesOf("timeZone"); }catch{}
+    return `<form class="snapsf" id="snapSchedForm" novalidate>
+      <label class="f">Day<select id="snap_sd">${SNAP_WD_LONG.map((d,i)=>`<option value="${i}"${+f.weekday===i?" selected":""}>${d}</option>`).join("")}</select></label>
+      <label class="f">Time<input type="time" id="snap_st" value="${esc(f.time)}" step="60"></label>
+      <label class="f">Time zone<input type="text" id="snap_sz" value="${esc(f.tz)}" list="snapZones" maxlength="64" autocomplete="off" spellcheck="false"></label>
+      <datalist id="snapZones">${zones.map(z=>`<option value="${esc(z)}">`).join("")}</datalist>
+      <div class="inline"><button type="submit" class="btn sm primary" ${f.busy?"disabled":""}>${f.busy?"Saving…":L.length?"Save the change":"Confirm"}</button>${L.length?`<button type="button" class="btn sm" data-act="snap-sched-cancel">Cancel</button>`:""}</div>
+      ${f.err?`<p class="err" role="alert">${esc(f.err)}</p>`:""}</form>`; })() : "";
+  if(!L.length){
+    if(!edit) return bad+`<p class="t2">No weekly cutoff has been confirmed yet, so nothing is captured automatically.</p>`;
+    return bad+`<div class="snapconf"><p><b>Confirm the weekly cutoff.</b> Nothing is captured automatically until a Corp Dev login confirms when the week ends. Proposed: the day, time and time zone below; change them if they're not the team's.</p>${form || `<button type="button" class="btn sm primary" data-act="snap-sched">Review and confirm</button>`}</div>`;
+  }
+  const s=cur||L[0];
+  return bad+`<p class="t2">Saved each ${desc(s)} while a Corp Dev login has the tracker open; a week nobody opens it is shown as a gap. Set by ${esc(s.by||"Corp Dev")}.${next?` From ${esc(snapWhen(snapIso(next.from), s.tz))}: each ${desc(next)}.`:""} ${edit&&!f?`<button type="button" class="btn sm ghost" data-act="snap-sched">Change</button>`:""}</p>${form}`;
 }
 function snapSectionHTML(){
+  if(!snapUseOk()) return "";
   const st=snapState(), ceo=isCEO(), ex=demoMode()||S.dbMissing;
   const head=(inner)=>`<section class="inssec wide snapsec" id="snapSec" aria-labelledby="snapH"><h3 class="sec" id="snapH">Weekly pipeline snapshots</h3>${inner}</section>`;
   if(st.state==="missing") return ceo ? "" : head(`<p class="snapstat">Weekly snapshots need one step in Supabase: run <code>supabase/migrations/0013_snapshots.sql</code>. Until then nothing is captured, and nothing else changes.</p>`);
-  if(st.state==="error") return ceo ? "" : head(`<p class="snapstat">Couldn't load the snapshots (${esc(st.err)}). <button type="button" class="btn sm" data-act="snap-retry">Try again</button></p>`);
+  if(st.state==="error") return ceo ? "" : head(`<p class="snapstat">Couldn't load the snapshots. ${esc(st.err)} <button type="button" class="btn sm" data-act="snap-retry">Try again</button></p>`);
   if(st.state!=="ok") return ceo ? "" : head(`<p class="t2">Loading snapshots…</p>`);
-  const sch=snapSchedule();
-  const cutLine = sch ? `Saved each ${SNAP_WD_LONG[sch.weekday]} at ${esc(sch.time)} (${esc(sch.tz)}) while a Corp Dev login has the tracker open; a week nobody opens it is shown as a gap.` : "The weekly cutoff is set the first time a Corp Dev login opens the tracker.";
-  const canCap = snapCanCapture();
-  const bl = st.bl;
+  const canCap = snapCanCapture(), bl = st.bl;
   const capture = ceo ? "" : bl ? `<form class="snapbl" id="snapBlForm" novalidate><label class="f">Baseline label<input type="text" id="snap_label" maxlength="80" value="${esc(bl.label||"")}" placeholder="For example: board meeting, 15 Jan" autocomplete="off"></label>
       <div class="inline"><button type="submit" class="btn sm primary" ${st.busy?"disabled":""}>${st.busy?"Saving…":"Save baseline"}</button><button type="button" class="btn sm" data-act="snap-bl-cancel">Cancel</button></div>${bl.err?`<p class="err" role="alert">${esc(bl.err)}</p>`:""}</form>`
-    : `<button type="button" class="btn sm" data-act="snap-bl" ${canCap?"":"disabled"} title="${canCap?"Save the pipeline as it is now, under a label of your own":"Needs the whole tracker loaded and a Corp Dev login"}">Capture baseline</button>`;
+    : `<button type="button" class="btn sm" data-act="snap-bl" ${canCap?"":"disabled"} title="${canCap?"Save the pipeline as it is now, under a label of your own":"Needs real deals, the whole tracker loaded and a Corp Dev login"}">Capture baseline</button>`;
   const periods=snapPeriods();
-  let pick=periods.find(p=>p.k===st.pick) || periods.find(p=>p.k.startsWith("w:")) || periods[0] || null;
+  const pick=periods.find(p=>p.k===st.pick) || (st.pickIds && periods.find(p=>p.open===st.pickIds[0] && p.close===st.pickIds[1])) || periods.find(p=>p.k.startsWith("w:")) || periods[0] || null;
   const sel = periods.length ? `<label class="f snappick">Report<select id="snap_pick">${periods.map(p=>`<option value="${esc(p.k)}"${pick&&p.k===pick.k?" selected":""}>${esc(p.label)}</option>`).join("")}</select></label>` : "";
   let body;
-  if(ex) body=`<p class="t2">Snapshots start once the tracker has real deals; example rows are never captured.</p>`;
-  else if(!pick) body=`<p class="t2">${st.list.length ? "A report needs two snapshots: the next one will make the first." : "No snapshots yet."}</p>`;
+  if(!pick) body=`<p class="t2">${snapLive().length ? "A report needs two snapshots: the next one will make the first." : "No snapshots yet."}</p>`;
   else if(!pick.close) body=`<p class="t2">No snapshot has been captured since this baseline yet.</p>`;
-  else body=`<div id="snapReport">${snapReportHTML(snapReport(snapDocOf(pick.open), snapDocOf(pick.close)))}</div>`;
-  const msg = st.msg ? `<p class="${st.msg.err?"err":"t2"}" role="status">${esc(st.msg.text)}</p>` : "";
+  else { const a=st.docs[pick.open], b=st.docs[pick.close];
+    if(!a || !b){ snapFetchDocs([pick.open, pick.close]); body=st.docErr ? `<p class="snapstat">Couldn't load this report. ${esc(st.docErr)} <button type="button" class="btn sm" data-act="snap-doc-retry">Try again</button></p>` : `<p class="t2">Loading the report…</p>`; }
+    else { const mA=snapMeta(pick.open), mB=snapMeta(pick.close); body=`<div id="snapReport">${snapReportHTML(snapReport(a, b, mA, mB), mA, mB)}</div>`; } }
+  const notes=[st.msg?`<p class="${st.msg.err?"err":"t2"}" role="status">${esc(st.msg.text)}</p>`:"",
+    st.refreshErr?`<p class="t2 snapnote" role="status">Couldn't refresh the list of snapshots (${esc(st.refreshErr.replace(/\.$/,""))}); showing what was loaded at ${esc(new Date(st.at).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"}))}. The page tries again in a minute.</p>`:"",
+    st.skipped?`<p class="t2 snapnote">${st.skipped===1?"One saved snapshot can't be read by this page and is":`${st.skipped} saved snapshots can't be read by this page and are`} left out.</p>`:"",
+    ex?`<p class="t2">The tracker has no deals right now, so nothing is captured; saved reports are still here.</p>`:""].join("");
   return head(`<p class="insread">A report between two saved snapshots: it never changes after later edits, renames or a move to the trash.</p>
-    <p class="t2">${cutLine} Not affected by the period and Add or Acquire choices${ceo?"":" below"}.</p>
-    <div class="snapctl">${sel}<span class="grow"></span>${capture}</div>${msg}${body}${snapWeeksHTML()}`);
+    ${snapSchedHTML()}
+    <p class="t2">Not affected by the period and Add or Acquire choices${ceo?"":" below"}.</p>
+    <div class="snapctl">${sel}<span class="grow"></span>${capture}</div>${notes}${body}${snapWeeksHTML()}${snapBaselinesHTML()}`);
 }
-const SNAP_WD_LONG = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+/* #insights/<open id>/<close id>: that comparison (route() hands it here) */
+function snapRoute(view){ const m=/^insights\/([a-z0-9-]{4,60})\/([a-z0-9-]{4,60})$/.exec(view||""); const st=snapState(); st.pickIds = m ? [m[1], m[2]] : null; if(m) st.pick=null; }
+function snapSetHash(p){ if(!p || !p.close) return; const h=`#insights/${p.open}/${p.close}`; if(location.hash!==h) history.replaceState(null,"",h); }
+/* Focus and caret in the section's text boxes survive a redraw caused by someone else's save (render() calls this) */
+function snapKeep(){
+  const a=document.activeElement; if(!a || !a.id || !/^snap_/.test(a.id)) return ()=>{};
+  const id=a.id, s=a.selectionStart, e=a.selectionEnd;
+  return ()=>{ const el=document.getElementById(id); if(el && document.activeElement!==el){ el.focus({preventScroll:true}); try{ if(s!=null) el.setSelectionRange(s,e); }catch{} } };
+}
 async function snapAct(a, t){
   const st=snapState();
   if(a==="snap-retry"){ st.state="loading"; render(); await snapLoad(); return; }
+  if(a==="snap-doc-retry"){ st.docErr=null; render(); return; }
   if(a==="snap-bl"){ if(!snapCanCapture()) return; st.bl={id:"bl-"+snapBlId(), label:""}; st.msg=null; render(); document.getElementById("snap_label")?.focus(); return; }
   if(a==="snap-bl-cancel"){ st.bl=null; render(); document.querySelector('[data-act="snap-bl"]')?.focus(); return; }
+  if(a==="snap-sched"){ if(!canEditNow()) return; const {cur}=snapSchedNow(); let tz="UTC"; try{ tz=Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC"; }catch{}
+    st.sf = cur ? {weekday:cur.weekday, time:cur.time, tz:cur.tz} : {weekday:5, time:"17:00", tz}; render(); document.getElementById("snap_sd")?.focus(); return; }
+  if(a==="snap-sched-cancel"){ st.sf=null; render(); return; }
+  if(a==="snap-wd"){ st.wf={id:t.dataset.id, reason:""}; render(); document.getElementById("snap_wd")?.focus(); return; }
+  if(a==="snap-wd-cancel"){ const id=st.wf&&st.wf.id; st.wf=null; render(); document.querySelector(`[data-act="snap-wd"][data-id="${CSS.escape(id||"")}"]`)?.focus(); return; }
+  if(a==="snap-again"){ await snapAgain(t.dataset.v); return; }
 }
 const snapBlId = () => (Date.now().toString(36)+Math.random().toString(36).slice(2,10)).toLowerCase().replace(/[^a-z0-9]/g,"").slice(0,24).padEnd(8,"0");
 async function snapBlSubmit(){
@@ -4700,15 +4892,57 @@ async function snapBlSubmit(){
   if(!label){ bl.err="Give the baseline a label, such as the meeting it's for."; render(); document.getElementById("snap_label")?.focus(); return; }
   if(!snapCanCapture()){ bl.err="The whole tracker needs to be loaded first. Try again in a moment."; render(); return; }
   st.busy=true; bl.err=null; render();
-  const r=await snapSave("manual", {id:bl.id, label});   // the id was made when the form opened: a retry can't save twice
+  const r=await snapCapture("manual", {id:bl.id, label});   // the id was made when the form opened: a retry can't save twice
   st.busy=false;
   if(S.snap!==st) return;
-  if(r.error){ bl.err=`Couldn't save the baseline: ${r.error.message||r.error.code||"unknown error"}`; render(); return; }
-  st.bl=null; st.pick="b:"+r.row.id; st.msg={text: r.status==="exists" ? "That baseline was already saved; nothing changed." : `Baseline "${label}" saved.`};
+  if(r.wait){ bl.err="The tracker changed while it was being read, so nothing was saved yet. Save again in a moment."; render(); return; }
+  if(r.error){ bl.err=`The baseline wasn't saved. ${snapErrText(r.error)}`; render(); return; }
+  st.bl=null; st.pick="b:"+r.row.id; st.pickIds=null; st.msg={text: r.status==="exists" ? "That baseline was already saved; nothing changed." : `Baseline "${label}" saved.`};
   render(); document.getElementById("snap_pick")?.focus();
 }
-document.addEventListener("change", e=>{ if(e.target && e.target.id==="snap_pick"){ snapState().pick=e.target.value; render(); document.getElementById("snap_pick")?.focus(); } });
-document.addEventListener("submit", e=>{ if(e.target && e.target.id==="snapBlForm"){ e.preventDefault(); snapBlSubmit(); } });
+async function snapSchedSubmit(){
+  const st=snapState(), f=st.sf; if(!f || f.busy) return;
+  f.weekday=+(document.getElementById("snap_sd")?.value ?? f.weekday); f.time=document.getElementById("snap_st")?.value||""; f.tz=(document.getElementById("snap_sz")?.value||"").trim();
+  if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(f.time)){ f.err="Choose a time such as 17:00."; render(); return; }
+  if(!snapTzOk(f.tz)){ f.err=`This browser doesn't know the time zone "${f.tz}". Choose one from the list, such as America/New_York.`; render(); document.getElementById("snap_sz")?.focus(); return; }
+  f.busy=true; f.err=null; render();
+  let res; try{ res=await S.sb.rpc("snapshot_schedule_set", {p_weekday:f.weekday, p_time:f.time, p_tz:f.tz}); }catch(e){ res={error:e}; }
+  f.busy=false; if(S.snap!==st) return;
+  if(res.error){ f.err=`The weekly cutoff wasn't saved. ${snapErrText(res.error)}`; render(); return; }
+  const d=res.data||{};
+  st.sf=null; st.msg={text: d.status==="unchanged" ? "The weekly cutoff is already that; nothing changed." : st.scheds.length ? `Saved. The new cutoff applies from ${snapWhen(d.effective_from, f.tz)}, after this week's.` : "The weekly cutoff is confirmed. The first snapshot is saved after it next passes."};
+  await snapLoad();
+}
+async function snapWdSubmit(){
+  const st=snapState(), f=st.wf; if(!f || f.busy) return;
+  f.reason=(document.getElementById("snap_wd")?.value||"").trim();
+  if(!f.reason){ f.err="Say why it's withdrawn; the reason is kept with it."; render(); document.getElementById("snap_wd")?.focus(); return; }
+  f.busy=true; f.err=null; render();
+  let res; try{ res=await S.sb.rpc("snapshot_withdraw", {snapshot_id:f.id, reason:f.reason}); }catch(e){ res={error:e}; }
+  f.busy=false; if(S.snap!==st) return;
+  if(res.error){ f.err=`It wasn't withdrawn. ${snapErrText(res.error)}`; render(); return; }
+  st.wf=null; st.msg={text: res.data && res.data.status==="already" ? "It had already been withdrawn; nothing changed." : "Withdrawn. It's left out of every report and kept, with the reason."};
+  await snapLoad();
+}
+/* Capture a withdrawn week again: its replacement id from the database, captured now and labelled late */
+async function snapAgain(week){
+  const st=snapState(); if(!snapCanCapture() || st.busy) return;
+  st.busy=true; render();
+  let r=null;
+  try{ const x=await S.sb.rpc("snapshot_due", {p_week:week}); if(x.error) throw x.error; const due=x.data||{};
+    r = due.status==="due" ? await snapCapture("weekly", {id:due.id, cutoff:due.cutoff, tz:due.tz}) : {error:{message:due.status==="not_withdrawn" ? "That week already has a snapshot that stands" : "That week can't be captured again"}}; }
+  catch(e){ r={error:e}; }
+  st.busy=false; if(S.snap!==st) return;
+  st.msg = r.wait ? {err:true, text:"The tracker changed while it was being read, so nothing was saved yet. Try again in a moment."}
+    : r.error ? {err:true, text:`It wasn't captured again. ${snapErrText(r.error)}`} : {text:"Captured again, labelled captured late."};
+  render();
+}
+document.addEventListener("change", e=>{ if(e.target && e.target.id==="snap_pick"){ const st=snapState(); st.pick=e.target.value; st.pickIds=null; const p=snapPeriods().find(x=>x.k===st.pick); snapSetHash(p); render(); document.getElementById("snap_pick")?.focus(); } });
+document.addEventListener("input", e=>{ const t=e.target; if(!t || !t.id) return; const st=S.snap; if(!st) return;
+  if(t.id==="snap_label" && st.bl) st.bl.label=t.value; else if(t.id==="snap_wd" && st.wf) st.wf.reason=t.value;
+  else if(st.sf && t.id==="snap_st") st.sf.time=t.value; else if(st.sf && t.id==="snap_sz") st.sf.tz=t.value; else if(st.sf && t.id==="snap_sd") st.sf.weekday=+t.value; });
+document.addEventListener("submit", e=>{ const id=e.target && e.target.id;
+  if(id==="snapBlForm"){ e.preventDefault(); snapBlSubmit(); } else if(id==="snapSchedForm"){ e.preventDefault(); snapSchedSubmit(); } else if(id==="snapWdForm"){ e.preventDefault(); snapWdSubmit(); } });
 
 /* ---------- drawer: deal / banker ---------- */
 function renderDrawer(){
@@ -7220,8 +7454,7 @@ const WHATS_NEW = [
   {date:"2026-12-13", title:"Decision requests for the CEO", text:"Ask the CEO for a decision on a deal, with your recommendation, an owner, a deadline and supporting material, then record the decision (Approve or Decline: by whom, why, what next) or a discussion, which keeps it waiting. Each request keeps its whole timeline; reopening or replacing one keeps earlier outcomes.", where:"Decisions in a deal's drawer; open requests are listed above the Deals table.", roles:["corpdev"]},
   {date:"2026-12-13", title:"Banker introductions", text:"Record who introduced each deal (Introduced by, under the bankers on a deal). Introductions in the Banker CRM then shows, by person and by firm, the deals introduced and how many reached NDA, LOI and closing, the deals advised but not introduced, and relationships due for attention with the reason.", where:"Banker CRM, Introductions; the source is set in the deal editor.", roles:["corpdev"], show:"bankers-intro"},
   {date:"2026-12-13", title:"Possible coverage gaps", text:"Under the league table, deals involving the companies we track where a bank advised the seller and the tracker has no record. Each is a deal to ask about: no record here doesn't show the bank didn't approach us. Nothing shows when the market data is unavailable or out of date.", where:"Banker CRM, League table, at the foot.", roles:["corpdev"], show:"coverage-gaps"},
-  {date:"2026-12-13", title:"Weekly pipeline snapshots", text:"The pipeline is saved each week while the tracker is open, and Capture baseline saves it for a meeting. The report shows opening and closing EV, new deals, stage moves, valuation changes, exits by reason and stalled deals, and stays the same after later edits.", where:"The Insights tab, under Weekly pipeline snapshots.", roles:["corpdev"], show:"snapshots"},
-  {date:"2026-12-13", title:"Weekly pipeline snapshots", text:"Corp Dev now saves the pipeline each week. The report shows opening and closing EV, new deals, stage moves, valuation changes, exits by reason and stalled deals, and stays the same after later edits.", where:"The Insights tab, once the first snapshot is saved.", roles:["ceo"], show:"snapshots"},
+  {date:"2026-12-13", title:"Weekly pipeline snapshots", text:"Once you confirm the weekly cutoff, the pipeline is saved each week while the tracker is open, and Capture baseline saves it for a meeting. The report shows opening and closing EV, new deals, stage moves, valuation changes, exits by reason and stalled deals, and stays the same after later edits.", where:"The Insights tab, under Weekly pipeline snapshots.", roles:["corpdev"], show:"snapshots"},
   {date:"2026-12-13", title:"Which version you're using", text:"The account menu now ends with the version of the tracker you're using, when it was published and which copy it is (GitHub Pages or Cloudflare), so it's easy to tell whether a copy is up to date.", where:"The account menu, behind your initials.", roles:["ceo","corpdev"]},
   {date:"2026-12-13", title:"Trash", text:"Deleting a deal or banker now moves it to the trash with everything that went with it: notes, questions and answers, alert records and history. Undo puts it straight back, and Restore in the trash returns it exactly as it was. Nothing in the trash counts or shows anywhere else.", where:"Move to trash at the foot of a deal or banker; the Trash link on the Deals tab.", roles:["corpdev"]},
   {date:"2026-12-13", title:"Stalled means no real activity", text:"A deal now counts as active only when someone edits it, adds a team note or answers a question. Sending its opportunity alert, a CEO question and bookkeeping such as Later on Look again no longer reset the 30-day clock, so some quiet deals will newly show as stalled.", where:"Stalled tags on the Deals tab, Board and Team tab, Tidy up, the board pack and the weekly digest.", roles:["corpdev"]},
@@ -7254,7 +7487,7 @@ const wnSecHead = key => { const b=document.querySelector(`#view button[data-act
 const WN_SHOW = {
   find:       {roles:["ceo","corpdev"], go:()=>qfOpen()},
   insights:   {roles:["corpdev"], hash:"#insights", focus:["#view h2"]},
-  snapshots:  {roles:["ceo","corpdev"], ok:()=>!isCEO()||snapCeoOk(), hash:"#insights", focus:["#snapH","#view h2"]},
+  snapshots:  {roles:["corpdev"], hash:"#insights", focus:["#snapH","#view h2"]},
   board:      {roles:["corpdev"], hash:"#deals/board", focus:['#view [data-act="bd-mode"][data-v="board"]']},
   tidy:       {roles:["corpdev"], ok:()=>tdOk(), hash:()=>bd().mode==="board"?"#deals/board":"#deals", prep:()=>{ const st=S.td=S.td||{open:false, fold:{}, all:{}, showDis:false}; st.open=true; }, after:()=>tdLoad(), focus:["#tdTitle","#tdBtn"]},
   compare:    {roles:["corpdev"], hash:"#deals", prep:()=>{ bd().mode="table"; }, focus:["#view .cmptick","#view h2"]},
@@ -9588,7 +9821,7 @@ document.addEventListener("click", async e=>{
     case "team-closed": S.teamClosed=!S.teamClosed; render(); document.querySelector('[data-act="team-closed"]')?.focus(); break;
     case "bd-mode": case "bd-fold": case "bd-park": case "bd-menu": case "bd-move": case "bd-undo": case "bd-stay": await bdAct(a, t); break;
     case "ins-period": case "ins-track": case "ins-drill": case "ins-drill-clear": case "ins-copy": await insAct(a, t); break;
-    case "snap-retry": case "snap-bl": case "snap-bl-cancel": await snapAct(a, t); break;
+    case "snap-retry": case "snap-doc-retry": case "snap-bl": case "snap-bl-cancel": case "snap-sched": case "snap-sched-cancel": case "snap-wd": case "snap-wd-cancel": case "snap-again": await snapAct(a, t); break;
     case "bx-drill": case "bx-drill-clear": case "bx-gaps": case "bx-due-all": case "bx-matched": bxAct(a, t); break;
     case "bmode": setBankerMode(t.dataset.v); render(); document.querySelector(`[data-act="bmode"][data-v="${bankerMode()}"]`)?.focus(); break;
     case "lg-side": S.lgSide=t.dataset.v; S.lgOpen=null; render(); document.querySelector(`[data-act="lg-side"][data-v="${t.dataset.v}"]`)?.focus(); break;
@@ -9862,6 +10095,7 @@ const refetchSoon = (()=>{ const t={}, want={}; return (table, ids)=>{
 }; })();
 /* Supabase's postgres_changes payload: new holds the row (insert, update), old its key (update, delete). */
 function rtChange(table, p){
+  S.rtSeen=(S.rtSeen||0)+1;   // a weekly snapshot's read checks nothing arrived while it read (snapFreshRead)
   const ids=[p&&p.new&&p.new.id, p&&p.old&&p.old.id].filter(x=>typeof x==="string" && x);
   refetchSoon(table, ids.length ? [...new Set(ids)] : null);
 }

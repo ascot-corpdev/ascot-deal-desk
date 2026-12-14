@@ -333,13 +333,14 @@ try {
 // ---------- with the weekly snapshots (0013) ----------
 // A snapshot as the page builds it (tests/db/snapshots.test.mjs has the same shape), naming Harbor.
 {
-  const NOW = Date.now(), day = (ms) => new Date(ms).toISOString().slice(0, 10);
-  const snapDoc = { v: 1, kind: "manual", label: "Board meeting", reportDate: day(NOW), tz: "UTC", cutoff: new Date(NOW).toISOString(), capturedAt: new Date(NOW).toISOString(), capturedByName: "A. Chen",
-    currency: "USD", unit: "$M", rules: { pipelineStages: ["Screening", "NDA signed", "LOI", "Diligence"], stallDays: 30, lateAfterMinutes: 15 },
+  // (the times are taken when it is saved: 0013 wants a capture time within five minutes of the save)
+  const day = (ms) => new Date(ms).toISOString().slice(0, 10);
+  const snapDoc = (NOW = Date.now()) => ({ v: 1, kind: "manual", label: "Board meeting", reportDate: day(NOW), tz: "UTC", cutoff: new Date(NOW).toISOString(), capturedAt: new Date(NOW).toISOString(), capturedByName: "A. Chen",
+    currency: "USD", unit: "$M", rules: { pipelineStages: ["Screening", "NDA signed", "LOI", "Diligence"], stageOrder: ["Screening", "NDA signed", "LOI", "Diligence", "Closed", "On hold", "Dead"], missingEv: "left out", stallDays: 30, stallRule: "quiet", exits: "leaves", lateAfterMinutes: 15 },
     deals: [{ id: "harbor", name: "Project Harbor", stage: "LOI", track: "Acquire", ev: 310, stageSince: null, createdAt: 1790000000000, lastActivityAt: 1790000000000, decisions: 1 }],
-    totals: { deals: 1, pipelineDeals: 1, pipelineEv: 310, pipelineEvKnown: 1, pipelineEvMissing: 0, stalled: 0, decisionsOutstanding: 1 } };
+    totals: { deals: 1, pipelineDeals: 1, pipelineEv: 310, pipelineEvKnown: 1, pipelineEvMissing: 0, stalled: 0, decisionsOutstanding: 1 } });
   const SID = "bl-" + "a1b2c3d4e5f6";
-  const snapSave = (db) => db.q("corpdev").rows(`select public.snapshot_save(${lit(SID)}, ${lit(JSON.stringify(snapDoc))}::jsonb) as r`);
+  const snapSave = (db) => db.q("corpdev").rows(`select public.snapshot_save(${lit(SID)}, ${lit(JSON.stringify(snapDoc()))}::jsonb) as r`);
   const files = (db) => db.migrationFiles(), at = (db, n) => files(db).find((f) => f.includes(`/${n}_`));
   // 0013 and 0014 in either order, twice
   const REF = (() => { const d = startDb(); dbs.push(d); for (const f of files(d)) d.applyFile(f); const r = d.schemaDump(); return r; })();
@@ -371,12 +372,12 @@ try {
   const b = { createdAt: new Date().toISOString(), contents: 2, auth: [], tables, projectHost: "w.example.test" };
   const V = project(); dbs.push(V);
   const sb = restClient(V, "service"), p = plan(b, await readDestination(sb, dump), { file: "t.enc" });
-  ok("a backup with snapshots and decisions: one plan adds both, with no error", p.errors.length === 0 && p.snapshots.add.length === 1 && p.decisions.add.decisions.length === 2, p.errors);
+  ok("a backup with snapshots and decisions: one plan adds both, with no error", p.errors.length === 0 && p.snapshots.snapshots.add.length === 1 && p.decisions.add.decisions.length === 2, p.errors);
   await apply(sb, p);
   const rows = (db, t) => JSON.stringify(db.rows(`select * from public.${t} order by id`).map(({ restored_from, ...r }) => r));
   ok("...one run restores both exactly: the snapshot, the requests and their timelines (Lumen's request back in the trash with Lumen)", ["snapshots", "decisions", "decision_events", "archived_decisions"].every((t) => rows(V, t) === rows(W, t)), ["snapshots", "decisions", "decision_events", "archived_decisions"].filter((t) => rows(V, t) !== rows(W, t)));
   const p2 = plan(b, await readDestination(sb, dump), { file: "t.enc" });
-  ok("...run again: nothing left to add for either", p2.errors.length === 0 && p2.snapshots.add.length === 0 && Object.values(p2.decisions.add).every((x) => x.length === 0));
+  ok("...run again: nothing left to add for either", p2.errors.length === 0 && Object.values(p2.snapshots).every((q) => q.add.length === 0) && Object.values(p2.decisions.add).every((x) => x.length === 0));
 }
 for (const d of dbs) d.close();
 done();
