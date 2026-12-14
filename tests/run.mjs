@@ -3,7 +3,8 @@
 //   npm test -- comps qa  only suites whose file name contains "comps" or "qa"
 // Web suites (tests/web/*.test.cjs) drive web/index.html in Chromium against an in-memory Supabase stand-in
 // (tests/web/mock-supabase.js); nothing touches the live database. Function suites (tests/functions/*.ts) run the
-// Supabase Edge Functions under Deno against fake Kensho and Resend APIs; they are skipped if Deno isn't installed.
+// Supabase Edge Functions under Deno against fake Kensho and Resend APIs; they are skipped if Deno isn't installed,
+// unless REQUIRE_DENO_TESTS=1 (the GitHub workflow sets it), when that fails the run instead.
 // Worker suites (tests/worker/*.test.mjs) run the Cloudflare Worker under Node with made-up Access keys.
 // Database suites (tests/db/*.test.mjs) apply supabase/migrations/ to a throwaway local PostgreSQL with stand-ins for
 // Supabase (tests/db/harness.mjs) and check every role's permissions; skipped if PostgreSQL isn't installed, unless
@@ -21,6 +22,9 @@ const only = process.argv.slice(2);
 const pick = (f) => !only.length || only.some((o) => f.includes(o));
 const deno = process.env.DENO_BIN || "deno";
 const hasDeno = spawnSync(deno, ["--version"], { stdio: "ignore" }).status === 0;
+// REQUIRE_DENO_TESTS=1 (the GitHub workflow sets it): a Deno that doesn't start fails the function suites instead of
+// skipping them, so a run that left them out can't go on to publish the site.
+const needDeno = process.env.REQUIRE_DENO_TESTS === "1";
 const pgBin = findPgBin(), hasPg = !!pgBin, needPg = dbTestsRequired();
 
 const suites = [
@@ -39,6 +43,7 @@ let failed = 0, passed = 0, dbSuites = 0, dbChecks = 0, dbNoRest = 0;
 const NO_POSTGREST = /: skipped \(set POSTGREST_BIN/;
 const rows = [];
 for (const s of suites) {
+  if (s.deno && !hasDeno && needDeno) { failed++; rows.push([s.name, "FAILED (Deno didn't start, and REQUIRE_DENO_TESTS=1 says the function suites must run)"]); continue; }
   if (s.deno && !hasDeno) { rows.push([s.name, "skipped (Deno not installed)"]); continue; }
   if (s.pg && !hasPg && needPg) { failed++; rows.push([s.name, "FAILED (PostgreSQL not found, and REQUIRE_DB_TESTS=1 says the database tests must run)"]); continue; }
   if (s.pg && !hasPg) { rows.push([s.name, "skipped (PostgreSQL not found; set PG_BIN)"]); continue; }

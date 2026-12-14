@@ -1,10 +1,11 @@
 // scripts/release-gate.mjs: the decision whether a run of the Tests workflow may publish the site to GitHub Pages.
-// Every case GitHub can hand it, decided by the plain function, then the script as the workflow runs it (its
-// $GITHUB_OUTPUT, its messages, its exit code) with a stand-in for GitHub's API. Nothing is sent to GitHub.
+// Every case GitHub can hand it, decided by the plain function, then the script as the workflow runs it twice (in
+// release-check, and again in the publish job just before anything is uploaded: GATE_STAGE=publish), with its
+// $GITHUB_OUTPUT, messages and exit code, against a stand-in for GitHub's API. Nothing is sent to GitHub.
 import { readFileSync, mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { decide, ask, main } from "../../scripts/release-gate.mjs";
+import { decide, ask, main, MOVED_ON } from "../../scripts/release-gate.mjs";
 
 let pass = 0, fail = 0;
 const ok = (n, c, x) => { if (c) pass++; else { fail++; console.log("FAIL " + n + "  " + JSON.stringify(x ?? null).slice(0, 800)); } };
@@ -23,8 +24,7 @@ for (const r of ["failure", "cancelled", "skipped", "", undefined]) {
 }
 d = decide({ ...base, sha: OLD });
 ok("an older run finishing after a newer merge (or an old run re-run): not published, and not an error", d.publish === false && d.level === "notice" && d.reason.includes("main has moved on to 2222222") && d.reason.includes("1111111"), d);
-d = decide({ ...base, sha: OLD, rollback: true });
-ok("a merge can't roll back, whatever the rollback input says", d.publish === false, d);
+ok("...and it doesn't promise a newer run that this run may have cancelled: says to use Run workflow on main if none is going", d.reason.includes("if no run for it is still going, use Run workflow on main"), d.reason);
 d = decide({ ...base, mainSha: "" });
 ok("main's newest commit unknown (GitHub didn't answer): nothing published, an error", d.publish === false && d.level === "error" && d.reason.includes("couldn't check"), d);
 d = decide({ ...base, mainSha: "not-a-sha" });
@@ -34,7 +34,7 @@ ok("no tested commit: nothing published", d.publish === false && d.level === "er
 d = decide({ ...base, sha: "main" });
 ok("a branch name instead of a commit id: nothing published", d.publish === false && d.level === "error", d);
 d = decide({ ...base, ref: "refs/heads/feature" });
-ok("a push to another branch (the workflow doesn't publish those, but if it did): refused", d.publish === false && d.level === "error" && d.reason.includes("main only"), d);
+ok("a push to another branch (the workflow doesn't publish those, but if it did): refused, red", d.publish === false && d.level === "error" && d.reason.includes("main only"), d);
 
 // ---- pull requests, from this repository or a fork, and anything else
 for (const event of ["pull_request", "pull_request_target", "workflow_run", "schedule", ""]) {
@@ -44,30 +44,21 @@ for (const event of ["pull_request", "pull_request_target", "workflow_run", "sch
 d = decide({ ...base, event: "pull_request", ref: "refs/pull/7/merge", sha: SIDE, mainSha: NEW });
 ok("a pull request from a fork: tested only, nothing published", d.publish === false && d.reason.includes("pull requests are tested only"), d);
 
-// ---- manual releases (Run workflow)
+// ---- manual runs (Run workflow): main's newest only; no way to name another commit
 const man = { ...base, event: "workflow_dispatch" };
 d = decide(man);
-ok("manual release of main's newest: published", d.publish === true, d);
-d = decide({ ...man, rollback: true });
-ok("manual release of main's newest with rollback ticked: published (nothing to roll back)", d.publish === true && d.level === "notice", d);
-d = decide({ ...man, sha: OLD, compare: "behind" });
-ok("manual release of an older commit of main without rollback: refused, says how to go back on purpose", d.publish === false && d.level === "error" && d.reason.includes("rollback ticked"), d);
-d = decide({ ...man, sha: OLD, compare: "behind", rollback: true });
-ok("manual rollback to an older commit of main, ticked: published, with a warning saying so", d.publish === true && d.level === "warning" && d.reason.includes("Rolling back") && d.reason.includes("1111111"), d);
-for (const compare of ["ahead", "diverged"]) {
-  d = decide({ ...man, sha: SIDE, compare, rollback: true });
-  ok(`manual release of a commit not on main (${compare}): refused even with rollback`, d.publish === false && d.level === "error" && d.reason.includes("isn't on main"), d);
-}
-d = decide({ ...man, sha: OLD, compare: "" });
-ok("manual release when the comparison couldn't be made: refused", d.publish === false && d.level === "error", d);
-d = decide({ ...man, sha: OLD, compare: "identical" });
-ok("contradictory answers from GitHub: refused", d.publish === false && d.level === "error", d);
-d = decide({ ...man, ref: "refs/heads/feature" });
-ok("manual run from another branch (a branch's tests run by hand): never published, and not shown as a failure", d.publish === false && d.level === "notice" && d.reason.includes("run the workflow from main"), d);
-d = decide({ ...man, ref: "refs/tags/v1", sha: OLD, compare: "behind", rollback: true });
-ok("manual run from a tag: refused (rollbacks run from main, naming the commit)", d.publish === false && d.reason.includes("main only"), d);
-d = decide({ ...man, testsResult: "failure", rollback: true });
-ok("manual release whose tests failed: nothing published", d.publish === false && d.level === "error", d);
+ok("Run workflow on main, tests passed: main's newest published", d.publish === true, d);
+d = decide({ ...man, sha: OLD });
+ok("Run workflow on main, but main moved on while it ran: not published, says to run it again", d.publish === false && d.level === "notice" && d.reason.includes("main has moved on"), d);
+d = decide({ ...man, ref: "refs/heads/feature", sha: SIDE });
+ok("Run workflow on another branch (a branch's tests by hand): never published, a notice, not a failure", d.publish === false && d.level === "notice" && d.reason.includes("The tests passed") && d.reason.includes("Run workflow on main"), d);
+d = decide({ ...man, ref: "refs/tags/v1", sha: OLD });
+ok("Run workflow on a tag: never published", d.publish === false && d.reason.includes("main only"), d);
+d = decide({ ...man, testsResult: "failure" });
+ok("Run workflow whose tests failed: nothing published", d.publish === false && d.level === "error", d);
+d = decide({ ...man, sha: OLD, rollback: true, compare: "behind" });
+ok("no rollback any more: an older commit is never published, whatever else is passed in", d.publish === false && !/rollback/i.test(d.reason), d);
+ok("the deciding code has no rollback or compare left", !/rollback|compare/i.test(readFileSync(new URL("../../scripts/release-gate.mjs", import.meta.url), "utf8")));
 
 // ---- asking GitHub (stand-in)
 const gh = (answers) => {
@@ -77,16 +68,12 @@ const gh = (answers) => {
   f.calls = calls; return f;
 };
 let f = gh({ "git/ref/heads/main": { object: { sha: NEW } } });
-let a = await ask({ api: "https://api.example.test", repo: "acme/desk", token: "t0k", sha: NEW, need: false }, f);
-ok("asks for main's newest commit, with the run's token", a.mainSha === NEW && a.compare === "" && f.calls.length === 1 && f.calls[0].auth === "Bearer t0k", [a, f.calls]);
-f = gh({ "git/ref/heads/main": { object: { sha: NEW } }, [`compare/${NEW}...${OLD}`]: { status: "behind" } });
-a = await ask({ api: "https://api.example.test", repo: "acme/desk", token: "", sha: OLD, need: true }, f);
-ok("for a manual release of another commit, asks how it compares with main", a.mainSha === NEW && a.compare === "behind" && f.calls.length === 2 && f.calls[1].auth === undefined, [a, f.calls]);
-f = gh({ "git/ref/heads/main": { object: { sha: NEW } } });
-a = await ask({ api: "https://api.example.test", repo: "acme/desk", sha: NEW, need: true }, f);
-ok("no comparison asked when the commit is main's newest", a.compare === "" && f.calls.length === 1);
-a = await ask({ api: "https://api.example.test", repo: "acme/desk", sha: NEW, need: true }, gh({ "git/ref/heads/main": new Error("offline") }));
-ok("GitHub unreachable: main unknown (which refuses), no crash", a.mainSha === "" && a.compare === "");
+let a = await ask({ api: "https://api.example.test", repo: "acme/desk", token: "t0k" }, f);
+ok("asks only for main's newest commit, once, with the run's token", a === NEW && f.calls.length === 1 && f.calls[0].auth === "Bearer t0k", [a, f.calls]);
+a = await ask({ api: "https://api.example.test", repo: "acme/desk" }, gh({ "git/ref/heads/main": new Error("offline") }));
+ok("GitHub unreachable: main unknown (which refuses), no crash", a === "");
+a = await ask({ api: "https://api.example.test", repo: "acme/desk" }, gh({ "git/ref/heads/main": { object: { sha: "x" } } }));
+ok("GitHub answering nonsense: main unknown", a === "");
 
 // ---- the script as the workflow runs it
 const runMain = async (env, answers) => {
@@ -97,22 +84,32 @@ const runMain = async (env, answers) => {
 };
 const MAIN_IS = (s) => ({ "git/ref/heads/main": { object: { sha: s } } });
 let r = await runMain({ EVENT_NAME: "push", TESTED_SHA: NEW, TESTS_RESULT: "success" }, MAIN_IS(NEW));
-ok("script: newest commit passed: publish=true, green, says what it publishes", r.code === 0 && r.out === "publish=true\n" && r.text.startsWith("::notice::Publishing 2222222") && r.sum.startsWith("Publishing 2222222"), r);
+ok("release-check: newest commit passed: publish=true, green, says what it publishes", r.code === 0 && r.out === "publish=true\n" && r.text.startsWith("::notice::Publishing 2222222") && r.sum.startsWith("Publishing 2222222"), r);
 r = await runMain({ EVENT_NAME: "push", TESTED_SHA: OLD, TESTS_RESULT: "success" }, MAIN_IS(NEW));
-ok("script: an older run: publish=false, still green (nothing is wrong), the summary says why", r.code === 0 && r.out === "publish=false\n" && r.sum.startsWith("Not published: main has moved on"), r);
+ok("release-check: an older run: publish=false, still green, the summary says why", r.code === 0 && r.out === "publish=false\n" && r.sum.startsWith("Not published: main has moved on"), r);
 r = await runMain({ EVENT_NAME: "push", TESTED_SHA: NEW, TESTS_RESULT: "cancelled" }, MAIN_IS(NEW));
-ok("script: tests cancelled: publish=false, red", r.code === 1 && r.out === "publish=false\n" && r.text.startsWith("::error::"), r);
-r = await runMain({ EVENT_NAME: "workflow_dispatch", TESTED_SHA: OLD, TESTS_RESULT: "success", ROLLBACK: "false" }, { ...MAIN_IS(NEW), [`compare/${NEW}...${OLD}`]: { status: "behind" } });
-ok("script: manual release of an older commit without rollback: publish=false, red", r.code === 1 && r.out === "publish=false\n", r);
-r = await runMain({ EVENT_NAME: "workflow_dispatch", TESTED_SHA: OLD, TESTS_RESULT: "success", ROLLBACK: "true" }, { ...MAIN_IS(NEW), [`compare/${NEW}...${OLD}`]: { status: "behind" } });
-ok("script: deliberate rollback: publish=true, a warning", r.code === 0 && r.out === "publish=true\n" && r.text.startsWith("::warning::Rolling back"), r);
-r = await runMain({ EVENT_NAME: "workflow_dispatch", TESTED_SHA: SIDE, TESTS_RESULT: "success", ROLLBACK: "true" }, { ...MAIN_IS(NEW), [`compare/${NEW}...${SIDE}`]: { status: "diverged" } });
-ok("script: manual release of a branch's commit: publish=false, red", r.code === 1 && r.out === "publish=false\n" && r.text.includes("isn't on main"), r);
+ok("release-check: tests cancelled: publish=false, red", r.code === 1 && r.out === "publish=false\n" && r.text.startsWith("::error::"), r);
 r = await runMain({ EVENT_NAME: "push", TESTED_SHA: NEW, TESTS_RESULT: "success" }, {});
-ok("script: GitHub didn't answer: publish=false, red", r.code === 1 && r.out === "publish=false\n", r);
+ok("release-check: GitHub didn't answer: publish=false, red", r.code === 1 && r.out === "publish=false\n", r);
 r = await runMain({ EVENT_NAME: "pull_request", TESTED_SHA: NEW, TESTS_RESULT: "success", REF: "refs/pull/7/merge" }, MAIN_IS(NEW));
-ok("script: pull request: publish=false, green, and GitHub isn't even asked", r.code === 0 && r.out === "publish=false\n", r);
-ok("script: the token never appears in what it prints", ![r.text, r.sum].join("").includes("t0k"));
+ok("release-check: pull request: publish=false, green", r.code === 0 && r.out === "publish=false\n", r);
+r = await runMain({ EVENT_NAME: "workflow_dispatch", TESTED_SHA: SIDE, TESTS_RESULT: "success", REF: "refs/heads/feature" }, MAIN_IS(NEW));
+ok("release-check: Run workflow on a branch: publish=false, green (tests only)", r.code === 0 && r.out === "publish=false\n" && r.text.startsWith("::notice::"), r);
+ok("the token never appears in what it prints", ![r.text, r.sum].join("").includes("t0k"));
+
+// ---- the same script again inside the publish job (GATE_STAGE=publish): it must say yes again, or stop the job
+r = await runMain({ GATE_STAGE: "publish", EVENT_NAME: "push", TESTED_SHA: NEW, TESTS_RESULT: "success" }, MAIN_IS(NEW));
+ok("publish job: still main's newest: carries on (exit 0)", r.code === 0 && r.out === "publish=true\n", r);
+r = await runMain({ GATE_STAGE: "publish", EVENT_NAME: "push", TESTED_SHA: OLD, TESTS_RESULT: "success" }, MAIN_IS(NEW));
+ok("publish job re-run alone after main moved on (the old yes is stale): stops red before anything is uploaded, with the plain message", r.code === 1 && r.out === "publish=false\n" && r.text === "::error::" + MOVED_ON && MOVED_ON === "main has moved on since this run; use Run workflow on main", r);
+r = await runMain({ GATE_STAGE: "publish", EVENT_NAME: "workflow_dispatch", TESTED_SHA: OLD, TESTS_RESULT: "success" }, MAIN_IS(NEW));
+ok("publish job of a manual run, main moved on: stops red too", r.code === 1 && r.text === "::error::" + MOVED_ON, r);
+r = await runMain({ GATE_STAGE: "publish", EVENT_NAME: "push", TESTED_SHA: NEW, TESTS_RESULT: "success" }, {});
+ok("publish job: GitHub didn't answer: stops red (fail closed)", r.code === 1 && r.out === "publish=false\n" && r.text.startsWith("::error::"), r);
+r = await runMain({ GATE_STAGE: "publish", EVENT_NAME: "workflow_dispatch", TESTED_SHA: SIDE, TESTS_RESULT: "success", REF: "refs/heads/feature" }, MAIN_IS(NEW));
+ok("publish job on a branch (it can't get there, but if it did): stops red", r.code === 1, r);
+r = await runMain({ GATE_STAGE: "publish", EVENT_NAME: "push", TESTED_SHA: NEW, TESTS_RESULT: "failure" }, MAIN_IS(NEW));
+ok("publish job with failed tests (it can't get there, but if it did): stops red", r.code === 1, r);
 
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -72,5 +72,39 @@ mkdirSync(join(d, "web/worker-build.json"));   // the stamp can't be written at 
 r = run(d);
 ok("a stamp that can't be written: still exit 0, and it says the version will show as unknown", r.code === 0 && /unknown/.test(r.text) && !existsSync(join(d, "web/worker-build.json/x")), r);
 
+// ---- L1: only this repository's own commit, and only changes that are deployed
+{
+  // The site downloaded (no .git of its own) into a folder that is inside some other git repository.
+  const outer = mkdtempSync(join(tmpdir(), "dd-outer-"));
+  execFileSync("git", ["init", "-q", "-b", "main"], { cwd: outer, env: { ...process.env, ...GIT_ENV } });
+  writeFileSync(join(outer, "unrelated.txt"), "x\n");
+  execFileSync("git", ["add", "-A"], { cwd: outer, env: { ...process.env, ...GIT_ENV } });
+  execFileSync("git", ["commit", "-q", "-m", "outer"], { cwd: outer, env: { ...process.env, ...GIT_ENV } });
+  const inner = join(outer, "downloads", "deal-desk"); mkdirSync(inner, { recursive: true });
+  mkdirSync(join(inner, "scripts")); mkdirSync(join(inner, "web")); mkdirSync(join(inner, "worker"));
+  copyFileSync(join(ROOT, "scripts/worker-stamp.mjs"), join(inner, "scripts/worker-stamp.mjs"));
+  const r2 = spawnSync(process.execPath, [join(inner, "scripts/worker-stamp.mjs")], { cwd: inner, encoding: "utf8", env: { PATH: process.env.PATH, GIT_CEILING_DIRECTORIES: dirname(outer), ...GIT_ENV } });
+  const st = JSON.parse(readFileSync(join(inner, "web/worker-build.json"), "utf8"));
+  ok("a copy inside some other git repository: that repository's commit is never taken; version unknown", r2.status === 0 && st.commit === "" && st.branch === "" && /unknown/.test(r2.stdout), { st, out: r2.stdout });
+}
+{
+  const d2 = checkout();
+  writeFileSync(join(d2, "web/config.js"), "window.DEALDESK_CONFIG = {supabaseUrl: \"https://made-up.example.test\"};\n");
+  execFileSync("git", ["add", "-f", "web/config.js"], { cwd: d2, env: { ...process.env, ...GIT_ENV } });
+  execFileSync("git", ["commit", "-q", "-m", "config"], { cwd: d2, env: { ...process.env, ...GIT_ENV } });
+  writeFileSync(join(d2, "web/config.js"), "window.DEALDESK_CONFIG = {supabaseUrl: \"https://local.example.test\"};\n");
+  ok("local settings in web/config.js (never uploaded: web/.assetsignore) aren't a local change of the copy", run(d2).stamp.localChanges === false);
+  execFileSync("git", ["add", "-f", "web/worker-build.json"], { cwd: d2, env: { ...process.env, ...GIT_ENV } });
+  execFileSync("git", ["commit", "-q", "-m", "stamp committed by mistake"], { cwd: d2, env: { ...process.env, ...GIT_ENV } });
+  ok("nor the stamp itself, even if it was committed by mistake", run(d2).stamp.localChanges === false);
+  writeFileSync(join(d2, "web/index.html"), "<!doctype html>\n<!-- edited -->\n");
+  ok("while a real edit to a deployed file still is", run(d2).stamp.localChanges === true);
+}
+const SAYS = [["wrangler.toml", readFileSync(join(ROOT, "wrangler.toml"), "utf8")], ["scripts/worker-stamp.mjs", readFileSync(join(ROOT, "scripts/worker-stamp.mjs"), "utf8")], ["README.md", readFileSync(join(ROOT, "README.md"), "utf8")]];
+for (const [f, txt] of SAYS) {
+  const claims = txt.split(/\n\s*\n/).filter((para) => /never stops a deploy|deploy itself goes ahead|never (?:fails|a failed) (?:the )?deploy/i.test(para));
+  ok(`${f}: wherever it says the stamp never stops a deploy, it says "from the repository root"`, claims.length > 0 && claims.every((para) => /from the repository root/.test(para)), claims.map((c) => c.slice(0, 200)));
+}
+
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
