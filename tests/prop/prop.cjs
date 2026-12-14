@@ -171,12 +171,12 @@ function suite(title) {
   const only = env.PROP_ONLY || "", oneCase = env.PROP_CASE != null && env.PROP_CASE !== "" ? Number(env.PROP_CASE) : null;
   const tapeIn = env.PROP_TAPE ? env.PROP_TAPE.split(",").map(Number) : null;
   const verbose = !!env.PROP_VERBOSE || long;
-  const budget = { evals: Number(env.PROP_SHRINK_EVALS) || (long ? 4000 : 800), ms: Number(env.PROP_SHRINK_MS) || (long ? 30000 : 5000) };
+  const budget = { evals: Number(env.PROP_SHRINK_EVALS) || (long ? 4000 : 1500), ms: Number(env.PROP_SHRINK_MS) || (long ? 60000 : 15000) };
   const S = { title, seed: base, long, pass: 0, fail: 0, cases: 0, discards: 0, props: 0, failures: [], t0: Date.now() };
   const file = (process.argv[1] || "").replace(process.cwd() + "/", "");
 
   /** A plain check, as the other suites write them. */
-  S.ok = (name, cond, detail) => { if (cond) S.pass++; else { S.fail++; S.failures.push(name); console.log("FAIL " + name + "  " + clip(detail, 2000)); } return !!cond; };
+  S.ok = (name, cond, detail) => { if (cond) { S.pass++; if (verbose) console.log("ok   " + name); } else { S.fail++; S.failures.push(name); console.log("FAIL " + name + "  " + clip(detail, 2000)); } return !!cond; };
 
   /** A property: body(t) run on `cases` tapes (opts.long of them in the long mode). */
   S.prop = async (name, body, opts) => {
