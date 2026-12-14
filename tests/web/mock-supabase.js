@@ -9,7 +9,7 @@
   let tick = 0;
   const stamp = () => { tick++; return new Date(Date.UTC(2026,10,4,12,0,0) + tick*1000).toISOString().replace("Z", "." + String(tick).padStart(6,"0").slice(-3) + "+00:00"); };
   const ME = "u1", OTHER = "u2";
-  const store = { deals:{}, bankers:{}, notes:{}, history:{}, settings:{}, kensho_store:{}, archives:{}, archived_deals:{}, archived_bankers:{}, archived_notes:{}, archived_history:{}, snapshots:{}, profiles:{
+  const store = { deals:{}, bankers:{}, notes:{}, history:{}, settings:{}, kensho_store:{}, archives:{}, archived_deals:{}, archived_bankers:{}, archived_notes:{}, archived_history:{}, snapshots:{}, decisions:{}, decision_events:{}, archived_decisions:{}, archived_decision_events:{}, profiles:{
     [ME]:{id:ME, username:"corpdev2", display_name:"Corp Dev 2", role:"corpdev"},
     [OTHER]:{id:OTHER, username:"corpdev1", display_name:"Corp Dev 1", role:"corpdev"} } };
   const log = [];
@@ -59,7 +59,8 @@
     // The socket drops and comes back: events in between are lost (rtDown), then supabase-js joins the channels again
     // and their subscribe callbacks hear CHANNEL_ERROR, then SUBSCRIBED.
     reconnect(){ M.rtDown=false; M.chans.filter(c=>c.state==="joined").forEach(c=>{ (c.statusCbs||[]).forEach(cb=>cb("CHANNEL_ERROR")); setTimeout(()=>(c.statusCbs||[]).forEach(cb=>cb("SUBSCRIBED")), 0); }); },
-    row(table, id){ return store[table][id] ? clone(store[table][id]) : null; }
+    row(table, id){ return store[table][id] ? clone(store[table][id]) : null; },
+    authEvent(event){ (M.authCbs||[]).forEach(cb=>cb(event, null)); }
   };
 
   /* ---- PostgREST, as Supabase runs it ----
@@ -157,7 +158,12 @@
       if(table === "kensho_store" && st.op !== "select") return {data:null, error:{code:"42501", message:'permission denied for table kensho_store'}};
       if(table === "history" && window.__noHistory) return {data:null, error:{code:"PGRST205", message:"Could not find the table 'public.history' in the schema cache"}};
       if(TRASH_TABLES.includes(table)){ const t = trashTable(table, st.op); if(t) return t; }   // section "the trash"
-      if(table === "snapshots"){ const t = snapTable(st.op); if(t) return t; }   // section "snapshots"
+      if(SNAP_TABLES.includes(table)){ const t = snapTable(table, st.op); if(t) return t; }   // section "snapshots"
+      if(DEC_TABLES.includes(table)){   // section "the decision queue": read only, as row-level security shows it
+        const t = decTable(table, st.op); if(t) return t;
+        const rows = shape(Object.values(T).filter(decVisible(table)).filter(match)).map(pick);
+        M.reads.push({table, filters:st.desc.slice(), order:st.ord.map(o=>o[0]), rows:rows.length});
+        return st.single ? {data:rows[0]||null, error:null} : {data:rows, error:null}; }
       if(st.op === "select"){
         const rows = shape(Object.values(T).filter(match)).map(pick);
         M.reads.push({table, filters:st.desc.slice(), order:st.ord.map(o=>o[0]), rows:rows.length});
@@ -280,6 +286,7 @@
     const counts = {[kind+"s"]:1, notes:ns.filter(n=>!["Question","Answer","Alert"].includes(k(n))).length, questions:ns.filter(n=>k(n)==="Question" && !("replyTo" in n)).length,
       qa:ns.filter(n=>["Question","Answer"].includes(k(n))).length, alerts:ns.filter(n=>k(n)==="Alert").length, allNotes:ns.length, history:hs.length, linkedDeals:(lnk.deals||[]).length};
     store.archives[aid].counts = counts;
+    if(kind==="deal") decToTrash(id, aid);   // 0014: the deal's decisions go with it, counted in the entry (as the database's trigger does after the move)
     log.push({op:"archive", kind, id, archive:aid, notes:ns.length});
     M.change("archives", "INSERT", aid); M.change(tbl, "DELETE", id); moved.forEach(n=>M.change("notes", "DELETE", n.id));
     return {data:{archive_id:aid, kind, record_id:id, name:nm, archived_at:at, counts:clone(counts), links:clone(lnk)}};
@@ -300,6 +307,7 @@
     for(const id of Object.keys(handed)){ const ns = Object.values(store.archived_notes).filter(x=>x.archive_id===id).map(x=>x.doc), k = n => n.kind==null ? "" : String(n.kind);
       Object.assign(store.archives[id].counts, {notes:ns.filter(n=>!["Question","Answer","Alert"].includes(k(n))).length, questions:ns.filter(n=>k(n)==="Question" && !("replyTo" in n)).length,
         qa:ns.filter(n=>["Question","Answer"].includes(k(n))).length, alerts:ns.filter(n=>k(n)==="Alert").length, allNotes:ns.length}); }
+    if(e.kind==="deal"){ const c=decTrashClash(e.id); if(c) return {error:pgErr("DD004", "This deal can't be restored: a decision request with one of the same ids is already in the tracker. Nothing was changed.", c)}; }
     const at = pgNow(), strip = x => { const o=clone(x); delete o.archive_id; return o; };
     for(const [t,,rows] of parts.slice().sort((a,b)=>["history","bankers","deals","notes"].indexOf(a[0])-["history","bankers","deals","notes"].indexOf(b[0]))){
       for(const x of rows.sort((a,b)=>t==="history" ? a.id-b.id : 0)){ store[t][x.id] = strip(x); delete store["archived_"+t][x.id];
@@ -310,6 +318,7 @@
     else { const ds = (e.links && e.links.deals) || [];
       flags = {dealsInTrash:ds.map(id=>Object.values(store.archives).find(a=>a.kind==="deal" && a.record_id===id && !a.restored_at)).filter(Boolean).map(a=>({name:a.name, dealId:a.record_id, archiveId:a.id})),
         dealsUnlinked:ds.filter(id=>store.deals[id] && !Object.values(store.archives).some(a=>a.kind==="deal" && a.record_id===id && !a.restored_at) && !(Array.isArray(store.deals[id].doc.bankerIds) && store.deals[id].doc.bankerIds.includes(e.record_id)))}; }
+    if(e.kind==="deal") decFromTrash(e.id);   // 0014: its decisions come back with it
     flags.notesKeptInTrash = kept;
     Object.assign(e, {restored_at:at, restored_by:actor, restore_note:flags});
     log.push({op:"restore", archive:e.id});
@@ -319,7 +328,8 @@
   const RPC_ARGS = {archive_deal:["deal_id","expected_updated_at"], archive_banker:["banker_id","expected_updated_at"], restore_archive:["entry_id"]};
   function rpcRun(fn, args){
     args = args||{};
-    if(fn === "snapshot_save") return snapRpc(args);   // section "snapshots"
+    if(SNAP_FNS[fn]) return snapRpc(fn, args);   // section "snapshots"
+    if(DEC_FNS[fn]) return decRpc(fn, args, ME);   // section "the decision queue"
     const want = RPC_ARGS[fn];
     if(!want || !trashOn()) return {data:null, error:pgErr("PGRST202", `Could not find the function public.${fn}(${Object.keys(args).join(", ")}) in the schema cache`, `Searched for the function public.${fn} with parameter${Object.keys(args).length===1?"":"s"} ${Object.keys(args).sort().join(", ")} or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache.`), status:404};
     if(meRole()!=="corpdev") return {data:null, error:pgErr("42501", fn==="restore_archive" ? "Only Corp Dev logins can restore records from the trash." : "Only Corp Dev logins can move records to the trash."), status:403};
@@ -332,65 +342,307 @@
 
   /* ---- weekly pipeline snapshots (supabase/migrations/0013_snapshots.sql), as the database does it ----
      Off unless a test sets window.__snapshots = true (the other suites model a project where 0013 hasn't been run:
-     the table answers PGRST205 and the function PGRST202). With it: any login with a profile reads every row (none
-     without one); a direct insert, update or delete is refused (42501, no grant); rpc("snapshot_save",
-     {snapshot_id, snapshot_doc}) is Corp Dev only (42501), checks the shape (DD010) and size (DD011) as the function
-     does, and inserts only when the id is new: a repeat answers status "exists" with the stored row, unchanged.
-     tests/db/mock_conformance.test.mjs runs the same calls against both. Hooks: __mock.onRpc as for the trash;
-     __mock.otherSnapshot(id, doc) saves one as Corp Dev 1 (another page). */
+     the tables answer PGRST205 and the functions PGRST202). With it, three tables, read by Corp Dev only (the CEO and a
+     login with no profile read none), never written directly (42501): snapshots {id, doc, summary, created_at,
+     created_by}, snapshot_withdrawals {id, snapshot_id, reason, withdrawn_at, withdrawn_by}, snapshot_schedules {id,
+     weekday, at_time, tz, effective_from, set_at, set_by, set_by_name}; and four functions, Corp Dev only, with the
+     real ones' checks, codes and messages: snapshot_schedule_set, snapshot_due, snapshot_save, snapshot_withdraw.
+     The database's clock is the page's (Date.now(), which the suites fix). tests/db/mock_conformance.test.mjs runs the
+     same calls against both. Hooks: __mock.onRpc as for the trash; __mock.otherSnapshot(id, doc) saves as Corp Dev 1;
+     __mock.seedSchedule({weekday, at_time, tz, effective_from, set_at}) adds a schedule row as the service key would;
+     window.__dbUnknownZones: zone names this "database" doesn't know (a browser's legacy names). */
+  const SNAP_TABLES = ["snapshots","snapshot_withdrawals","snapshot_schedules"];
   const snapOn = () => !!window.__snapshots;
-  function snapTable(op){
-    if(!snapOn()) return {data:null, error:pgErr("PGRST205", "Could not find the table 'public.snapshots' in the schema cache"), status:404};
-    if(op !== "select") return {data:null, error:pgErr("42501", "permission denied for table snapshots"), status:403};
-    if(!meRole()) return {data:[], error:null, status:200};
+  ["snapshot_withdrawals","snapshot_schedules"].forEach(t=>{ store[t]=store[t]||{}; });
+  function snapTable(table, op){
+    if(!snapOn()) return {data:null, error:pgErr("PGRST205", `Could not find the table 'public.${table}' in the schema cache`), status:404};
+    if(op !== "select") return {data:null, error:pgErr("42501", `permission denied for table ${table}`), status:403};
+    if(meRole()!=="corpdev") return {data:[], error:null, status:200};
     return null;
   }
-  const SNAP_ID = /^(wk-[0-9]{4}-[0-9]{2}-[0-9]{2}|bl-[a-z0-9]{8,40})$/;
+  const SNAP_ID = /^(wk-[0-9]{4}-[0-9]{2}-[0-9]{2}(-r([2-9]|[1-9][0-9]))?|bl-[a-z0-9]{8,40})$/;
   const SNAP_KEYS = ["v","kind","label","reportDate","tz","cutoff","capturedAt","capturedByName","currency","unit","rules","deals","totals"];
+  const SNAP_RULE_KEYS = ["pipelineStages","stageOrder","missingEv","stallDays","stallRule","exits","lateAfterMinutes"];
+  const SNAP_TOTAL_KEYS = ["deals","pipelineDeals","pipelineEv","pipelineEvKnown","pipelineEvMissing","stalled","decisionsOutstanding"];
   const SNAP_DEAL_KEYS = ["id","name","stage","track","ev","deadReason","outcomeDate","stageSince","createdAt","lastActivityAt","decisions"];
+  const SNAP_DEAL_NEED = ["id","name","stage","track","ev","stageSince","createdAt","lastActivityAt","decisions"];
+  const ISO_T = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?(Z|[+-][0-9]{2}:[0-9]{2})$/, ISO_D = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
   const isObj = x => !!x && typeof x==="object" && !Array.isArray(x);
-  const tzDate = (ms, tz) => { const p={}; for(const x of new Intl.DateTimeFormat("en-US",{timeZone:tz, year:"numeric", month:"2-digit", day:"2-digit"}).formatToParts(new Date(ms))) p[x.type]=x.value; return `${p.year}-${p.month}-${p.day}`; };
+  const isNum = (v, lo, hi, whole) => typeof v==="number" && Number.isFinite(v) && v>=lo && v<=hi && (!whole || Number.isInteger(v));
+  const isStr = (v, max) => typeof v==="string" && v.length<=max;
+  const realDate = s => { const m=ISO_D.exec(s); if(!m) return false; const d=new Date(s+"T00:00:00Z"); return !isNaN(d) && d.toISOString().slice(0,10)===s; };
+  const pgTs = ms => new Date(ms).toISOString().replace(/\.000Z$/, "+00:00").replace(/Z$/, "+00:00");
+  const jsonBytes = d => { const s=JSON.stringify(d); let n=0; for(let i=0;i<s.length;i++){ const c=s.charCodeAt(i); n += c<0x80?1:c<0x800?2:(c>=0xD800&&c<=0xDBFF)?(i++,4):3; if(c===44||c===58) n++; } return n; };
+  const zoneKnown = tz => { if(typeof tz!=="string" || !/^[A-Za-z][A-Za-z0-9_+-]*(\/[A-Za-z0-9_+-]+){0,2}$/.test(tz) || /^(posix|right)\//i.test(tz) || (window.__dbUnknownZones||[]).includes(tz)) return false;
+    try{ new Intl.DateTimeFormat("en-US",{timeZone:tz}); return true; }catch{ return false; } };
+  // wall clock in a zone, and back
+  const WDN = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+  function parts(ms, tz){ const p={}; for(const x of new Intl.DateTimeFormat("en-US",{timeZone:tz, hourCycle:"h23", weekday:"short", year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit", second:"2-digit"}).formatToParts(new Date(ms))) p[x.type]=x.value;
+    return {y:+p.year, mo:+p.month, d:+p.day, h:+p.hour%24, mi:+p.minute, s:+p.second, wd:WDN.indexOf(p.weekday)}; }
+  const offset = (ms, tz) => { const p=parts(ms, tz); return Date.UTC(p.y,p.mo-1,p.d,p.h,p.mi,p.s) - Math.floor(ms/1000)*1000; };
+  function wall(y, mo, d, h, mi, tz){ const g=Date.UTC(y,mo-1,d,h,mi), DAY=86400000;
+    const c=[...new Set([g-offset(g-DAY,tz), g-offset(g,tz), g-offset(g+DAY,tz)])].filter(t=>{ const p=parts(t,tz); return p.y===y&&p.mo===mo&&p.d===d&&p.h===h&&p.mi===mi; });
+    return c.length ? Math.min(...c) : g-offset(g-DAY,tz); }
+  const tzDate = (ms, tz) => { const p=parts(ms, tz); return `${p.y}-${String(p.mo).padStart(2,"0")}-${String(p.d).padStart(2,"0")}`; };
+  function cutoffAtOrBefore(r, t){ const p=parts(t, r.tz), [h,mi]=r.at_time.split(":").map(Number); let back=(p.wd - r.weekday + 7) % 7;
+    for(let i=0;i<3;i++, back+=7){ const u=new Date(Date.UTC(p.y,p.mo-1,p.d-back)); const c=wall(u.getUTCFullYear(), u.getUTCMonth()+1, u.getUTCDate(), h, mi, r.tz); if(c<=t) return c; } return null; }
+  const schedRows = () => Object.values(store.snapshot_schedules).sort((a,b)=>Date.parse(a.set_at)-Date.parse(b.set_at) || (a.id<b.id?-1:1));
+  function latest(now){ let best=null, tz=null; const L=schedRows();
+    L.forEach((r,i)=>{ const until=i+1<L.length ? Date.parse(L[i+1].effective_from) : now, from=Date.parse(r.effective_from);
+      const c=cutoffAtOrBefore(r, Math.min(now, until)); if(c!=null && (c>from || (i===0 && c>=from)) && (best==null || c>=best)){ best=c; tz=r.tz; } });
+    return best==null ? null : {cutoff:best, tz}; }
+  const wd = id => store.snapshot_withdrawals[id];
+  function dueFor(week, now){
+    let c, z, wk;
+    if(week==null){ if(!Object.keys(store.snapshot_schedules).length) return {status:"no_schedule"};
+      const l=latest(now); if(!l) return {status:"not_yet"}; c=l.cutoff; z=l.tz; wk=tzDate(c, z); }
+    else { if(!ISO_D.test(week)) return {status:"unknown_week"}; wk=week; const base=store.snapshots["wk-"+wk]; if(!base) return {status:"unknown_week"}; c=Date.parse(base.summary.cutoff); z=base.summary.tz; }
+    let cand="wk-"+wk, prev=null, n=1;
+    for(;;){ if(!store.snapshots[cand]) break;
+      if(!wd(cand)) return {status: week==null ? "taken" : "not_withdrawn", id:cand, week:wk};
+      prev=cand; n++; if(n>99) return {status:"taken", id:cand, week:wk}; cand=`wk-${wk}-r${n}`; }
+    return {status:"due", id:cand, week:wk, cutoff:pgTs(c), tz:z, replaces:prev, late: now > c + 15*60000};
+  }
   function snapCheck(id, d){
     const bad = m => ({error:pgErr("DD010", m)});
-    if(typeof id!=="string" || !SNAP_ID.test(id)) return bad("That snapshot id isn't one the page makes.");
     if(!isObj(d)) return bad("A snapshot must be a JSON object.");
-    if(JSON.stringify(d).length > 1000000) return {error:pgErr("DD011", "This snapshot is too big to save (over 1,000,000 bytes).")};
+    if(jsonBytes(d) > 1000000) return {error:pgErr("DD011", "This snapshot is too big to save (over 1,000,000 bytes).")};
     const extra = Object.keys(d).filter(k=>!SNAP_KEYS.includes(k)).sort();
     if(extra.length) return bad("A snapshot can't hold " + extra.join(", ") + ".");
-    const kind = d.kind;
-    if(d.v!==1 || !["weekly","manual"].includes(kind) || (kind==="weekly")!==id.startsWith("wk-") || typeof d.tz!=="string" || typeof d.capturedAt!=="string" || typeof d.reportDate!=="string"
-       || d.currency!=="USD" || d.unit!=="$M" || !isObj(d.rules) || !isObj(d.totals) || !Array.isArray(d.deals))
-      return bad("This snapshot is missing something it needs (version, kind, time zone, dates, currency, rules, deals or totals).");
+    if(Object.keys(d).length!==13) return bad("This snapshot is missing something it needs (version, kind, label, dates, time zone, currency, rules, deals or totals).");
+    if(d.v!==1 || !["weekly","manual"].includes(d.kind) || (d.kind==="weekly")!==id.startsWith("wk-") || !isStr(d.label,80) || typeof d.reportDate!=="string" || !ISO_D.test(d.reportDate)
+       || typeof d.tz!=="string" || d.tz.length<1 || d.tz.length>64 || typeof d.cutoff!=="string" || !ISO_T.test(d.cutoff) || typeof d.capturedAt!=="string" || !ISO_T.test(d.capturedAt)
+       || !isStr(d.capturedByName,80) || d.currency!=="USD" || d.unit!=="$M" || !isObj(d.rules) || !isObj(d.totals) || !Array.isArray(d.deals))
+      return bad("This snapshot's version, kind, label, dates, time zone, currency, rules, deals or totals aren't in the form the page writes.");
+    if(!realDate(d.reportDate) || isNaN(Date.parse(d.cutoff)) || isNaN(Date.parse(d.capturedAt))) return bad("This snapshot's dates can't be read.");
+    if(!zoneKnown(d.tz)) return bad(`The database doesn't know the time zone "${d.tz.slice(0,64)}".`);
+    const R=d.rules, strs=(a)=>Array.isArray(a) && a.length<=20 && a.every(x=>isStr(x,40));
+    if(Object.keys(R).length!==7 || Object.keys(R).some(k=>!SNAP_RULE_KEYS.includes(k)) || !strs(R.pipelineStages) || !strs(R.stageOrder) || !isStr(R.missingEv,300) || !isStr(R.stallRule,300) || !isStr(R.exits,300)
+       || !isNum(R.stallDays,1,365,true) || !isNum(R.lateAfterMinutes,0,1440,true)) return bad("This snapshot's inclusion rules aren't in the form the page writes.");
+    const T=d.totals;
+    if(Object.keys(T).length!==7 || Object.entries(T).some(([k,v])=>!SNAP_TOTAL_KEYS.includes(k) || (k==="pipelineEv" ? !isNum(v,-1e16,1e16,false) : k==="decisionsOutstanding" ? !(v===null || isNum(v,0,1e9,true)) : !isNum(v,0,5000,true))))
+      return bad("This snapshot's totals aren't in the form the page writes.");
     if(d.deals.length > 5000) return {error:pgErr("DD011", "This snapshot has more than 5,000 deals.")};
-    if(d.deals.some(e=>!isObj(e) || typeof e.id!=="string" || ("ev" in e && e.ev!==null && typeof e.ev!=="number") || Object.keys(e).some(k=>!SNAP_DEAL_KEYS.includes(k))))
-      return bad("A deal in this snapshot isn't in the shape the page writes.");
-    let captured, cutoff;
-    try{ new Intl.DateTimeFormat("en-US",{timeZone:d.tz}); captured=Date.parse(d.capturedAt); cutoff=kind==="weekly" ? Date.parse(d.cutoff) : null; if(isNaN(captured) || (kind==="weekly" && isNaN(cutoff))) throw 0; }
-    catch{ return bad("This snapshot's time zone or times can't be read."); }
-    if(Math.abs(captured-Date.now()) > 86400000) return bad("This snapshot's capture time is more than a day from the database's clock. Check the computer's clock.");
-    if(kind==="weekly"){ if(cutoff > Date.now()+60000 || captured < cutoff-60000 || id !== "wk-"+tzDate(cutoff, d.tz)) return bad("A weekly snapshot's id must be its cutoff's date, for a cutoff that has passed."); }
-    else if(typeof d.label!=="string" || d.label.trim().length<1 || d.label.trim().length>80) return bad("A baseline needs a label of 1 to 80 characters.");
+    const okDeal = e => isObj(e) && SNAP_DEAL_NEED.every(k=>k in e) && Object.entries(e).every(([k,v])=> SNAP_DEAL_KEYS.includes(k) && (
+      k==="id" ? typeof v==="string" && v.length>=1 && v.length<=64 : (k==="name"||k==="deadReason") ? isStr(v,120) : k==="stage" ? isStr(v,40) : k==="track" ? ["Acquire","Add"].includes(v)
+      : k==="outcomeDate" ? typeof v==="string" && ISO_D.test(v) : k==="ev" ? v===null || isNum(v,-1e12,1e12,false) : k==="decisions" ? v===null || isNum(v,0,1e6,true) : v===null || isNum(v,0,1e14,true)));
+    if(!d.deals.every(okDeal)) return bad("A deal in this snapshot isn't in the form the page writes.");
+    if(new Set(d.deals.map(e=>e.id)).size!==d.deals.length) return bad("A deal appears twice in this snapshot.");
     return null;
   }
-  function snapSaveAs(id, doc, by){
-    const c = snapCheck(id, doc); if(c) return c;
-    const T = store.snapshots;
-    if(T[id]){ const r=T[id]; return {data:{status:"exists", id:r.id, doc:clone(r.doc), created_at:r.created_at, created_by:r.created_by}}; }
-    T[id] = {id, doc:clone(doc), created_at:pgNow(), created_by:by};
+  // a doc as PostgreSQL's jsonb keeps it: every object's keys shortest first, then by bytes (tests/prop/page.cjs, jsonb())
+  const utf8 = k => unescape(encodeURIComponent(k));
+  const jsonbOrder = x => Array.isArray(x) ? x.map(jsonbOrder) : (x && typeof x==="object") ? Object.keys(x).sort((a,b)=>{ const A=utf8(a), B=utf8(b); return A.length-B.length || (A<B?-1:A>B?1:0); }).reduce((o,k)=>{ o[k]=jsonbOrder(x[k]); return o; }, {}) : x;
+  const snapRow = (r) => ({status:"exists", id:r.id, doc:clone(r.doc), summary:clone(r.summary), created_at:r.created_at, created_by:r.created_by});
+  function snapSaveAs(id, d, by){
+    const now=Date.now(), T=store.snapshots;
+    if(typeof id!=="string" || !SNAP_ID.test(id)) return {error:pgErr("DD010", "That snapshot id isn't one the page makes.")};
+    if(T[id]) return {data:snapRow(T[id])};
+    const c=snapCheck(id, d); if(c) return c;
+    if(Math.abs(Date.parse(d.capturedAt)-now) > 300000) return {error:pgErr("DD010", "This computer's clock is more than 5 minutes from the database's, so nothing was saved. Check the computer's clock.")};
+    let summary;
+    if(d.kind==="weekly"){
+      const wk=id.slice(3,13), due=dueFor(/-r[0-9]+$/.test(id) ? wk : null, now);
+      if(due.status!=="due" || due.id!==id) return {error:pgErr("DD012", due.status==="no_schedule" ? "No weekly cutoff has been confirmed yet, so no weekly snapshot is due." : due.status==="not_yet" ? "The first weekly cutoff hasn't come yet." : "That week's snapshot isn't the one due now by the database's clock, so nothing was saved.")};
+      if(Date.parse(d.cutoff)!==Date.parse(due.cutoff) || d.tz!==due.tz || d.reportDate!==wk || d.label!=="") return {error:pgErr("DD010", "This weekly snapshot's cutoff, time zone or date isn't the week's.")};
+      const cut=Date.parse(due.cutoff);
+      summary={kind:"weekly", label:"", week:wk, reportDate:wk, cutoff:due.cutoff, tz:due.tz, capturedAt:pgNow(), late:now>cut+15*60000, lateMinutes:Math.max(0,Math.floor((now-cut)/60000)), replaces:due.replaces, totals:clone(d.totals), deals:d.deals.length};
+    } else {
+      const lab=d.label.trim();
+      if(lab.length<1 || lab.length>80) return {error:pgErr("DD010", "A baseline needs a label of 1 to 80 characters.")};
+      if(Object.values(T).filter(s=>s.created_by===by && s.summary.kind==="manual" && Date.parse(s.created_at)>now-86400000).length>=20) return {error:pgErr("DD013", "You've saved 20 baselines in the last 24 hours, the most allowed. Try again tomorrow.")};
+      const at=pgNow(); summary={kind:"manual", label:lab, week:null, reportDate:d.reportDate, cutoff:at, tz:d.tz, capturedAt:at, late:false, lateMinutes:0, replaces:null, totals:clone(d.totals), deals:d.deals.length};
+    }
+    T[id]={id, doc:jsonbOrder(clone(d)), summary:jsonbOrder(summary), created_at:summary.capturedAt, created_by:by};   // read back in jsonb's key order, as from the database
     log.push({op:"snapshot", id});
-    return {data:{status:"saved", id, created_at:T[id].created_at, created_by:by}};
+    return {data:{status:"saved", id, summary:clone(summary), created_at:T[id].created_at, created_by:by}};
   }
-  function snapRpc(args){
-    if(!snapOn()) return {data:null, error:pgErr("PGRST202", `Could not find the function public.snapshot_save(${Object.keys(args).join(", ")}) in the schema cache`, null, null), status:404};
-    const ks = Object.keys(args).sort().join();
-    if(ks !== "snapshot_doc,snapshot_id") return {data:null, error:pgErr("PGRST202", `Could not find the function public.snapshot_save(${Object.keys(args).join(", ")}) in the schema cache`), status:404};
-    if(meRole()!=="corpdev") return {data:null, error:pgErr("42501", "Only Corp Dev logins can save snapshots."), status:403};
-    M.rpcs.push({fn:"snapshot_save", args:clone(args)});
-    if(M.onRpc){ const h=M.onRpc({fn:"snapshot_save", args:clone(args)}); if(h && h.error) return {data:null, error:h.error, status:400}; }
-    const r = snapSaveAs(args.snapshot_id, args.snapshot_doc, ME);
+  function schedSet(args, by){
+    const {p_weekday:w, p_time:t, p_tz:z}=args;
+    if(!Number.isInteger(w) || w<0 || w>6 || typeof t!=="string" || !/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(t)) return {error:pgErr("DD014", "Choose a day of the week and a time such as 17:00.")};
+    if(!zoneKnown(z)) return {error:pgErr("DD014", `The database doesn't know the time zone "${String(z??"").slice(0,64)}". Choose another, such as America/New_York or Europe/London.`)};
+    const now=Date.now(), L=schedRows(), cur=L.filter(r=>Date.parse(r.effective_from)<=now).pop();
+    let eff=now;
+    if(cur){ const last=L[L.length-1]; if(last.weekday===w && last.at_time===t && last.tz===z) return {data:{status:"unchanged"}};
+      let c=cutoffAtOrBefore(cur, now+7*86400000); if(c<=now) c+=7*86400000; eff=c; }
+    const id="s"+Math.random().toString(16).slice(2,10)+"-0000-4000-8000-"+String(Object.keys(store.snapshot_schedules).length).padStart(12,"0");
+    const p=store.profiles[by]; const row={id, weekday:w, at_time:t, tz:z, effective_from:pgTs(eff), set_at:pgNow(), set_by:by, set_by_name:(p&&(p.display_name||p.username))||""};
+    store.snapshot_schedules[id]=row; log.push({op:"snapshot_schedule", id});
+    return {data:{status:"set", id, weekday:w, at_time:t, tz:z, effective_from:row.effective_from, set_at:row.set_at}};
+  }
+  function withdraw(args, by){
+    const id=args.snapshot_id, why=String(args.reason??"").trim();
+    if(!store.snapshots[id]) return {error:pgErr("DD003", "That snapshot doesn't exist.")};
+    if(why.length<1 || why.length>200) return {error:pgErr("DD010", "Say why the snapshot is withdrawn, in 1 to 200 characters.")};
+    const W=store.snapshot_withdrawals;
+    if(W[id]) return {data:{status:"already", ...clone(W[id])}};
+    W[id]={id:"w"+Math.random().toString(16).slice(2,10)+"-0000-4000-8000-000000000000", snapshot_id:id, reason:why, withdrawn_at:pgNow(), withdrawn_by:by}; log.push({op:"snapshot_withdraw", id});
+    return {data:{status:"withdrawn", ...clone(W[id])}};
+  }
+  const SNAP_FNS = {snapshot_save:["snapshot_doc","snapshot_id"], snapshot_due:["p_week"], snapshot_withdraw:["reason","snapshot_id"], snapshot_schedule_set:["p_time","p_tz","p_weekday"]};
+  const SNAP_WHO = {snapshot_save:"Only Corp Dev logins can save snapshots.", snapshot_due:"Only Corp Dev logins can save snapshots.", snapshot_withdraw:"Only Corp Dev logins can withdraw snapshots.", snapshot_schedule_set:"Only Corp Dev logins can set the weekly cutoff."};
+  function snapRpc(fn, args){
+    const ks=Object.keys(args).sort().join();
+    if(!snapOn() || (ks!==SNAP_FNS[fn].join() && !(fn==="snapshot_due" && ks==="")))
+      return {data:null, error:pgErr("PGRST202", `Could not find the function public.${fn}(${Object.keys(args).join(", ")}) in the schema cache`), status:404};
+    if(meRole()!=="corpdev") return {data:null, error:pgErr("42501", SNAP_WHO[fn]), status:403};
+    M.rpcs.push({fn, args:clone(args)});
+    if(M.onRpc){ const h=M.onRpc({fn, args:clone(args)}); if(h && h.error) return {data:null, error:h.error, status:400}; if(h && h.data) return {data:h.data, error:null, status:200}; }
+    const r = fn==="snapshot_save" ? snapSaveAs(args.snapshot_id, args.snapshot_doc, ME) : fn==="snapshot_due" ? {data:dueFor(args.p_week==null?null:args.p_week, Date.now())}
+      : fn==="snapshot_withdraw" ? withdraw(args, ME) : schedSet(args, ME);
     return r.error ? {data:null, error:r.error, status:400} : {data:r.data, error:null, status:200};
   }
   M.otherSnapshot = (id, doc) => snapSaveAs(id, doc, OTHER);
+  M.seedSchedule = (r) => { const id=r.id||("seed"+Object.keys(store.snapshot_schedules).length); store.snapshot_schedules[id]={id, weekday:r.weekday, at_time:r.at_time, tz:r.tz, effective_from:r.effective_from, set_at:r.set_at||r.effective_from, set_by:r.set_by||OTHER, set_by_name:r.set_by_name||"Corp Dev 1"}; };
+  M.snapDue = (week) => dueFor(week==null?null:week, Date.now());
+  /* ---- the decision queue (supabase/migrations/0014_decisions.sql), as the database does it ----
+     rpc decision_request / decision_edit / decision_record / decision_reopen / decision_supersede / decision_withdraw
+     (Corp Dev) and decision_respond (the CEO, refused unless window.__decisionsCeo = {respond:true, binding?}: the
+     owner's switches) answer as PostgREST answers for the real functions (tests/db/postgrest_decisions.test.mjs
+     compares them): {decisions, events}, or errors with the functions' codes and messages (DD010 changed since you
+     opened it, with who and what; DD011 the status doesn't allow it; DD012 not in the tracker; 22023 a bad field;
+     42501 the wrong login or the CEO's response switched off). Tables decisions and decision_events: read only, rows
+     on deals in the tracker for a login with a profile; archived_* refused. A deal moved to the trash takes its
+     decisions with it and Restore brings them back. window.__noDecisions: 0014 not run (functions PGRST202, tables
+     PGRST205). Test hooks: __mock.decisionAs(login, fn, args) calls as "u2" (Corp Dev 1), "ceo" or another id. */
+  const DEC_TABLES = ["decisions","decision_events","archived_decisions","archived_decision_events"];
+  const DEC_FNS = {decision_request:["p_deal","p_fields"], decision_edit:["p_expected","p_fields","p_id"], decision_record:["p_expected","p_id","p_outcome"], decision_reopen:["p_expected","p_id","p_reason"],
+    decision_supersede:["p_expected","p_fields","p_id","p_reason"], decision_withdraw:["p_expected","p_id","p_reason"], decision_respond:["p_comment","p_expected","p_id","p_outcome"]};
+  const decOn = () => !window.__noDecisions;
+  const roleOf = who => (store.profiles[who] && store.profiles[who].role) || null;
+  const nameOfId = who => { const p=store.profiles[who]; return p ? (String(p.display_name||"").trim() || p.username || "") : ""; };
+  function decTable(table, op){
+    if(!decOn()) return {data:null, error:pgErr("PGRST205", `Could not find the table 'public.${table}' in the schema cache`), status:404};
+    if(table.startsWith("archived_") || op!=="select") return {data:null, error:pgErr("42501", `permission denied for table ${table}`), status:403};
+    return null;
+  }
+  const decVisible = table => r => { if(!meRole()) return false;
+    const d = table==="decisions" ? r : store.decisions[r.decision_id]; return !!d && !!store.deals[d.deal_id]; };
+  class DecErr { constructor(code, message, details=null){ this.e=pgErr(code, message, details); } }
+  const bad = m => { throw new DecErr("22023", m); };
+  const dHex = p => p + Array.from({length:32}, ()=>"0123456789abcdef"[Math.floor(Math.random()*16)]).join("");
+  function dStr(p, k, max, label){ if(!p || !(k in p) || p[k]===undefined) return null; const v=p[k]; if(v===null) return "";
+    if(typeof v!=="string") bad(`${label} must be text.`); const t=v.trim(); if([...t].length>max) bad(`${label} is ${[...t].length} characters; keep it to ${max}.`); return t; }
+  function dDay(v, label){ if(v==null || v==="") return v; const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+    const ok = m && (()=>{ const d=new Date(Date.UTC(+m[1], +m[2]-1, +m[3])); return d.toISOString().slice(0,10)===v; })(); if(!ok) bad(`${label} must be a real date (YYYY-MM-DD).`); return v; }
+  function dFields(p, full){
+    if(!isObj(p)) bad("Nothing was sent to save.");
+    for(const k of Object.keys(p)) if(!["ask","recommendation","owner","deadline","material"].includes(k)) bad(`A decision request has no field "${k.slice(0,40)}".`);
+    const o={}; let t=dStr(p,"ask",500,"The decision needed");
+    if((full && !(t||"")) || (!full && t==="")) bad("Say what decision is needed.");
+    if(t!=null) o.ask=t;
+    t=dStr(p,"recommendation",2000,"The recommendation"); if(t!=null) o.recommendation=t;
+    t=dStr(p,"owner",120,"The owner"); if(t!=null) o.owner=t;
+    t=dDay(dStr(p,"deadline",10,"The deadline"),"The deadline"); if(t!=null) o.deadline=t;
+    if("material" in p && p.material!==undefined){ let m=p.material; if(m===null) m={};
+      if(!isObj(m)) bad("Supporting material must be text and links.");
+      for(const k of Object.keys(m)) if(!["text","links"].includes(k)) bad(`Supporting material has no field "${k.slice(0,40)}".`);
+      const text=dStr(m,"text",2000,"The supporting material")||"";
+      if("links" in m && m.links!==null && !Array.isArray(m.links)) bad("Supporting links must be a list.");
+      const links=[];
+      if(Array.isArray(m.links)){ if(m.links.length>10) bad("Add at most 10 supporting links.");
+        for(const l of m.links){ if(!isObj(l)) bad("Each supporting link needs an address.");
+          for(const k of Object.keys(l)) if(!["label","url"].includes(k)) bad(`A supporting link has no field "${k.slice(0,40)}".`);
+          const label=dStr(l,"label",120,"A link's label")||"", url=dStr(l,"url",500,"A link")||"";
+          if(!/^https?:\/\/[^\s<>"']+$/i.test(url)) bad("A supporting link must be a web address starting https://.");
+          links.push({label, url}); } }
+      o.material={text, links}; }
+    return full ? {ask:"", recommendation:"", owner:"", deadline:"", material:{text:"", links:[]}, ...o} : o;
+  }
+  function dWho(who, role){
+    if(roleOf(who)!==role) throw new DecErr("42501", role==="corpdev" ? "Only Corp Dev logins can make or record decision requests." : "Only the CEO login can respond to a decision request here; Corp Dev records the decision.");
+    return nameOfId(who);
+  }
+  const dState = (st, what) => st==="decided" ? `This request has been decided, so it can't be ${what}. Reopen it first.` : st==="withdrawn" ? `This request was withdrawn, so it can't be ${what}. Reopen it first.`
+    : st==="superseded" ? `This request was replaced by a newer one, so it can't be ${what}. Use the newer one.` : `This request is still waiting for a decision, so it can't be ${what}.`;
+  const dEvents = id => Object.values(store.decision_events).filter(e=>e.decision_id===id).sort((a,b)=>tsKey(a.created_at)<tsKey(b.created_at)?-1:tsKey(a.created_at)>tsKey(b.created_at)?1:a.id<b.id?-1:1);
+  const initcap = s => String(s||"").replace(/\b(\w)(\w*)/g, (m,a,b)=>a.toUpperCase()+b.toLowerCase());
+  function dLock(id, expected){
+    const r=store.decisions[id];
+    if(!r || !store.deals[r.deal_id]) throw new DecErr("DD012", !r ? "That decision request isn't in the tracker (its deal may be in the trash), so nothing was saved." : "This deal is no longer in the tracker, so nothing was saved.");
+    if(expected==null || tsKey(r.updated_at)!==tsKey(expected)){
+      const ev=dEvents(id), e=ev[ev.length-1]||{doc:{}};
+      const what = e.kind==="decided" ? `recorded the decision (${initcap(e.doc.outcome)})` : e.kind==="response" ? `responded (${initcap(e.doc.outcome)})` : e.kind==="reopened" ? "reopened this request"
+        : e.kind==="superseded" ? "replaced this request with a new one" : e.kind==="withdrawn" ? "withdrew this request" : e.kind==="requested" ? "made this request" : "changed this request";
+      throw new DecErr("DD010", `${e.doc.byName||"Someone"} ${what} after you opened it, so nothing was saved.`, JSON.stringify({at:e.created_at||null, kind:e.kind||null, byName:e.doc.byName??null, outcome:e.doc.outcome??null, status:r.status, updated_at:r.updated_at}));
+    }
+    return r;
+  }
+  function dEvent(id, kind, doc, at, who){ const e={id:dHex("de"), doc:clone(doc), kind, created_at:at, created_by:who, decision_id:id, restored_from:null}; store.decision_events[e.id]=e; }
+  const dAnswer = ids => ({decisions:Object.values(store.decisions).filter(x=>ids.includes(x.id)).sort((a,b)=>tsKey(a.created_at)<tsKey(b.created_at)?-1:1).map(clone), events:Object.values(store.decision_events).filter(e=>ids.includes(e.decision_id)).sort((a,b)=>tsKey(a.created_at)<tsKey(b.created_at)?-1:tsKey(a.created_at)>tsKey(b.created_at)?1:a.id<b.id?-1:1).map(clone)});
+  function dSave(r, patch, at, who){ Object.assign(r, patch, {updated_at:at, updated_by:who}); }
+  const dReason = (v, need, what) => { const t=String(v??"").trim(); if(need && !t) bad(`Say why it is being ${what}.`); if([...t].length>500) bad(`The reason is ${[...t].length} characters; keep it to 500.`); return t; };
+  const DEC_RUN = {
+    decision_request(a, who){ const n=dWho(who,"corpdev"), f=dFields(a.p_fields, true);
+      if(!store.deals[a.p_deal]) throw new DecErr("DD012", "This deal is no longer in the tracker, so nothing was added.");
+      const id=dHex("dc"), at=pgNow(), cn=String(store.deals[a.p_deal].doc.codename??"").slice(0,200); store.decisions[id]={id, doc:{...f, createdByName:n}, status:"open", deal_id:a.p_deal, created_at:at, created_by:who, updated_at:at, updated_by:who, restored_from:null};
+      dEvent(id, "requested", {...f, byName:n, dealCodename:cn}, at, who); return dAnswer([id]); },
+    decision_edit(a, who){ const n=dWho(who,"corpdev"), f=dFields(a.p_fields, false), r=dLock(a.p_id, a.p_expected);
+      if(!["open","reopened"].includes(r.status)) throw new DecErr("DD011", dState(r.status, "changed"));
+      const ch={}; for(const k of Object.keys(f)) if(JSON.stringify(r.doc[k])!==JSON.stringify(f[k])) ch[k]={from:r.doc[k]===undefined?null:clone(r.doc[k]), to:clone(f[k])};
+      if(!Object.keys(ch).length) return dAnswer([r.id]);
+      const at=pgNow(), was=r.doc.lastResponse, doc={...r.doc, ...f}; delete doc.lastResponse;   // a CEO response answered the earlier wording
+      dSave(r, {doc}, at, who); dEvent(r.id, "edited", {changes:ch, byName:n, ...(was!==undefined?{clearedResponse:clone(was)}:{})}, at, who); return dAnswer([r.id]); },
+    decision_record(a, who){ const n=dWho(who,"corpdev"), p=a.p_outcome;
+      if(!isObj(p)) bad("Choose Approve, Decline or Discuss.");
+      for(const k of Object.keys(p)) if(!["outcome","decisionMaker","decidedOn","rationale","nextAction"].includes(k)) bad(`A decision has no field "${k.slice(0,40)}".`);
+      const oc=(dStr(p,"outcome",10,"The outcome")||"").toLowerCase(); if(!["approve","decline","discuss"].includes(oc)) bad("Choose Approve, Decline or Discuss.");
+      const mk=dStr(p,"decisionMaker",120,"Who decided")||""; if(!/[\p{L}\p{N}]/u.test(mk)) bad(oc==="discuss" ? "Say who discussed it." : "Say who made the decision.");
+      const ra=dStr(p,"rationale",2000,"The rationale")||""; if(!/[\p{L}\p{N}]/u.test(ra)) bad(oc==="discuss" ? "Say what was discussed." : "Say why it was decided.");
+      let dn=dDay(dStr(p,"decidedOn",10,"The day decided"),"The day decided")||""; const today=new Date().toISOString().slice(0,10); if(!dn) dn=today;
+      if(dn > new Date(Date.now()+86400000).toISOString().slice(0,10)) bad("The day decided can't be in the future.");
+      const na=dStr(p,"nextAction",500,"The next action")||"";
+      const r=dLock(a.p_id, a.p_expected); if(!["open","reopened"].includes(r.status)) throw new DecErr("DD011", dState(r.status, "decided again"));
+      const at=pgNow();
+      if(oc==="discuss"){ const o={discussedWith:mk, discussedOn:dn, note:ra, nextAction:na};   // Discuss isn't a decision: the request stays waiting
+        dSave(r, {doc:{...r.doc, lastDiscussed:{...o, on:dn, at, byName:n}}}, at, who); dEvent(r.id, "discussed", {...o, byName:n}, at, who); return dAnswer([r.id]); }
+      const o={outcome:oc, decisionMaker:mk, decidedOn:dn, rationale:ra, nextAction:na};
+      dSave(r, {status:"decided", doc:{...r.doc, outcome:{...o, at, byName:n}}}, at, who); dEvent(r.id, "decided", {...o, byName:n}, at, who); return dAnswer([r.id]); },
+    decision_reopen(a, who){ const n=dWho(who,"corpdev"), why=dReason(a.p_reason, true, "reopened"), r=dLock(a.p_id, a.p_expected);
+      if(!["decided","withdrawn"].includes(r.status)) throw new DecErr("DD011", dState(r.status, "reopened"));
+      const at=pgNow(), prev=r.doc.outcome===undefined?null:clone(r.doc.outcome), st=r.status, doc={...r.doc}; delete doc.outcome; delete doc.lastResponse;
+      dSave(r, {status:"reopened", doc}, at, who); dEvent(r.id, "reopened", {reason:why, previousStatus:st, previousOutcome:prev, byName:n}, at, who); return dAnswer([r.id]); },
+    decision_supersede(a, who){ const n=dWho(who,"corpdev"), f=dFields(a.p_fields, true), why=dReason(a.p_reason, false), r=dLock(a.p_id, a.p_expected);
+      if(!["open","reopened","decided"].includes(r.status)) throw new DecErr("DD011", dState(r.status, "replaced"));
+      const id=dHex("dc"), at=pgNow(); dSave(r, {status:"superseded", doc:{...r.doc, supersededBy:id}}, at, who); dEvent(r.id, "superseded", {by:id, reason:why, byName:n}, at, who);
+      store.decisions[id]={id, doc:{...f, supersedes:r.id, createdByName:n}, status:"open", deal_id:r.deal_id, created_at:at, created_by:who, updated_at:at, updated_by:who, restored_from:null};
+      dEvent(id, "requested", {...f, supersedes:r.id, reason:why, byName:n, dealCodename:String((store.deals[r.deal_id]||{doc:{}}).doc.codename??"").slice(0,200)}, at, who); return dAnswer([r.id, id]); },
+    decision_withdraw(a, who){ const n=dWho(who,"corpdev"), why=dReason(a.p_reason, true, "withdrawn"), r=dLock(a.p_id, a.p_expected);
+      if(!["open","reopened"].includes(r.status)) throw new DecErr("DD011", dState(r.status, "withdrawn"));
+      const at=pgNow(); dSave(r, {status:"withdrawn"}, at, who); dEvent(r.id, "withdrawn", {reason:why, byName:n}, at, who); return dAnswer([r.id]); },
+    decision_respond(a, who){ const n=dWho(who,"ceo"), sw=window.__decisionsCeo||{};
+      if(!sw.respond) throw new DecErr("42501", "Responding in the tracker is switched off until the owner decides who may approve and whether a response is binding. Nothing was saved.");
+      const oc=String(a.p_outcome??"").trim().toLowerCase(), cm=String(a.p_comment??"").trim();
+      if(!["approve","decline","discuss"].includes(oc)) bad("Choose Approve, Decline or Discuss.");
+      if([...cm].length>2000) bad(`The comment is ${[...cm].length} characters; keep it to 2000.`);
+      const r=dLock(a.p_id, a.p_expected); if(!["open","reopened"].includes(r.status)) throw new DecErr("DD011", dState(r.status, "responded to"));
+      const at=pgNow(), resp={outcome:oc, comment:cm, byName:n, answered:{ask:r.doc.ask??null, recommendation:r.doc.recommendation??null, deadline:r.doc.deadline??null}};
+      if(sw.binding && oc!=="discuss"){ const o={outcome:oc, decisionMaker:n, decidedOn:new Date().toISOString().slice(0,10), rationale:cm, nextAction:"", via:"ceo-response"};
+        dSave(r, {status:"decided", doc:{...r.doc, lastResponse:{...resp, at}, outcome:{...o, at, byName:n}}}, at, who); dEvent(r.id, "response", resp, at, who); dEvent(r.id, "decided", {...o, byName:n}, pgNow(), who); }
+      else { dSave(r, {doc:{...r.doc, lastResponse:{...resp, at}}}, at, who); dEvent(r.id, "response", resp, at, who); }
+      return dAnswer([r.id]); }
+  };
+  function decRpc(fn, args, who){
+    const want=DEC_FNS[fn], keys=Object.keys(args).sort();
+    if(!decOn() || JSON.stringify(keys)!==JSON.stringify(want)) return {data:null, error:pgErr("PGRST202", `Could not find the function public.${fn}(${keys.join(", ")}) in the schema cache`, `Searched for the function public.${fn} with parameter${keys.length===1?"":"s"} ${keys.join(", ")} or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache.`), status:404};
+    M.rpcs.push({fn, args:clone(args)});
+    if(M.onRpc){ const h=M.onRpc({fn, args:clone(args)}); if(h && h.error) return {data:null, error:h.error, status:400}; }
+    try{ const data=DEC_RUN[fn](clone(args), who); log.push({op:"rpc", fn}); return {data:clone(data), error:null, status:200}; }
+    catch(e){ if(e instanceof DecErr) return {data:null, error:e.e, status:e.e.code==="42501"?403:400}; throw e; }
+  }
+  M.decisionAs = (who, fn, args) => decRpc(fn, args||{}, who==="ceo" ? Object.keys(store.profiles).find(k=>store.profiles[k].role==="ceo") : who);
+  function decToTrash(dealId, aid){
+    for(const d of Object.values(store.decisions).filter(x=>x.deal_id===dealId)){
+      for(const e of Object.values(store.decision_events).filter(x=>x.decision_id===d.id)){ store.archived_decision_events[e.id]={...clone(e), archive_id:aid}; delete store.decision_events[e.id]; }
+      store.archived_decisions[d.id]={...clone(d), archive_id:aid}; delete store.decisions[d.id]; }
+    const n=Object.values(store.archived_decisions).filter(x=>x.archive_id===aid && x.deal_id===dealId).length;
+    if(n && store.archives[aid]) store.archives[aid].counts={...store.archives[aid].counts, decisions:n};   // the trash entry counts them
+  }
+  function decTrashClash(aid){ const c=[...Object.values(store.archived_decisions).filter(a=>a.archive_id===aid && store.decisions[a.id]).map(a=>"decision "+a.id),
+    ...Object.values(store.archived_decision_events).filter(a=>a.archive_id===aid && store.decision_events[a.id]).map(a=>"decision event "+a.id)]; return c.length ? c.slice(0,20).join(", ") : null; }
+  function decFromTrash(aid){ const strip=x=>{ const o=clone(x); delete o.archive_id; return o; };
+    for(const a of Object.values(store.archived_decisions).filter(x=>x.archive_id===aid)){ store.decisions[a.id]=strip(a); delete store.archived_decisions[a.id]; }
+    for(const a of Object.values(store.archived_decision_events).filter(x=>x.archive_id===aid)){ store.decision_events[a.id]=strip(a); delete store.archived_decision_events[a.id]; } }
   M.otherArchive = (kind, id) => { const r=trashArchive(kind, id, (store[kind==="deal"?"deals":"bankers"][id]||{}).updated_at, OTHER, "trash"); return r.data ? r.data.archive_id : null; };
   M.otherRestore = entry => trashRestore(entry, OTHER).data;
 
@@ -406,7 +658,7 @@
       async getSession(){ return {data:{session: M.signedOut ? null : {user:{id:ME}, access_token:"t"}}}; },
       async signInWithPassword(){ return {data:{session:{user:{id:ME}}}, error:null}; },
       async signOut(){ M.signedOut = true; return {error:null}; },
-      onAuthStateChange(){ return {data:{subscription:{unsubscribe(){}}}}; },
+      onAuthStateChange(cb){ M.authCbs=(M.authCbs||[]).concat(cb); return {data:{subscription:{unsubscribe(){}}}}; },   // __mock.authEvent("SIGNED_OUT") calls them
       async updateUser(){ return {error:null}; }
     },
     channel(name, opts){

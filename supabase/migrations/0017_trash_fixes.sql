@@ -25,14 +25,14 @@
 --   trash_ids(). Added: history_restore_trash() and its trigger. Nothing else, and no data, is changed.
 --
 -- RUN IT: after the page is published (any time after 0012; it doesn't need a quiet moment, see below). Paste the
--- whole file into the SQL editor and run it, as for 0010 to 0013 (README section 5e). Run 0017 again after running
+-- whole file into the SQL editor and run it, as for 0010 to 0013 (README section 5f). Run 0017 again after running
 -- 0012 again on its own: 0012 puts back its own versions of the three functions.
 -- IF IT TIMES OUT: it waits at most two seconds for each table it changes (lock_timeout). If a save or page load holds
 -- one at that moment, the editor shows "canceling statement due to lock timeout": nothing was changed, and running the
 -- file again a few seconds later is all there is to do. Nobody's save or page load fails because of it.
 -- IF IT IS NOT RUN: everything works as after 0012; the rare races above stay possible.
 --
--- HOW TO CHECK IT WORKED (SQL editor). For the owner: the README's go-live checklist (section 5e) has one query that
+-- HOW TO CHECK IT WORKED (SQL editor). For the owner: the README's go-live checklist (section 5f) has one query that
 -- checks 0010 to 0013 and this file together (row 5). The query below is for this file alone:
 --   select coalesce((select prosrc like '%pg_advisory_xact_lock%' from pg_proc where oid = to_regprocedure('public.trash_archive(text,text,timestamptz,uuid,text)')), false)
 --      and exists (select 1 from pg_trigger where tgname = 'history_restore_trash') as trash_fixes;

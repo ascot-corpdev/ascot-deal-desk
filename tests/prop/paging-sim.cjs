@@ -74,7 +74,7 @@ function loadPage(dataPage, targetMax, patch) {
       // the page's settings, handed in (DATA_PAGE so other page sizes can be tried)
       TABLES, DATA_COLS, DATA_PAGE: dataPage, DATA_TARGET_MAX: targetMax, CF_SIGNON: false,
       // stand-ins for the page around this code: its state, the screen, and the sections that hang off a reload
-      S, render: () => { renders++; }, trashSeen: () => {}, histKey: () => null, loadHistory: () => {}, openRoute: () => {}, snapTick: () => {}, cfChannelDown: () => {},
+      S, render: () => { renders++; }, trashSeen: () => {}, dcSeen: () => {}, histKey: () => null, loadHistory: () => {}, openRoute: () => {}, snapTick: () => {}, cfChannelDown: () => {},
       startData: { timer: null }, document: { activeElement: null, getElementById: () => ({ contains: () => false }) },
       Date: page.fakeDate(clock), Math: page.quietMath(),
       setTimeout: (fn, ms) => { timers.set(++timerId, { at: clock.now + (ms || 0), fn }); return timerId; }, clearTimeout: (id) => { timers.delete(id); },

@@ -1,4 +1,4 @@
-// Going back, as each file's header and the README (section 5e, "How to go back") say: on a production-like project
+// Going back, as each file's header and the README (section 5f, "How to go back") say: on a production-like project
 // that has 0010 to 0013 and has been used since (a question from the CEO, snapshots, deals and a banker in the trash,
 // one restored, one deleted by an old copy of the page). Each rollback block copied from ROLLBACK BEGIN to ROLLBACK
 // END; the same block copied with the two lines around it (a note: nothing may happen); newest first, with what the
@@ -47,7 +47,7 @@ try {
   // ---- 0013
   let r = pasteAsEditor(db, rollbackBlock(13)), d = diffRows(S, snapshotRows(db, S));
   ok("0013 rolled back: the block from ROLLBACK BEGIN to ROLLBACK END runs with no error or warning", r.ok && !r.warnings.length, [r.error, r.warnings]);
-  ok("0013 rolled back: every snapshot is gone, as its header warns, and nothing else lost or changed a row (the weekly cutoff in settings is left)", JSON.stringify(touched(d)) === JSON.stringify({ "public.snapshots": { added: 0, removed: 3, changed: 0, dropped: true } }) && db.rows(`select count(*)::int as n from public.settings where id = 'snapshots'`)[0].n === 1, touched(d));
+  ok("0013 rolled back: every snapshot, withdrawal and weekly cutoff is gone, as its header warns, and nothing else lost or changed a row", JSON.stringify(touched(d)) === JSON.stringify({ "public.snapshot_schedules": { added: 0, removed: 1, changed: 0, dropped: true }, "public.snapshot_withdrawals": { added: 0, removed: 0, changed: 0, dropped: true }, "public.snapshots": { added: 0, removed: 3, changed: 0, dropped: true } }), touched(d));
   ok("0013 rolled back: the project is exactly one with 0010 to 0012; the status check says so; people can do what they could", schemaOf(db) === REF["10,11,12"] && status(db) === "tttf" && changed(B, writes(behaviours(db, deal))).length === 0, [status(db), changed(B, writes(behaviours(db, deal)))]);
   r = pasteAsEditor(db, rollbackBlock(13));
   ok("0013 rolled back a second time: no error, nothing changes", r.ok && schemaOf(db) === REF["10,11,12"], r.error);

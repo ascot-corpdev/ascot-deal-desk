@@ -36,7 +36,16 @@ export const COVERAGE = {
   archived_history: { backup: true, restore: "kept", why: "The change history of records in the trash. Into a replacement project with 0010: written back into the trash with the restore's marks (restore_trash_history); otherwise kept in the file, as for history." },
   // Weekly pipeline snapshots (migration 0013): immutable, so a restore only adds those missing (restore-lib.mjs, snapshotPlan()).
   snapshots: { backup: true, restore: "insert-only", why: "Weekly pipeline snapshots and meeting baselines: the figures each weekly review was based on. Never changed once saved, so a restore adds only the ones a project doesn't have." },
+  snapshot_withdrawals: { backup: true, restore: "insert-only", why: "Which weekly snapshots were withdrawn, by whom, when and why (0013). Never changed, so a restore adds only those a project doesn't have." },
+  snapshot_schedules: { backup: true, restore: "insert-only", why: "The weekly cutoff as confirmed and changed by Corp Dev (0013), one row per change. Never changed, so a restore adds only those a project doesn't have." },
   "deal_desk_private.trash_restoring": { backup: false, why: "Migration 0012's mark that a transaction is putting a record back from the trash: always empty outside that transaction." },
+  // The CEO decision queue (migration 0014): written back through restore_decisions(), which only adds missing rows.
+  decisions: { backup: true, restore: "rows", why: "Decision requests for the CEO: the deal, the decision asked, Corp Dev's recommendation, owner, deadline, material and status. Missing requests are added back; one already here is left as it is (its timeline only grows)." },
+  decision_events: { backup: true, restore: "rows", why: "The timeline of each decision request (requested, edited, decided, reopened, superseded, withdrawn, responses). Missing events are added back; none is ever changed." },
+  archived_decisions: { backup: true, restore: "trash", why: "Decision requests on deals in the trash. Written back into the trash with their deal, never into the live queue." },
+  archived_decision_events: { backup: true, restore: "trash", why: "The timelines of decision requests on deals in the trash. Written back into the trash with them." },
+  "deal_desk_private.decision_switches": { backup: false, why: "Migration 0014's two owner switches (may the CEO respond in the tracker; is a response binding). Set by the owner by hand in each project, never by a restore." },
+  "deal_desk_private.decision_moving": { backup: false, why: "Migration 0014's mark that a transaction is moving a deal's decisions to or from the trash: always empty outside that transaction." },
 };
 /** Not tables, but worth saying in the same place. */
 export const NOT_IN_TABLES = {
@@ -50,6 +59,9 @@ export const TABLES = Object.keys(COVERAGE).filter((t) => COVERAGE[t].backup);
 export const RESTORE_TABLES = ["bankers", "deals", "notes", "settings"];
 /** The trash (0012), written back after those, entries before the rows that name them. */
 export const TRASH_TABLES = ["archives", "archived_bankers", "archived_deals", "archived_notes"];
+/** The decision queue (0014): live requests and their timelines after the tracker, the trash's after the trash. Written
+    only through restore_decisions() (service key), which adds rows that are missing and never changes one. */
+export const DECISION_TABLES = ["decisions", "decision_events", "archived_decisions", "archived_decision_events"];
 
 export const FORMAT = "ascot-deal-desk-backup";
 /** What's inside the encrypted part. 1: {project, createdAt, counts, tables}. 2 adds contents, projectHost, auth, coverage. */
@@ -153,11 +165,16 @@ async function readTable(sb, t, cols = "*") {
   }
 }
 
-/** The trash's entries as a fingerprint: each entry's id, whether it is open or restored, and its times. A move to the
-    trash or a restore changes it. null when the project has no trash (0012 not run). */
+/** The trash's entries and the decision queue as a fingerprint: each trash entry's id, whether it is open or restored,
+    and its times; each decision request's version and every event's id. A move to the trash, a restore or a decision
+    recorded changes it. null when the project has neither (0012 and 0014 not run). */
 async function trashFingerprint(sb) {
   const rows = await readTable(sb, "archives", "id,archived_at,restored_at");
-  return rows ? JSON.stringify(rows.map((r) => [r.id, r.archived_at, r.restored_at])) : null;
+  // The decision queue (0014) too: a decision recorded while the tables are read would leave a request and its
+  // timeline disagreeing in the file (a decided request restored as open). Each request's version, and every event.
+  const dec = await readTable(sb, "decisions", "id,status,updated_at"), ev = await readTable(sb, "decision_events", "id");
+  const parts = [rows && rows.map((r) => [r.id, r.archived_at, r.restored_at]), dec && dec.map((r) => [r.id, r.status, r.updated_at]), ev && ev.map((r) => r.id)];
+  return parts.some(Boolean) ? JSON.stringify(parts) : null;
 }
 
 /** The order the tables are read in: a table whose rows point at others before the ones they point at (notes before

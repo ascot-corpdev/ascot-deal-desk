@@ -1,4 +1,4 @@
-// The go-live of 0010 to 0013, rehearsed as the owner does it (README, section 5e): the project as it is live today
+// The go-live of 0010 to 0013, rehearsed as the owner does it (README, section 5f): the project as it is live today
 // (0001 to 0008, with and without 0009, built from the copies the live project ran) holding a realistic volume of
 // made-up records written through each login's own access; a backup with the real script; the README's status check;
 // each of the four files pasted whole the way the SQL editor sends it; the status check and the file's own check after
@@ -92,7 +92,7 @@ try {
     }
     // ---- step 15: back up again
     const b1 = await backupOf(db, join(work, `after-${with0009}`));
-    ok(`${label}, step 15: the second backup has the same counts for the tables that existed, lines for the new ones, and nothing skipped`, b1.code === 0 && Object.entries(have).every(([t, n]) => b1.counts[t] === n) && ["restore_runs", "archives", "archived_notes", "archived_history", "snapshots"].every((t) => b1.counts[t] === 0) && b1.skipped.length === 0 && b1.writes === 0, [b1.counts, b1.skipped, b1.se]);
+    ok(`${label}, step 15: the second backup has the same counts for the tables that existed, lines for the new ones, and nothing skipped but 0014's tables (this rehearsal pastes 0010 to 0013; 0014 and 0017 have their own suites)`, b1.code === 0 && Object.entries(have).every(([t, n]) => b1.counts[t] === n) && ["restore_runs", "archives", "archived_notes", "archived_history", "snapshots"].every((t) => b1.counts[t] === 0) && b1.skipped.every((t) => /decision/.test(t)) && b1.writes === 0, [b1.counts, b1.skipped, b1.se]);
     if (with0009) dbs.ref = { schema: schemaOf(db) };
     db.close();
   }
@@ -117,7 +117,7 @@ try {
   });
   order("0011 first, 0013 before the trash", [11, 13, 10, 12], (s, e) => ok("0011 first (section 5b comes first in the README) and 0013 before 0012: every paste works and it ends exactly as the in-order run", s.every((x) => x.ok && !x.warnings.length) && s[0].status === "ftff" && s[1].status === "ftft" && e.end === dbs.ref.schema && e.rows, s.map((x) => x.status)));
   order("each file twice, then all again", [10, 10, 11, 11, 12, 12, 13, 13, 10, 11, 12, 13], (s, e) => ok("a file pasted twice, straight away or after the later ones: the second paste changes nothing at all (schema and every row), with no error or warning", s.every((x) => x.ok && !x.warnings.length) && [1, 3, 5, 7, 8, 9, 10, 11].every((i) => s[i].same) && [0, 2, 4, 6].every((i) => !s[i].same) && e.end === dbs.ref.schema && e.rows, s.map((x) => [x.n, x.same])));
-  ok("the status check is the README's own text (section 5e), reads only, and names the four files (and 0017, which came after)", /^-- deal desk: which of 0010 to 0013, and 0017, are in place/.test(statusQuery()) && !/\b(insert|update|delete|drop|alter|create|grant|revoke|truncate)\b/i.test(statusQuery().replace(/'[^']*'/g, "''")) && FILES.every((n) => statusQuery().includes(`'00${n} `)));
+  ok("the status check is the README's own text (section 5e), reads only, and names the four files (and 0017, which came after)", /^-- deal desk: which of 0010 to 0013, 0014 and 0017, are in place/.test(statusQuery()) && !/\b(insert|update|delete|drop|alter|create|grant|revoke|truncate)\b/i.test(statusQuery().replace(/'[^']*'/g, "''")) && FILES.every((n) => statusQuery().includes(`'00${n} `)));
 } finally {
   for (const db of dbs) { try { db.close(); } catch { /* already stopped */ } }
   rmSync(work, { recursive: true, force: true });

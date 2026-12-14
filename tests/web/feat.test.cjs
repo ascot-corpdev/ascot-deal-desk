@@ -123,7 +123,9 @@ const seed=[
 
   // ---- 8. banker CRM
   p=await pg(null,"#bankers");
-  ok("reconnect lists Ann (Strong, 75 days) only", (await p.$$eval(".mlist li",l=>l.map(x=>x.dataset.id).join(",")))==="b1", await p.$$eval(".mlist li",l=>l.map(x=>x.dataset.id).join(",")));
+  ok("reconnect list hidden while SHOW_RECONNECT is off", await p.evaluate(()=>SHOW_RECONNECT===false && !document.querySelector(".mlist li")));
+  await p.evaluate(()=>{ SHOW_RECONNECT=true; render(); }); await p.waitForTimeout(100);
+  ok("reconnect lists Ann (Strong, 75 days) only, once switched on", (await p.$$eval(".mlist li",l=>l.map(x=>x.dataset.id).join(",")))==="b1", await p.$$eval(".mlist li",l=>l.map(x=>x.dataset.id).join(",")));
   const chips=await p.$$eval('.fchip[data-act="bfilter"]',c=>c.map(x=>x.dataset.v+":"+x.querySelector("b").textContent).join(" "));
   ok("banker chips", chips==="all:4 live:2 Strong:1 Active:1 Developing:1 Dormant:1 cold:2", chips);
   await p.click('.fchip[data-v="cold"]'); ok("cold filter", (await p.$$eval("tbody tr[data-id]",r=>r.map(x=>x.dataset.id).sort().join(",")))==="b3,b4");
@@ -137,6 +139,7 @@ const seed=[
   ok("reconnect item opens the banker", await p.isVisible("#bankerForm") && (await p.evaluate(()=>location.hash))==="#banker/b1");
   await p.keyboard.press("Escape"); await p.waitForTimeout(150);
   ok("focus returns to the reconnect item", (await p.evaluate(()=>document.activeElement&&document.activeElement.dataset.id))==="b1");
+  await p.evaluate(()=>{ SHOW_RECONNECT=false; render(); });
   // phone width: no overflow on the new sections
   await p.setViewportSize({width:360,height:800}); for(const v of ["bankers","deals","ceo"]){ await p.goto(BASE+"#"+v); await p.waitForTimeout(200); ok("no sideways scroll at 360 on "+v, (await p.evaluate(()=>document.documentElement.scrollWidth))<=360); }
   await p.screenshot({path:OUTDIR+"/feat-phone-ceo.png",fullPage:true});

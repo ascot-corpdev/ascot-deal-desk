@@ -13,7 +13,7 @@ const seed=[["deals","d1",{codename:"Harbor",stage:"LOI",ev:100,updatedAt:Date.n
     await p.route("**/*",r=>{const u=r.request().url();
       if(/supabase\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:MOCK});
       if(/config\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:"window.DEALDESK_CONFIG="+JSON.stringify({supabaseUrl:"https://a.supabase.co",supabaseAnonKey:"sb_publishable_k",...cfg})+";"});
-      if(u.startsWith(BASE)) return r.fulfill({contentType:"text/html",body:fs.readFileSync(WEB+"/index.html","utf8").replace("const MS_PANELS=false;","const MS_PANELS=true;")}); return r.fulfill({status:404,body:""});});
+      if(u.startsWith(BASE)) return r.fulfill({contentType:"text/html",body:fs.readFileSync(WEB+"/index.html","utf8").replace("const SHOW_TEAM_TAB=false","const SHOW_TEAM_TAB=true").replace("const MS_PANELS=false;","const MS_PANELS=true;")}); return r.fulfill({status:404,body:""});});
     await p.addInitScript(s=>{ window.__seed=s; },seed); await p.goto(BASE+"#ceo"); await p.waitForTimeout(500); return p; }
   let p=await pg({teamsChatId:LINK});
   const vis=await p.isVisible("#teamsBtn"), href=await p.getAttribute("#teamsBtn","href");

@@ -26,10 +26,10 @@ const ok = (n, c, x) => { if (c) pass++; else { fail++; console.log("FAIL " + n 
     for (const line of m[2].split("\n")) { const c = /^\s*([a-z_]+)\s+uuid\b(.*)$/.exec(line); if (!c || /primary key/.test(c[2]) || ["run", "restored_from"].includes(c[1])) continue;
       for (const t of tables) (found[t] ||= []).push(c[1]); }
   }
-  const restored = Object.keys(COVERAGE).filter((t) => ["rows", "trash"].includes(COVERAGE[t].restore) || t === "history" || t === "archived_history" || t === "snapshots");
+  const restored = Object.keys(COVERAGE).filter((t) => ["rows", "trash", "insert-only"].includes(COVERAGE[t].restore) || t === "history" || t === "archived_history");
   const want = Object.fromEntries(Object.entries(found).sort().filter(([t]) => restored.includes(t)).map(([t, cs]) => [t, [...new Set(cs)].sort()]));
   const have = Object.fromEntries(Object.entries(UUID_COLUMNS).sort().filter(([t]) => t in want).map(([t, cs]) => [t, [...cs].sort()]));
-  ok("every uuid column naming a person in a table the restore writes is in UUID_COLUMNS (read from the migrations)", JSON.stringify(want) === JSON.stringify(have) && Object.keys(want).length >= 9, { want, have });
+  ok("every uuid column naming a person in a table the restore writes is in UUID_COLUMNS (read from the migrations)", JSON.stringify(want) === JSON.stringify(have) && Object.keys(want).length >= 16, { want, have });
 }
 
 // ---- remap(): someone mapped to gone leaves null in every such column

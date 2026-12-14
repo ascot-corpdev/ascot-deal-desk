@@ -7,7 +7,7 @@
 //     the save is answered, and 0017 is in place;
 //   - a save held open for longer than two seconds: the paste stops with "canceling statement due to lock timeout"
 //     (55P03), changes nothing, the save is answered, and pasting again puts 0017 in place.
-// (What the 0011 and 0012 pastes did is described in the README's section 5e table: "deadlock detected", run again.)
+// (What the 0011 and 0012 pastes did is described in the README's section 5f table: "deadlock detected", run again.)
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { startDb, skipWithoutPostgres, checker, claimsFor, lit } from "./harness.mjs";

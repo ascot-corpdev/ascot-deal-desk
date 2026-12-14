@@ -13,7 +13,7 @@ ok("the pure block is marked in the page", a > 0 && b > a);
 const code = html.slice(a, b);
 ok("the pure block touches no DOM, page state or network", !/\b(document|window|S\.|fetch|localStorage|sessionStorage|render\(|esc\(|XMLHttpRequest)/.test(code), code.match(/\b(document|window|S\.|fetch|localStorage|render\(|esc\()/));
 const ctx = vm.createContext({ Date, Math, JSON, Number, String, Array, Object, Map, Set, isNaN, console });
-vm.runInContext(code + "\n;this.X={bxSource, bxModel, bxDue, bxMarket, bxGaps, bxCounts, bxGroup, bxDaysAgo, BX_MIN, BX_NONE, BX_COLD_DAYS, BX_LIVE_DAYS, BX_MARKET_STALE_DAYS, BX_REACH};", ctx);
+vm.runInContext(code + "\n;this.X={BX_RECONNECT_DAYS, bxSameName, bxNameKey, bxSource, bxModel, bxDue, bxMarket, bxGaps, bxCounts, bxGroup, bxDaysAgo, BX_MIN, BX_NONE, BX_COLD_DAYS, BX_LIVE_DAYS, BX_MARKET_STALE_DAYS, BX_REACH};", ctx);
 const X = ctx.X;
 const J = (v) => JSON.stringify(v);
 
@@ -28,7 +28,8 @@ const rules = {
   day: (s) => (/^\d{4}-\d{2}-\d{2}$/.test(String(s || "")) ? s : ""),
   followUp: (bk) => (bk.fu && bk.fu <= "2026-06-15" ? bk.fu : ""),
   brandOf: (n) => String(n || "").replace(/\s+(LLC|Inc\.?|& Co\.?)$/i, "").trim(),
-  sameTarget: (t, d) => !!t && String(t).toLowerCase() === String(d.target || "").toLowerCase(),
+  // a name to compare, as the page's tdNorm gives it (lower case, no punctuation, company words and "project" dropped)
+  norm: (t, codename) => String(t ?? "").toLowerCase().replace(/[.'’]/g, "").replace(/[^a-z0-9]+/g, " ").trim().split(" ").filter((w) => w && !["inc", "ltd", "llc", "co", "corporation", "holdings", "group", "insurance", "the"].includes(w) && !(codename && w === "project")).join(" "),
 };
 const BK = [
   { id: "a1", name: "Avery One", firm: "Northwind" }, { id: "a2", name: "Blake Two", firm: "Northwind" },
@@ -41,6 +42,7 @@ const byId = new Map(BK.map((x) => [x.id, x]));
 ok("source: a banker in the CRM", J(X.bxSource({ introducedBy: "a1" }, byId)) === J({ kind: "banker", id: "a1" }));
 ok("source: not introduced by a banker", X.bxSource({ introducedBy: X.BX_NONE }, byId).kind === "none");
 ok("source: missing, empty, blank or not text is not recorded", ["", "  ", null, undefined, 7, ["a1"], { id: "a1" }].every((v) => X.bxSource({ introducedBy: v }, byId).kind === "unknown"));
+ok("source: stored values trimmed and the 'none' word case-folded (review L13)", ["None", " none", "NONE", "none "].every((v) => X.bxSource({ introducedBy: v }, byId).kind === "none") && J(X.bxSource({ introducedBy: " a1 " }, byId)) === J({ kind: "banker", id: "a1" }));
 ok("source: a banker no longer in the CRM (trash or deleted) counts for no one", J(X.bxSource({ introducedBy: "gone1" }, byId)) === J({ kind: "gone", id: "gone1" }));
 
 // ---- one tracker, worked by hand
@@ -102,9 +104,13 @@ ok("drill-down lists equal their counts (" + lists + " lists)", eq && lists === 
 // ---- rates once there are enough
 const many = Array.from({ length: 6 }, (_, i) => deal("q" + i, { reach: i < 4 ? 2 : i === 4 ? 4 : null, stage: i === 5 ? "Dead" : "LOI", bankerIds: ["t1"], introducedBy: "t1" }));
 const M2 = X.bxModel({ deals: many, bankers: BK }, rules), t1 = M2.people.find((r) => r.id === "t1");
-ok("5 known of 6: rates shown, out of the known deals", t1.c.rateOk && t1.c.known === 5 && t1.c.nda.pct === 100 && t1.c.loi.pct === 100 && t1.c.closed.pct === 20 && t1.c.unknown === 1, t1.c);
+ok("5 known of 6: no rate while any introduced deal's furthest stage isn't known (review H2: the base would leave out exactly the dropped deals)", !t1.c.rateOk && t1.c.known === 5 && t1.c.unknown === 1 && t1.c.nda.pct === null && t1.c.why === "unknown", t1.c);
+const all5 = X.bxModel({ deals: many.slice(0, 5), bankers: BK }, rules).people[0];
+ok("5 known of 5: rates shown, with their base", all5.c.rateOk && all5.c.known === 5 && all5.c.nda.pct === 100 && all5.c.loi.pct === 100 && all5.c.closed.pct === 20 && all5.c.why === "");
+const surv = X.bxModel({ deals: [...Array.from({ length: 5 }, (_, i) => deal("k" + i, { stage: "Closed", introducedBy: "t1" })), ...Array.from({ length: 20 }, (_, i) => deal("x" + i, { stage: "Dead", reach: null, introducedBy: "t1" }))], bankers: BK }, rules).people[0];
+ok("5 closed and 20 dropped with no known stage: never '100% closed'", !surv.c.rateOk && surv.c.closed.pct === null && surv.c.unknown === 20);
 const four = X.bxModel({ deals: many.slice(0, 4), bankers: BK }, rules).people[0];
-ok("4 known: counts only", !four.c.rateOk && four.c.loi.n === 4 && four.c.loi.pct === null);
+ok("4 known: counts only, the reason said", !four.c.rateOk && four.c.loi.n === 4 && four.c.loi.pct === null && four.c.why === "few");
 ok("a rate is never used to order rows", (() => { const two = X.bxModel({ deals: [...many, deal("z1", { stage: "Closed", bankerIds: ["a1"], introducedBy: "a1" })], bankers: BK }, rules); return J(two.people.map((r) => r.id)) === J(["a1", "t1"]); })());
 ok("an empty tracker", (() => { const e = X.bxModel({ deals: [], bankers: BK }, rules); return e.people.length === 0 && e.firms.length === 0 && e.totals.all === 0 && e.quiet === 5; })());
 ok("odd stored values: bankerIds not a list, ids not text", (() => { const e = X.bxModel({ deals: [deal("o1", { bankerIds: "a1" }), deal("o2", { bankerIds: [7, null, "a1"] })], bankers: BK }, rules); return e.people.length === 1 && e.people[0].nosrc === 1; })());
@@ -132,6 +138,21 @@ const fn = (k) => due.firms.find((f) => f.k === k);
 ok("firms: Northwind is fine (someone contacted on 1 Jun)", !fn("northwind"));
 ok("firms: Tarrow never contacted, a follow-up due; Calloway quiet on an active deal; no firm left out", why(fn("tarrow")) === "cold+followup" && why(fn("calloway")) === "live" && !fn("~"), due.firms.map((f) => f.k + ":" + why(f)));
 ok("days: across a month and a leap day", X.bxDaysAgo("2024-02-28", "2024-03-01") === 2 && X.bxDaysAgo("", today) === null);
+
+// ---- relationships due: calls on the deals, the Reconnect rule, dates ahead (review M5, L1, L7)
+const DB2 = [
+  { id: "c1", name: "Casey Three", firm: "Calloway", lastContact: "2026-05-01", relationship: "Active" },   // 45 days, on an active deal with a call last week
+  { id: "s1", name: "Sue Strong", firm: "Strongfirm", lastContact: "2026-04-06", relationship: "Strong" },   // 70 days, Strong: the Reconnect rule
+  { id: "d1", name: "Dee Dormant", firm: "Dormfirm", lastContact: "2026-04-06", relationship: "Dormant" },   // 70 days, Dormant: not due
+  { id: "f1", name: "Fay Future", firm: "Futfirm", lastContact: "2026-07-20", relationship: "Active" },   // a date ahead: not due, no negative days
+];
+const DD2 = [deal("l1", { stage: "LOI", bankerIds: ["c1"] }), deal("l2", { stage: "Screening", bankerIds: ["f1"] })];
+const due2 = X.bxDue({ deals: DD2, bankers: DB2, today, contacts: new Map([["l1", "2026-06-08"]]) }, rules);
+ok("a call, meeting or email logged on the banker's active deal counts as contact for the 30-day reason", !due2.people.some((r) => r.id === "c1"), due2.people.map((r) => r.id + ":" + why(r)));
+ok("without it, the same banker is due", X.bxDue({ deals: DD2, bankers: DB2, today }, rules).people.some((r) => r.id === "c1"));
+ok("the Reconnect rule: Strong or Active, no contact in 60 days; Dormant isn't", due2.people.some((r) => r.id === "s1" && why(r) === "reconnect" && r.why[0].days === 70) && !due2.people.some((r) => r.id === "d1"), due2.people.map((r) => r.id + ":" + why(r)));
+ok("a last contact ahead of today is never negative days and never due", !due2.people.some((r) => r.id === "f1") && X.bxDaysAgo("2026-07-20", today) === 0);
+ok("the active deals behind a reason are listed", (() => { const r = X.bxDue({ deals: DD2, bankers: DB2, today }, rules).people.find((x) => x.id === "c1"); return J(r.why.find((w) => w.k === "live").deals.map((d) => d.id)) === J(["l1"]); })());
 
 // ---- the market data's state
 const now = Date.parse("2026-06-15T12:00:00Z"), DAY = 86400000;
@@ -161,6 +182,38 @@ const GA = X.bxGaps({ market: MK, deals: DEALS, crm, any: true }, rules);
 ok("gaps: any bank adds Stranger's deal", J(GA.gaps.map((g) => g.m.id)) === J(["6", "2", "3"]) && GA.gaps[2].advisers[0].crm === false);
 ok("gaps: a tracker deal in the trash is no record (it isn't in the tracker given)", X.bxGaps({ market: MK, deals: DEALS.filter((d) => !/^s/.test(d.id)), crm, any: false }, rules).gaps.length === 3);
 ok("gaps: no market data, no gaps", X.bxGaps({ market: undefined, deals: DEALS, crm, any: true }, rules).gaps.length === 0);
+
+// ---- merging (review M3): only with every record of a group, never by a chain; a deal never in two columns of one row
+const chainRules = { ...rules, sameDeal: (x, y) => x.id === y.id || [["c1", "c2"], ["c2", "c3"]].some(([p, q]) => (x.id === p && y.id === q) || (x.id === q && y.id === p)) };
+const CH = ["c1", "c2", "c3"].map((id) => deal(id, { introducedBy: "a1" }));
+ok("no chain merges: c1~c2 and c2~c3 but not c1~c3 stay two deals", J(X.bxGroup(CH, chainRules.sameDeal).map((g) => g.map((d) => d.id).join("+"))) === J(["c1+c2", "c3"]));
+const XC = X.bxModel({ deals: [deal("s1", { target: "Shared", introducedBy: "a1", bankerIds: ["a1"] }), deal("s2", { target: "Shared", introducedBy: "c1", bankerIds: ["c1", "a1"] })], bankers: BK }, rules);
+ok("the same deal introduced in one record and advised in the other counts once, as introduced", (() => { const a = XC.people.find((r) => r.id === "a1"); return a.c.n === 1 && a.adv === 0; })(), XC.people.map((r) => [r.id, r.c.n, r.adv]));
+
+// ---- names: a market target against a tracker deal's codename and target (review H1, M2)
+const N = (t, c) => X.bxNameKey(rules.norm(t, c));
+ok("names: initials joined (W. R. Berkley = WR Berkley)", N("W. R. Berkley Example Corporation") === "wr berkley example" && X.bxSameName(N("W. R. Berkley Example Corporation"), N("WR Berkley Example")));
+ok("names: equal after company words and punctuation", X.bxSameName(N("Argo Example Group International Holdings, Ltd."), N("Argo Example International")));
+ok("names: a one-word name needs exact equality", !X.bxSameName(N("National Insurance Group"), N("First National Example Title Company")) && !X.bxSameName(N("Axis"), N("AXIS Example Capital Holdings Limited")) && X.bxSameName(N("Axis"), N("Axis Ltd")));
+ok("names: two words or more may be held whole inside a longer name", X.bxSameName(N("Vantage Example"), N("Vantage Example Group Holdings Ltd.")) && !X.bxSameName(N("Vantage Example"), N("Vantagepoint Example Re")));
+ok("names: empty never matches", !X.bxSameName("", "") && !X.bxSameName(N(""), N("Anything Here")));
+const GT = [deal("v1", { codename: "Vantage Example", target: "" }), deal("w1", { codename: "Project Berk", target: "WR Berkley Example" }), deal("l1", { codename: "Project Lone", target: "UK motor MGA" })];
+const GM = [
+  { id: "a", announced: "2026-04-05", target: "Vantage Example Group Holdings Ltd.", advisors: [A("Northwind LLC", "Financial Advisor", "sell")] },
+  { id: "b", announced: "2026-04-03", target: "W. R. Berkley Example Corporation", advisors: [A("Northwind LLC", "Financial Advisor", "sell")] },
+  { id: "c", announced: "2026-04-01", target: "Lone Example Motor Limited", advisors: [A("Northwind LLC", "Financial Advisor", "sell")] }];
+const GG = X.bxGaps({ market: GM, deals: GT, crm, any: false }, rules);
+ok("gaps: a deal held under its codename is matched (codename and target both compared)", GG.matched.some((x) => x.m.id === "a" && x.d.id === "v1" && x.on === "codename") && GG.matched.some((x) => x.m.id === "b" && x.on === "target"), GG.matched.map((x) => [x.m.id, x.d.id, x.on]));
+ok("gaps: a deal written as a description stays a possible gap", J(GG.gaps.map((g) => g.m.id)) === J(["c"]));
+ok("gaps: counts of what was compared (review M1)", GG.marketDeals === 3 && GG.withBank === 3 && GG.atCrm === 3 && GG.considered === 3);
+const GN = X.bxGaps({ market: GM, deals: GT, crm: new Set(["somebody else"]), any: false }, rules);
+ok("gaps: nothing at a CRM firm: nothing compared, said by the counts", GN.considered === 0 && GN.atCrm === 0 && GN.withBank === 3 && GN.gaps.length === 0);
+// one bad stored row can't stop the list (review L9)
+const BAD = [null, 7, "x", { id: "b1" }, { id: "b2", advisors: "Northwind" }, { id: "b3", target: { a: 1 }, announced: 20260101, advisors: [null, 5, { name: null, type: "Financial Advisor", side: "sell" }, { name: ["Northwind"], type: 5, side: "sell" }, A("Northwind LLC", "Financial Advisor", "sell")] },
+  { id: "b4", target: "Buyers a string", buyers: "Alpha Example Corp", advisors: [A("Northwind LLC", "Financial Advisor", "sell")] }];
+let GB = null; try { GB = X.bxGaps({ market: BAD, deals: GT, crm, any: true }, rules); } catch (e) { GB = String(e); }
+ok("gaps: odd stored market rows are skipped or read as text, never thrown on", GB && typeof GB === "object" && GB.gaps.length === 2 && GB.gaps.every((g) => typeof g.target === "string" && Array.isArray(g.buyers)), GB && GB.gaps ? GB.gaps.map((g) => [g.target, g.buyers]) : GB);
+ok("gaps: each name normalised once (tracker names once each, market names once each)", (() => { let n = 0; const r2 = { ...rules, norm: (t, c) => { n++; return rules.norm(t, c); } }; X.bxGaps({ market: GM, deals: GT, crm, any: true }, r2); return n === GT.length * 2 + GM.length; })());
 
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

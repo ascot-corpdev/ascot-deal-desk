@@ -8,6 +8,8 @@
 //
 // Other options with --apply: --keep-newer or --overwrite-newer (records saved here after the backup was taken),
 // --remove-extra (also remove deals, bankers and notes that aren't in the backup; off by default),
+// --accept-decision-mismatch (restore decision requests whose status disagrees with their own timeline, as the backup
+// holds them; the preview names them; off by default),
 // --operator "<your name>" (recorded with the restore), --yes (don't ask to type "restore"; for scripted drills).
 //
 // Needs SUPABASE_URL and SUPABASE_SECRET_KEY for the project to restore into. The passphrase is asked for (not
@@ -26,7 +28,7 @@ import { ask, askHidden } from "./prompt.mjs";
 const args = process.argv.slice(2), VALUED = ["--map", "--draft-map", "--operator"];
 const flag = (f) => args.includes(f), value = (f) => { const i = args.indexOf(f); return i > -1 ? args[i + 1] : undefined; };
 const file = args.find((a, i) => !a.startsWith("--") && !VALUED.includes(args[i - 1]));
-const known = ["--apply", "--yes", "--keep-newer", "--overwrite-newer", "--remove-extra", ...VALUED];
+const known = ["--apply", "--yes", "--keep-newer", "--overwrite-newer", "--remove-extra", "--accept-decision-mismatch", ...VALUED];
 const fail = (m) => { console.error(m); process.exit(1); };
 if (!file) fail("Usage: npm run restore -- <backup file> [--draft-map <file>] [--map <file>] [--apply]");
 const odd = args.filter((a) => a.startsWith("--") && !known.includes(a));
@@ -52,7 +54,7 @@ const sb = createClient(url, key, { auth: { persistSession: false, autoRefreshTo
 const destHost = hostOf(url), name = basename(file);
 let dest;
 try { dest = await readDestination(sb, dump); } catch (e) { fail(`Couldn't read the project to restore into: ${e.message}. Nothing was written.`); }
-const p = plan(b, dest, { map, file: name, destHost });
+const p = plan(b, dest, { map, file: name, destHost, acceptDecisionMismatch: flag("--accept-decision-mismatch") });
 console.log(preview(p));
 
 if (draftTo) {
@@ -68,7 +70,7 @@ const operator = value("--operator") || (() => { try { return userInfo().usernam
 // Read the project again now, just before writing: if anything was saved here since the preview in a way that changes
 // what this restore would write or delete, stop without writing anything (restore-lib.mjs, recheck()).
 let fresh;
-try { fresh = await recheck(sb, b, p, { map, file: name, destHost }, { removeExtra: flag("--remove-extra") }); }
+try { fresh = await recheck(sb, b, p, { map, file: name, destHost, acceptDecisionMismatch: flag("--accept-decision-mismatch") }, { removeExtra: flag("--remove-extra") }); }
 catch (e) { fail(e instanceof RestoreStopped ? e.message : `Couldn't read the project again before writing: ${e.message}. Nothing was written.`); }
 console.log("Restoring…");
 try {
@@ -79,7 +81,7 @@ try {
 // Check: read the project again; nothing from the backup should be left to add or change.
 let reread;
 try { reread = await readDestination(sb, dump); } catch (e) { fail(`The restore finished, but reading the project back to check it failed: ${e.message}. Run the same command again: it writes nothing more if everything is there, and checks again.`); }
-const again = plan(b, reread, { map, file: name, destHost });
+const again = plan(b, reread, { map, file: name, destHost, acceptDecisionMismatch: flag("--accept-decision-mismatch") });
 const left = Object.entries(again.rows).map(([t, r]) => [t, r.add.length + r.change.length + (flag("--overwrite-newer") ? r.conflict.length : 0)]).filter(([, n]) => n);
 if (again.historyAdd.length) left.push(["history", again.historyAdd.length]);
 if (again.trashHist.length) left.push(["history of records in the trash", again.trashHist.length]);

@@ -26,7 +26,7 @@
 -- In-place restores (the same project) don't use this: they stamp and log as before (see README, section 10).
 --
 -- HOW TO CHECK IT WORKED (SQL editor)
--- For the owner: the README's go-live checklist (section 5e) has one query that checks 0010 to 0013 together and can
+-- For the owner: the README's go-live checklist (section 5f) has one query that checks 0010 to 0013 together and can
 -- be pasted as it is. The query below is the same test for this file alone, for someone reading the file: remove the
 -- two dashes and the spaces at the start of each line, then run it. Expect one row, every column true. Before this
 -- file is run every column says false (it never stops with an error); after 0012 it still says true.

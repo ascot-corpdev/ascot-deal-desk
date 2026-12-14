@@ -71,11 +71,11 @@
 -- 5e, the go-live checklist).
 -- AFTER YOU RUN IT: ask everyone to reload the tracker. A tab of the current page opened before this file was run looks
 -- for the trash before it deletes anything for good and moves the record there instead; it shows the trash only once
--- reloaded. (A page from before this release deletes as described in README section 5e.)
+-- reloaded. (A page from before this release deletes as described in README section 5f.)
 -- LATER FIXES: 0017_trash_fixes.sql replaces trash_archive(), trash_restore() and trash_ids() with fixed versions. If
 -- this file is run again on its own after 0017, it puts its own versions back: run 0017 again after it.
 --
--- HOW TO CHECK IT WORKED (SQL editor). For the owner: the README's go-live checklist (section 5e) has one query that
+-- HOW TO CHECK IT WORKED (SQL editor). For the owner: the README's go-live checklist (section 5f) has one query that
 -- checks 0010 to 0013 together and can be pasted as it is. The query below is for this file alone, for someone reading
 -- the file: remove the two dashes and the spaces at the start of each line, then run it. If it stops with the message
 -- relation "public.archives" does not exist, this file has not been run (or it stopped with an error, which changes

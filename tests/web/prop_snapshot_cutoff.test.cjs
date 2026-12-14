@@ -1,4 +1,5 @@
-// PENDING (fails today; the runner ignores *.pending.cjs). Found by tests/web/prop_snapshot.test.cjs.
+// Was a pending test (P2 of the randomised review), now fixed and part of the suites. Found by tests/web/prop_snapshot.test.cjs.
+// What follows describes the defect as it was; the checks below hold the fix.
 //
 // snapInstant (web/index.html, block "snapshot-report") gives the wrong instant for some wall-clock times on a day the
 // clocks change, an hour early:
@@ -24,7 +25,7 @@
 const P = require("../prop/prop.cjs"), page = require("../prop/page.cjs");
 const kept = new Map(), FastIntl = Object.create(Intl);   // keeps the formatters the page makes (they never change once made)
 FastIntl.DateTimeFormat = function (loc, opt) { const k = loc + "|" + JSON.stringify(opt || {}); let f = kept.get(k); if (!f) kept.set(k, f = new Intl.DateTimeFormat(loc, opt)); return f; };
-const { X } = page.run([page.block("snapshot-report")], ["snapInstant", "snapLatestCutoff", "snapStepCutoff", "snapCutoffs", "snapWeekId", "snapScheduleOf"], { Date: page.fakeDate({ now: null }), Math: page.quietMath(), Intl: FastIntl });
+const { X } = page.run([page.block("snapshot-report")], ["snapInstant", "snapLatestCutoff", "snapStepCutoff", "snapCutoffsAll", "snapWeekId", "snapScheduleOf"], { Date: page.fakeDate({ now: null }), Math: page.quietMath(), Intl: FastIntl });
 
 const DAY = 86400000, WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], fmts = new Map();
 function wall(ms, tz) {
@@ -41,7 +42,7 @@ function happens(date, hm, tz) {
 }
 
 (async () => {
-  const S = P.suite("web/prop_snapshot_cutoff (pending)");
+  const S = P.suite("web/prop_snapshot_cutoff");
   S.ok("03:00 on 1 Nov 2026 in New York (the clocks went back at 02:00) is 08:00Z", iso(X.snapInstant(2026, 11, 1, 3, 0, "America/New_York")) === "2026-11-01T08:00:00.000Z", iso(X.snapInstant(2026, 11, 1, 3, 0, "America/New_York")));
   S.ok("00:30 on Sunday 4 Oct 2026 in Sydney (the clocks go forward at 02:00) is 14:30Z on the 3rd", iso(X.snapInstant(2026, 10, 4, 0, 30, "Australia/Sydney")) === "2026-10-03T14:30:00.000Z", iso(X.snapInstant(2026, 10, 4, 0, 30, "Australia/Sydney")));
   S.ok("01:30 on Sunday 29 Mar 2026 in Berlin (the clocks go forward at 02:00) is 00:30Z", iso(X.snapInstant(2026, 3, 29, 1, 30, "Europe/Berlin")) === "2026-03-29T00:30:00.000Z", iso(X.snapInstant(2026, 3, 29, 1, 30, "Europe/Berlin")));
@@ -49,7 +50,7 @@ function happens(date, hm, tz) {
     const sch = X.snapScheduleOf({ weekday: 0, time: "00:30", tz: "Australia/Sydney", since: "2026-08-01T00:00:00Z" });
     const c = X.snapLatestCutoff(sch, Date.parse("2026-10-04T06:00:00Z"));
     S.ok("Sunday 00:30 in Sydney, in the week the clocks go forward: the cutoff is on the Sunday, with the Sunday's id", wall(c, sch.tz).wd === 0 && X.snapWeekId(c, sch.tz) === "wk-2026-10-04", [iso(c), WD[wall(c, sch.tz).wd], X.snapWeekId(c, sch.tz)]);
-    const weeks = X.snapCutoffs(sch, Date.parse("2026-11-01T00:00:00Z"), 8);
+    const weeks = X.snapCutoffsAll([sch], Date.parse("2026-11-01T00:00:00Z"), 8).map((x) => x.t);
     S.ok("the recent weeks listed after it are all Sundays", weeks.every((x) => wall(x, sch.tz).wd === 0), weeks.map((x) => WD[wall(x, sch.tz).wd] + " " + wall(x, sch.tz).date));
   }
   const ALLZ = Intl.supportedValuesOf("timeZone"), HOT = ["America/New_York", "America/Chicago", "America/Los_Angeles", "Europe/London", "Europe/Berlin", "Australia/Sydney", "Australia/Adelaide", "Pacific/Auckland", "Africa/Cairo", "Asia/Jerusalem", "America/Santiago"];

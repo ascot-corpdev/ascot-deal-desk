@@ -25,7 +25,9 @@ let OLD = null; try { OLD = execFileSync("git", ["show", "0712baf:web/index.html
 const db = startDb();
 let live = null;
 const one = (sql) => db.rows(sql)[0], n = (sql) => one(`select count(*)::int as n from ${sql}`).n;
-const EXPECTED_MISSING = /^(snapshots|archives)$/;
+// the tables of files this rehearsal hasn't pasted yet (0012, 0013), and of 0014, which it doesn't paste (its own suites)
+const EXPECTED_MISSING = /^(snapshots|snapshot_withdrawals|snapshot_schedules|archives|decisions|decision_events)$/;
+const NOT_PASTED_HERE = /^(decisions|decision_events)$/;   // 0014: the page reads them; this rehearsal pastes 0010 to 0013
 try {
   buildOldProject(db, { with0009: false });
   const made = fillProductionLike(db, { scale: 0.3 });
@@ -43,7 +45,7 @@ try {
   ok("A, Corp Dev: signs in, and the page holds every deal, banker and note the database has (read in pages of 1,000)", (await t.p.isVisible("#tabs")) && JSON.stringify(await t.p.evaluate(() => [S.deals.length, S.bankers.length, S.notes.length])) === JSON.stringify([n("public.deals"), n("public.bankers"), n("public.notes")]), await t.p.evaluate(() => [S.deals.length, S.bankers.length, S.notes.length]));
   ok("A: the only requests the database refuses are the two that find the trash and the snapshots not there yet", bad(t).length === 0 && t.failed().length >= 2, t.failed().map((x) => `${x.method} ${x.path} ${x.status} ${x.code}`));
   const seen = [];
-  for (const [name, hash, expect] of [["CEO view", "#ceo", /Active deals/], ["Deals", "#deals", /Deal tracker/], ["Board", "#deals/board", /Deal tracker/], ["Watchlist", "#watchlist", /Companies worth knowing/], ["Banker CRM", "#bankers", /bankers across/], ["Team", "#team", /active deals/], ["Valuation", "#valuation", /Valuation exhibits/],
+  for (const [name, hash, expect] of [["CEO view", "#ceo", /Active deals/], ["Deals", "#deals", /Deal tracker/], ["Board", "#deals/board", /Deal tracker/], ["Watchlist", "#watchlist", /Companies worth knowing/], ["Banker CRM", "#bankers", /bankers across/], ...(/const SHOW_TEAM_TAB=true/.test(readFileSync(join(ROOT, "web", "index.html"), "utf8")) ? [["Team", "#team", /active deals/]] : []), ["Valuation", "#valuation", /Valuation exhibits/],
     ["Insights", "#insights", /Pipeline insights/], ["a deal's editor", "#deal/" + d1.id, null], ["a banker's editor", "#banker/" + b1, null], ["Compare", `#compare/${d1.id},${d2.id}`, /Compare deals/]]) {
     await goto(t, hash); const main = await t.txt("main"), drawer = await t.txt("#drawerRoot");
     seen.push({ name, ok: (expect ? expect.test(main) : drawer.length > 50) && !(await wide(t)), main: main.slice(0, 60) });
@@ -90,11 +92,11 @@ try {
   const confirm2 = await t.txt("#drawerRoot .drawer-f");
   await t.p.click('button[data-act="del-deal-yes"]'); await t.settle(1100);
   const entry = one(`select via, counts from public.archives where record_id = ${lit(dTrash.id)}`);
-  ok("B, a tab loaded after the files: the button says Move to trash, the confirmation says it can be restored, and the deal goes to the trash with every one of its notes", label2 === "Move to trash" && /to the trash with its notes and questions\? You can restore it\./.test(confirm2) && entry?.via === "trash" && entry.counts.allNotes === dTrash.notes && n(`public.notes where doc->>'dealId' = ${lit(dTrash.id)}`) === 0 && /moved to the trash\. Undo/.test(await t.txt("#toastRoot")), [label2, confirm2.slice(0, 120), entry]);
+  ok("B, a tab loaded after the files: the button says Move to trash, the confirmation says it can be restored, and the deal goes to the trash with every one of its notes", label2 === "Move to trash" && /to the trash with its notes(, questions and decision requests| and questions)\? You can restore it\./.test(confirm2) && entry?.via === "trash" && entry.counts.allNotes === dTrash.notes && n(`public.notes where doc->>'dealId' = ${lit(dTrash.id)}`) === 0 && /moved to the trash\. Undo/.test(await t.txt("#toastRoot")), [label2, confirm2.slice(0, 120), entry]);
   await t.p.click('[data-act="trash-undo"]'); await t.settle(1100);
   ok("B: Undo puts the deal and all its notes back", n(`public.deals where id = ${lit(dTrash.id)}`) === 1 && n(`public.notes where doc->>'dealId' = ${lit(dTrash.id)}`) === dTrash.notes && /restored, with/.test(await t.txt("#toastRoot")), await t.txt("#toastRoot"));
   await goto(t, "#insights");
-  ok("B: the Insights tab now starts with weekly snapshots and offers Capture baseline; the Deals tab has a Trash link; no page error", /Weekly pipeline snapshots/.test(await t.txt("main")) && !!(await t.p.$('[data-act="snap-bl"]')) && !!(await (async () => { await goto(t, "#deals"); return t.p.$("#trashBtn"); })()) && t.errors.length === 0 && t.failed().length === 0, [t.errors, t.failed().map((x) => x.path + " " + x.status)]);
+  ok("B: the Insights tab now starts with weekly snapshots and offers Capture baseline; the Deals tab has a Trash link; no page error", /Weekly pipeline snapshots/.test(await t.txt("main")) && !!(await t.p.$('[data-act="snap-bl"]')) && !!(await (async () => { await goto(t, "#deals"); return t.p.$("#trashBtn"); })()) && t.errors.length === 0 && t.failed().filter((x) => !(x.method === "GET" && NOT_PASTED_HERE.test(x.path) && x.status === 404)).length === 0, [t.errors, t.failed().map((x) => x.path + " " + x.status)]);
   await t.ctx.close();
 
   // ================= C. the page as it is live before this release, on the migrated database =================

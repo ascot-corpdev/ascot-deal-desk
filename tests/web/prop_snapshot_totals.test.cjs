@@ -1,4 +1,5 @@
-// PENDING (fails today; the runner ignores *.pending.cjs). Found by tests/web/prop_snapshot.test.cjs.
+// Was a pending test (P3 of the randomised review), now fixed and part of the suites. Found by tests/web/prop_snapshot.test.cjs.
+// What follows describes the defect as it was; the checks below hold the fix.
 //
 // A snapshot stores seven totals worked out at capture: deals, pipelineDeals, pipelineEv, pipelineEvKnown,
 // pipelineEvMissing, stalled, decisionsOutstanding. On reading, snapReport checks the stored ones against the

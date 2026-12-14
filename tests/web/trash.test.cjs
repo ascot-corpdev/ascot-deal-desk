@@ -70,7 +70,7 @@ function seed(){
     await openDeal(p,"d1");
     ok("the editor offers Move to trash", (await txt(p,'.drawer-f [data-act="del-deal"]'))==="Move to trash");
     await p.click('.drawer-f [data-act="del-deal"]');
-    ok("the confirmation says it goes to the trash with its notes and questions, and can be restored", /Move Project Harbor to the trash with its notes and questions\? You can restore it\./.test(await txt(p,".drawer-f")), await txt(p,".drawer-f"));
+    ok("the confirmation says it goes to the trash with its notes, questions and decision requests, and can be restored", /Move Project Harbor to the trash with its notes, questions and decision requests\? You can restore it\./.test(await txt(p,".drawer-f")), await txt(p,".drawer-f"));
     const v=await p.evaluate(()=>S.drawer.orig._v);
     await p.click('.drawer-f [data-act="del-deal-yes"]'); await p.waitForTimeout(500);
     const rpc=await p.evaluate(()=>window.__mock.rpcs);

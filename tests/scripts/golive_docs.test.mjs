@@ -1,5 +1,5 @@
 // The written instructions for going live with 0010 to 0013, checked against the files they describe (no database:
-// tests/db/golive*.test.mjs run them). The README's go-live checklist (section 5e) names the files that exist, in the
+// tests/db/golive*.test.mjs run them). The README's go-live checklist (section 5f) names the files that exist, in the
 // order they must run, with the steps a rehearsal found missing (git pull before the local commands, a reload after
 // the migrations, the weekly email step only where it is set up); every migration header's rollback can be copied as
 // it is, and none of them tells the owner to paste a note; the weekly backup's page in the README says what
@@ -17,27 +17,27 @@ const MIG = join(ROOT, "supabase", "migrations"), files = readdirSync(MIG).filte
 const section = (from, to) => { const a = readme.indexOf(from), b = readme.indexOf(to, a + 1); return a < 0 ? "" : readme.slice(a, b < 0 ? undefined : b); };
 
 // ---------- the checklist ----------
-const s5e = section("### 5e. Go-live checklist for migrations 0010 to 0013", "\n### 6. ");
-ok("README has one go-live checklist (section 5e)", s5e.length > 3000 && (readme.match(/### 5e\. /g) || []).length === 1);
+const s5e = section("### 5f. Go-live checklist for migrations 0010 to 0014, and 0017", "\n### 6. ");
+ok("README has one go-live checklist (section 5f), after the decision requests (5e)", s5e.length > 3000 && (readme.match(/### 5f\. /g) || []).length === 1 && (readme.match(/### 5e\. /g) || []).length === 1 && readme.indexOf("### 5e. ") < readme.indexOf("### 5f. "));
 const steps = [...s5e.matchAll(/^(\d+)\. \*\*([^\n]*)/gm)].map((m) => ({ n: +m[1], text: m[2] }));
-ok("its steps are numbered 1 to 17 with no gap", steps.length === 17 && steps.every((s, i) => s.n === i + 1), steps.map((s) => s.n));
+ok("its steps are numbered 1 to 19 with no gap", steps.length === 19 && steps.every((s, i) => s.n === i + 1), steps.map((s) => s.n));
 const at = (re) => steps.findIndex((s) => re.test(s.text)) + 1;
 const order = { merge: at(/^Merge/), pull: at(/^Bring the folder on your computer up to date/), reload1: at(/^Ask everyone to reload the tracker\*\*/), backup1: at(/^Back up\./), status: at(/^Run the status check/),
   f10: at(/0010_restore_provenance\.sql/), f11: at(/0011_permission_hardening\.sql/), f12: at(/0012_archive\.sql/), f13: at(/0013_snapshots\.sql/), reload2: at(/^Ask everyone to reload the tracker again/), backup2: at(/^Back up again/), digest: at(/^Only if the weekly email is set up/) };
 ok("order: merge, git pull, reload, back up, status check, 0010, 0011, 0012, 0013, reload again, back up again, the weekly email's function", Object.values(order).every((v) => v > 0) && Object.values(order).every((v, i, a) => i === 0 || v > a[i - 1]), order);
-ok("the files it names are the files in supabase/migrations/ from 0010 on, 0017 in its own paragraph (a new migration must be added to the checklist, or to its own)", JSON.stringify(files.filter((f) => f >= "0010")) === JSON.stringify(["0010_restore_provenance.sql", "0011_permission_hardening.sql", "0012_archive.sql", "0013_snapshots.sql", "0017_trash_fixes.sql"]) && /\*\*Then 0017 \(the trash fixes; any time after step 11, with the published page\)\.\*\* `supabase\/migrations\/0017_trash_fixes\.sql`/.test(s5e) && files.filter((f) => f >= "0010").every((f) => s5e.includes("`supabase/migrations/" + f + "`")), files.filter((f) => f >= "0010"));
+ok("the files it names are the files in supabase/migrations/ from 0010 on, each with its own step, 0013, 0014 and 0017 last (Release 2's order; a new migration must be added to the checklist)", JSON.stringify(files.filter((f) => f >= "0010")) === JSON.stringify(["0010_restore_provenance.sql", "0011_permission_hardening.sql", "0012_archive.sql", "0013_snapshots.sql", "0014_decisions.sql", "0017_trash_fixes.sql"]) && at(/0013_snapshots\.sql/) < at(/0014_decisions\.sql/) && at(/0014_decisions\.sql/) < at(/0017_trash_fixes\.sql/) && files.filter((f) => f >= "0010").every((f) => s5e.includes("`supabase/migrations/" + f + "`")), files.filter((f) => f >= "0010"));
 ok("git pull comes before npm run backup and before the function is redeployed (both run from the folder on the owner's computer)", /```bash\n\s*git pull\n/.test(s5e) && s5e.indexOf("git pull") < s5e.indexOf("npm run backup") && s5e.indexOf("npm run backup") < s5e.indexOf("supabase functions deploy digest"));
 ok("the reload after the migrations says why (a tab opened before 0012 shows the trash only once reloaded, though it no longer deletes for good)", /Ask everyone to reload the tracker again\.\*\* A tab of the new page that was open before step 11 looks for the trash before it deletes anything for good and moves the record there instead, but it shows the trash and Move to trash only once it is reloaded\./.test(s5e));
 ok("the weekly email step is only for those who set it up", /Only if the weekly email is set up\*\* \(section 6\)/.test(s5e) && /If you never set the weekly email up, skip this step\./.test(s5e));
 ok("it says what a successful paste looks like, that no error is not proof, and to run the status check after every file", /\*\*It worked\*\*/.test(s5e) && /a paste cut short at the end also shows no error, and changes nothing/.test(s5e) && /run the status check after every file/.test(s5e));
-ok("it says what each error means and what to do: 0012 too early, a deadlock, an incomplete paste", ["Run supabase/migrations/0010_restore_provenance.sql (and 0011) before 0012_archive.sql.", "deadlock detected", "syntax error"].every((w) => s5e.includes(w)) && /nothing was changed: each of the four files applies whole or not at all/.test(s5e));
+ok("it says what each error means and what to do: 0012 too early, a deadlock, an incomplete paste", ["Run supabase/migrations/0010_restore_provenance.sql (and 0011) before 0012_archive.sql.", "deadlock detected", "syntax error"].every((w) => s5e.includes(w)) && /nothing was changed: each of these files applies whole or not at all/.test(s5e));
 ok("it says to pick a quiet time", /Pick a quiet time/.test(s5e));
 const sql = (/```sql\n([\s\S]*?)\n```/.exec(s5e) || [])[1] || "";
-ok("the status check is one statement that only reads, and has a row for each of the four files and 0017", /^-- deal desk: which of 0010 to 0013, and 0017, are in place/.test(sql) && (sql.replace(/^--.*$/gm, "").match(/;/g) || []).length === 1 && sql.trim().endsWith(";") && ["'0010 ", "'0011 ", "'0012 ", "'0013 ", "'0017 "].every((w) => sql.includes(w))
+ok("the status check is one statement that only reads, and has a row for each file (0010 to 0014, and 0017)", /^-- deal desk: which of 0010 to 0013, 0014 and 0017, are in place/.test(sql) && (sql.replace(/^--.*$/gm, "").match(/;/g) || []).length === 1 && sql.trim().endsWith(";") && ["'0010 ", "'0011 ", "'0012 ", "'0013 ", "'0014 ", "'0017 "].every((w) => sql.includes(w))
   && !/\b(insert|update|delete|drop|alter|create|grant|revoke|truncate|commit|begin)\b/i.test(sql.replace(/'[^']*'/g, "''").replace(/^--.*$/gm, "")), sql.slice(0, 200));
 ok("how to go back: the page, then each file newest first, with what is lost and which lines to copy", /\*\*How to go back\*\*/.test(s5e) && /`-- ROLLBACK BEGIN`/.test(s5e) && /`-- ROLLBACK END`/.test(s5e) && s5e.indexOf("| 0013 |") < s5e.indexOf("| 0012 |") && s5e.indexOf("| 0012 |") < s5e.indexOf("| 0011 |") && s5e.indexOf("| 0011 |") < s5e.indexOf("| 0010 |") && /Every weekly snapshot and baseline/.test(s5e));
 ok("no em dash or en dash in the checklist", !/[–—]/.test(s5e));
-ok("sections 5b, 5c and 5d send the owner to the status check, and no longer to a note in a file", ["### 5b.", "### 5c.", "### 5d."].every((h) => /status check in section 5e/.test(section(h, "\n### "))) && !/paste the query under "Verify" at the top of the file into/.test(readme) && !/Check each with the query at the top of its file/.test(readme));
+ok("sections 5b, 5c and 5d send the owner to the status check, and no longer to a note in a file", ["### 5b.", "### 5c.", "### 5d."].every((h) => /status check in section 5f/.test(section(h, "\n### "))) && !/paste the query under "Verify" at the top of the file into/.test(readme) && !/Check each with the query at the top of its file/.test(readme));
 const s5c = section("### 5c.", "\n### 5d.");
 ok("section 5c gives the order before it says to run anything, and 0012 is not the first file named to run", s5c.indexOf("**In this order**") > 0 && s5c.indexOf("Don't start with that file") > 0 && s5c.indexOf("Don't start with that file") < s5c.indexOf("**In this order**") && !/Then, in the \*\*SQL editor\*\*, run `supabase\/migrations\/0012_archive\.sql` once/.test(s5c));
 const parts = section("## How it fits together", "\n## Setup");
@@ -52,7 +52,7 @@ for (const f of files.filter((x) => x >= "0010")) {
   const prose = head.split("\n").filter((l) => l.startsWith("--")).join("\n");
   ok(`${f}: the notes never write the two block-comment marks themselves (a stray one would swallow or cut the file for the tools that read it)`, !prose.includes("/*") && !prose.includes("*/"));
   ok(`${f}: the header says which lines to copy, what is lost, and how to tell it worked`, /copy the lines from ROLLBACK BEGIN to ROLLBACK END/.test(prose) && /(Nothing is lost|What is lost|No deal, banker, note or history row is lost)/.test(prose) && /It worked when the editor shows no error/.test(prose), null);
-  ok(`${f}: the header sends the owner to the checklist's one query for the check`, /README's go-live checklist \(section 5e\)/.test(prose));
+  ok(`${f}: the header sends the owner to the checklist's one query for the check`, /README's go-live checklist \(section 5f\)/.test(prose));
 }
 const h10 = readFileSync(join(MIG, "0010_restore_provenance.sql"), "utf8");
 ok("0010's header: its check is one query (no expected answers written after the statements), and it says what a restore does after its rollback (it still works, without keeping history)", !/;\s+->/.test(h10.slice(0, h10.indexOf("-- One transaction"))) && /AFTER THIS ROLLBACK `npm run restore` still works/.test(h10) && !/\(optional; run after 0001 to 0009\)/.test(h10));

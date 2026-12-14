@@ -234,11 +234,16 @@ export function fillProductionLike(db, opts = {}) {
 
 // ---------- a project after go-live, in use ----------
 const utcDay = (ms) => new Date(ms).toISOString().slice(0, 10);
-/** A snapshot document as the page builds it (web/index.html, snapBuild), with times near the database's clock. */
-export function snapshotDoc(over = {}, now = Date.now()) {
-  const cut = Math.floor((now - 2 * 86400e3) / 60000) * 60000;
-  return { v: 1, kind: "weekly", label: "", reportDate: utcDay(cut), tz: "UTC", cutoff: new Date(cut).toISOString(), capturedAt: new Date(now).toISOString(), capturedByName: LOGINS.corpdev.name, currency: "USD", unit: "$M",
-    rules: { pipelineStages: ["Screening", "NDA signed", "LOI", "Diligence"], stallDays: 30, lateAfterMinutes: 15 }, deals: [{ id: "x1", name: "Project Harbor", stage: "LOI", track: "Acquire", ev: 310 }], totals: { deals: 1, pipelineDeals: 1, pipelineEv: 310 }, ...over };
+/** A snapshot document as the page builds it (web/index.html, snapBuild), in the shape 0013's snapshot_save checks
+ *  (as tests/db/snapshots.test.mjs builds it), with times near the database's clock. `due` is snapshot_due's answer
+ *  for a weekly one; without it, a manual baseline. */
+export function snapshotDoc(over = {}, now = Date.now(), due = null) {
+  const iso = (ms) => new Date(ms).toISOString();
+  const rules = { pipelineStages: ["Screening", "NDA signed", "LOI", "Diligence"], stageOrder: ["Screening", "NDA signed", "LOI", "Diligence", "Closed", "On hold", "Dead"], missingEv: "left out", stallDays: 30, stallRule: "quiet", exits: "leaves", lateAfterMinutes: 15 };
+  const deals = [{ id: "x1", name: "Project Harbor", stage: "LOI", track: "Acquire", ev: 310, stageSince: null, createdAt: 1790000000000, lastActivityAt: 1790000000000, decisions: null }];
+  const totals = { deals: 1, pipelineDeals: 1, pipelineEv: 310, pipelineEvKnown: 1, pipelineEvMissing: 0, stalled: 0, decisionsOutstanding: null };
+  const when = due ? { kind: "weekly", label: "", reportDate: due.week, tz: due.tz, cutoff: iso(Date.parse(due.cutoff)) } : { kind: "manual", label: "Board meeting", reportDate: iso(now).slice(0, 10), tz: "UTC", cutoff: iso(now) };
+  return { v: 1, ...when, capturedAt: iso(now), capturedByName: LOGINS.corpdev.name, currency: "USD", unit: "$M", rules, deals, totals, ...over };
 }
 /**
  * What people do in the first weeks after 0010 to 0013 are in place, each as the login that does it: the CEO asks a
@@ -251,9 +256,11 @@ export function useAfterGoLive(db, tracker, { plain = false } = {}) {
   const must = (r, what) => { if (r.error) throw new Error(`${what}: ${r.error.code} ${r.error.message}`); return r; };
   const J = (o) => lit(JSON.stringify(o)), now = Date.now(), cd = db.q("corpdev"), cd2 = db.q("corpdev2"), busy = tracker.deals[3].id;
   must(db.q("ceo").count(`insert into public.notes (id, doc) values ('qafter1', ${J({ kind: "Question", text: "After go-live: where are we?", dealId: busy, createdAt: now, authorId: LOGINS.ceo.id, authorName: LOGINS.ceo.name })})`), "the CEO's question");
-  must(cd.count(`insert into public.settings (id, doc) values ('snapshots', '{"tz":"UTC","weekday":5,"hour":17}')`), "the weekly cutoff");
-  const cut = Math.floor((now - 2 * 86400e3) / 60000) * 60000, manual = { kind: "manual", cutoff: new Date(now).toISOString(), reportDate: utcDay(now) };
-  for (const [id, d] of [["wk-" + utcDay(cut), snapshotDoc({}, now)], ["bl-boardmeeting01", snapshotDoc({ ...manual, label: "Board meeting" }, now)], ["bl-icmeeting0001", snapshotDoc({ ...manual, label: "IC" }, now)]])
+  // the weekly cutoff (0013): a schedule that started 30 days ago, two days back at 12:00 UTC, written as a restore would
+  // (the service key), so that a week is due now; then that week's snapshot and two baselines, by Corp Dev
+  must(db.q("service").count(`insert into public.snapshot_schedules (weekday, at_time, tz, effective_from, set_at, set_by_name) values (${(new Date().getUTCDay() + 5) % 7}, '12:00', 'UTC', now() - interval '30 days', now() - interval '30 days', ${lit(LOGINS.corpdev.name)})`), "the weekly cutoff");
+  const due = must(cd.rows(`select public.snapshot_due(null) as r`), "the week due").rows[0].r;
+  for (const [id, d] of [[due.id, snapshotDoc({}, now, due)], ["bl-boardmeeting01", snapshotDoc({ label: "Board meeting" }, now)], ["bl-icmeeting0001", snapshotDoc({ label: "IC" }, now)]])
     must(cd.rows(`select public.snapshot_save(${lit(id)}, ${J(d)}::jsonb) as r`), "snapshot " + id);
   const beforeTrash = snapshotRows(db);
   const untouched = (t) => (plain ? ` and not exists (select 1 from public.history h where h.tbl = '${t}' and h.record_id = x.id and h.changed_by = ${lit(REMOVED.id)}) and coalesce(x.updated_by::text, '') <> ${lit(REMOVED.id)}` : "");
