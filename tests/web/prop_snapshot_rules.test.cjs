@@ -19,7 +19,7 @@ let pass = 0, fail = 0; const ok = (n, c, x) => { if (c) pass++; else { fail++; 
 
 const clock = { now: null }, tracker = { deals: [], bankers: [], notes: [] };
 const { X } = page.run([page.cut("const STAGES = ", "/* ---------- example data"), page.cut("function iso(d)", "function safeUrl"), page.block("activity-rule"), "function D(){ return __tracker; }",
-  page.cut("function lastNoteAt(id)", "function isStalled"), page.block("snapshot-report"), page.cut("const SNAP_CEO", "function snapState()")],
+  page.cut("function lastNoteAt(id)", "function isInactive"), page.block("snapshot-report"), page.cut("const SNAP_CEO", "function snapState()")],
   ["snapBuild", "snapReport", "snapRulesNow", "snapDealRow"], { Date: page.fakeDate(clock), Math: page.quietMath(), window: {}, __tracker: tracker });
 
 const T = Date.parse("2026-12-04T22:00:00Z"), WEEK = 7 * 86400000;

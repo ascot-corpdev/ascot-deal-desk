@@ -111,7 +111,7 @@ function ruleByTheBook(c) {
 
     await S.prop("the digest's stalled deals are the page's: the same deals, the same days quiet", (t) => {
       const c = genTracker(t, { clean: true }); t.note("tracker", c);
-      // the page: rows as its loader leaves them (normDeal reads the retired stage names), then isStalled's two halves
+      // the page: rows as its loader leaves them (normDeal reads the retired stage names), then isInactive's two halves
       const rows = c.deals.map((d) => PG.normDeal({ ...d }, true)), m = PAGE.actNotesByDeal(c.notes);
       const mine = rows.filter((d) => PG.ACTIVE.includes(d.stage) && PAGE.stalledAt(PAGE.dealActivityAt(d, m.get(String(d.id)) || 0), c.now)).map((d) => `${d.codename} quiet for ${Math.floor((c.now - PAGE.dealActivityAt(d, m.get(String(d.id)) || 0)) / DAY)} days`);
       const g = CORE.buildDigest({ deals: c.deals, bankers: [], notes: c.notes, history: [], now: c.now });

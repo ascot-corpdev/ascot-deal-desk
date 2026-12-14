@@ -94,7 +94,7 @@ function seedOld(extra){
   }
   const NBIG=3+1200+1100+5;
   const notesReads=p=>p.evaluate(()=>__mock.reads.filter(r=>r.table==="notes"));
-  const counts=p=>p.evaluate(()=>{ const ds=D().deals.slice().sort((a,b)=>a.id<b.id?-1:1); return {open:ds.map(d=>openQs(d)).join(","), stalled:ds.filter(isStalled).map(d=>d.id).join(","), n:S.notes.length}; });
+  const counts=p=>p.evaluate(()=>{ const ds=D().deals.slice().sort((a,b)=>a.id<b.id?-1:1); return {open:ds.map(d=>openQs(d)).join(","), stalled:ds.filter(isInactive).map(d=>d.id).join(","), n:S.notes.length}; });
   p=await pg({seed:seedBig(), hash:"#ceo"});
   const nr=await notesReads(p);
   ok("acceptance: all 2,308 notes in memory, each once", await p.evaluate(()=>S.notes.length===new Set(S.notes.map(n=>n.id)).size && S.notes.length)===NBIG, await p.evaluate(()=>S.notes.length));
@@ -103,7 +103,7 @@ function seedOld(extra){
   ok("open questions per deal: Harbor 1, Summit 1 (the follow-up), Kestrel 1 (the new one)", (await counts(p)).open==="1,0,1,1,0,0", await counts(p));
   ok("stalled: Pike only (Tern's old-looking note still counts as activity)", (await counts(p)).stalled==="d6", await counts(p));
   const at2=await txt(p,'[data-act="ceo-drill"][data-v="attention"]');
-  ok("CEO view: 4 need attention, 1 stalled and 3 open questions", /^4Need/.test(at2) && at2.includes("1 stalled") && at2.includes("3 open questions"), at2);
+  ok("CEO view: 4 need attention, 1 inactive and 3 open questions", /^4Need/.test(at2) && at2.includes("1 inactive") && at2.includes("3 open questions"), at2);
   await p.evaluate(()=>goRecord("deal","d3","view")); await p.waitForTimeout(200);
   const sq=await txt(p,"#qBox");
   ok("a thread split across three pages reads in order, open after the follow-up", sq.indexOf("How does Summit price")>=0 && sq.indexOf("How does Summit price")<sq.indexOf("Rate adequacy review") && sq.indexOf("Rate adequacy review")<sq.indexOf("loss trend on the newest year") && sq.startsWith("Open"), sq);

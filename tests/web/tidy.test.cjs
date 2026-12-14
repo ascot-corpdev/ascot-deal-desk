@@ -107,7 +107,7 @@ const lines=p=>p.evaluate(()=>Object.fromEntries([...document.querySelectorAll("
     return li.length===3 && li.every(l=>l.querySelector('[data-n="2"]') && /^Open /.test(l.querySelector('[data-n="2"]').textContent)) && li.some(l=>l.querySelector('[data-act="td-dismiss"]').textContent==="Different deals") && li.some(l=>l.querySelector('[data-act="td-dismiss"]').textContent==="Different people"); }));
   ok("hostile names stay text", (L["Lead and next step"]||[]).some(t=>t==="Kite"+HOSTILE+": no deal lead") && (await p.$$("#tdPanel img, #tdPanel [onerror]")).length===0 && (await p.evaluate(()=>window.__xss))===undefined);
   ok("each line is a button; the dismiss button names the line", await p.evaluate(()=>{ const b=document.querySelector('#tdPanel [data-act="td-dismiss"]'); return b.getAttribute("aria-label").startsWith("Not needed, dismiss: ") && b.textContent==="Not needed" && [...document.querySelectorAll("#tdPanel .tdgo")].every(x=>x.tagName==="BUTTON"); }));
-  ok("the CEO view's own definitions agree (overdue, stalled)", await p.evaluate(()=>tdItems().filter(i=>i.key.startsWith("overdue:")).map(i=>i.id).join()===D().deals.filter(isOverdue).map(d=>d.id).join() && tdItems().filter(i=>i.key.startsWith("stalled:")).map(i=>i.id).join()===D().deals.filter(isStalled).map(d=>d.id).join()));
+  ok("the CEO view's own definitions agree (overdue, stalled)", await p.evaluate(()=>tdItems().filter(i=>i.key.startsWith("overdue:")).map(i=>i.id).join()===D().deals.filter(isOverdue).map(d=>d.id).join() && tdItems().filter(i=>i.key.startsWith("stalled:")).map(i=>i.id).join()===D().deals.filter(isInactive).map(d=>d.id).join()));
   await shot(p,"tidy-list-desk.png",true);
 
   // ---- 2. Folding and Show all

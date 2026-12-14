@@ -26,7 +26,7 @@ function load(patch, intl) {
     page.cut("function iso(d)", "function safeUrl"),                 // esc, money, realDay and the date helpers
     page.block("activity-rule"),                                     // a deal's last activity
     "function D(){ return __tracker; }",                             // stand-in: the tracker in memory
-    page.cut("function lastNoteAt(id)", "function isStalled"),       // lastNoteAt, lastActivity
+    page.cut("function lastNoteAt(id)", "function isInactive"),       // lastNoteAt, lastActivity
     page.block("snapshot-report"),                                   // the pure block
     page.cut("const SNAP_CEO", "function snapState()"),              // snapRulesNow, snapDealRow, the decisions hook
     page.cut("const SNAP_MON", "function snapWeeksHTML"),            // the report as HTML (strings only)
@@ -283,9 +283,9 @@ function compareShown(t, R, E) {
   t.assert(tnum("Advances") === L.advances.length && n("Advances") === L.advances.length && rows("Advances").length === L.advances.length, "Advances: tile and list");
   t.assert(tnum("Regressions") === L.regressions.length && n("Regressions") === L.regressions.length && rows("Regressions").length === L.regressions.length, "Regressions: tile and list");
   t.assert(n("Reopened or back in the tracker") === L.reopened.length && row("reopened").n === L.reopened.length, "Reopened: list and bridge");
-  t.assert(tnum("Stalled at close") === E.stalled.length && n("Stalled at close") === E.stalled.length && rows("Stalled at close").length === E.stalled.length, "Stalled: tile and list", () => [tile("Stalled at close"), V.lists["Stalled at close"]]);
+  t.assert(tnum("Inactive at close") === E.stalled.length && n("Inactive at close") === E.stalled.length && rows("Inactive at close").length === E.stalled.length, "Inactive: tile and list", () => [tile("Inactive at close"), V.lists["Stalled at close"]]);
   const newly = E.stalled.filter((x) => x.isNew).length;
-  t.assert(tile("Stalled at close").small === (newly ? `${newly} newly stalled` : ""), "newly stalled");
+  t.assert(tile("Inactive at close").small === (newly ? `${newly} newly inactive` : ""), "newly inactive");
   const ex = V.h.match(/Exits by reason \((\d+)\)/);
   t.assert(tnum("Exits") === L.exits.length && row("exits").n === L.exits.length && (ex ? +ex[1] : 0) === L.exits.length, "Exits: tile, bridge and list", () => [tile("Exits"), row("exits"), ex && ex[0]]);
   t.assert(n("Changes in valuation") === L.revisions.length + L.filled.length + L.cleared.length && row("revisions").n === L.revisions.length && row("filled").n === L.filled.length && row("cleared").n === L.cleared.length, "Changes in valuation: list and bridge");
