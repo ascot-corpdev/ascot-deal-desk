@@ -1,4 +1,6 @@
-// PENDING (fails today; the runner ignores *.pending.cjs). Found by tests/web/prop_dates.test.cjs.
+// Was a pending reproduction, now a regression suite: fixed in web/index.html (defaultDealOrder compares the dates as
+// text, bdParkDate uses a stage start only when it is a time, kdNext takes the next step as the day it reads as).
+// Found by tests/web/prop_dates.test.cjs. What used to happen:
 //
 // Two stored values that aren't what the page writes stop a whole view from drawing. Both need a row edited by hand
 // (in Supabase's table editor, or by an import of our own): the page itself always stores a next step date as text

@@ -1521,7 +1521,7 @@ const DEAL_SORTS = {
   lead:{cmp:(a,b)=>String(a.lead||"").localeCompare(String(b.lead||"")), dir:1, blank:d=>!d.lead},
   updated:{cmp:(a,b)=>(a.updatedAt||0)-(b.updatedAt||0), dir:-1, blank:d=>!d.updatedAt}
 };
-const defaultDealOrder = (a,b)=>STAGES.indexOf(a.stage)-STAGES.indexOf(b.stage) || (a.nextStepDate||"9").localeCompare(b.nextStepDate||"9");
+const defaultDealOrder = (a,b)=>STAGES.indexOf(a.stage)-STAGES.indexOf(b.stage) || String(a.nextStepDate||"9").localeCompare(String(b.nextStepDate||"9"));   // String(): a value stored by hand may not be text
 function searchedDeals(){ const {deals,notes}=D(); const q=S.q.trim().toLowerCase(); S.noteHits={};
   if(!q) return deals.slice();
   return deals.filter(d => { if([d.codename,d.target,d.sector,d.type,d.lead,d.nextStep,d.ceoSummary,d.keyRisks,d.deadReason,d.outcomeNote].join(" ").toLowerCase().includes(q)) return true;
@@ -2706,7 +2706,8 @@ function bdBoardHTML(rows){
   </section>`;
 }
 function bdParkDate(d){
-  const day = d.outcomeDate || (d.stageSince ? iso(new Date(d.stageSince)) : "");
+  const since = d.stageSince ? new Date(d.stageSince) : null;   // a stage start stored by hand may not be a time: then n/d
+  const day = d.outcomeDate || (since && Number.isFinite(since.getTime()) ? iso(since) : "");
   const when = day ? fmtDate(day) : "n/d";
   return d.stage==="Closed" ? `Closed ${when}` : d.stage==="Dead" ? `Dropped ${when}` : `On hold since ${when}`;
 }
@@ -5767,7 +5768,7 @@ function kdTimelineItems(active){
 /* Deals table: the nearest undone date of any kind (late ones first on an active deal; only coming ones otherwise) */
 function kdNext(d){
   const live=isActive(d), c=[];
-  if(wsDate(d.nextStepDate)) c.push({date:d.nextStepDate, label:"Next step"});
+  const nd=wsDate(d.nextStepDate); if(nd) c.push({date:nd, label:"Next step"});   // the day as text, whatever was stored
   for(const it of kdItems(d)) if(!it.done) c.push({date:it.date, label:it.label});
   const ok=c.filter(x=>live || daysUntil(x.date)>=0).sort((a,b)=>a.date.localeCompare(b.date));
   return ok.length ? {...ok[0], late:live && daysUntil(ok[0].date)<0} : null;
