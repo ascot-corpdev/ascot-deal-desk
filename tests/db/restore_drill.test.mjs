@@ -202,7 +202,7 @@ try {
 
   // ---- permissions afterwards: the baseline matrix (tests/db/permission-matrix.mjs), on B after the restore
   const tablesB = dbB.rows(`select tablename from pg_tables where schemaname = 'public' order by 1`).map((x) => x.tablename);
-  ok("permissions: the matrix covers every table in B (restore_runs comes with 0010, the trash tables with 0012)", canon(tablesB) === canon(Object.keys(EXPECT).filter((t) => t !== "restore_runs" && !t.startsWith("archive")).sort()));
+  ok("permissions: the matrix covers every table in B (restore_runs comes with 0010, the trash tables with 0012; 0014's decision tables, its trash copies included, are there without either)", canon(tablesB) === canon(Object.keys(EXPECT).filter((t) => t !== "restore_runs" && !["archives", "archived_deals", "archived_bankers", "archived_notes", "archived_history"].includes(t)).sort()));
   let cells = 0, wrong = [];
   for (const table of tablesB) for (const who of ["corpdev", "ceo", "noprofile", "anon"]) {
     const got = cellOf(dbB, who, table);
