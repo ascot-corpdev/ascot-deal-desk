@@ -3,7 +3,8 @@
 // email app). When the preview answers setup.ready, the page also offers "Send from the site".
 // Corp Dev logins only: the function reads the caller's role itself (deploy with --no-verify-jwt, like league).
 // The email is built here from the deal as saved in the database, never from text the page sends, and goes only to
-// addresses on the saved recipient list (settings row "alerts").
+// addresses on the saved recipient list (settings row "alerts"). The page chooses only whether the combined ratio
+// reads "TBD" (cor: "show", the default, or "tbd"; anything else is refused).
 //
 // Secrets (supabase secrets set ...):
 //   RESEND_API_KEY  from resend.com (the same key the weekly digest uses)
@@ -14,10 +15,10 @@
 //   ALLOWED_ORIGIN  optional, the site's address (as for the other functions)
 // SUPABASE_URL, SUPABASE_ANON_KEY and the service role key are provided by Supabase automatically.
 //
-// POST /functions/v1/deal-alert {"action":"preview","dealId":"d1"}
+// POST /functions/v1/deal-alert {"action":"preview","dealId":"d1"[,"cor":"tbd"]}
 //   -> {dealId, subject, text, html, empty:[{field,label}], linkMissing, recipients:[{name,email}],
 //       setup:{ready, missing:[{key,message}]}, sent:null|{at,count,by,times}, limits:{perDay,sentToday}}
-// POST /functions/v1/deal-alert {"action":"send","dealId":"d1","to":["ann@example.test"],"again":true}
+// POST /functions/v1/deal-alert {"action":"send","dealId":"d1","to":["ann@example.test"],"again":true[,"cor":"tbd"]}
 //   -> {sent:true, count, at, noteId, noted}     errors: {error, message, ...}
 
 import { createClient } from "npm:@supabase/supabase-js@2.117.2";
@@ -66,6 +67,8 @@ async function serve(req: Request, deps: Deps, json: (s: number, b: unknown) => 
   const action = body?.action, dealId = typeof body?.dealId === "string" ? body.dealId : "";
   if (action !== "preview" && action !== "send") return json(400, { error: "bad_request", message: 'action must be "preview" or "send".' });
   if (!dealId || dealId.length > 64) return json(400, { error: "bad_request", message: "Say which deal (dealId)." });
+  const cor = body.cor ?? "show";
+  if (cor !== "show" && cor !== "tbd") return json(400, { error: "bad_request", message: 'cor must be "show" or "tbd".' });
 
   const db = deps.db ?? adminClient(env);
   if (!db) return json(503, { error: "not_configured", message: "The function can't reach the database. Redeploy it so Supabase gives it its keys." });
@@ -74,7 +77,7 @@ async function serve(req: Request, deps: Deps, json: (s: number, b: unknown) => 
   const dealRow = await db.from("deals").select("id,doc").eq("id", dealId).maybeSingle();
   if (dealRow.error) return json(500, { error: "db", message: "Couldn't read the deal. Try again." });
   if (!dealRow.data) return json(404, { error: "deal_not_found", message: "That deal isn't in the tracker. It may have been deleted." });
-  const alert = buildAlert({ deal: dealRow.data.doc ?? {}, id: dealId, siteUrl: env("SITE_URL"), now, sentBy: caller.name });
+  const alert = buildAlert({ deal: dealRow.data.doc ?? {}, id: dealId, siteUrl: env("SITE_URL"), now, sentBy: caller.name, cor });
   if ("error" in alert) return json(422, { error: "no_name", message: alert.error });
 
   const rec = await db.from("settings").select("id,doc").eq("id", "alerts").maybeSingle();

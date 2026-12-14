@@ -2,7 +2,8 @@
 // (404, or no answer), with the function but no Resend, and with both; the email built in the browser (equal to the
 // function's fixture); Copy formatted email (the clipboard read back: both types, the paste rules, hostile values),
 // clipboard refused; the mailto: link; Copy recipients; the plain-text link offered and withheld; Mark as sent and the
-// "sent before" question; nobody ticked; the CEO login; example data; desktop and phone widths. The deal-alert
+// "sent before" question; nobody ticked; the CEO login; example data; desktop and phone widths; the colleague's review
+// (Active Deals Forum, Teaser / NDA, the two rows with bullets, the COR shown as TBD, a screenshot). The deal-alert
 // function is played by this file: nothing reaches Resend or Supabase. Every person, address, deal and figure is made up.
 const OUTDIR=require("path").join(__dirname,"../out"); require("fs").mkdirSync(OUTDIR,{recursive:true});
 const { chromium } = require("playwright"); const fs=require("fs"), path=require("path");
@@ -20,13 +21,18 @@ const FULL={codename:"Project Lumen",target:"Northwind Mutual Insurance Company"
   ev:900,lead:"A. Example",ceoSummary:"Not part of the email.",keyRisks:"Not part of the email either.",updatedAt:NOW};
 // The fixture as this page builds it: the link is the page's own address, the time is the reader's (London, GMT)
 const PAGE_HTML=FULL_HTML.split("https://tracker.example.test/").join(BASE).replace("on 11 Dec 2026 at 10:00 UTC.","on 11 Dec 2026 at 10:00 GMT.");
+// A made-up deal for the screenshots: several lines in both texts, Screening (Teaser / NDA in the email)
+const SHOT={codename:"Project Heron",target:"Heron Specialty Mutual (made up)",website:"https://heron.example.test/",stage:"Screening",
+  business:"Made-up specialty casualty carrier.\nWrites contractors and small habitational risks.\nSold through wholesale brokers in 12 states.",
+  opportunity:"Scale in E&S casualty.\nThe owner wants a buyer before year end.",gwp:640,equity:210,cor:96.2,netIncome:21.5,ownership:"A made-up family office",
+  process:"Bilateral",sellsideAdvisor:"Example Partners LLC",ndaDate:"2026-12-02",bidDeadline:"2027-01-29",updatedAt:NOW};
 const FULL_TEXT=`New Acquisition Opportunity Alert: Project Lumen
 Target: Northwind Mutual Insurance Company
 Website: https://northwind.example.test/
-Business: Specialty E&S casualty carrier writing contractors and small habitational risks in 14 US states, sold through wholesale brokers.
+Business description: Specialty E&S casualty carrier writing contractors and small habitational risks in 14 US states, sold through wholesale brokers.
 Key Financials: GWP $1,250M | Book value $430M | COR 94.5% | ROE 11.2% (derived)
 Seller / Ownership: Owned by Example Capital Partners, a made-up private equity fund
-Opportunity: The owner wants a strategic buyer before year end; fits our E&S casualty growth plan.
+Strategic rationale: The owner wants a strategic buyer before year end; fits our E&S casualty growth plan.
 Process: Bank-led auction
 Advisor / Bank: Example Advisory LLC
 Stage: LOI
@@ -47,6 +53,7 @@ const SEED=[
   ["deals","dL",{codename:"Project Long",target:"Long Mutual (made up)",business:LONG,opportunity:LONG,ownership:LONG.slice(0,200),stage:"Screening",updatedAt:NOW}],
   ["deals","dH",{codename:"Project "+HOSTILE,target:HOSTILE,business:HOSTILE+"\nline two",website:"javascript:alert(1)",stage:"NDA signed",updatedAt:NOW}],
   ["deals","dQ",{codename:"Project Quill",stage:"Screening",gwp:85,updatedAt:NOW}],
+  ["deals","dS",SHOT],
   ["settings","alerts",{recipients:PEOPLE}],
 ];
 const calls=[];
@@ -106,7 +113,9 @@ const calls=[];
   const fr=await p.$("#alFrame"); const srcdoc=await fr.getAttribute("srcdoc");
   ok("browser-built preview: the function's fixture, byte for byte, with this site's link and the reader's local time", srcdoc.replace(FRAME_HEAD,"")===PAGE_HTML && (await fr.getAttribute("sandbox"))==="",
     (()=>{ const a=srcdoc.replace(FRAME_HEAD,""); let i=0; while(i<a.length&&a[i]===PAGE_HTML[i]) i++; return [i, a.slice(i-60,i+60), PAGE_HTML.slice(i-60,i+60)]; })());
-  ok("browser-built preview: footer signed by the login, in London time with the zone named", srcdoc.includes("Sent by Corp Dev 2 from the Corp Dev deal desk on 11 Dec 2026 at 10:00 GMT."));
+  ok("browser-built preview: footer signed by the login, in London time with the zone named", srcdoc.includes("Sent by Corp Dev 2 from the Active Deals Forum on 11 Dec 2026 at 10:00 GMT."));
+  ok("the COR choice at the top (the deal has a COR), the figure shown", (await p.$$eval('[data-act="alert-cor"]',x=>x.map(b=>b.textContent+":"+b.getAttribute("aria-pressed")).join("|")))==="Show the figure:true|Show as TBD:false"
+    && await p.evaluate(()=>{ const c=document.getElementById("alChoices"), f=document.getElementById("alFrame"); return !!(c.compareDocumentPosition(f) & Node.DOCUMENT_POSITION_FOLLOWING); }));
   ok("browser-built preview: subject", (await txt(p,"#alSubject"))===SUBJ);
   await p.click('button[data-act="alert-view"][data-v="text"]'); await p.waitForTimeout(100);
   ok("browser-built plain text: the owner's format, link to this site", (await p.textContent("#alText"))===FULL_TEXT, await p.textContent("#alText"));
@@ -316,6 +325,44 @@ const calls=[];
   await p.click("#alMark"); await p.waitForTimeout(300);
   ok("phone, marked as sent: no sideways scroll", await noScroll(p) && await p.isVisible("#alMarked"));
   await p.screenshot({path:OUTDIR+"/dealalert-outlook-marked-phone.png"});
+  await p.close();
+
+  // ---- 12. The colleague's review: COR as TBD in the preview, the copy, the download and the plain text
+  const mail=p=>p.evaluate(()=>({subject:S.drawer.mail.subject,text:S.drawer.mail.text,html:S.drawer.mail.html}));
+  const emlParts=async(p)=>{ const dl=p.waitForEvent("download",{timeout:5000}); await p.click("#alEml"); const d=await dl; const raw=fs.readFileSync(await d.path(),"utf8");
+    const bd=(raw.match(/boundary="([^"]+)"/)||[])[1]; const parts=raw.split("--"+bd).slice(1,-1).map(x=>Buffer.from(x.replace(/^\r\n/,"").split("\r\n\r\n").slice(1).join("").replace(/\s+/g,""),"base64").toString("utf8"));
+    return {raw, subject:(raw.match(/^Subject: (.*)$/m)||[])[1], text:parts[0], html:parts[1]}; };
+  p=await pg({mode:"none"}); await openPanel(p,"d1");
+  await p.click('[data-act="alert-cor"][data-v="tbd"]'); await p.waitForTimeout(300);
+  let m12=await mail(p);
+  ok("COR as TBD: the tile and the text say TBD, the figure nowhere; the choice shows pressed", m12.html.includes(">TBD</div>") && /^Key Financials: GWP \$1,250M \| Book value \$430M \| COR TBD \| ROE 11\.2% \(derived\)$/m.test(m12.text) && !/94\.5/.test(m12.html+m12.text) && (await p.getAttribute('[data-act="alert-cor"][data-v="tbd"]',"aria-pressed"))==="true"
+    && (await p.getAttribute("#alFrame","srcdoc")).replace(FRAME_HEAD,"")===m12.html);
+  await p.click('button[data-act="alert-view"][data-v="text"]'); await p.waitForTimeout(100);
+  ok("COR as TBD: the plain-text view", (await p.textContent("#alText"))===m12.text && (await p.textContent("#alText")).includes("COR TBD"));
+  await p.click('button[data-act="alert-view"][data-v="html"]'); await p.waitForTimeout(200);
+  await clearClip(p); await p.click("#alCopy"); await p.waitForTimeout(300); const clip12=await readClip(p);
+  const e12=await emlParts(p);
+  ok("COR as TBD: Copy and Open in Outlook both say TBD", /COR TBD/.test(clip12["text/plain"]) && !/94\.5/.test(clip12["text/plain"]+clip12["text/html"]) && /COR TBD/.test(e12.text) && e12.html.includes(">TBD</div>") && !/94\.5/.test(e12.text+e12.html) && e12.subject===SUBJ);
+  await p.click('[data-act="alert-cor"][data-v="show"]'); await p.waitForTimeout(300);
+  ok("back to the figure: the email as before, the copy message cleared (it was the TBD version)", (await mail(p)).html===PAGE_HTML && !(await p.$("#alCopyMsg")));
+  await p.click("#alMark"); await p.waitForTimeout(300);
+  ok("Mark as sent: the choice locks; the deal itself is unchanged (nothing stored)", await p.isDisabled('[data-act="alert-cor"][data-v="tbd"]') && (await p.evaluate(()=>window.__mock.doc("deals","d1"))).cor===94.5 && !("alertCor" in (await alertNotes(p))[0]));
+  await p.evaluate(()=>{ S.drawer=null; renderDrawer(); }); await openPanel(p,"dQ");
+  ok("a deal without a COR: no combined ratio choice", !(await p.$('[data-act="alert-cor"]')) && !(await p.$("#alChoices")));
+  // the email as recipients see it, built in the page (desktop): Teaser / NDA and bullets
+  await p.evaluate(()=>{ S.drawer=null; renderDrawer(); }); await openPanel(p,"dS");
+  const shotNew=(await mail(p));
+  ok("screenshot deal: Teaser / NDA, both texts as bullets (HTML) and '- ' lines (text)", shotNew.html.includes(">Stage: Teaser / NDA</td>") && (shotNew.html.match(/<ul /g)||[]).length===2 && shotNew.text.includes("Business description:\n- Made-up specialty casualty carrier.\n- Writes contractors") && shotNew.text.includes("Strategic rationale:\n- Scale in E&S casualty.\n- The owner wants"));
+  { const q=await b.newPage({viewport:{width:760,height:900}}); await q.route("**/*",r=>r.abort()); await q.setContent(shotNew.html);
+    ok("the new email at desktop width: no sideways scroll", (await q.evaluate(()=>document.documentElement.scrollWidth))<=760); await q.screenshot({path:OUTDIR+"/dealalert-email-new-desk.png",fullPage:true}); await q.close(); }
+  await p.close();
+  p=await pg({mode:"none", vp:{width:390,height:844}}); await openPanel(p,"d1");
+  ok("phone: the COR choice, no sideways scroll", await noScroll(p) && (await p.$eval("#alChoices",e=>e.getBoundingClientRect().right))<=390);
+  await p.close();
+  c0=n0(); p=await pg({mode:"none", ceo:true, hash:"#ceo"});
+  await p.evaluate(()=>{ goRecord("deal","d1","view"); }); await p.waitForTimeout(200);
+  await p.evaluate(()=>{ openAlert("d1"); alertSetCor("tbd"); }); await p.waitForTimeout(200);
+  ok("CEO: no choices, nothing asked", !(await p.$("#alChoices")) && !(await p.$("#alertPanel")) && n0()===c0);
   await p.close();
 
   // ---- 11. The paste version on its own, as an email app would hold it
