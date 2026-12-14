@@ -115,9 +115,9 @@ LEAGUE.errors={"ZZZ":"Kensho had no M&A list for this company"}; LEAGUE.dropped=
   ok("the note says totals count records and rows count deals (review M3)", (await txt(p,"#bxFirms .source")).includes("Totals count records; the rows count deals: two records of one deal (the same target, unless Tidy up has marked them as different) count once and show as (2 records)."), await txt(p,"#bxFirms .source"));
   // records that must stay separate: a similar but different target, and a pair Tidy up was told are different
   const sep=await p.evaluate(()=>{ const r=bxRules({}), d=(id,t)=>({id, codename:"Project "+id, target:t, stage:"LOI", introducedBy:"a1", bankerIds:["a1"]});
-    const M=bxModel({deals:[d("h1","Harbor Specialty"),d("h2","Harbor Specialty Re"),d("y1","Cyber MGA"),d("y2","UK cyber MGA (minority stake)"),d("e1","Acme Insurance Company"),d("e2","Acme Holdings Ltd")], bankers:[{id:"a1",name:"A",firm:"F"}]}, r);
+    const M=bxModel({deals:[d("h1","Harbor Specialty"),d("h2","Harbor Specialty Re"),d("y1","Cyber MGA"),d("y2","UK cyber MGA (minority stake)"),d("e1","Acme Insurance Company"),d("e2","Acme Holdings Ltd"),{...d("k1","Alpha Example Target"),codename:"Project Kestrel Example"},{...d("k2","Beta Example Target"),codename:"Project Kestrel Example"}], bankers:[{id:"a1",name:"A",firm:"F"}]}, r);
     return M.lists["p:a1:intro"].items.map(x=>x.deals.map(z=>z.id).join("+")).join(","); });
-  ok("records that must stay separate stay separate; only exact names merge (review M3)", sep==="h1,h2,y1,y2,e1+e2", sep);
+  ok("records that must stay separate stay separate (similar targets; one codename, two targets); only exact target names merge (review M3)", sep==="h1,h2,y1,y2,e1+e2,k1,k2", sep);
   await p.evaluate(()=>{ const n=d=>[tdNorm(d.codename,true), tdNorm(d.target,false)], a=S.deals.find(x=>x.id==="s1"), b=S.deals.find(x=>x.id==="s2");
     S.settings=S.settings||{}; S.settings.tidy={dismissed:{"dupdeal:s1|s2":tdFp([...n(a),...n(b)])}}; render(); });
   ok("Tidy up's 'not the same deal' is honoured: two deals again", JSON.stringify((await rows(p,"#bxFirms table.bxtbl")).find(r=>r.startsWith("Northwind")))==='"Northwind Capital Too few to show a rate|3|3 of 3 known|1 of 3 known|0 of 3 known|0|0|1"', (await rows(p,"#bxFirms table.bxtbl")).find(r=>r.startsWith("Northwind")));
