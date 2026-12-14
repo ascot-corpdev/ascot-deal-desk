@@ -80,6 +80,7 @@ const calls=[];
   ok("editor: groups unchanged at the top, then Process and key dates, then the alert", heads.startsWith("Basics|Economics|Peer context: P/BV against return on book value+|Next step|Outcome|Look again|Summary for the CEO|Process and key dates|Opportunity alert|Profile"), heads);
   ok("editor: every new field, empty on an older deal", (await p.$$eval("#f_website,#f_business,#f_cor,#f_opportunity,#f_process,#f_ndaDate,#f_ioiDate,#f_loiDate,#f_bidDeadline",x=>x.map(e=>e.value).join("|")))==="||||||||");
   ok("editor: process choices", (await p.$$eval("#f_process option",o=>o.map(x=>x.value).join(",")))===",Bank-led auction,Bilateral,Proprietary,Other");
+  ok("editor: Business description and Strategic rationale, saying several lines become bullets", (await txt(p,'label:has(#f_business)')).startsWith("Business description (for the opportunity alert") && (await txt(p,'label:has(#f_opportunity)')).startsWith("Strategic rationale (") && (await txt(p,'label:has(#f_opportunity)')).includes("bullet points"));
   ok("editor: text boxes limited to 600 characters", (await p.getAttribute("#f_business","maxlength"))==="600" && (await p.getAttribute("#f_opportunity","maxlength"))==="600");
   ok("older deal: normalised in the page, blank fields not in the database", await p.evaluate(()=>S.deals.find(d=>d.id==="dB").website==="" && S.deals.find(d=>d.id==="dB").bidDeadline==="") && !("website" in await doc(p,"dB")));
   // an older deal saved without touching the new fields gains no blank keys (no noise in the change history)
@@ -102,11 +103,12 @@ const calls=[];
   ok("read view: website as a safe link, process, key dates, COR", kv.includes("Websitehttps://finch.example.test/about") && kv.includes("ProcessBilateral") && kv.includes("Key datesNDA 5 Nov · Bid deadline 15 Jan 2027") && kv.includes("Combined ratio97.3%"), kv);
   const wl=await p.$eval('#drawerRoot dl.kv a[href^="https://finch"]',a=>[a.target,a.rel]);
   ok("read view: website opens in a new tab without a referrer", wl[0]==="_blank" && wl[1].includes("noopener") && wl[1].includes("noreferrer"));
-  ok("read view: Business and Opportunity sections", (await txt(p,"#drawerRoot")).includes("BusinessA made-up reinsurer. Writes property cat.") && (await p.$$eval("#drawerRoot h3.sec",h=>h.map(x=>x.textContent))).includes("Opportunity"));
+  ok("read view: Business description and Strategic rationale sections", (await txt(p,"#drawerRoot")).includes("Business descriptionA made-up reinsurer. Writes property cat.") && (await p.$$eval("#drawerRoot h3.sec",h=>h.map(x=>x.textContent))).includes("Strategic rationale") && !(await p.$$eval("#drawerRoot h3.sec",h=>h.map(x=>x.textContent))).includes("Opportunity"));
   await p.waitForTimeout(200);
   const hist=await txt(p,"#histList");
-  ok("history: labelled lines for the new fields (Website, not Firm website)", hist.includes("Website: blank → https://finch.example.test/about") && !hist.includes("Firm website") && hist.includes("Business edited") && hist.includes("Opportunity edited") && hist.includes("Combined ratio (COR): blank → 97.3%") && hist.includes("Process: blank → Bilateral") && hist.includes("Bid deadline: blank → 15 Jan 2027") && hist.includes("NDA date: blank → 5 Nov"), hist);
+  ok("history: labelled lines for the new fields (Website, not Firm website)", hist.includes("Website: blank → https://finch.example.test/about") && !hist.includes("Firm website") && hist.includes("Business description edited") && hist.includes("Strategic rationale edited") && hist.includes("Combined ratio (COR): blank → 97.3%") && hist.includes("Process: blank → Bilateral") && hist.includes("Bid deadline: blank → 15 Jan 2027") && hist.includes("NDA date: blank → 5 Nov"), hist);
   ok("labels: deal website vs banker website", await p.evaluate(()=>labelOf("deal","website")==="Website" && labelOf("banker","website")==="Firm website" && FIELD_LABELS.bidDeadline==="Bid deadline"));
+  ok("labels: Business description and Strategic rationale (the keys stay business and opportunity)", await p.evaluate(()=>FIELD_LABELS.business==="Business description" && FIELD_LABELS.opportunity==="Strategic rationale"));
   await p.evaluate(()=>{ S.drawer=null; renderDrawer(); location.hash="#deals"; }); await p.waitForTimeout(200);
   const [dl]=await Promise.all([p.waitForEvent("download"), p.click('button[data-act="export"]')]);
   const csvF=OUTDIR+"/dealalert.csv"; await dl.saveAs(csvF); const csv=fs.readFileSync(csvF,"utf8");
@@ -207,7 +209,7 @@ const calls=[];
   ok("panel: its plain text", (await p.textContent("#alText"))===built.text && built.text.startsWith("New Acquisition Opportunity Alert: Project Lumen 2\nTarget: Project Lumen 2\n"));
   await p.click('button[data-act="alert-view"][data-v="html"]'); await p.click('button[data-act="alert-src"][data-v="site"]'); await p.waitForTimeout(200);
   const emptyL=await p.$$eval("#alEmpty button",x=>x.map(e=>e.dataset.k+":"+e.textContent).join("|"));
-  ok("panel: empty fields listed with links back", emptyL.startsWith("target:Target (the codename is used instead)|website:Website|business:Business|gwp:GWP|") && emptyL.endsWith("|bidDeadline:Bid deadline"), emptyL);
+  ok("panel: empty fields listed with links back", emptyL.startsWith("target:Target (the codename is used instead)|website:Website|business:Business description|gwp:GWP|") && emptyL.includes("|opportunity:Strategic rationale|") && emptyL.endsWith("|bidDeadline:Bid deadline"), emptyL);
   ok("panel: everyone ticked, with a count", (await p.$$eval('input[name="alrcpt"]',x=>x.filter(e=>e.checked).length))===8 && (await txt(p,"#alCount"))==="8 of 8 ticked" && (await txt(p,"#alSend"))==="Send to 8 people" && !(await p.isDisabled("#alSend")));
   await p.uncheck("#al_r1"); await p.uncheck("#al_r6");
   ok("panel: unticking updates count and button", (await txt(p,"#alCount"))==="6 of 8 ticked" && (await txt(p,"#alSend"))==="Send to 6 people");
@@ -252,6 +254,15 @@ const calls=[];
   ok("sent before: Send again sends with again: true", n0()===c0+1 && calls.at(-1).body.again===true && (await txt(p,"#alDone")).startsWith("Sent to 8 people"), calls.at(-1).body);
   await p.click('button[data-act="alert-back"]'); await p.waitForTimeout(250);
   ok("Back from a read view returns to the read view", !!(await p.$("#drawerRoot dl.kv")) && !(await p.$("#dealForm")));
+  await p.close();
+
+  // the COR choice through the site: the function is asked for its own version again, and sends what was chosen
+  p=await pg();
+  await openView(p,"dA"); await p.click('#alertBox button[data-act="alert-open"]'); await p.waitForSelector("#alSend"); await p.waitForTimeout(300);
+  c0=n0(); await p.click('[data-act="alert-cor"][data-v="tbd"]'); await p.waitForTimeout(400);
+  ok("site route, COR as TBD: the site's version asked for again with cor tbd", calls.slice(c0).some(c=>JSON.stringify(c.body)===JSON.stringify({action:"preview",dealId:"dA",cor:"tbd"})), calls.slice(c0).map(c=>c.body));
+  c0=n0(); await p.click("#alSend"); await p.waitForTimeout(500);
+  ok("site route: Send carries the COR choice (never email text)", n0()===c0+1 && JSON.stringify(calls.at(-1).body)===JSON.stringify({action:"send",dealId:"dA",to:PEOPLE.map(x=>x.email),cor:"tbd"}), calls.at(-1).body);
   await p.close();
 
   // failure

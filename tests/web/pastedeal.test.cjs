@@ -283,6 +283,12 @@ const HOSTILE=`<img src=x onerror="window.__xss=1">`;
   await p.close();
 
   ok("no stray requests", stray.length===0, stray);
+  // ---- Business description and Strategic rationale: the new headings, and the old ones still recognised
+  p=await pg();
+  for(const [hb,ho] of [["Business description","Strategic rationale"],["Business","Opportunity"]]){ await p.evaluate(()=>{ S.drawer=null; renderDrawer(); }); await openNew(p);
+    await paste(p,`Codename\tProject H\n${hb}\tMade-up carrier.\n${ho}\tMade-up fit.`);
+    ok(`paste: "${hb}" and "${ho}" fill the two alert boxes`, (await v(p,"f_business"))==="Made-up carrier." && (await v(p,"f_opportunity"))==="Made-up fit." && !(await p.$("#pdUnk")), await txt(p,"#pdReport")); }
+  await p.close();
   ok("no page errors", errs.length===0, errs);
   console.log(`${pass} passed, ${fail} failed`); await b.close(); process.exit(fail?1:0);
 })().catch(e=>{ console.error(e); process.exit(1); });

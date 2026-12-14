@@ -1,6 +1,7 @@
 // "New opportunity" alert email for a deal. Pure functions, no I/O, so they can be tested on their own.
 // The email is built only from the deal as saved (the function reads it from the database) and SITE_URL: never from
-// text the page sends. Every value is cleaned to one line and HTML-escaped; the only link is SITE_URL#deal/<id>.
+// text the page sends. The page chooses only whether the combined ratio reads "TBD" (cor). Every value is cleaned
+// and HTML-escaped; the only link is SITE_URL#deal/<id>.
 // web/index.html has a copy of buildAlert (ALERT_MAIL) so the alert works with no function deployed. Keep the two
 // identical: tests/functions/dealalert_test.ts runs both on the same deals and fails if they differ by one byte.
 
@@ -8,12 +9,16 @@ export type Deal = Record<string, unknown>;
 export type Recipient = { name: string; email: string };
 export type Empty = { field: string; label: string };
 export type Alert = { subject: string; text: string; html: string; empty: Empty[]; link: string; linkMissing: boolean };
+export type AlertInput = { deal: Deal; id: string; siteUrl?: string; now: number; sentBy?: string; cor?: unknown };
 
 export const SUBJECT_PREFIX = "New Acquisition Opportunity Alert: ";
 export const SUBJECT_MAX = 150;
 export const MAX_RECIPIENTS = 50;
 export const PROCESSES = ["Bank-led auction", "Bilateral", "Proprietary", "Other"];
 const STAGE_ALIAS: Record<string, string> = { IOI: "LOI", Signed: "Closed" };
+/** The email's wording for a tracker stage, where it differs (the tracker itself keeps its names). */
+export const STAGE_LABELS: Record<string, string> = { Screening: "Teaser / NDA" };
+export const stageLabel = (s: string) => STAGE_LABELS[s] ?? s;
 export const CLOSING = "For the latest deal information, materials, status, and next steps, view the Active Deals Portal.";
 const PORTAL = "Active Deals Portal";
 
@@ -65,11 +70,12 @@ export function subjectFor(d: Deal): string {
   return (s.length > SUBJECT_MAX ? s.slice(0, SUBJECT_MAX).join("") : s.join("")).trimEnd();
 }
 
-export function keyFinancials(d: Deal): { text: string; empty: Empty[] } {
+export const hasCor = (d: Deal) => has(d.cor);
+export function keyFinancials(d: Deal, corTbd = false): { text: string; empty: Empty[] } {
   const parts: string[] = [], empty: Empty[] = [];
   if (has(d.gwp)) parts.push(`GWP ${money(d.gwp)}`); else empty.push({ field: "gwp", label: "GWP" });
   if (has(d.equity)) parts.push(`Book value ${money(d.equity)}`); else empty.push({ field: "equity", label: "Book value (equity)" });
-  if (has(d.cor)) parts.push(`COR ${pct(Number(d.cor))}`); else empty.push({ field: "cor", label: "COR (combined ratio)" });
+  if (has(d.cor)) parts.push(`COR ${corTbd ? "TBD" : pct(Number(d.cor))}`); else empty.push({ field: "cor", label: "COR (combined ratio)" });
   const eq = Number(d.equity);
   if (has(d.netIncome) && has(d.equity) && eq > 0) parts.push(`ROE ${pct(Number(d.netIncome) / eq * 100)} (derived)`);
   else empty.push({ field: has(d.netIncome) ? "equity" : "netIncome", label: has(d.netIncome) ? "ROE (needs equity above zero)" : "ROE (needs net income and equity)" });
@@ -84,20 +90,22 @@ export function keyDates(d: Deal, now: number): { text: string; empty: Empty[] }
 }
 
 /** Key Financials as tiles for the HTML part: only the parts with a figure. */
-export function financialTiles(d: Deal): { figure: string; label: string }[] {
+export function financialTiles(d: Deal, corTbd = false): { figure: string; label: string }[] {
   const t: { figure: string; label: string }[] = [];
   if (has(d.gwp)) t.push({ figure: money(d.gwp), label: "GWP" });
   if (has(d.equity)) t.push({ figure: money(d.equity), label: "Book value" });
-  if (has(d.cor)) t.push({ figure: pct(Number(d.cor)), label: "COR" });
+  if (has(d.cor)) t.push({ figure: corTbd ? "TBD" : pct(Number(d.cor)), label: "COR" });
   if (has(d.netIncome) && has(d.equity) && Number(d.equity) > 0) t.push({ figure: pct(Number(d.netIncome) / Number(d.equity) * 100), label: "ROE (derived)" });
   return t;
 }
 
-/** Longer text for the HTML part: control characters go, line breaks stay (as <br>, added after escaping). */
-function paragraphs(v: unknown, max: number): string {
+/** Longer text as its lines: control characters go, each line is cleaned, blank lines dropped, cut at max in all.
+    Several lines become a list, so a bullet typed at the start of a line ("- ", "* ", "• ") is dropped then. */
+export function textLines(v: unknown, max: number): string[] {
   const s = Array.from(String(v ?? "").replace(/\r\n?/g, "\n").replace(/[\u2028\u2029]/g, "\n").replace(/[\u0000-\u0009\u000B-\u001F\u007F-\u009F]/g, " ")
-    .split("\n").map((l) => l.replace(/\s+/g, " ").trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim());
-  return esc((s.length > max ? s.slice(0, max).join("").trimEnd() : s.join(""))).replace(/\n/g, "<br>");
+    .split("\n").map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean).join("\n"));
+  const lines = (s.length > max ? s.slice(0, max).join("").trimEnd() : s.join("")).split("\n").filter(Boolean);
+  return lines.length > 1 ? lines.map((l) => l.replace(/^[-*\u2022\u00B7]\s+/, "").trim()).filter(Boolean) : lines;
 }
 function when(now: number): string {
   const d = new Date(now);
@@ -109,29 +117,38 @@ const C = { ink: "#262166", magenta: "#EB008C", blue: "#00539E", tile: "#EEEEF5"
 const STRIPE = ["#262166", "#944599", "#EB008C", "#0081C3", "#00539E", "#00857C"];
 const FONT = "Arial,Helvetica,sans-serif";
 
-/** Builds the alert, or says why it can't be built. sentBy is the Corp Dev login sending it (for the footer). */
-export function buildAlert(input: { deal: Deal; id: string; siteUrl?: string; now: number; sentBy?: string }): Alert | { error: string } {
+/** Builds the alert, or says why it can't be built. sentBy is the Corp Dev login sending it (for the footer).
+    cor "tbd" shows the combined ratio as TBD; anything else shows the figure. */
+export function buildAlert(input: AlertInput): Alert | { error: string } {
   const { deal: d, id, now } = input;
   const name = alertName(d);
   if (!name) return { error: "This deal has no target or codename, so the alert has nothing to name it by. Add one in the editor and save first." };
+  const corTbd = input.cor === "tbd" && has(d.cor);
   const target = oneLine(d.target, 200);
   const websiteRaw = oneLine(d.website, 300), website = webAddress(websiteRaw);
   const process = PROCESSES.includes(String(d.process ?? "")) ? String(d.process) : "";
-  const stageRaw = oneLine(d.stage, 60), stage = STAGE_ALIAS[stageRaw] ?? stageRaw;
-  const kf = keyFinancials(d), kd = keyDates(d, now);
+  const stageRaw = oneLine(d.stage, 60), stage = stageLabel(STAGE_ALIAS[stageRaw] ?? stageRaw);
+  const kf = keyFinancials(d, corTbd), kd = keyDates(d, now);
   const one = (field: string, label: string, value: string) => (value ? [] : [{ field, label }]);
+  const td = (style: string) => `font-family:${FONT};${style}`;
+  // A list Outlook renders: list markup with every style inline, the indent as a margin (Outlook ignores padding there)
+  const ul = (items: string[]) => `<ul style="${td(`margin:0 0 0 20px;padding:0;color:${C.ink}`)}">${items.map((x, i) => `<li style="${td(`margin:0 0 ${i < items.length - 1 ? 4 : 0}px 0;padding:0;font-size:15px;line-height:22px;color:${C.ink}`)}">${esc(x)}</li>`).join("")}</ul>`;
+  const long = (label: string, field: string, v: unknown): Line => {
+    const ls = textLines(v, 600);
+    return { label, value: ls.join(" "), list: ls.length > 1 ? ls : undefined, html: ls.length > 1 ? ul(ls) : esc(ls[0] ?? ""), missing: one(field, label, ls.join(" ")) };
+  };
 
   // In the owner's order. "missing" is what the preview lists as empty and left out; Key Financials and Key Dates
   // list each missing part (their line goes only when every part is missing).
-  type Line = { label: string; value: string; html?: string; missing: Empty[] };
+  type Line = { label: string; value: string; html?: string; list?: string[]; missing: Empty[] };
   const lines: Line[] = [
     { label: "Target", value: target || name, missing: one("target", "Target (the codename is used instead)", target) },
     // A website that isn't a plain http(s) address is shown as text, never as a link
     { label: "Website", value: websiteRaw, html: website ? `<a href="${esc(website)}" target="_blank" style="color:${C.blue};text-decoration:underline;word-break:break-all">${esc(website)}</a>` : esc(websiteRaw), missing: one("website", "Website", websiteRaw) },
-    { label: "Business", value: oneLine(d.business, 600), html: paragraphs(d.business, 600), missing: one("business", "Business", oneLine(d.business, 600)) },
+    long("Business description", "business", d.business),
     { label: "Key Financials", value: kf.text, missing: kf.empty },
     { label: "Seller / Ownership", value: oneLine(d.ownership, 200), missing: [] },
-    { label: "Opportunity", value: oneLine(d.opportunity, 600), html: paragraphs(d.opportunity, 600), missing: one("opportunity", "Opportunity", oneLine(d.opportunity, 600)) },
+    long("Strategic rationale", "opportunity", d.opportunity),
     { label: "Process", value: process, missing: [] },
     { label: "Advisor / Bank", value: oneLine(d.sellsideAdvisor, 200), missing: [] },
     { label: "Stage", value: stage, missing: [] },
@@ -145,12 +162,12 @@ export function buildAlert(input: { deal: Deal; id: string; siteUrl?: string; no
 
   const site = siteBase(input.siteUrl), link = dealLink(site, id);
   const subject = subjectFor(d);
-  const text = [subject, ...shown.map((l) => `${l.label}: ${l.value}`), CLOSING + (link ? `\n${link}` : "")].join("\n") + "\n";
+  const bullets = (xs: string[]) => xs.map((x) => `- ${x}`).join("\n");
+  const text = [subject, ...shown.map((l) => (l.list ? `${l.label}:\n${bullets(l.list)}` : `${l.label}: ${l.value}`)), CLOSING + (link ? `\n${link}` : "")].join("\n") + "\n";
 
   // ---- HTML: tables, inline styles and bgcolor attributes so Outlook, Gmail and Apple Mail agree; no images or
   // external anything. The <style> block only stacks tiles and rows on phones; without it the email still reads.
-  const td = (style: string) => `font-family:${FONT};${style}`;
-  const tiles = financialTiles(d);
+  const tiles = financialTiles(d, corTbd);
   const tw = tiles.length ? Math.floor((100 - (tiles.length - 1) * 2) / tiles.length) : 0;
   const tileRow = tiles.length ? `
 <tr><td class="pad" style="padding:20px 32px 4px">
@@ -208,7 +225,7 @@ ${tiles.map((t, i) => `${i ? `<td class="tgap" width="2%" style="width:2%;font-s
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%"><tr>${STRIPE.map((c) => `<td height="6" bgcolor="${c}" style="height:6px;background-color:${c};font-size:0;line-height:0">&nbsp;</td>`).join("")}</tr></table>
 </td></tr>
 <tr><td class="pad" style="${td(`padding:26px 32px 6px;color:${C.ink}`)}">
-<div style="${td(`font-size:12px;line-height:16px;font-weight:bold;letter-spacing:0.06em;text-transform:uppercase;color:${C.ink}`)}">Corporate development</div>
+<div style="${td(`font-size:12px;line-height:16px;font-weight:bold;letter-spacing:0.06em;text-transform:uppercase;color:${C.ink}`)}">Active Deals Forum</div>
 <div style="${td(`font-size:20px;line-height:26px;font-weight:bold;color:${C.magenta};padding-top:8px`)}">New acquisition opportunity</div>
 <div class="name" style="${td(`font-size:28px;line-height:34px;font-weight:bold;color:${C.ink};padding-top:4px;word-wrap:break-word;overflow-wrap:anywhere`)}">${esc(name)}</div>
 ${subName}${pill}
@@ -218,7 +235,7 @@ ${subName}${pill}
 ${rows}
 </table></td></tr>${button}
 <tr><td class="pad" style="${td(`padding:16px 32px 26px;font-size:14px;line-height:21px;color:${C.ink}`)}">${closing}</td></tr>
-<tr><td class="pad" bgcolor="${C.tile}" style="${td(`padding:14px 32px;background-color:${C.tile};font-size:12px;line-height:18px;color:${C.muted}`)}">Sent${by ? ` by ${esc(by)}` : ""} from the Corp Dev deal desk on ${esc(when(now))}.<br>Confidential: for the named recipients only.</td></tr>
+<tr><td class="pad" bgcolor="${C.tile}" style="${td(`padding:14px 32px;background-color:${C.tile};font-size:12px;line-height:18px;color:${C.muted}`)}">Sent${by ? ` by ${esc(by)}` : ""} from the Active Deals Forum on ${esc(when(now))}.<br>Confidential: for the named recipients only.</td></tr>
 </table>
 </td></tr></table>
 </body>

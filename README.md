@@ -1005,25 +1005,27 @@ When a deal is added, Corp Dev can email a short alert about it to a chosen grou
 New Acquisition Opportunity Alert: Project Name
 Target: Company name
 Website: https://company.com
-Business: One or two sentences on the company, its products and key markets.
+Business description: One or two sentences on the company, its products and key markets.
 Key Financials: GWP $1,250M | Book value $430M | COR 94.5% | ROE 11.2% (derived)
 Seller / Ownership: Current owner
-Opportunity: Strategic rationale or timing.
+Strategic rationale:
+- Why it fits.
+- The timing.
 Process: Bank-led auction
 Advisor / Bank: Sell-side advisor
-Stage: LOI
+Stage: Teaser / NDA
 Key Dates: NDA 5 Nov | IOI 20 Nov | LOI 9 Dec | Bid deadline 15 Jan 2027
 For the latest deal information, materials, status, and next steps, view the Active Deals Portal.
 ```
 
-The first line is the subject (the codename, or the target when there's no codename). The email has a formatted version in Ascot colours (the figures as tiles, a button to the deal) and a plain-text version as above. Your browser builds it from the deal as saved (save your edits first): Website, Business, COR, Opportunity, Process and the four key dates are fields in the deal editor (**Process and key dates**, and two boxes under the CEO summary); GWP, book value (equity), net income, ownership, sell-side advisor and stage are the existing fields. ROE is net income / equity, marked "(derived)". A line whose field is empty is left out. "Active Deals Portal" links to the deal's own page on the site you're using. The footer says who's sending it and when, in your own time zone.
+The first line is the subject (the codename, or the target when there's no codename). The email has a formatted version in Ascot colours ("Active Deals Forum" at the top, the figures as tiles, a button to the deal) and a plain-text version as above. Your browser builds it from the deal as saved (save your edits first): Website, Business description, COR, Strategic rationale, Process and the four key dates are fields in the deal editor (**Process and key dates**, and two boxes under the CEO summary); GWP, book value (equity), net income, ownership, sell-side advisor and stage are the existing fields. When Business description or Strategic rationale has several lines, the email shows them as bullet points ("- " lines in the plain text); one line stays a paragraph. The tracker's stage Screening reads "Teaser / NDA" in the email only (the stages the email words differently are one small table in the page and in `supabase/functions/deal-alert/core.ts`). ROE is net income / equity, marked "(derived)". A line whose field is empty is left out. "Active Deals Portal" links to the deal's own page on the site you're using. The footer says who's sending it and when, in your own time zone.
 
 **Set up (once):**
 
 1. **SQL editor:** run `supabase/migrations/0009_alerts.sql` once (needs 0004 and 0005). It keeps the recipient list and the record of sent alerts to Corp Dev logins. Running 0001 or 0004 again later no longer undoes this.
 2. On the site, a Corp Dev login opens **Deals**, clicks **Alert recipients** and enters the list, one person a line (`Name <email>` or just the email, up to 50). Alerts can only go to people on this list.
 
-**Each alert:** open it from the prompt after saving a new deal, or from **Opportunity alert** in the deal's drawer, and check the preview and who's ticked. Then:
+**Each alert:** open it from the prompt after saving a new deal, or from **Opportunity alert** in the deal's drawer. When the deal has a COR, choose at the top **Combined ratio: Show the figure** or **Show as TBD**: TBD shows in the COR tile and in Key Financials, for this email only (nothing is stored on the deal; Copy, Open in Outlook and Send from the site all use it). Check the preview and who's ticked. Then:
 
 1. **Copy formatted email.** It goes on your clipboard formatted, with the plain text alongside. If your browser won't allow it, the panel offers **Copy plain text**, or selecting the email by hand.
 2. **Open in Outlook** (Outlook on Windows or Mac). It downloads the alert as a message ready to send; open the file and Outlook shows a new message, addressed to the people ticked, with the subject and the formatted email in it. Nothing is pasted, so Outlook keeps the sizes and colours (pasting can make it drop them, unless Outlook's paste setting is "Keep source formatting"). Check it and send it, then go to step 3. Step 1 isn't needed on this route.

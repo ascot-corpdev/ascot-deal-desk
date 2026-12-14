@@ -21,10 +21,10 @@ const FULL = {
 const FULL_TEXT = `New Acquisition Opportunity Alert: Project Lumen
 Target: Northwind Mutual Insurance Company
 Website: https://northwind.example.test/
-Business: Specialty E&S casualty carrier writing contractors and small habitational risks in 14 US states, sold through wholesale brokers.
+Business description: Specialty E&S casualty carrier writing contractors and small habitational risks in 14 US states, sold through wholesale brokers.
 Key Financials: GWP $1,250M | Book value $430M | COR 94.5% | ROE 11.2% (derived)
 Seller / Ownership: Owned by Example Capital Partners, a made-up private equity fund
-Opportunity: The owner wants a strategic buyer before year end; fits our E&S casualty growth plan.
+Strategic rationale: The owner wants a strategic buyer before year end; fits our E&S casualty growth plan.
 Process: Bank-led auction
 Advisor / Bank: Example Advisory LLC
 Stage: LOI
@@ -58,10 +58,11 @@ ok("full deal: no other web address anywhere in the HTML", [...full.html.matchAl
 ok("full deal: bulletproof button (a table cell with a background and a padded link)", /<td bgcolor="#262166" style="background-color:#262166">\s*<a href="https:\/\/tracker\.example\.test\/#deal\/d1" target="_blank" style="[^"]*padding:13px 24px[^"]*">Open the Active Deals Portal<\/a>/.test(full.html));
 ok("full deal: sentence links Active Deals Portal too", full.html.includes('view the <a href="https://tracker.example.test/#deal/d1" target="_blank" style="color:#00539E;text-decoration:underline">Active Deals Portal</a>.'));
 ok("full deal: four tiles in order, ROE marked derived", [...full.html.matchAll(/class="tile"[\s\S]*?<div[^>]*>([^<]*)<\/div>\s*<div[^>]*>([^<]*)<\/div>/g)].map((m) => m[1] + " " + m[2]).join("|") === "$1,250M GWP|$430M Book value|94.5% COR|11.2% ROE (derived)", [...full.html.matchAll(/class="tile"/g)].length);
-ok("full deal: rows in the owner's order, Key Financials as tiles", [...full.html.matchAll(/class="lab"[^>]*>([^<]*)</g)].map((m) => m[1]).join("|") === "Target|Website|Business|Seller / Ownership|Opportunity|Process|Advisor / Bank|Stage|Key Dates");
-ok("full deal: kicker, headline, name, target under it, stage pill", /Corporate development<\/div>\s*<div[^>]*>New acquisition opportunity<\/div>\s*<div class="name"[^>]*>Project Lumen<\/div>\s*<div[^>]*>Northwind Mutual Insurance Company<\/div><table[^>]*><tr><td[^>]*>Stage: LOI<\/td>/.test(full.html));
+ok("full deal: rows in the owner's order, Key Financials as tiles", [...full.html.matchAll(/class="lab"[^>]*>([^<]*)</g)].map((m) => m[1]).join("|") === "Target|Website|Business description|Seller / Ownership|Strategic rationale|Process|Advisor / Bank|Stage|Key Dates");
+ok("full deal: kicker, headline, name, target under it, stage pill", /Active Deals Forum<\/div>\s*<div[^>]*>New acquisition opportunity<\/div>\s*<div class="name"[^>]*>Project Lumen<\/div>\s*<div[^>]*>Northwind Mutual Insurance Company<\/div><table[^>]*><tr><td[^>]*>Stage: LOI<\/td>/.test(full.html));
+ok("full deal: the old wording is gone (header, footer, row names)", !/Corporate development|Corp Dev deal desk|>Business<|>Opportunity</.test(full.html) && !/^(Business|Opportunity):/m.test(full.text));
 ok("full deal: each key date on its own line", full.html.includes(">NDA 5 Nov<br>IOI 20 Nov<br>LOI 9 Dec<br>Bid deadline 15 Jan 2027</td>"));
-ok("full deal: footer says who and when, and confidential", full.html.includes("Sent by Corp Dev 2 from the Corp Dev deal desk on 11 Dec 2026 at 10:00 UTC.<br>Confidential: for the named recipients only."));
+ok("full deal: footer says who and when, and confidential", full.html.includes("Sent by Corp Dev 2 from the Active Deals Forum on 11 Dec 2026 at 10:00 UTC.<br>Confidential: for the named recipients only."));
 ok("full deal: lang, title, light colour scheme, preheader with target and stage", full.html.includes('<html lang="en">') && full.html.includes("<title>New Acquisition Opportunity Alert: Project Lumen</title>") && full.html.includes('<meta name="color-scheme" content="light only">') && /<div style="display:none;[^"]*">Northwind Mutual Insurance Company · LOI&#8204;/.test(full.html));
 ok("full deal: tables are presentation, the card is 600 wide by attribute and style", /<table role="presentation" class="card" width="600"[^>]*style="width:600px;max-width:600px/.test(full.html) && [...full.html.matchAll(/<table(?![^>]*role="presentation")/g)].length === 0);
 ok("full deal: small (well under 100 KB)", new TextEncoder().encode(full.html).length < 20_000, full.html.length);
@@ -69,16 +70,16 @@ await Deno.writeTextFile(new URL("../out/dealalert_full.html", import.meta.url),
 await Deno.writeTextFile(new URL("../out/dealalert_full.txt", import.meta.url), full.text);
 const SPARSE = { codename: "Project Quill", stage: "Screening", gwp: 85, business: "A made-up program administrator for small commercial auto fleets." };
 const sparse = build(SPARSE);
-ok("sparse deal: one tile, name without a target line, only filled rows", [...sparse.html.matchAll(/class="tile"/g)].length === 1 && [...sparse.html.matchAll(/class="lab"[^>]*>([^<]*)</g)].map((m) => m[1]).join("|") === "Target|Business|Stage" && !sparse.html.includes("Northwind"), [...sparse.html.matchAll(/class="lab"[^>]*>([^<]*)</g)].map((m) => m[1]));
-ok("sparse deal: text in the owner's format", sparse.text === "New Acquisition Opportunity Alert: Project Quill\nTarget: Project Quill\nBusiness: A made-up program administrator for small commercial auto fleets.\nKey Financials: GWP $85M\nStage: Screening\n" + core.CLOSING + "\nhttps://tracker.example.test/#deal/d1\n", sparse.text);
+ok("sparse deal: one tile, name without a target line, only filled rows", [...sparse.html.matchAll(/class="tile"/g)].length === 1 && [...sparse.html.matchAll(/class="lab"[^>]*>([^<]*)</g)].map((m) => m[1]).join("|") === "Target|Business description|Stage" && !sparse.html.includes("Northwind"), [...sparse.html.matchAll(/class="lab"[^>]*>([^<]*)</g)].map((m) => m[1]));
+ok("sparse deal: text in the owner's format", sparse.text === "New Acquisition Opportunity Alert: Project Quill\nTarget: Project Quill\nBusiness description: A made-up program administrator for small commercial auto fleets.\nKey Financials: GWP $85M\nStage: Teaser / NDA\n" + core.CLOSING + "\nhttps://tracker.example.test/#deal/d1\n", sparse.text);
 await Deno.writeTextFile(new URL("../out/dealalert_sparse.html", import.meta.url), sparse.html);
 const nolink = build(FULL, { site: "" });
 await Deno.writeTextFile(new URL("../out/dealalert_nolink.html", import.meta.url), nolink.html);
 
 // ---- 2. Every combination of lines left out
 const GROUPS: [string, string[]][] = [
-  ["Website", ["website"]], ["Business", ["business"]], ["Key Financials", ["gwp", "equity", "cor", "netIncome"]], ["Seller / Ownership", ["ownership"]],
-  ["Opportunity", ["opportunity"]], ["Process", ["process"]], ["Advisor / Bank", ["sellsideAdvisor"]], ["Stage", ["stage"]],
+  ["Website", ["website"]], ["Business description", ["business"]], ["Key Financials", ["gwp", "equity", "cor", "netIncome"]], ["Seller / Ownership", ["ownership"]],
+  ["Strategic rationale", ["opportunity"]], ["Process", ["process"]], ["Advisor / Bank", ["sellsideAdvisor"]], ["Stage", ["stage"]],
   ["Key Dates", ["ndaDate", "ioiDate", "loiDate", "bidDeadline"]],
 ];
 const ORDER = ["Target", ...GROUPS.map((g) => g[0])];
@@ -102,7 +103,7 @@ ok(`all ${combos} combinations: only the filled lines, in the owner's order, nev
 { const a = build({ codename: "Project Quill" });
   ok("codename only: Target falls back to the codename; just Target, closing and link", a.text === "New Acquisition Opportunity Alert: Project Quill\nTarget: Project Quill\n" + core.CLOSING + "\nhttps://tracker.example.test/#deal/d1\n", a.text);
   ok("codename only: empty list names every field, in email order", a.empty.map((e: any) => e.field).join(",") === "target,website,business,gwp,equity,cor,netIncome,ownership,opportunity,process,sellsideAdvisor,stage,ndaDate,ioiDate,loiDate,bidDeadline", a.empty.map((e: any) => e.field)); }
-ok("empty list labels are plain", build({ codename: "X", target: "Y" }).empty.map((e: any) => e.label).slice(0, 3).join("|") === "Website|Business|GWP", build({ codename: "X", target: "Y" }).empty);
+ok("empty list labels are plain", build({ codename: "X", target: "Y" }).empty.map((e: any) => e.label).slice(0, 3).join("|") === "Website|Business description|GWP", build({ codename: "X", target: "Y" }).empty);
 
 // ---- 3. Key Financials and Key Dates: some and none; ROE derived and withheld
 const kf = (o: Record<string, unknown>) => (build({ codename: "K", ...o }).text.match(/^Key Financials: (.*)$/m) || [])[1] ?? null;
@@ -138,20 +139,40 @@ const HOST = `<img src=x onerror="alert(1)">&"'`;
   ok("HTML: every value escaped", a.html.includes("Project &lt;b&gt;Bold&lt;/b&gt;") && a.html.includes("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;&amp;&quot;&#39;") && a.html.includes("&lt;script&gt;") && !a.html.includes("<script") && !a.html.includes("<img"), a.html);
   ok("javascript: website shown as text, never as a link", !/href="javascript/i.test(a.html) && a.html.includes(">javascript:alert(1)</td>") && /^Website: javascript:alert\(1\)$/m.test(a.text) && !a.empty.some((e: any) => e.field === "website"), a.html.match(/Website<\/td>[\s\S]{0,300}/)?.[0]);
   ok("hostile name escaped in title, headline and preheader", a.html.includes("<title>New Acquisition Opportunity Alert: Project &lt;b&gt;Bold&lt;/b&gt; Bcc: spy@example.test</title>") && a.html.includes(">Project &lt;b&gt;Bold&lt;/b&gt; Bcc: spy@example.test</div>") && !/<b>Bold/.test(a.html));
-  ok("no tag from a value survives", ![...a.html.matchAll(/<([a-z]+)/gi)].some((m) => !["html","head","meta","title","style","body","div","table","tr","td","a","br"].includes(m[1].toLowerCase())), [...new Set([...a.html.matchAll(/<([a-z]+)/gi)].map((m) => m[1]))]);
+  ok("no tag from a value survives", ![...a.html.matchAll(/<([a-z]+)/gi)].some((m) => !["html","head","meta","title","style","body","div","table","tr","td","a","br","ul","li"].includes(m[1].toLowerCase())), [...new Set([...a.html.matchAll(/<([a-z]+)/gi)].map((m) => m[1]))]);
   ok("line breaks inside a value stay on one line", /^Seller \/ Ownership: Line one Line two three$/m.test(a.text) && /^Advisor \/ Bank: Bell$/m.test(a.text), a.text);
   ok("only the portal links when the website isn't a web address", [...a.html.matchAll(/href="([^"]*)"/g)].map((m) => m[1]).join(",") === "https://tracker.example.test/#deal/d1,https://tracker.example.test/#deal/d1"); }
-{ const a = build({ codename: "K", target: "T", business: "First line <i>x</i>\r\nSecond & third\n\n\n\nLast\u0007", opportunity: "One\u2028Two" });
-  ok("long text: line breaks become <br> after escaping", a.html.includes(">First line &lt;i&gt;x&lt;/i&gt;<br>Second &amp; third<br><br>Last</td>") && a.html.includes(">One<br>Two</td>") && /^Business: First line <i>x<\/i> Second & third Last$/m.test(a.text), a.html.match(/Business<\/td>[\s\S]{0,400}/)?.[0]); }
+{ const a = build({ codename: "K", target: "T", business: "First line <i>x</i>\r\nSecond & third\n\n\n\nLast\u0007", opportunity: "One\u2028- Two" });
+  const lis = (h: string) => [...h.matchAll(/<li style="([^"]*)">([^<]*)<\/li>/g)].map((m) => m[2]);
+  ok("several lines: a bulleted list in the HTML, after escaping, blank lines dropped", a.html.includes('<ul style="font-family:Arial,Helvetica,sans-serif;margin:0 0 0 20px;padding:0;color:#262166">') && JSON.stringify(lis(a.html)) === JSON.stringify(["First line &lt;i&gt;x&lt;/i&gt;", "Second &amp; third", "Last", "One", "Two"]) && !a.html.includes("<br>Second"), lis(a.html));
+  ok("several lines: every list item styled inline (font, size, colour), the last without a gap", [...a.html.matchAll(/<li style="([^"]*)">/g)].every((m) => /font-family:Arial/.test(m[1]) && /font-size:15px/.test(m[1]) && /color:#262166/.test(m[1])) && /margin:0 0 0px 0[^"]*">Last<\/li><\/ul>/.test(a.html));
+  ok("several lines: '- ' lines in the plain text, a typed bullet not doubled", a.text.includes("\nBusiness description:\n- First line <i>x</i>\n- Second & third\n- Last\n") && a.text.includes("\nStrategic rationale:\n- One\n- Two\n"), a.text); }
+{ const a = build({ codename: "K", target: "T", business: "  Just one line, with a - dash  \n\n", opportunity: "- Starts with a dash" });
+  ok("one line: a paragraph, not a list (HTML and text)", !a.html.includes("<ul") && a.html.includes(">Just one line, with a - dash</td>") && a.html.includes(">- Starts with a dash</td>") && /^Business description: Just one line, with a - dash$/m.test(a.text) && /^Strategic rationale: - Starts with a dash$/m.test(a.text), a.text); }
 for (const w of ["data:text/html,hi", "ftp://x.example.test/", "https://user:pw@x.example.test/", "northwind", "https://a b.example.test/"]) { const a = build({ codename: "K", website: w });
   ok("website not a plain http(s) address: text, not a link: " + w, !a.html.includes(`href="${w}`) && a.html.includes(`>${w}</td>`) && [...a.html.matchAll(/href="([^"]*)"/g)].every((m) => m[1] === "https://tracker.example.test/#deal/d1"), a.html.match(/Website<\/td>[\s\S]{0,300}/)?.[0]); }
 ok("http website allowed and kept as text", /^Website: http:\/\/old\.example\.test\/$/m.test(build({ codename: "K", website: "http://old.example.test/" }).text));
 { const long = "Long ".repeat(400), a = build({ codename: "C".repeat(300), target: "T", business: long, opportunity: long, ownership: long });
   ok("very long: subject cut at 150 characters", a.subject.length === 150 && a.subject.startsWith("New Acquisition Opportunity Alert: CCC"), a.subject.length);
-  ok("very long: business and opportunity cut at 600, others at 200", (a.text.match(/^Business: (.*)$/m)![1]).length <= 600 && (a.text.match(/^Opportunity: (.*)$/m)![1]).length <= 600 && (a.text.match(/^Seller \/ Ownership: (.*)$/m)![1]).length <= 200);
+  ok("very long: business and opportunity cut at 600, others at 200", (a.text.match(/^Business description: (.*)$/m)![1]).length <= 600 && (a.text.match(/^Strategic rationale: (.*)$/m)![1]).length <= 600 && (a.text.match(/^Seller \/ Ownership: (.*)$/m)![1]).length <= 200);
   ok("very long: text stays small", a.text.length < 2200 && a.html.length < 20_000, [a.text.length, a.html.length]); }
 ok("subject cut counts characters, not bytes", Array.from(build({ codename: "東".repeat(200) }).subject).length === 150);
 ok("deal id is encoded in the link", build(FULL, { id: "d 1/#x" }).link === "https://tracker.example.test/#deal/d%201%2F%23x");
+
+// ---- 5b. The colleague's review: stage wording, COR as TBD
+const tilesOf = (h: string) => [...h.matchAll(/class="tile"[\s\S]*?<div[^>]*>([^<]*)<\/div>\s*<div[^>]*>([^<]*)<\/div>/g)].map((m) => m[1] + " " + m[2]);
+{ const a = build({ codename: "K", stage: "Screening" });
+  ok("Screening reads Teaser / NDA in the pill, the row, the text and the preheader", a.html.includes(">Stage: Teaser / NDA</td>") && /class="lab"[^>]*>Stage<\/td>\s*<td class="val"[^>]*>Teaser \/ NDA<\/td>/.test(a.html) && /^Stage: Teaser \/ NDA$/m.test(a.text) && !/Screening/.test(a.html + a.text), a.text);
+  ok("the stage table is one small table; other stages keep their names", ["NDA signed", "LOI", "Diligence", "Closed", "On hold", "Dead"].every((st) => new RegExp(`^Stage: ${st}$`, "m").test(build({ codename: "K", stage: st }).text))); }
+const tbdOf = (deal: Record<string, unknown>, cor: unknown) => buildAlert({ deal, id: "d1", siteUrl: SITE, now: NOW, sentBy: "Corp Dev 2", cor }) as any;
+{ const tbd = tbdOf(FULL, "tbd");
+  ok("COR as TBD: the tile and the Key Financials text say TBD, the figure is nowhere", JSON.stringify(tilesOf(tbd.html)) === JSON.stringify(["$1,250M GWP", "$430M Book value", "TBD COR", "11.2% ROE (derived)"]) && /^Key Financials: GWP \$1,250M \| Book value \$430M \| COR TBD \| ROE 11\.2% \(derived\)$/m.test(tbd.text) && !/94\.5/.test(tbd.html + tbd.text), tilesOf(tbd.html));
+  ok("COR as TBD: only the COR changes; the rest is the full email", tbd.html.replace(">TBD</div>", ">94.5%</div>") === full.html && tbd.text.replace("COR TBD", "COR 94.5%") === full.text && tbd.empty.length === 0);
+  const noCor = tbdOf({ ...FULL, cor: "" }, "tbd");
+  ok("COR as TBD on a deal without a COR: nothing to show, still listed as empty", !noCor.html.includes("TBD") && !noCor.text.includes("COR") && noCor.empty.some((e: any) => e.field === "cor"));
+  ok("an unknown COR choice: the figure", tbdOf(FULL, "<b>TBD</b>").html === full.html && tbdOf(FULL, "show").html === full.html && tbdOf(FULL, undefined).html === full.html); }
+{ const lists = build({ ...FULL, stage: "Screening", business: "Specialty E&S casualty carrier.\nWrites contractors and small habitational risks.\nSold through wholesale brokers in 14 states.", opportunity: "Scale in E&S casualty.\nOwner wants a buyer before year end." });
+  await Deno.writeTextFile(new URL("../out/dealalert_lists.html", import.meta.url), lists.html); }
 
 // ---- 6. No SITE_URL (or a bad one)
 for (const s of ["", "not a site", "javascript:alert(1)"]) {
@@ -273,7 +294,7 @@ mails = []; logs = [];
   clock = NOW + 3 * MIN; mails = [];
   db.t.deals[0].doc = { ...FULL, business: "Saved just now." };
   const r2 = await call({ action: "send", dealId: "d1", to: ["p1@example.test"], again: true, subject: "Hacked", text: "Hacked", html: "<b>hacked</b>", deal: { codename: "Hacked" } }, { db });
-  ok("text sent by the page is ignored; the deal as saved now is used", r2.status === 200 && mails[0].body.subject === full.subject && /^Business: Saved just now\.$/m.test(mails[0].body.text) && !/hacked/i.test(JSON.stringify(mails[0].body)), mails[0]?.body?.text);
+  ok("text sent by the page is ignored; the deal as saved now is used", r2.status === 200 && mails[0].body.subject === full.subject && /^Business description: Saved just now\.$/m.test(mails[0].body.text) && !/hacked/i.test(JSON.stringify(mails[0].body)), mails[0]?.body?.text);
   ok("one recipient: 'person'", db.writes.at(-1).row.doc.text === "New opportunity alert sent to 1 person");
   clock = NOW; }
 
@@ -339,6 +360,20 @@ for (const [name, env, db, key] of [["no Resend key", envOf({ RESEND_API_KEY: ""
 }
 { const r = await call({ action: "send", dealId: "d1", to: ["p1@example.test"] }, { db: baseDb(), env: envOf({ SITE_URL: undefined, ALERT_REPLY_TO: "corpdev@example.test" }) });
   ok("send without SITE_URL still sends, sentence without a link; reply-to used", r.status === 200 && !mails[0].body.html.includes("#deal/") && mails[0].body.text.trimEnd().endsWith(core.CLOSING) && mails[0].body.reply_to === "corpdev@example.test", mails[0]?.body); }
+
+// the COR choice through the function: checked, then built like the page
+mails = []; logs = [];
+{ const db = baseDb();
+  for (const bad of ["hide", "", 1, {}, "TBD"]) {
+    const r = await call({ action: "preview", dealId: "d1", cor: bad }, { db }), r2 = await call({ action: "send", dealId: "d1", to: ["p1@example.test"], cor: bad }, { db });
+    ok("COR choice checked: " + JSON.stringify(bad) + " refused (preview and send)", r.status === 400 && r2.status === 400 && /cor must be/.test(r.json.message), r.json); }
+  ok("bad choices send and record nothing", mails.length === 0 && db.writes.length === 0);
+  const want = tbdOf(FULL, "tbd");
+  const p = await call({ action: "preview", dealId: "d1", cor: "tbd" }, { db });
+  ok("preview with COR as TBD: exactly as built", p.status === 200 && p.json.html === want.html && p.json.text === want.text, p.json.text);
+  ok("preview with cor show: the usual email", (await call({ action: "preview", dealId: "d1", cor: "show" }, { db })).json.html === FULL_HTML);
+  const s1 = await call({ action: "send", dealId: "d1", to: ["p1@example.test"], cor: "tbd" }, { db });
+  ok("send with COR as TBD: Resend gets that email; the note as usual", s1.status === 200 && mails[0].body.html === want.html && mails[0].body.text === want.text && db.writes[0].row.doc.text === "New opportunity alert sent to 1 person", s1.json); }
 
 // Resend errors in plain words; nothing recorded
 for (const [status, body, re] of [[403, '{"statusCode":403,"message":"The example.test domain is not verified.","name":"validation_error"}', /sending domain isn't verified/], [401, '{"message":"API key is invalid"}', /check RESEND_API_KEY/],
@@ -409,6 +444,13 @@ same("ROE rounding to minus zero", { codename: "K", equity: 1000, netIncome: -0.
 same("dates: this year, other years, not dates", { codename: "K", ndaDate: "2026-11-05", ioiDate: "2025-10-02", loiDate: "2026-13-45", bidDeadline: "soon" });
 same("a different 'now' (year rolls over)", FULL, { now: Date.parse("2027-01-02T23:59:00Z") });
 for (const w of ["data:text/html,hi", "ftp://x.example.test/", "https://user:pw@x.example.test/", "northwind", "https://a b.example.test/", "http://old.example.test/"]) same("website " + w, { codename: "K", website: w });
+{ const both2 = (deal: Record<string, unknown>, extra: Record<string, unknown>) => { const input = { deal, id: "d1", siteUrl: SITE, now: NOW, sentBy: "Corp Dev 2", ...extra };
+    return [JSON.stringify(buildAlert(structuredClone(input))), JSON.stringify(PAGE.buildAlert(structuredClone(input)))]; };
+  const LISTS = { ...FULL, business: "One.\n- Two & <b>three</b>\n\n• Four", opportunity: HOST + "\nsecond" };
+  for (const [name, deal] of [["full", FULL], ["lists", LISTS], ["sparse Screening", SPARSE], ["no COR", { ...FULL, cor: "" }]] as [string, Record<string, unknown>][]) {
+    for (const cor of ["show", "tbd", "junk"]) { const [f, p] = both2(deal, { cor });
+      ok(`page builder = function builder: ${name}, COR ${cor}`, f === p, f === p ? "" : { f: f.slice(0, 200), p: p.slice(0, 200) }); } }
+  ok("page exports the same stage wording", PAGE.stageLabel("Screening") === "Teaser / NDA" && PAGE.stageLabel("LOI") === "LOI" && PAGE.hasCor({ cor: 94 }) && !PAGE.hasCor({ cor: "" })); }
 { let bad = 0, first: unknown = null;
   for (let mask = 0; mask < 1 << GROUPS.length; mask++) {
     const d: Record<string, unknown> = { ...FULL };

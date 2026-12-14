@@ -504,6 +504,7 @@ nav.tabs a.tabout{font-weight:normal;color:var(--blue);text-decoration:underline
 .alsent{margin:0;font-size:13px}
 .allink{margin:6px 0 0}
 .alwhich{display:flex;flex-direction:column;gap:6px;margin-bottom:10px}.alwhich p{margin:0}
+.alchoices{display:flex;flex-direction:column;gap:8px;padding-bottom:12px;border-bottom:1px solid var(--grid)}.alchoice{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}.alchoice>.t2{min-width:110px}.alchoices .seg{flex-wrap:wrap}.alchoices .f{margin:0}.alchoices p{margin:0}
 .alroute{border-top:1px solid var(--grid);padding-top:12px;min-width:0}
 .alsteps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:14px;font-size:13px}
 .alsteps li{overflow-wrap:anywhere;min-width:0}
@@ -6249,6 +6250,9 @@ const SUBJECT_MAX = 150;
 const MAX_RECIPIENTS = 50;
 const PROCESSES = ["Bank-led auction", "Bilateral", "Proprietary", "Other"];
 const STAGE_ALIAS = { IOI: "LOI", Signed: "Closed" };
+/* The email's wording for a tracker stage, where it differs (the tracker itself keeps its names). */
+const STAGE_LABELS = { Screening: "Teaser / NDA" };
+const stageLabel = (s) => STAGE_LABELS[s] ?? s;
 const CLOSING = "For the latest deal information, materials, status, and next steps, view the Active Deals Portal.";
 const PORTAL = "Active Deals Portal";
 
@@ -6294,11 +6298,12 @@ function subjectFor(d) {
   return (s.length > SUBJECT_MAX ? s.slice(0, SUBJECT_MAX).join("") : s.join("")).trimEnd();
 }
 
-function keyFinancials(d) {
+const hasCor = (d) => has(d.cor);
+function keyFinancials(d, corTbd = false) {
   const parts = [], empty = [];
   if (has(d.gwp)) parts.push(`GWP ${money(d.gwp)}`); else empty.push({ field: "gwp", label: "GWP" });
   if (has(d.equity)) parts.push(`Book value ${money(d.equity)}`); else empty.push({ field: "equity", label: "Book value (equity)" });
-  if (has(d.cor)) parts.push(`COR ${pct(Number(d.cor))}`); else empty.push({ field: "cor", label: "COR (combined ratio)" });
+  if (has(d.cor)) parts.push(`COR ${corTbd ? "TBD" : pct(Number(d.cor))}`); else empty.push({ field: "cor", label: "COR (combined ratio)" });
   const eq = Number(d.equity);
   if (has(d.netIncome) && has(d.equity) && eq > 0) parts.push(`ROE ${pct(Number(d.netIncome) / eq * 100)} (derived)`);
   else empty.push({ field: has(d.netIncome) ? "equity" : "netIncome", label: has(d.netIncome) ? "ROE (needs equity above zero)" : "ROE (needs net income and equity)" });
@@ -6312,19 +6317,20 @@ function keyDates(d, now) {
   return { text: parts.join(" | "), empty };
 }
 
-function financialTiles(d) {
+function financialTiles(d, corTbd = false) {
   const t = [];
   if (has(d.gwp)) t.push({ figure: money(d.gwp), label: "GWP" });
   if (has(d.equity)) t.push({ figure: money(d.equity), label: "Book value" });
-  if (has(d.cor)) t.push({ figure: pct(Number(d.cor)), label: "COR" });
+  if (has(d.cor)) t.push({ figure: corTbd ? "TBD" : pct(Number(d.cor)), label: "COR" });
   if (has(d.netIncome) && has(d.equity) && Number(d.equity) > 0) t.push({ figure: pct(Number(d.netIncome) / Number(d.equity) * 100), label: "ROE (derived)" });
   return t;
 }
 
-function paragraphs(v, max) {
+function textLines(v, max) {
   const s = Array.from(String(v ?? "").replace(/\r\n?/g, "\n").replace(/[\u2028\u2029]/g, "\n").replace(/[\u0000-\u0009\u000B-\u001F\u007F-\u009F]/g, " ")
-    .split("\n").map((l) => l.replace(/\s+/g, " ").trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim());
-  return esc((s.length > max ? s.slice(0, max).join("").trimEnd() : s.join(""))).replace(/\n/g, "<br>");
+    .split("\n").map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean).join("\n"));
+  const lines = (s.length > max ? s.slice(0, max).join("").trimEnd() : s.join("")).split("\n").filter(Boolean);
+  return lines.length > 1 ? lines.map((l) => l.replace(/^[-*\u2022\u00B7]\s+/, "").trim()).filter(Boolean) : lines;
 }
 function when(now) {
   const d = new Date(now);
@@ -6339,20 +6345,27 @@ function buildAlert(input) {
   const { deal: d, id, now } = input;
   const name = alertName(d);
   if (!name) return { error: "This deal has no target or codename, so the alert has nothing to name it by. Add one in the editor and save first." };
+  const corTbd = input.cor === "tbd" && has(d.cor);
   const target = oneLine(d.target, 200);
   const websiteRaw = oneLine(d.website, 300), website = webAddress(websiteRaw);
   const process = PROCESSES.includes(String(d.process ?? "")) ? String(d.process) : "";
-  const stageRaw = oneLine(d.stage, 60), stage = STAGE_ALIAS[stageRaw] ?? stageRaw;
-  const kf = keyFinancials(d), kd = keyDates(d, now);
+  const stageRaw = oneLine(d.stage, 60), stage = stageLabel(STAGE_ALIAS[stageRaw] ?? stageRaw);
+  const kf = keyFinancials(d, corTbd), kd = keyDates(d, now);
   const one = (field, label, value) => (value ? [] : [{ field, label }]);
+  const td = (style) => `font-family:${FONT};${style}`;
+  const ul = (items) => `<ul style="${td(`margin:0 0 0 20px;padding:0;color:${C.ink}`)}">${items.map((x, i) => `<li style="${td(`margin:0 0 ${i < items.length - 1 ? 4 : 0}px 0;padding:0;font-size:15px;line-height:22px;color:${C.ink}`)}">${esc(x)}</li>`).join("")}</ul>`;
+  const long = (label, field, v) => {
+    const ls = textLines(v, 600);
+    return { label, value: ls.join(" "), list: ls.length > 1 ? ls : undefined, html: ls.length > 1 ? ul(ls) : esc(ls[0] ?? ""), missing: one(field, label, ls.join(" ")) };
+  };
 
   const lines = [
     { label: "Target", value: target || name, missing: one("target", "Target (the codename is used instead)", target) },
     { label: "Website", value: websiteRaw, html: website ? `<a href="${esc(website)}" target="_blank" style="color:${C.blue};text-decoration:underline;word-break:break-all">${esc(website)}</a>` : esc(websiteRaw), missing: one("website", "Website", websiteRaw) },
-    { label: "Business", value: oneLine(d.business, 600), html: paragraphs(d.business, 600), missing: one("business", "Business", oneLine(d.business, 600)) },
+    long("Business description", "business", d.business),
     { label: "Key Financials", value: kf.text, missing: kf.empty },
     { label: "Seller / Ownership", value: oneLine(d.ownership, 200), missing: [] },
-    { label: "Opportunity", value: oneLine(d.opportunity, 600), html: paragraphs(d.opportunity, 600), missing: one("opportunity", "Opportunity", oneLine(d.opportunity, 600)) },
+    long("Strategic rationale", "opportunity", d.opportunity),
     { label: "Process", value: process, missing: [] },
     { label: "Advisor / Bank", value: oneLine(d.sellsideAdvisor, 200), missing: [] },
     { label: "Stage", value: stage, missing: [] },
@@ -6366,10 +6379,10 @@ function buildAlert(input) {
 
   const site = siteBase(input.siteUrl), link = dealLink(site, id);
   const subject = subjectFor(d);
-  const text = [subject, ...shown.map((l) => `${l.label}: ${l.value}`), CLOSING + (link ? `\n${link}` : "")].join("\n") + "\n";
+  const bullets = (xs) => xs.map((x) => `- ${x}`).join("\n");
+  const text = [subject, ...shown.map((l) => (l.list ? `${l.label}:\n${bullets(l.list)}` : `${l.label}: ${l.value}`)), CLOSING + (link ? `\n${link}` : "")].join("\n") + "\n";
 
-  const td = (style) => `font-family:${FONT};${style}`;
-  const tiles = financialTiles(d);
+  const tiles = financialTiles(d, corTbd);
   const tw = tiles.length ? Math.floor((100 - (tiles.length - 1) * 2) / tiles.length) : 0;
   const tileRow = tiles.length ? `
 <tr><td class="pad" style="padding:20px 32px 4px">
@@ -6427,7 +6440,7 @@ ${tiles.map((t, i) => `${i ? `<td class="tgap" width="2%" style="width:2%;font-s
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%"><tr>${STRIPE.map((c) => `<td height="6" bgcolor="${c}" style="height:6px;background-color:${c};font-size:0;line-height:0">&nbsp;</td>`).join("")}</tr></table>
 </td></tr>
 <tr><td class="pad" style="${td(`padding:26px 32px 6px;color:${C.ink}`)}">
-<div style="${td(`font-size:12px;line-height:16px;font-weight:bold;letter-spacing:0.06em;text-transform:uppercase;color:${C.ink}`)}">Corporate development</div>
+<div style="${td(`font-size:12px;line-height:16px;font-weight:bold;letter-spacing:0.06em;text-transform:uppercase;color:${C.ink}`)}">Active Deals Forum</div>
 <div style="${td(`font-size:20px;line-height:26px;font-weight:bold;color:${C.magenta};padding-top:8px`)}">New acquisition opportunity</div>
 <div class="name" style="${td(`font-size:28px;line-height:34px;font-weight:bold;color:${C.ink};padding-top:4px;word-wrap:break-word;overflow-wrap:anywhere`)}">${esc(name)}</div>
 ${subName}${pill}
@@ -6437,7 +6450,7 @@ ${subName}${pill}
 ${rows}
 </table></td></tr>${button}
 <tr><td class="pad" style="${td(`padding:16px 32px 26px;font-size:14px;line-height:21px;color:${C.ink}`)}">${closing}</td></tr>
-<tr><td class="pad" bgcolor="${C.tile}" style="${td(`padding:14px 32px;background-color:${C.tile};font-size:12px;line-height:18px;color:${C.muted}`)}">Sent${by ? ` by ${esc(by)}` : ""} from the Corp Dev deal desk on ${esc(input.stamp ? oneLine(input.stamp, 80) : when(now))}.<br>Confidential: for the named recipients only.</td></tr>
+<tr><td class="pad" bgcolor="${C.tile}" style="${td(`padding:14px 32px;background-color:${C.tile};font-size:12px;line-height:18px;color:${C.muted}`)}">Sent${by ? ` by ${esc(by)}` : ""} from the Active Deals Forum on ${esc(input.stamp ? oneLine(input.stamp, 80) : when(now))}.<br>Confidential: for the named recipients only.</td></tr>
 </table>
 </td></tr></table>
 </body>
@@ -6484,7 +6497,7 @@ function pasteFragment(html) {
   return h.slice(start, j + "</table>".length).replace(/ class="[^"]*"/g, "");
 }
 
-return { buildAlert, cleanRecipients, isEmail, siteBase, localStamp, pasteFragment, MAX_RECIPIENTS };
+return { buildAlert, cleanRecipients, isEmail, siteBase, localStamp, pasteFragment, MAX_RECIPIENTS, stageLabel, hasCor };
 })();
 // alert-email-end
 /* ---------- opportunity alert ----------
@@ -6520,12 +6533,16 @@ function alertBoxHTML(id){
 function refreshAlertBox(){ const el=document.getElementById("alertBox"); if(el) el.innerHTML=alertBoxInner(el.dataset.id); }
 /* The site the reader is on, as the base for the Active Deals Portal link: no #..., ?... or index.html */
 function alertSiteUrl(){ try{ const u=new URL(location.href); u.hash=""; u.search=""; u.pathname=u.pathname.replace(/\/index\.html$/i,"/"); return u.href; }catch{ return ""; } }
-/* The email for the deal as saved (never the form): built here, the footer signed by this login in local time. */
-function alertMail(id){
+/* The email for the deal as saved (never the form): built here, the footer signed by this login in local time. The
+   panel's choice (dr.cor): the combined ratio as its figure ("show") or as "tbd", for this email only. */
+function alertMail(id, o){
   const deal=D().deals.find(x=>x.id===id); if(!deal) return {error:"That deal isn't in the tracker. It may have been deleted."};
-  const now=Date.now();
-  return ALERT_MAIL.buildAlert({deal, id, siteUrl:alertSiteUrl(), now, sentBy:(S.session&&S.session.name)||"", stamp:ALERT_MAIL.localStamp(now)});
+  const now=Date.now(); o=o||{};
+  return ALERT_MAIL.buildAlert({deal, id, siteUrl:alertSiteUrl(), now, sentBy:(S.session&&S.session.name)||"", stamp:ALERT_MAIL.localStamp(now),
+    cor:o.cor==="tbd"?"tbd":"show"});
 }
+/* What the function is told about the panel's choices: nothing for the default (the figure) */
+const alertOpts = dr => (dr.cor==="tbd"?{cor:"tbd"}:{});
 const alertRecipients = () => ALERT_MAIL.cleanRecipients({recipients:recipientsOf()});
 const alertTo = dr => (dr.rc||[]).map(x=>x.email).filter(e=>dr.ticks.has(e));
 const alertSiteReady = dr => !!(dr.site && dr.site.ready);
@@ -6537,7 +6554,9 @@ function alertSent(dr){
   const fn=(dr.site&&dr.site.data&&dr.site.data.sent)||null;
   return !fn ? mine : !mine ? fn : (+mine.at>=+fn.at ? mine : fn);
 }
-function prepAlert(dr){ dr.mail=alertMail(dr.id); dr.rc=alertRecipients(); dr.ticks=new Set(dr.rc.map(x=>x.email)); }
+function prepAlert(dr){ dr.mail=alertMail(dr.id, dr); dr.rc=alertRecipients(); dr.ticks=new Set(dr.rc.map(x=>x.email)); }
+/* The email again after a choice; what was copied or downloaded is now older */
+function alertRebuild(dr){ if(!dr.mail || dr.mail.error) return; dr.mail=alertMail(dr.id, dr); dr.copy=null; dr.toMsg=null; dr.toShow=false; }
 /* Opens the panel. From the editor, unsaved edits are kept (Back returns to them) but not previewed. */
 function openAlert(id){
   if(!alertAllowed() || !id) return;
@@ -6546,7 +6565,7 @@ function openAlert(id){
     const now=dealFormValues(); dirty=!!dr.conflicts || Object.keys(now).some(k=>!same(now[k],dr.base[k]));
     captureForm(); prev=dr; }
   else if(dr && dr.kind==="view-deal" && dr.id===id) prev={kind:"view-deal", id};
-  const nd=S.drawer={kind:"alert", id, prev, dirty, ticks:new Set(), site:null};
+  const nd=S.drawer={kind:"alert", id, prev, dirty, ticks:new Set(), site:null, cor:"show"};
   if(!dirty) prepAlert(nd);
   renderDrawer();
   if(!dirty && alertLive() && nd.mail && !nd.mail.error) checkAlertSite();
@@ -6577,12 +6596,21 @@ async function checkAlertSite(){
   const dr=S.drawer; if(!dr||dr.kind!=="alert") return;
   if(S.alertSiteMissing){ dr.site={ready:false}; return; }
   dr.site={checking:true};
-  const r=await alertCall({action:"preview", dealId:dr.id});
+  const r=await alertCall({action:"preview", dealId:dr.id, ...alertOpts(dr)});
   if(r.err==="not_deployed"||r.err==="network") S.alertSiteMissing=true;   // not asked again until the page reloads
   if(S.drawer!==dr) return;
   const ready=!r.err && !!r.data && !!r.data.setup && r.data.setup.ready===true;
   dr.site = ready ? {ready:true, data:r.data} : {ready:false, fn:!r.err};
   if(ready || dr.site.fn) rerenderAlert();
+}
+/* When the site can send it, its own version follows the panel's choices: asked again (quietly) after a change */
+function alertSiteRefresh(dr, wait){
+  if(!dr || !alertSiteReady(dr) || !alertLive()) return;
+  clearTimeout(alertSiteRefresh.t);
+  alertSiteRefresh.t=setTimeout(async()=>{ if(S.drawer!==dr) return; const want=JSON.stringify(alertOpts(dr));
+    const r=await alertCall({action:"preview", dealId:dr.id, ...alertOpts(dr)});
+    if(S.drawer!==dr || JSON.stringify(alertOpts(dr))!==want || r.err || !r.data || !r.data.setup || r.data.setup.ready!==true) return;
+    dr.site={ready:true, data:r.data}; rerenderAlert(); }, wait||0);
 }
 const NOT_DEPLOYED="The alert function isn't deployed, so the site can't send it. Send it from your own email app instead (above).";
 async function alertSend(again){
@@ -6590,7 +6618,7 @@ async function alertSend(again){
   const to=alertTo(dr); if(!to.length) return; const sent=alertSent(dr);
   if(sent && !again){ dr.confirmAgain=true; dr.confirmMark=false; dr.src="site"; rerenderAlert(); document.getElementById("alAgain")?.focus(); return; }
   dr.sending=true; dr.confirmAgain=false; dr.sendErr=null; dr.src="site"; rerenderAlert();
-  const r=await alertCall({action:"send", dealId:dr.id, to, ...(sent?{again:true}:{})});
+  const r=await alertCall({action:"send", dealId:dr.id, to, ...(sent?{again:true}:{}), ...alertOpts(dr)});
   dr.sending=false;
   if(r.err==="sent_before"){ dr.site.data.sent={...(dr.site.data.sent||{}), at:r.body.sentAt, count:r.body.count}; dr.confirmAgain=true; }
   else if(r.err) dr.sendErr = r.err==="not_deployed" ? NOT_DEPLOYED : r.msg;
@@ -6702,6 +6730,19 @@ async function alertMark(again){
   if(S.drawer===dr){ rerenderAlert(); document.getElementById(ok?"alMarked":"alMark")?.focus(); }
 }
 
+/* The panel's choices, at the top: the combined ratio (only when the deal has one). It applies to this email only:
+   nothing is stored on the deal. */
+function alertChoicesHTML(dr, deal, fin){
+  const seg=(label, act, cur, opts)=>`<div class="alchoice"><span class="t2">${label}</span><div class="seg" role="group" aria-label="${label}">${opts.map(([k,l])=>`<button type="button" class="btn sm" data-act="${act}" data-v="${k}" aria-pressed="${cur===k}"${fin?" disabled":""}>${l}</button>`).join("")}</div></div>`;
+  const parts=[ALERT_MAIL.hasCor(deal)?seg("Combined ratio","alert-cor",dr.cor==="tbd"?"tbd":"show",[["show","Show the figure"],["tbd","Show as TBD"]]):""].filter(Boolean);
+  return parts.length ? `<div class="alchoices" id="alChoices">${parts.join("")}</div>` : "";
+}
+function alertSetCor(v){
+  const dr=S.drawer; if(!dr||dr.kind!=="alert"||dr.done||dr.marked||dr.sending||dr.marking||!dr.mail||dr.mail.error) return;
+  dr.cor = v==="tbd" ? "tbd" : "show";
+  alertRebuild(dr); rerenderAlert(); document.querySelector(`[data-act="alert-cor"][data-v="${dr.cor}"]`)?.focus();
+  alertSiteRefresh(dr);
+}
 function alertPanelHTML(dr){
   const deal=D().deals.find(x=>x.id===dr.id)||{}; const m=dr.mail;
   const box=(cls,html,id)=>`<div class="alwarn${cls?" "+cls:""}"${id?` id="${id}" tabindex="-1"`:""} role="status">${html}</div>`;
@@ -6715,7 +6756,8 @@ function alertPanelHTML(dr){
     const siteV=alertShowsSite(dr), v=siteV ? site.data : m;
     const which=site.ready ? `<div class="alwhich"><div class="seg" role="group" aria-label="Which version">${[["site","As the site sends it"],["app","For your email app"]].map(([k,l])=>`<button type="button" class="btn sm" data-act="alert-src" data-v="${k}" aria-pressed="${(siteV?"site":"app")===k}">${l}</button>`).join("")}</div>
       <p class="t2" id="alWhich">${siteV?"Showing the email exactly as <b>Send from the site</b> sends it (its link is the site address set for the function, and the time is in UTC).":"Showing the email you copy into your own email app (its link is this page's address, and the time is yours)."}</p></div>` : "";
-    body=`${alertLive()?"":box("","<b>These are example deals.</b> You can preview and copy the email, but nothing is recorded. Alerts are recorded on the live tracker.")}
+    body=`${alertChoicesHTML(dr, deal, fin)}
+    ${alertLive()?"":box("","<b>These are example deals.</b> You can preview and copy the email, but nothing is recorded. Alerts are recorded on the live tracker.")}
     ${sent?`<p class="alsent">This alert was sent on ${esc(dayOf(sent.at))} to ${esc(people(+sent.count||0))}${sent.by?` by ${esc(sent.by)}`:""}${sent.app?" (marked as sent from their own email app)":""}${sent.times>1?` (${sent.times} times in all)`:""}.</p>`:""}
     <div><div class="alhead"><h3 class="sec">The email</h3><div class="seg" role="group" aria-label="Show the email as">${[["html","Email"],["text","Plain text"]].map(([v,l])=>`<button type="button" class="btn sm" data-act="alert-view" data-v="${v}" aria-pressed="${(dr.view||"html")===v}">${l}</button>`).join("")}</div></div>
       ${which}<div class="almail"><div class="alsub"><span class="t2">Subject</span><br><b id="alSubject">${esc(v.subject)}</b></div>
@@ -6838,8 +6880,8 @@ function viewDealHTML(id){
     ${d.keyRisks?`<div><h3 class="sec">Key risks</h3><p class="prose">${esc(d.keyRisks)}</p></div>`:""}
     ${wsViewHTML(d)}
     ${kdViewHTML(d)}
-    ${d.business?`<div><h3 class="sec">Business</h3><p class="prose">${esc(d.business)}</p></div>`:""}
-    ${d.opportunity?`<div><h3 class="sec">Opportunity</h3><p class="prose">${esc(d.opportunity)}</p></div>`:""}
+    ${d.business?`<div><h3 class="sec">Business description</h3><p class="prose">${esc(d.business)}</p></div>`:""}
+    ${d.opportunity?`<div><h3 class="sec">Strategic rationale</h3><p class="prose">${esc(d.opportunity)}</p></div>`:""}
     ${dcDealHTML(d.id)}
     ${questionsSectionHTML(d.id, "Questions")}
     <div><h3 class="sec">Profile</h3>${links(profileLinks(d.links),"No profile yet")}</div>
@@ -6931,8 +6973,8 @@ function dealFormHTML(dr){
     <div><h3 class="sec">Summary for the CEO</h3><div class="fgrid">
       <label class="f full">CEO summary <em>(shown in the CEO view; two or three sentences)</em><textarea id="f_ceoSummary" rows="3">${esc(d.ceoSummary||"")}</textarea></label>
       <label class="f full">Key risks and open diligence items<textarea id="f_keyRisks" rows="3">${esc(d.keyRisks||"")}</textarea></label>
-      <label class="f full">Business <em>(for the opportunity alert: the company, its products and key markets, in one or two sentences)</em><textarea id="f_business" rows="2" maxlength="${ALERT_TEXT_MAX}">${esc(d.business||"")}</textarea></label>
-      <label class="f full">Opportunity <em>(strategic rationale or timing, briefly)</em><textarea id="f_opportunity" rows="2" maxlength="${ALERT_TEXT_MAX}">${esc(d.opportunity||"")}</textarea></label>
+      <label class="f full">Business description <em>(for the opportunity alert: the company, its products and key markets, in one or two sentences; several lines show as bullet points)</em><textarea id="f_business" rows="2" maxlength="${ALERT_TEXT_MAX}">${esc(d.business||"")}</textarea></label>
+      <label class="f full">Strategic rationale <em>(why it fits, or the timing, briefly; several lines show as bullet points)</em><textarea id="f_opportunity" rows="2" maxlength="${ALERT_TEXT_MAX}">${esc(d.opportunity||"")}</textarea></label>
     </div></div>
     <div><h3 class="sec">Process and key dates</h3><div class="fgrid">
       <label class="f">Process<select id="f_process"><option value=""${PROCESSES.includes(d.process)?"":" selected"}>Not set</option>${PROCESSES.map(v=>`<option${d.process===v?" selected":""}>${v}</option>`).join("")}</select></label>
@@ -7025,7 +7067,7 @@ const PD_ALT={codename:["Project","Project name","Code name"], target:["Company"
   lead:["Lead","Owner"], teamIds:["Team","Corp Dev","Corp Dev 1","Corp Dev 2","Corp Dev 3","Staffing"], ev:["EV","Enterprise value","Price"], gwp:["GWP","Gross written premium"],
   equity:["Book value","BV","Shareholders' equity"], netIncome:["NI","Net earnings"], cor:["COR"],
   outcomeDate:["Date closed","Date dropped"], deadReason:["Why dropped"], ceoSummary:["Summary","Executive summary"],
-  keyRisks:["Risks"], business:["Business description","Description"], opportunity:["Rationale","Strategic rationale"],
+  keyRisks:["Risks"], business:["Business","Description"], opportunity:["Opportunity","Rationale"],
   ndaDate:["NDA"], ioiDate:["IOI"], loiDate:["LOI"], bidDeadline:["Bid date","Bids due"],
   exclusivityDate:["Exclusivity","Exclusivity end date","End of exclusivity","Exclusivity expires"], signingDate:["Signing","Signing date","Expected signing","Target signing"],
   regulatoryDate:["Regulatory approval date","Regulatory approvals","Approval date"], closingDate:["Closing","Closing date","Expected closing","Target close","Close date"],
@@ -7530,6 +7572,7 @@ document.addEventListener("change", e=>{
    tests/web/whatsnew.test.cjs runs it; an entry it faults is left out of the panel. Nothing is stored: no unread
    marker, badge or "seen" flag. */
 const WHATS_NEW = [
+  {date:"2026-12-14", title:"Alert email wording", text:"The opportunity alert now says Active Deals Forum, shows the stage Screening as Teaser / NDA, and has Business description and Strategic rationale rows, with several lines as bullet points. You can also show the combined ratio as TBD for one email, without changing the deal.", where:"Opportunity alert, in a deal's drawer: Combined ratio, at the top.", roles:["corpdev"]},
   {date:"2026-12-14", title:"Meeting mode", text:"Start meeting walks through the meeting full screen, straight from the tracker: the decisions waiting for you, the next 30 days, then each active deal. Tick what to follow up and copy the wrap-up as text; nothing is saved.", where:"Start meeting, at the top of your dashboard.", roles:["ceo"], show:"meeting"},
   {date:"2026-12-14", title:"Meeting mode", text:"Start meeting walks through the meeting with the CEO full screen, straight from the tracker: decisions waiting, what changed since the last baseline or weekly snapshot, the next 30 days, then each active deal. Tick what to follow up and copy the wrap-up as text; nothing is saved.", where:"Start meeting, at the top of the CEO view and on the Deals tab.", roles:["corpdev"], show:"meeting"},
   {date:"2026-12-14", title:"Open an alert in Outlook", text:"Open in Outlook downloads the opportunity alert as a message ready to send: open the file and Outlook shows a new message, addressed to the people ticked, with the subject and the formatted email in it. Nothing to copy or paste, so Outlook keeps the sizes and colours.", where:"Opportunity alert, in a deal's drawer: step 2.", roles:["corpdev"]},
@@ -8907,7 +8950,7 @@ const FIELD_LABELS={codename:"Codename",target:"Target",type:"Deal type",sector:
   origin:"Origin",lead:"Deal lead",nextStep:"Next step",nextStepDate:"Next step date",ceoSummary:"CEO summary",keyRisks:"Key risks",bankerIds:"Bankers",introducedBy:"Introduced by",teamIds:"Deal team",links:"Profile and other docs",workstreams:"Diligence workstreams",
   name:"Name",firm:"Firm",website:"Firm website",title:"Title",coverage:"Coverage",email:"Email",phone:"Phone",relationship:"Relationship",lastContact:"Last contact",context:"Relationship context",outcomeDate:"Outcome date",deadReason:"Reason dropped",outcomeNote:"Outcome note",
   followUpDate:"Follow up on",followUpNote:"Follow-up about",lookAgainDate:"Look again on",lookAgainWhy:"Why look again",
-  business:"Business",cor:"Combined ratio (COR)",opportunity:"Opportunity",process:"Process",ndaDate:"NDA date",ioiDate:"IOI date",loiDate:"LOI date",bidDeadline:"Bid deadline",
+  business:"Business description",cor:"Combined ratio (COR)",opportunity:"Strategic rationale",process:"Process",ndaDate:"NDA date",ioiDate:"IOI date",loiDate:"LOI date",bidDeadline:"Bid deadline",
   exclusivityDate:"Exclusivity ends",signingDate:"Signing target",regulatoryDate:"Regulatory approval expected",closingDate:"Closing target",datesDone:"Key dates done",otherDates:"Other dates"};
 /* Deals and bankers share the labels except "website": the target's website on a deal, the firm's on a banker. */
 const DEAL_LABELS={website:"Website"};
@@ -10299,6 +10342,7 @@ document.addEventListener("click", async e=>{
     case "alert-send": await alertSend(false); break;
     case "alert-again": await alertSend(true); break;
     case "alert-again-no": if(S.drawer&&S.drawer.kind==="alert"){ S.drawer.confirmAgain=false; rerenderAlert(); document.getElementById("alSend")?.focus(); } break;
+    case "alert-cor": alertSetCor(t.dataset.v); break;
     case "alert-src": if(S.drawer&&S.drawer.kind==="alert"){ S.drawer.src=t.dataset.v; rerenderAlert(); document.querySelector(`[data-act="alert-src"][data-v="${t.dataset.v}"]`)?.focus(); } break;
     case "alert-copy": await alertCopy(); break;
     case "alert-copy-text": await alertCopyText(); break;
