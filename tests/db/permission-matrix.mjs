@@ -18,11 +18,13 @@ export const ROW = {
   archived_deals: `insert into public.archived_deals (id, doc, created_at, updated_at, archive_id) values ('new1', '{}', now(), now(), (select id from public.archives limit 1))`,
   archived_bankers: `insert into public.archived_bankers (id, doc, created_at, updated_at, archive_id) values ('new1', '{}', now(), now(), (select id from public.archives limit 1))`,
   archived_notes: `insert into public.archived_notes (id, doc, created_at, updated_at, archive_id) values ('new1', '{}', now(), now(), (select id from public.archives limit 1))`,
-  // 0013, weekly snapshots: only snapshot_save() (Corp Dev) and the service key (a restore) insert; nobody updates or deletes.
-  snapshots: `insert into public.snapshots (id, doc) values ('wk-2026-01-02', '{}')`,
+  // 0013, weekly snapshots: only its functions (Corp Dev) and the service key (a restore) insert; nobody updates or deletes.
+  snapshots: `insert into public.snapshots (id, doc, summary) values ('wk-2026-01-02', '{}', '{}')`,
+  snapshot_withdrawals: `insert into public.snapshot_withdrawals (snapshot_id, reason) values ((select id from public.snapshots where id not in (select snapshot_id from public.snapshot_withdrawals) limit 1), 'x')`,
+  snapshot_schedules: `insert into public.snapshot_schedules (weekday, at_time, tz, effective_from) values (5, '17:00', 'UTC', now())`,
   archived_history: `insert into public.archived_history (id, tbl, record_id, op, changes, changed_at, archive_id) values (999999, 'deals', 'nosuchdeal', 'update', '{}', now(), (select id from public.archives limit 1))`,
 };
-export const SET = { profiles: "display_name = display_name", history: "changes = changes", kensho_store: "doc = doc", restore_runs: "operator = operator", archives: "name = name", archived_history: "changes = changes" };
+export const SET = { snapshot_withdrawals: "reason = reason", snapshot_schedules: "tz = tz", profiles: "display_name = display_name", history: "changes = changes", kensho_store: "doc = doc", restore_runs: "operator = operator", archives: "name = name", archived_history: "changes = changes" };
 export const outcome = (r, write) => r.error ? (r.error.code === "42501" ? (/row-level security/.test(r.error.message) ? "refused by policy" : "no grant") : r.error.code) : write ? (r.n > 0 ? "yes" : "0 rows") : (r.rows.length ? "rows" : "0 rows");
 
 /** {select, insert, update, delete} for one login on one table, every write rolled back. */
@@ -57,9 +59,11 @@ export const EXPECT = {
   archived_bankers: { corpdev: anon, ceo: anon, noprofile: anon, anon },
   archived_notes:   { corpdev: anon, ceo: anon, noprofile: anon, anon },
   archived_history: { corpdev: anon, ceo: anon, noprofile: anon, anon },
-  // 0013: every login with a profile reads ("0 rows" on a project with none yet, as after a restore); no login writes
-  // directly (snapshot_save() is the only way in, tested in snapshots.test.mjs).
-  snapshots: { corpdev: { select: R + "|" + Z, insert: G, update: G, delete: G }, ceo: { select: R + "|" + Z, insert: G, update: G, delete: G }, noprofile: { select: Z, insert: G, update: G, delete: G }, anon },
+  // 0013: Corp Dev reads ("0 rows" on a project with none yet, as after a restore); the CEO, for now, and a login with no
+  // profile read none; no login writes directly (the functions are the only way in, tested in snapshots.test.mjs).
+  snapshots:            { corpdev: { select: R + "|" + Z, insert: G, update: G, delete: G }, ceo: { select: Z, insert: G, update: G, delete: G }, noprofile: { select: Z, insert: G, update: G, delete: G }, anon },
+  snapshot_withdrawals: { corpdev: { select: R + "|" + Z, insert: G, update: G, delete: G }, ceo: { select: Z, insert: G, update: G, delete: G }, noprofile: { select: Z, insert: G, update: G, delete: G }, anon },
+  snapshot_schedules:   { corpdev: { select: R + "|" + Z, insert: G, update: G, delete: G }, ceo: { select: Z, insert: G, update: G, delete: G }, noprofile: { select: Z, insert: G, update: G, delete: G }, anon },
 };
 /** The trash tables (0012), which the service key may write directly (the backup's restore does) but where a trash
     entry still holding records can't be deleted (foreign key from the archived rows). */

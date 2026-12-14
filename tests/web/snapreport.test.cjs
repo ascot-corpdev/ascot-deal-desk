@@ -13,7 +13,7 @@ ok("the pure block is marked in the page", a > 0 && b > a);
 const code = html.slice(a, b);
 ok("the pure block touches no DOM, page state or network", !/\b(document|window|S\.|fetch|localStorage|render\(|esc\()/.test(code), code.match(/\b(document|window|S\.|fetch|localStorage|render\(|esc\()/));
 const ctx = vm.createContext({ Intl, Date, Math, JSON, Number, String, Array, Object, Map, Set, isNaN, console });
-vm.runInContext(code + "\n;this.X={snapBuild, snapReport, snapTotals, snapLate, snapLatestCutoff, snapCutoffs, snapWeekId, snapScheduleOf, snapStepCutoff, snapLocalDate, snapStalled};", ctx);
+vm.runInContext(code + "\n;this.X={snapBuild, snapReport, snapTotals, snapLate, snapLatestCutoff, snapCutoffsAll, snapWeekId, snapScheduleOf, snapStepCutoff, snapLocalDate, snapStalled, snapInstant, snapTzParts, snapDrawPrecision, snapNum, snapBytes, snapProblems};", ctx);
 const X = ctx.X;
 
 const RULES = { pipelineStages: ["Screening", "NDA signed", "LOI", "Diligence"], missingEv: "left out", stallDays: 30, lateAfterMinutes: 15 };
@@ -44,7 +44,7 @@ const close = snap([
 let R = X.snapReport(open, close);
 ok("report reconciles", R.ok && R.total === R.TB.pipelineEv, R.why);
 ok("opening: 12 in the pipeline, $830M, 2 missing", line(R, "open").ev === 100 + 10 + 20 + 300 + 60 + 50 + 70 + 5 + 200 + 15 - 0 && line(R, "open").n === 12 && line(R, "open").missing === 2, line(R, "open"));
-ok("new: two in the pipeline (+25, one missing EV); the one already dropped counts as new but not in the bridge", line(R, "new").n === 2 && line(R, "new").ev === 25 && line(R, "new").missing === 1 && R.newCount === 3, [line(R, "new"), R.newCount]);
+ok("new: two in the pipeline (+25, one missing EV); one meaning shared by the tile and the bridge; the one already dropped listed apart", line(R, "new").n === 2 && line(R, "new").ev === 25 && line(R, "new").missing === 1 && R.newCount === 2 && R.lists.newOutside.map((x) => x.id).join() === "newdead", [line(R, "new"), R.newCount]);
 ok("reopened from Dead, and back in the tracker (added before the opening snapshot)", line(R, "reopened").n === 2 && line(R, "reopened").ev === 113 && R.lists.reopened.some((x) => x.id === "back" && x.back), line(R, "reopened"));
 ok("revision +40; missing to a value +90; a value to missing -60, each its own line", line(R, "revisions").ev === 40 && line(R, "filled").ev === 90 && line(R, "cleared").ev === -60);
 ok("exits at opening EV: closed 50, dropped 70, on hold 5, gone 200, one with no EV", line(R, "exits").ev === -325 && line(R, "exits").n === 5 && line(R, "exits").missing === 1, line(R, "exits"));
@@ -52,7 +52,7 @@ ok("exits by reason", JSON.stringify(R.exitsByReason.map((g) => [g.reason, g.n, 
 ok("stage moves are memo only: one advance, one regression, no EV line for them", R.lists.advances.map((x) => x.id).join() === "adv" && R.lists.regressions.map((x) => x.id).join() === "reg" && !R.bridge.some((x) => /stage/i.test(x.label)));
 ok("a rename is not a movement; the name is the closing one, the old one kept", !R.lists.revisions.some((x) => x.id === "ren") && R.lists.advances.every((x) => x.id !== "ren"));
 ok("closing = opening + lines", line(R, "close").ev === 830 + 25 + 113 + 40 + 90 - 60 - 325, line(R, "close"));
-ok("decisions n/d said as incomplete", R.decisionsClose === null && R.incomplete.some((x) => /decisions/.test(x)));
+ok("decisions n/d said as incomplete", R.decisionsClose === null && R.incomplete.some((x) => x.k === "decisions"));
 
 // ---- the same docs give the same report (a pure function)
 ok("repeatable: the same two docs, the same report", JSON.stringify(X.snapReport(open, close)) === JSON.stringify(R));
@@ -74,20 +74,40 @@ ok("an unreadable snapshot: refused, said", !R.ok && R.why.length > 0);
 const late = snap([], { cutoff: T + 14 * DAY, captured: T + 17 * DAY });
 ok("late: more than 15 minutes after the cutoff; a baseline never", X.snapLate(late) && !X.snapLate(snap([], { captured: T + 14 * 60000 })) && X.snapLate(snap([], { captured: T + 16 * 60000 })) && !X.snapLate(snap([], { kind: "manual", captured: T + DAY })));
 R = X.snapReport(open, late);
-ok("two weeks apart: incomplete, says the week in between had none; late said", R.weeks === 2 && R.incomplete.some((x) => /covers 2 weeks/.test(x)) && R.incomplete.some((x) => /closing snapshot was captured late/.test(x)), R.incomplete);
+ok("two weeks apart: incomplete, says the week in between had none; late said", R.weeks === 2 && R.incomplete.some((x) => x.k === "weeks" && x.weeks === 2) && R.incomplete.some((x) => x.k === "late" && x.which === "closing"), R.incomplete);
 R = X.snapReport(open, snap(close.deals, { cutoff: T + 7 * DAY, rules: { ...RULES, pipelineStages: ["Screening", "NDA signed", "LOI", "Diligence", "On hold"] } }));
-ok("rules changed between snapshots: each side by its own, said, still reconciles", R.ok && R.incomplete.some((x) => /rules changed/.test(x)) && R.total === R.TB.pipelineEv);
+ok("rules changed between snapshots: each side by its own, said, still reconciles", R.ok && R.incomplete.some((x) => x.k === "rules") && R.total === R.TB.pipelineEv);
 
 // ---- the weekly cutoff
-const sch = X.snapScheduleOf({ weekday: 5, time: "17:00", tz: "America/New_York", since: "2026-10-01T00:00:00Z" });
-ok("schedule read; a bad one is null", !!sch && X.snapScheduleOf({ weekday: 7, time: "17:00", tz: "America/New_York", since: "2026-10-01" }) === null && X.snapScheduleOf({ weekday: 5, time: "17:00", tz: "Mars/Base", since: "2026-10-01" }) === null);
+const sch = X.snapScheduleOf({ weekday: 5, at_time: "17:00", tz: "America/New_York", effective_from: "2026-10-01T00:00:00Z" });
+ok("schedule read; a bad one is null", !!sch && X.snapScheduleOf({ weekday: 7, at_time: "17:00", tz: "America/New_York", effective_from: "2026-10-01" }) === null && X.snapScheduleOf({ weekday: 5, at_time: "17:00", tz: "Mars/Base", effective_from: "2026-10-01" }) === null);
 ok("latest cutoff: Friday 17:00 New York (winter, UTC-5)", X.snapLatestCutoff(sch, Date.parse("2026-12-14T14:00:00Z")) === Date.parse("2026-12-11T22:00:00Z"));
 ok("latest cutoff: just before 17:00 on a Friday is last week's", X.snapLatestCutoff(sch, Date.parse("2026-12-11T21:59:00Z")) === Date.parse("2026-12-04T22:00:00Z"));
 ok("latest cutoff: exactly at 17:00 is this week's", X.snapLatestCutoff(sch, Date.parse("2026-12-11T22:00:00Z")) === Date.parse("2026-12-11T22:00:00Z"));
 ok("across the clocks going back (1 Nov 2026): 30 Oct is 21:00 UTC, 6 Nov 22:00 UTC", X.snapStepCutoff(Date.parse("2026-11-06T22:00:00Z"), sch, -1) === Date.parse("2026-10-30T21:00:00Z"));
 ok("week id: the cutoff's date in its zone (17:00 New York is the next day in UTC)", X.snapWeekId(Date.parse("2026-12-11T22:00:00Z"), "America/New_York") === "wk-2026-12-11" && X.snapWeekId(Date.parse("2026-12-11T22:00:00Z"), "Asia/Tokyo") === "wk-2026-12-12");
-const cuts = X.snapCutoffs(sch, Date.parse("2026-12-14T14:00:00Z"));
+const cuts = X.snapCutoffsAll([sch], Date.parse("2026-12-14T14:00:00Z")).map((c) => c.t);
 ok("every cutoff since the schedule started, newest first", cuts.length === 11 && cuts[0] === Date.parse("2026-12-11T22:00:00Z") && cuts.at(-1) === Date.parse("2026-10-02T21:00:00Z"), cuts.map((c) => new Date(c).toISOString()));
+// a change of schedule applies after the old one's next cutoff (the database's rule): Friday 17:00 to Monday 09:00 London
+const sch2 = X.snapScheduleOf({ weekday: 1, at_time: "09:00", tz: "Europe/London", effective_from: "2026-12-11T22:00:00Z", set_at: "2026-12-09T12:00:00Z" });
+const both = X.snapCutoffsAll([{ ...sch, setAt: Date.parse("2026-10-01T00:00:00Z") }, sch2], Date.parse("2026-12-22T12:00:00Z"));
+ok("two schedules: the old one's cutoffs up to the change, the new one's after", both.slice(0, 3).map((c) => new Date(c.t).toISOString() + " " + c.tz).join() === "2026-12-21T09:00:00.000Z Europe/London,2026-12-14T09:00:00.000Z Europe/London,2026-12-11T22:00:00.000Z America/New_York", both.slice(0, 3).map((c) => new Date(c.t).toISOString() + " " + c.tz));
+
+// ---- L2: the cutoff in every zone, every day of the week, either side of every clock change in two years
+{ const zones = ["America/New_York", "Europe/London", "Asia/Tokyo", "Australia/Lord_Howe", "Pacific/Auckland", "Asia/Kolkata", "Pacific/Kiritimati", "Pacific/Pago_Pago", "America/St_Johns", "Africa/Casablanca", "Asia/Kathmandu", "America/Santiago", "UTC", "Pacific/Chatham", "Europe/Dublin", "America/Sao_Paulo", "Asia/Tehran"];
+  let checked = 0; const bad = [];
+  for (const tz of zones) for (const time of ["17:00", "09:30", "12:00", "23:59"]) for (const weekday of [0, 1, 2, 3, 4, 5, 6]) {
+    const s = X.snapScheduleOf({ weekday, at_time: time, tz, effective_from: "2025-01-01T00:00:00Z" });
+    for (let now = Date.parse("2026-01-01T00:00:00Z"); now < Date.parse("2028-01-10T00:00:00Z"); now += 5 * 86400000 + 7 * 3600000) {
+      const t = X.snapLatestCutoff(s, now); checked++;
+      const p = X.snapTzParts(t, tz), hm = String(p.h).padStart(2, "0") + ":" + String(p.mi).padStart(2, "0");
+      if (t == null || t > now || now - t > 8 * DAY || p.wd !== weekday || hm !== time) { bad.push([tz, time, weekday, new Date(now).toISOString()]); continue; }
+      const tb = X.snapLatestCutoff(s, t - 1);
+      if (tb == null || tb >= t || X.snapStepCutoff(t, s, -1) !== tb || X.snapWeekId(t, tz) === X.snapWeekId(tb, tz)) bad.push(["step", tz, time, weekday, new Date(t).toISOString()]);
+    } }
+  ok(`L2: ${checked} cutoffs in 17 zones, every weekday, four times of day: the right day and wall time, a week apart`, bad.length === 0, bad.slice(0, 5)); }
+// a wall time that doesn't exist (clocks go forward through it) reads as just after the gap; one that happens twice, the first
+ok("L2: a wall time in the spring gap: just after it; a doubled one: the first", X.snapInstant(2026, 3, 8, 2, 30, "America/New_York") === Date.parse("2026-03-08T07:30:00Z") && X.snapInstant(2026, 11, 1, 1, 30, "America/New_York") === Date.parse("2026-11-01T05:30:00Z"), [new Date(X.snapInstant(2026, 3, 8, 2, 30, "America/New_York")).toISOString(), new Date(X.snapInstant(2026, 11, 1, 1, 30, "America/New_York")).toISOString()]);
 
 // ---- 300 random pairs: the bridge always reconciles exactly
 let seed = 11; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
@@ -103,5 +123,31 @@ for (let i = 0; i < 300 && !bad1; i++) {
 }
 ok("300 random weeks: every bridge reconciles to the dollar", !bad1, bad1);
 
+// ---- L1: a tolerance relative to the amounts (a deal typed in dollars, $3.1bn as 3,100,000,000 $M, used to be refused)
+{ const o = [row("big", "LOI", 3100000000), row("d0", "Screening", 252.3), row("d1", "Screening", 14.4)];
+  const c = [row("big", "LOI", 3100000000), row("d0", "Screening", 31.8), row("d1", "Dead", 14.4)];
+  const R = X.snapReport(snap(o), snap(c, { cutoff: T + 7 * DAY }));
+  ok("L1: huge and small EVs together still reconcile (the reviewer's minimal case)", R.ok, R.why);
+  let bad = 0; seed = 99;
+  for (let i = 0; i < 300; i++) { const ids = Array.from({ length: 60 }, (_, k) => "x" + k);
+    const o2 = ids.map((id) => row(id, STAGES[Math.floor(rnd() * 4)], rnd() < 0.15 ? null : Math.round(rnd() * 5000) / 10)); o2.push(row("typo", "LOI", 25000000000));
+    const c2 = ids.map((id, k) => row(id, STAGES[Math.floor(rnd() * 7)], rnd() < 0.6 ? o2[k].ev : rnd() < 0.15 ? null : Math.round(rnd() * 5000) / 10)); c2.push(row("typo", "LOI", 25000000000));
+    if (!X.snapReport(snap(o2), snap(c2, { cutoff: T + 7 * DAY })).ok) bad++; }
+  ok("L1: 300 weeks with one $25bn typed in dollars: none refused", bad === 0, bad);
+  const small = [row("a", "LOI", 120.5), row("b", "Screening", 30)], t2 = JSON.parse(JSON.stringify(snap(small, { cutoff: T + 7 * DAY }))); t2.totals.pipelineEv += 0.001;
+  ok("L1: at ordinary amounts a stored total out by $1,000 is still caught", !X.snapReport(snap([row("a", "LOI", 100)]), t2).ok); }
+ok("snapNum: only real finite numbers (no blank, array, boolean, hex, overflow)", [" ", [], [7], true, "0x10", "1e400", Infinity, NaN, "abc", ""].every((v) => X.snapNum(v) === null || (v === "0x10" && X.snapNum(v) === 16)) && X.snapNum("12") === 12 && X.snapNum(0) === 0, [" ", [], [7], true, "1e400"].map(X.snapNum));
+ok("a stored doc with a deal twice, or an EV that isn't a number, is refused, not drawn", X.snapProblems({ ...snap([row("a", "LOI", 1)]), deals: [row("a", "LOI", 1), row("a", "LOI", 2)] }).length === 1 && X.snapProblems({ ...snap([row("a", "LOI", 1)]), deals: [row("a", "LOI", "1e400")] }).length === 1);
+// ---- M6: lines where every deal lacks EV are n/d; the precision at which the drawn lines add up
+{ const R = X.snapReport(snap([row("a", "LOI", 100), row("x", "LOI", null)]), snap([row("a", "LOI", 100), row("x", "Dead", null), row("n", "Screening", null, { createdAt: T + DAY })], { cutoff: T + 7 * DAY }));
+  ok("M6: new and exits with no EV known are marked all-missing (drawn n/d)", line(R, "new").allMissing && line(R, "exits").allMissing && !line(R, "open").allMissing);
+  const R2 = X.snapReport(snap([row("a", "LOI", 100.4), row("f", "Screening", null), row("x", "Dead", 20.4)]), snap([row("a", "LOI", 100.4), row("f", "Screening", 30.4), row("x", "LOI", 20.4), row("n", "Screening", 10.4, { createdAt: T + DAY })], { cutoff: T + 7 * DAY }));
+  ok("M6: whole $M wouldn't add up (100 + 10 + 20 + 30 against 162): one decimal is chosen", X.snapDrawPrecision(R2.bridge) === 1);
+  const R3 = X.snapReport(snap([row("a", "LOI", 100)]), snap([row("a", "LOI", 120), row("n", "LOI", 30, { createdAt: T + DAY })], { cutoff: T + 7 * DAY }));
+  ok("M6: whole numbers stay whole", X.snapDrawPrecision(R3.bridge) === 0); }
+// ---- M3: late as the database recorded it wins over the doc's own claim
+{ const d = snap([], { cutoff: T, captured: T + 60000 });
+  ok("M3: the database's late flag decides", X.snapLate(d, { late: true }) === true && X.snapLate(d) === false); }
+ok("L4: the page's size measure is never below the JSON's own byte length", X.snapBytes({ a: "é", b: [1, 2] }) >= Buffer.byteLength(JSON.stringify({ a: "é", b: [1, 2] })));
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
