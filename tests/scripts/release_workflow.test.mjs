@@ -28,8 +28,6 @@ ok("three jobs: test, release-check, publish", JSON.stringify(Object.keys(jobs))
 const on = top("on");
 ok("runs on every pull request", /^ {2}pull_request:\s*$/m.test(on), on);
 ok("runs on pushes to main only", /^ {2}push:\n {4}branches: \[main\]\n/m.test(on), on);
-ok("can be run by hand (workflow_dispatch), with an optional commit and a rollback tick that's off by default",
-  /^ {2}workflow_dispatch:\n/m.test(on) && /^ {6}commit:\n(?: {8}.*\n)*? {8}required: false\n(?: {8}.*\n)*? {8}type: string/m.test(on) && /^ {6}rollback:\n(?: {8}.*\n)*? {8}default: false\n(?: {8}.*\n)*? {8}type: boolean/m.test(on), on);
 ok("no pull_request_target, workflow_run or schedule trigger", !/pull_request_target|workflow_run|schedule/.test(on), on);
 
 // ---- least privilege, one run per branch
@@ -44,18 +42,17 @@ ok("test job: PostgREST pinned and checked against its SHA-256", t.includes("POS
 ok("test job: every suite with REQUIRE_DB_TESTS=1, nothing allowed to fail quietly", /REQUIRE_DB_TESTS: "1"\n\s+run: npm test\n/.test(t) && !/continue-on-error/.test(y) && !/npm test --|npm test \S/.test(t));
 ok("test job: Deno for the function suites, and screenshots kept when something fails", t.includes("denoland/setup-deno@v2") && /if: failure\(\)\n\s+uses: actions\/upload-artifact@v4/.test(t));
 ok("test job: no extra permissions", !/permissions:/.test(t));
-ok("test job: says which commit it tested (a manual run's, or the run's own)", field("test", "outputs") === "" && block("test", "outputs") === "      sha: ${{ inputs.commit || github.sha }}\n", block("test", "outputs"));
-ok("test job: checks out that same commit", /- uses: actions\/checkout@v5\n {8}with:\n {10}ref: \$\{\{ inputs\.commit \}\}\n/.test(t));
 
 // ---- release-check: only after the tests passed, never for a pull request, read-only
 const statusFn = /\b(always|failure|cancelled|success)\(\)/;
 ok("release-check runs only after the test job", field("release-check", "needs") === "test");
+ok("can be run by hand (workflow_dispatch)", /^ {2}workflow_dispatch:\s*$/m.test(on), on);
+ok("release-check: runs the gate on the run's commit and the test job's result", jobs["release-check"].includes("TESTED_SHA: ${{ needs.test.outputs.sha }}") && jobs["release-check"].includes("TESTS_RESULT: ${{ needs.test.result }}") && jobs["release-check"].includes("EVENT_NAME: ${{ github.event_name }}") && jobs["release-check"].includes("REF: ${{ github.ref }}") && /run: node scripts\/release-gate\.mjs\n/.test(jobs["release-check"]));
+ok("release-check and publish check out without keeping a token in the checkout", (jobs["release-check"].match(/persist-credentials: false/g) || []).length === 1 && (p0 => (p0.match(/persist-credentials: false/g) || []).length === 1)(jobs.publish || ""));
 ok("release-check only for a merge or a manual run (never a pull request)", field("release-check", "if") === "github.event_name == 'push' || github.event_name == 'workflow_dispatch'");
 ok("release-check's condition has no always()/failure()/cancelled(), so a failed or cancelled test job skips it", !statusFn.test(field("release-check", "if") || ""));
 ok("release-check: read-only", block("release-check", "permissions") === "      contents: read\n", block("release-check", "permissions"));
-ok("release-check: runs the gate on the tested commit and its result", jobs["release-check"].includes("TESTED_SHA: ${{ needs.test.outputs.sha }}") && jobs["release-check"].includes("TESTS_RESULT: ${{ needs.test.result }}") && jobs["release-check"].includes("EVENT_NAME: ${{ github.event_name }}") && jobs["release-check"].includes("REF: ${{ github.ref }}") && jobs["release-check"].includes("ROLLBACK: ${{ inputs.rollback }}") && /run: node scripts\/release-gate\.mjs\n/.test(jobs["release-check"]));
 ok("release-check: hands on publish from the gate step", block("release-check", "outputs") === "      publish: ${{ steps.gate.outputs.publish }}\n" && /id: gate\n/.test(jobs["release-check"]));
-ok("release-check: checks out the tested commit, without keeping a token in the checkout", /ref: \$\{\{ needs\.test\.outputs\.sha \}\}\n {10}persist-credentials: false/.test(jobs["release-check"]));
 
 // ---- publish: needs both, only when the gate says so, the tested commit, Pages permissions here only
 const p = jobs.publish || "";
@@ -64,10 +61,17 @@ ok("publish only when the gate said publish=true, with no status function that c
 ok("publish: exactly the permissions a Pages deployment needs", block("publish", "permissions") === "      contents: read\n      pages: write\n      id-token: write\n", block("publish", "permissions"));
 ok("publish: one at a time, and never cut off by another publish", block("publish", "concurrency") === "      group: pages\n      cancel-in-progress: false\n", block("publish", "concurrency"));
 ok("publish: to the github-pages environment, with its address", block("publish", "environment") === "      name: github-pages\n      url: ${{ steps.deployment.outputs.page_url }}\n", block("publish", "environment"));
-ok("publish: checks out exactly the tested commit", /- uses: actions\/checkout@v5\n {8}with:\n {10}ref: \$\{\{ needs\.test\.outputs\.sha \}\}\n {10}persist-credentials: false\n/.test(p));
 ok("publish: config.js from the repository variables, with the tested commit for the version line", /BUILD_SHA: \$\{\{ needs\.test\.outputs\.sha \}\}\n\s+run: node scripts\/pages-config\.mjs\n/.test(p) && p.includes("SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY || vars.SUPABASE_ANON_KEY }}"));
 ok("publish: configure, upload web/, deploy", /actions\/configure-pages@v5\n\s+- uses: actions\/upload-pages-artifact@v3\n\s+with:\n\s+path: web\n\s+- id: deployment\n\s+uses: actions\/deploy-pages@v4\n?$/.test(p), p.slice(-300));
 ok("no other job may write Pages or mint an id token", !/pages: write|id-token: write/.test(t + jobs["release-check"]));
+
+// ---- H1 to H3: no commit or rollback inputs; every job on the run's own commit; the publish job asks again itself
+ok("Run workflow takes no inputs (no commit to name, no rollback)", /^ {2}workflow_dispatch:\s*$/m.test(on) && !/inputs:/.test(on), on);
+ok("nothing refers to inputs.commit or inputs.rollback any more", !/inputs\.(commit|rollback)/.test(y));
+ok("test job: its sha output is simply the run's own commit", block("test", "outputs") === "      sha: ${{ github.sha }}\n", block("test", "outputs"));
+ok("no checkout names another ref", !/^\s+ref:/m.test(code(y)));
+ok("publish job: after its checkout and before config.js or any upload, runs the gate again (GATE_STAGE=publish) on the same inputs",
+  /- uses: actions\/checkout@v5\n(?: {8}.*\n)*\n? {6}- name: Check again that this is still the commit to publish\n {8}env:\n {10}GATE_STAGE: publish\n {10}EVENT_NAME: \$\{\{ github\.event_name \}\}\n {10}REF: \$\{\{ github\.ref \}\}\n {10}TESTED_SHA: \$\{\{ needs\.test\.outputs\.sha \}\}\n {10}TESTS_RESULT: \$\{\{ needs\.test\.result \}\}\n {10}GITHUB_TOKEN: \$\{\{ github\.token \}\}\n {8}run: node scripts\/release-gate\.mjs\n/.test(p) && p.indexOf("GATE_STAGE: publish") < p.indexOf("pages-config.mjs"), p.slice(0, 900));
 
 // ---- no way round it
 const files = readdirSync(WF).filter((f) => /\.ya?ml$/.test(f));
@@ -86,17 +90,6 @@ const backupOn = /^on:\n((?: {2}.*\n|\n)*?)\npermissions/m.exec(readFileSync(joi
 const keepOn = /^on:\n((?: {2}.*\n|\n)*?)\npermissions/m.exec(readFileSync(join(WF, "keepalive.yml"), "utf8"))?.[1];
 ok("the backup workflow's triggers are unchanged (weekly, and by hand)", backupOn === '  schedule:\n    - cron: "23 4 * * 0"   # Sundays 04:23 UTC\n  workflow_dispatch:\n', backupOn);
 ok("the keepalive workflow's triggers are unchanged (daily, and by hand)", keepOn === '  schedule:\n    - cron: "41 6 * * *"   # 06:41 UTC daily\n  workflow_dispatch:\n', keepOn);
-
-// ---- the step that checks a manual run's commit id, run as written
-const stepM = /- name: Check the commit asked for\n {8}if: inputs\.commit != ''\n {8}env:\n {10}COMMIT: \$\{\{ inputs\.commit \}\}\n {8}run: \|\n((?: {10}.*\n)+)/.exec(y);
-ok("the commit check runs only when a commit was given, reading it from env", !!stepM);
-const script = stepM ? stepM[1].split("\n").map((l) => l.replace(/^ {10}/, "")).join("\n") : "exit 9";
-const check = (v) => { const r = spawnSync("sh", ["-e", "-c", script], { encoding: "utf8", env: { PATH: process.env.PATH, COMMIT: v } }); return { code: r.status, text: r.stdout + r.stderr }; };
-ok("commit check: a full lower-case id passes", check("a".repeat(40)).code === 0 && check("0123456789abcdef0123456789abcdef01234567").code === 0);
-for (const bad of ["main", "a".repeat(7), "a".repeat(41), "A".repeat(40), "a".repeat(39) + " ", "$(touch /tmp/x)", "refs/heads/main"]) {
-  const r = check(bad);
-  ok(`commit check refuses ${JSON.stringify(bad.slice(0, 16))}, saying what to give`, r.code === 1 && r.text.includes("::error::Give the full 40-character commit id"), r);
-}
 
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

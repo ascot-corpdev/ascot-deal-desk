@@ -5,24 +5,14 @@ name: Tests
 # breaks the site or a Supabase function shows a red check and is never published. The Cloudflare Worker copy is
 # never deployed from here: the owner deploys it from their own computer (README, section 4a).
 #
-# Manual release: Actions > Tests > Run workflow, on main. It tests main's newest commit and publishes it. To go back
-# to an older commit of main, give its full commit id and tick rollback. scripts/release-gate.mjs decides, and says why.
+# Manual release: Actions > Tests > Run workflow, on main. It tests main's newest commit and publishes it, nothing else.
+# To go back to an older version, revert the change on GitHub (the Revert button on its merged pull request) and merge
+# the revert: it is tested like any merge (README, section 4). scripts/release-gate.mjs decides, and says why.
 on:
   pull_request:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      commit:
-        description: "Commit to test and publish (full 40-character id). Leave empty for the newest commit on main."
-        required: false
-        default: ""
-        type: string
-      rollback:
-        description: "Rollback: publish that commit even though it is older than main's newest"
-        required: false
-        default: false
-        type: boolean
 
 permissions:
   contents: read
@@ -41,25 +31,11 @@ jobs:
     # Keep its version in step with "playwright" in package.json.
     container:
       image: mcr.microsoft.com/playwright:v1.63.0-noble
-    # The exact commit tested, for release-check and publish: they publish this commit and no other. A manual run may
-    # name one (checked below to be a full commit id, so it can't be a branch that moves); otherwise it is the commit
-    # this run is for, as before.
+    # The commit tested, for release-check and publish: always the run's own commit, and every job checks out that one.
     outputs:
-      sha: ${{ inputs.commit || github.sha }}
+      sha: ${{ github.sha }}
     steps:
-      - name: Check the commit asked for
-        if: inputs.commit != ''
-        env:
-          COMMIT: ${{ inputs.commit }}
-        run: |
-          case "$COMMIT" in
-            *[!0-9a-f]*|"") echo "::error::Give the full 40-character commit id in lower case, or leave it empty for the newest commit on main."; exit 1;;
-          esac
-          if [ "${#COMMIT}" -ne 40 ]; then echo "::error::Give the full 40-character commit id, or leave it empty for the newest commit on main."; exit 1; fi
-
       - uses: actions/checkout@v5
-        with:
-          ref: ${{ inputs.commit }}
 
       # unzip: for the Deno installer and the board pack test. postgresql-16 (the version Supabase runs): for the
       # database tests in tests/db, which start their own throwaway cluster each, so none is created or started here.
@@ -128,7 +104,6 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ needs.test.outputs.sha }}
           persist-credentials: false
       - name: Check this is the commit to publish
         id: gate
@@ -137,7 +112,6 @@ jobs:
           REF: ${{ github.ref }}
           TESTED_SHA: ${{ needs.test.outputs.sha }}
           TESTS_RESULT: ${{ needs.test.result }}
-          ROLLBACK: ${{ inputs.rollback }}
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/release-gate.mjs
 
@@ -161,8 +135,19 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ needs.test.outputs.sha }}
           persist-credentials: false
+
+      # Asked again here, not taken from release-check: if this job alone is re-run later, after a newer merge, the
+      # old yes no longer holds, and this stops the job (red) before anything is uploaded.
+      - name: Check again that this is still the commit to publish
+        env:
+          GATE_STAGE: publish
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          TESTED_SHA: ${{ needs.test.outputs.sha }}
+          TESTS_RESULT: ${{ needs.test.result }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/release-gate.mjs
 
       # web/config.js from repository variables (scripts/pages-config.mjs), with the commit and the date, which the
       # page shows in the account menu ("Version abc1234, built 13 Dec 2026").
