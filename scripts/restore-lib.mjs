@@ -255,11 +255,19 @@ export function plan(backup, dest, { map = null, file = "", destHost = "" } = {}
   // Per table: add, change, unchanged, conflict (changed and newer here), only here.
   const rows = {}, conflicts = [], hereAt = {};
   const inTrashHere = trashIds(dest.tables), heldBack = [];   // a record in the trash here is never written back live
+  const liveIds = { deals: new Set((dest.tables.deals || []).map((r) => r.id)), bankers: new Set((dest.tables.bankers || []).map((r) => r.id)) };
+  const liveHere = (t, id) => liveIds[t].has(id), heldParent = [];
+  const parentInTrash = (n) => { const d = n.doc || {};
+    for (const [k, t] of [["dealId", "deals"], ["bankerId", "bankers"]]) if (d[k] != null && inTrashHere[t].has(String(d[k])) && !liveHere(t, String(d[k]))) return `${t.slice(0, -1)} ${d[k]}`;
+    return null; };
   // a record the backup holds in its trash and that is live here (restored since) is never "only here": --remove-extra
   // would otherwise delete for good a record the backup still has
   const inTrashThen = trashIds(tables), trashedThen = [];
   for (const t of RESTORE_TABLES) {
-    const fileRows = (tables[t] || []).filter((r) => !(t === "settings" && r.id === LOG_ID)).filter((r) => !(inTrashHere[t] && inTrashHere[t].has(r.id) && heldBack.push({ table: t, id: r.id })));
+    const fileRows = (tables[t] || []).filter((r) => !(t === "settings" && r.id === LOG_ID)).filter((r) => !(inTrashHere[t] && inTrashHere[t].has(r.id) && heldBack.push({ table: t, id: r.id })))
+      // a note whose deal or banker is in the trash here (and not in the tracker here): the database refuses it (0012,
+      // DD005), so it waits until that record is restored from the trash
+      .filter((r) => !(t === "notes" && parentInTrash(r) && heldParent.push({ table: t, id: r.id, parent: parentInTrash(r) })));
     const here = new Map((dest.tables[t] || []).map((r) => [r.id, r]));
     hereAt[t] = new Map([...here].map(([id, r]) => [id, r.updated_at ?? null]));
     const add = [], change = [], same = [], conflict = [];
@@ -297,6 +305,7 @@ export function plan(backup, dest, { map = null, file = "", destHost = "" } = {}
   const leads = (backup.tables.deals || []).map((d) => norm(d.doc && d.doc.lead)).filter(Boolean);
   const leadsLost = leads.filter((l) => fileNames.has(l) && !destNames.has(l)).length;
 
+  if (heldParent.length) warnings.push(`${heldParent.length} note${heldParent.length === 1 ? " isn't" : "s aren't"} written back because ${heldParent.length === 1 ? "its" : "their"} deal or banker is in the trash here (restore it from the trash, then run the restore again): ${heldParent.slice(0, 10).map((h) => `notes ${h.id} (${h.parent})`).join(", ")}${heldParent.length > 10 ? " and more" : ""}.`);
   if (heldBack.length) warnings.push(`${heldBack.length} record${heldBack.length === 1 ? " is" : "s are"} in the trash here, so ${heldBack.length === 1 ? "it isn't" : "they aren't"} written back into the tracker (restore ${heldBack.length === 1 ? "it" : "them"} from the trash instead): ${heldBack.slice(0, 10).map((h) => `${h.table} ${h.id}`).join(", ")}${heldBack.length > 10 ? " and more" : ""}.`);
   if (trashedThen.length) warnings.push(`${trashedThen.length} record${trashedThen.length === 1 ? " was" : "s were"} in the trash in the backup and ${trashedThen.length === 1 ? "is" : "are"} in the tracker here (restored since): left as ${trashedThen.length === 1 ? "it is" : "they are"}, and never removed by --remove-extra: ${trashedThen.slice(0, 10).map((h) => `${h.table} ${h.id}`).join(", ")}${trashedThen.length > 10 ? " and more" : ""}.`);
   const trash = trashPlan(tables, dest.tables, rows, errors, warnings);
@@ -313,7 +322,7 @@ export function plan(backup, dest, { map = null, file = "", destHost = "" } = {}
   const trashHist = prov.keep ? trashHistoryAdd(tables, dest.tables, trash, source) : [];
 
   return { mode: m, source: { file, takenAt: backup.createdAt || "", contents: backup.contents || 1, host: backup.projectHost || hostOf(backup.project) }, provenance: { ...prov, source }, historyAdd, trashHist,
-    destHost, rows, conflicts, hereAt, emptied, users, unresolved, unknown, leftovers, leadsLost, errors, warnings, tables, resolve, trash, snapshots, heldBack, trashedThen,
+    destHost, rows, conflicts, hereAt, emptied, users, unresolved, unknown, leftovers, leadsLost, errors, warnings, tables, resolve, trash, snapshots, heldBack, heldParent, trashedThen,
     profiles: { inFile: (backup.tables.profiles || []).length, here: dest.profiles.length },
     history: { inFile: (backup.tables.history || []).length, here: dest.tables.history ? dest.tables.history.length : null } };
 }
@@ -394,7 +403,7 @@ export async function apply(sb, p, { keepNewer = false, overwriteNewer = false, 
   const step = async (what, fn) => {
     let r;
     try { r = await fn(); } catch (e) { r = { error: e }; }
-    if (r && r.error) throw new RestoreStopped(`Stopped while ${what}: ${r.error.message || r.error}. ${summary(done, removed)} Nothing was deleted${Object.keys(removed).length ? " except the removals listed" : ""}. Fix the cause and run the same command again: rows already restored will show as unchanged.`);
+    if (r && r.error) throw new RestoreStopped(`Stopped while ${what}: ${String(r.error.message || r.error).replace(/[.\s]+$/, "")}. ${summary(done, removed)} Nothing was deleted${Object.keys(removed).length ? " except the removals listed" : ""}. Fix the cause and run the same command again: rows already restored will show as unchanged.`);
   };
   // With 0010 the restore is recorded in restore_runs (written only by the database's restore functions); before it,
   // in settings row restore_log.

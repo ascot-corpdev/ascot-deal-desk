@@ -272,9 +272,10 @@ const flagsProp = (lib) => async (t) => {
   const before = clone(dst.db), dest = await readDestination(dst.sb, dump), p = lib.plan(B, dest, { file: "x.enc" });
   const flags = t.weighted([[40, {}], [20, { keepNewer: true }], [20, { overwriteNewer: true }], [10, { removeExtra: true }], [5, { keepNewer: true, removeExtra: true }], [5, { overwriteNewer: true, removeExtra: true }]]);
   t.note("flags", flags); t.note("plan", { errors: p.errors, conflicts: p.conflicts, heldBack: p.heldBack, rows: Object.fromEntries(RESTORE_TABLES.map((tb) => [tb, { add: p.rows[tb].add.map((r) => r.id), change: p.rows[tb].change.map((r) => r.id), onlyHere: p.rows[tb].onlyHere.map((r) => r.id) }])) });
-  // a note the backup has, missing here, whose deal or banker is in the trash here: restore_stops.pending.mjs
+  // a note the backup has, missing here, whose deal or banker is in the trash here, is held back and said
+  // (restore_stops.test.mjs); none of those is planned to be written
   const trashedHere = new Set([...dst.db.archived_deals, ...dst.db.archived_bankers].map((r) => r.id)), liveHere = new Set([...dst.db.deals, ...dst.db.bankers].map((r) => r.id));
-  t.assume(!p.rows.notes.add.concat(p.rows.notes.change, p.rows.notes.conflict).some((n) => [n.doc.dealId, n.doc.bankerId].some((id) => id != null && trashedHere.has(id) && !liveHere.has(id))));
+  t.assert(!p.rows.notes.add.concat(p.rows.notes.change, p.rows.notes.conflict).some((n) => [n.doc.dealId, n.doc.bankerId].some((id) => id != null && trashedHere.has(id) && !liveHere.has(id))), "a note on a deal or banker in the trash here was planned to be written", () => p.heldParent);
   const n0 = dst.writes().length; let stopped = null;
   try { await lib.apply(dst.sb, p, { ...flags, operator: "x", now: () => new Date(dst.P.ms) }); } catch (e) { stopped = e; }
   const wrote = dst.writes().slice(n0), after = dst.db;

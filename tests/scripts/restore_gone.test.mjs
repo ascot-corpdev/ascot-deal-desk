@@ -1,14 +1,16 @@
-// A restore and people with no login in the project restored into (mapped to "gone");
-// back; pure plan() and remap(), no database (the same on the real database: tests/db/restore_gone_trash.test.mjs).
-// Every name and id is made up.
+// A restore and people with no login in the project restored into (mapped to "gone"), plus the notes it must hold
+// back; pure plan() and remap(), no database (the same on the real database: tests/db/restore_gone_trash.test.mjs and
+// tests/db/restore_stops.test.mjs). Every name and id is made up.
 //   - every uuid column a restore writes that names a person is emptied as null, never "" (PostgreSQL refuses "" in a
 //     uuid column): the list in restore-lib.mjs (UUID_COLUMNS) is checked against the migrations themselves;
 //   - the preview says what is emptied for people mapped to gone;
-//   - a run that stopped after writing a trash entry but before its history brings that history back when run again.
+//   - a run that stopped after writing a trash entry but before its history brings that history back when run again;
+//   - a note whose deal or banker is in the trash here is held back, and the preview says so;
+//   - a stop message never ends a sentence with two full stops.
 import { readdirSync, readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { plan, preview, remap, UUID_COLUMNS, GONE } from "../../scripts/restore-lib.mjs";
+import { plan, preview, remap, apply, UUID_COLUMNS, GONE } from "../../scripts/restore-lib.mjs";
 import { COVERAGE } from "../../scripts/backup-lib.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -63,6 +65,22 @@ const p2 = plan(backup, stopped, { map, file: "a.enc" });
 ok("run again after stopping before the trash's history: the entry is already here, and its history is still planned", p2.trash.add.length === 0 && p2.trash.same.length === 1 && p2.trashHist.length === 1, { add: p2.trash.add.length, th: p2.trashHist.length });
 const done = dest({ archives: [{ ...out.archives[0] }], archived_deals: [{ ...out.archived_deals[0] }], archived_history: [{ ...out.archived_history[0], restored_source: "a.example.test", restored_id: 7, restored_from: "x" }] });
 ok("...and once it is there, nothing more", plan(backup, done, { map, file: "a.enc" }).trashHist.length === 0);
+
+// ---- a note whose deal is in the trash here, the note itself gone here: held back, and said
+{ const self = { contents: 2, projectHost: "a.example.test", createdAt: T, auth: [], tables: { ...backup.tables, archives: [], archived_deals: [], archived_history: [], history: [] } };
+  self.tables.deals = [...self.tables.deals, { id: "d1", doc: { codename: "Project Harbor" }, created_at: T, updated_at: T, updated_by: U1 }];
+  self.tables.profiles = [prof[0]]; self.tables.deals[0].updated_by = U1;
+  const here = { profiles: [prof[0]], provenance: true, tables: { profiles: [prof[0]], deals: [], bankers: [], notes: [], settings: [], history: [], restore_runs: [], snapshots: [],
+    archives: [{ id: "a9", kind: "deal", record_id: "d1", restored_at: null }], archived_deals: [{ id: "d1", doc: {}, created_at: T, updated_at: T, updated_by: null, archive_id: "a9" }], archived_bankers: [], archived_notes: [], archived_history: [] } };
+  const p3 = plan(self, here, { file: "same.enc" });
+  ok("a note whose deal is in the trash here (and the note gone here) isn't planned; the preview says so and why", p3.errors.length === 0 && !p3.rows.notes.add.some((n) => n.id === "n1") && p3.heldParent.some((h) => h.id === "n1")
+    && /1 note isn't written back because its deal or banker is in the trash here \(restore it from the trash, then run the restore again\): notes n1 \(deal d1\)\./.test(preview(p3)), p3.heldParent);
+}
+
+// ---- a stop message: one full stop, even when the database's own message ends with one
+{ const sb = { rpc: () => Promise.resolve({ error: null }), from: () => ({ upsert: () => Promise.resolve({ error: { message: "This deal is no longer in the tracker, so nothing was added." } }), select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: null, error: null }) }) }) }) };
+  let e = null; try { await apply(sb, { errors: [], conflicts: [], mode: { mode: "in-place" }, source: {}, provenance: { available: true }, rows: { bankers: { add: [{ id: "b1", doc: {} }], change: [], conflict: [], onlyHere: [] }, deals: { add: [], change: [], conflict: [], onlyHere: [] }, notes: { add: [], change: [], conflict: [], onlyHere: [] }, settings: { add: [], change: [], conflict: [], onlyHere: [] } } }); } catch (x) { e = x.message; }
+  ok("a stop message ends the database's sentence with one full stop, not two", /so nothing was added\. Already written: bankers 0\./.test(e || "") && !/\.\./.test(e || ""), e); }
 
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
