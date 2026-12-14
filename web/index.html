@@ -8823,9 +8823,7 @@ function packDealSlide(sl, d, K, src, one){
   wsPackAdd(sl, d, L, {sec, tbl, head, cellOpts, C, F});
   // right: key metrics and next step
   sec(sl,"Key metrics",8.42,1.65,4.38);
-  const pb=dealPB(d), pe=dealPE(d), how=one?"derived":"calculated";
-  const km=[["Valuation ($M)",mnum(d.ev)],["GWP ($M)",mnum(d.gwp)],["Equity ($M)",mnum(d.equity)],["Net income ($M, LTM)",mnum(d.netIncome)],
-    [`P/BV (${how})`,pb==null?"n/d":pb.toFixed(2)+"x"],[`P/E (${how})`,pe==null?"n/d":pe.toFixed(1)+"x"],["Stake",d.stake!==""&&d.stake!=null?d.stake+"%":"n/d"]];
+  const how=one?"derived":"calculated", km=opMetrics(d, how);
   tbl(sl, km.map(([l,v],j)=>[{text:l,options:{...cellOpts(j),bold:true}},{text:v,options:cellOpts(j,1)}]), {x:8.42,y:2.05,w:4.38,colW:[2.68,1.7]});
   if(one) opNext(sl, d, K);
   else {
@@ -8861,11 +8859,22 @@ function opFit(parts, max){
   for(let x=len(); x>max; x=len()){ const p=a.filter(q=>q.t.length>q.min).sort((u,v)=>v.t.length-u.t.length)[0]; if(!p) break; p.t=clip(p.t, p.t.length-1); }
   return clip(a.map(p=>p.t).join(sep), max);
 }
-function opHead(sl, d, K){
-  const {C,F}=K, t=opTitle(d), a=isActive(d)&&stageAge(d), lab=(l,x)=>String(x??"").trim() ? [`${l}: ${x}`, l.length+10] : ["",0];
-  sl.addText(clip(t,115),{x:0.52,y:0.32,w:12.28,h:0.8,fontFace:F,fontSize:t.length<=64?28:t.length<=84?22:18,color:C.mag,valign:"middle",margin:0});
+/* The one-pager's two lines of facts (the meeting's deal screens show the second as it is) */
+function opLines(d){
+  const a=isActive(d)&&stageAge(d), lab=(l,x)=>String(x??"").trim() ? [`${l}: ${x}`, l.length+10] : ["",0];
   const l1=opFit([[trackOf(d),99], [d.target,14], [d.type,14], [d.sector,14], [`${d.stage||"Screening"}${a?`, ${a.n}${a.exact?"":"+"} days in stage`:""}`,99], d.lead?lab("Lead",d.lead):["",0]], 148);
   const l2=opFit([lab("Ownership",d.ownership), lab("HQ",d.hq), lab("Priority",d.priority), lab("Vision 2030",d.vision2030), lab("Sell-side advisor",d.sellsideAdvisor)], 170);
+  return [l1, l2];
+}
+/* The slide's key metrics, [label, value] (how: "derived" on the one-pager and in meeting mode, "calculated" in the board pack) */
+function opMetrics(d, how){
+  const pb=dealPB(d), pe=dealPE(d);
+  return [["Valuation ($M)",mnum(d.ev)],["GWP ($M)",mnum(d.gwp)],["Equity ($M)",mnum(d.equity)],["Net income ($M, LTM)",mnum(d.netIncome)],
+    [`P/BV (${how})`,pb==null?"n/d":pb.toFixed(2)+"x"],[`P/E (${how})`,pe==null?"n/d":pe.toFixed(1)+"x"],["Stake",d.stake!==""&&d.stake!=null?d.stake+"%":"n/d"]];
+}
+function opHead(sl, d, K){
+  const {C,F}=K, t=opTitle(d), [l1,l2]=opLines(d);
+  sl.addText(clip(t,115),{x:0.52,y:0.32,w:12.28,h:0.8,fontFace:F,fontSize:t.length<=64?28:t.length<=84?22:18,color:C.mag,valign:"middle",margin:0});
   sl.addText(l1,{x:0.52,y:1.07,w:12.28,h:0.28,fontFace:F,fontSize:12,bold:true,color:C.navy,margin:0});
   if(l2) sl.addText(l2,{x:0.52,y:1.34,w:12.28,h:0.26,fontFace:F,fontSize:11,color:C.navy,margin:0});
 }
