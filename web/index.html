@@ -7601,11 +7601,11 @@ async function casWrite(table,id,build){
    still moves updatedAt and updated_at, so concurrent editing is untouched; this only decides activityAt. A write is
    activity when it changes the deal's substance (actFields(): every editable deal field, the deal team and the outcome,
    less the look-again bookkeeping) and stamps the deal as updated (its updatedAt moves). Anything else keeps the deal's
-   last activity where it was: Later on Look again, a deleted banker taken off its deals, bankers linked by an import
+   last activity where it was: Later on Look again, recording who introduced the deal (Introduced by), a deleted banker taken off its deals, bankers linked by an import
    (build returns quiet), and any field added for other bookkeeping. build may also give the time itself (act: Undo
    on the board puts the old one back). activityAt is stored only while it differs from updatedAt. Every deal write
    goes through casWrite(); a new deal has its createdAt. */
-const ACT_ADMIN_FIELDS=["lookAgainDate","lookAgainWhy"];
+const ACT_ADMIN_FIELDS=["lookAgainDate","lookAgainWhy","introducedBy"];   // bookkeeping: Look again, and who introduced the deal (supabase/functions/digest/core.ts mirrors this list)
 const actFields = () => DEAL_FIELDS.concat(["teamIds","outcomeDate","deadReason","outcomeNote"]).filter(k=>!ACT_ADMIN_FIELDS.includes(k));
 function actStampWrite(before, r){
   const doc=r&&r.doc; if(!doc) return;
