@@ -110,8 +110,8 @@ const readProp = (patch) => async (t) => {
 const CH = { name: "deal-desk" };
 const syncProp = (patch, opt = {}) => async (t) => {
   const dataPage = t.weighted([[40, (t) => t.int(1, 6)], [30, (t) => t.int(7, 40)], [30, 1000]]), targetMax = t.weighted([[50, REAL_TARGET_MAX], [50, 3]]);   // DATA_TARGET_MAX 3: "too many ids, read the table" within reach
-  // the server's max rows: never below the ids asked for at once (below that, see prop_paging_maxrows.pending.cjs)
-  const maxRows = t.weighted([[60, 1000], [40, (t) => t.int(targetMax, targetMax + 30)]]), which = t.pick(["notes", "deals"]);
+  // the server's max rows: also below the ids asked for at once (prop_paging_maxrows.test.cjs)
+  const maxRows = t.weighted([[50, 1000], [30, (t) => t.int(targetMax, targetMax + 30)], [20, (t) => t.int(1, Math.max(1, targetMax - 1))]]), which = t.pick(["notes", "deals"]);
   const tables = { deals: new Table(maxRows), bankers: new Table(maxRows), notes: new Table(maxRows) }, table = tables[which];
   const size = Math.min(dataPage, maxRows), n = Math.min(10 * size + 5, t.weighted([[30, (t) => t.int(0, 5)], [50, (t) => t.int(6, 60)], [20, (t) => t.int(61, 260)]]));
   let nextId = n; const fresh = () => genId(t, nextId++);

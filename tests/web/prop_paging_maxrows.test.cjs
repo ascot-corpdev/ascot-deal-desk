@@ -1,4 +1,5 @@
-// PENDING (fails today; the runner ignores *.pending.cjs). Found by tests/web/prop_paging.test.cjs.
+// Was a pending reproduction, now a regression suite: fixed in web/index.html (refetch reads ids through readPaged).
+// Found by tests/web/prop_paging.test.cjs. What used to happen:
 //
 // With the project's "Max rows" set below 100, a change to more rows than that at once makes rows vanish from the page.
 //

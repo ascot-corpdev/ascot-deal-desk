@@ -9187,7 +9187,7 @@ function makeDb(sb){
 }
 /* Reads every row a query matches, a page at a time (see above). make() builds the query; tcol is the time column
    ordered on, with the unique icol ("id") breaking ties. Throws if any page fails. {rows, partial}: partial only when
-   opt.maxPages stopped it. */
+   opt.maxPages stopped it. opt.want: rows read by id, how many ids were asked for; once that many are in, it stops. */
 const pgQuote = v => `"${String(v).replace(/\\/g,"\\\\").replace(/"/g,'\\"')}"`;
 async function readPaged(make, tcol, opt){
   const icol=(opt&&opt.icol)||"id", max=(opt&&opt.maxPages)||Infinity, rows=[]; let last=null, most=0, pages=0;
@@ -9198,7 +9198,7 @@ async function readPaged(make, tcol, opt){
     const {data,error}=await q.order(tcol,{ascending:true}).order(icol,{ascending:true}).limit(DATA_PAGE); pages++;
     if(error) throw error;
     const n=data?data.length:0; for(let i=0;i<n;i++) rows.push(data[i]);
-    if(!n || (n<DATA_PAGE && n<most)) return {rows, partial:false};
+    if(!n || (n<DATA_PAGE && n<most) || (opt && opt.want!=null && rows.length>=opt.want)) return {rows, partial:false};   // want: every row asked for by id is in
     most=Math.max(most,n); last=[data[n-1][tcol], data[n-1][icol]];
   }
 }
@@ -9218,7 +9218,9 @@ async function refetch(table, ids){
   const s=++T.seq;
   if(ids){
     let rows;
-    try{ const {data,error}=await S.sb.from(table).select(DATA_COLS).in("id", ids); if(error) throw error; rows=data||[]; }
+    // paged, as refetchWhere reads: a server "Max rows" below the ids asked for cuts the answer, and an id that didn't
+    // come back is taken as deleted, so read on until the end (one request when every id came back)
+    try{ rows=(await readPaged(()=>S.sb.from(table).select(DATA_COLS).in("id", ids), "updated_at", {want:new Set(ids).size})).rows; }
     catch{ if(S.sync===Y) refetchSoon(table); return; }   // can't tell what changed: read the table again
     if(S.sync===Y) dataPut(table, s, ids, rows);
     return;
