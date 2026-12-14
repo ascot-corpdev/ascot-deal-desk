@@ -58,6 +58,9 @@ npm test
 | `web/noprofile.test.cjs` | A login with no profile on the password route: the plain message and the sign-in form, signed out, nothing else asked for or shown. |
 | `db/archive.test.mjs` | The trash functions on the real migrations: every login (only Corp Dev may call them), a deal with 1,200 notes moved and restored with every row byte for byte as it was, a failure injected on the 500th note (moving and restoring) changing nothing, stale versions, twice, clashes, a linked banker both ways, a save and a CEO question from a second connection at the same moment, an old page's delete going to the trash, the CEO and anonymous never reaching the trash by any route, the service role (the digest) not seeing it, and the rollback in the migration's header run for real (records in the trash put back, the schema exactly as after 0011); with 0010: its restore marks through the trash and back byte for byte, the guard's narrow exception (nobody else can use it), restore_rows meeting a trashed id, 0010's rollback refusing while 0012 is there, and 0001, 0003 or 0010 re-run leaving 0012's functions in place. |
 | `db/trash_integrity.test.mjs` | The trash kept whole (fixes from the review of 0010 to 0012): a record's id can't be changed by Corp Dev, the service key or the owner (changing a deal's id to one in the trash and deleting it made it vanish); a note on both a deal and a banker comes back only when both are out of the trash, in every order of moving and restoring, and when a restore races a move from a second connection; a note can't be moved onto a record in the trash; the service key can't write `archived_history` or call the inner trash functions, and still reads the trash and writes a backup's trash back; the trigger functions can't be called by a login. |
+| `db/trash_random.test.mjs` | The trash under random sequences of requests, checked against a plain model (`db/trash-model.mjs`, written from 0012's documented rules) after every one: creates, saves with the right, a stale or no version, notes of every kind, moving and deleting notes, `archive_deal` / `archive_banker`, an old page's DELETE, restores in any order, ids in the trash written again, id changes, history rows brought back from a backup with 0010's restore marks, attempts by the CEO, a login with no profile, anon, the service key and the owner, and two or three requests at the same moment on two connections with an exact interleaving (no sleeps). Also, whatever the model says: nothing both in the tracker and the trash, nothing lost, no note pointing into the trash, counts that match, history rows that never change, rows back exactly as they went, nothing of a trashed record readable by the CEO, and a whole-tracker round trip through the trash at the end of every sequence. 150 sequences (about 6,000 requests) by default; see [Randomised suites](#randomised-suites-and-pending-tests). |
+| `db/snapshots_random.test.mjs` | Weekly snapshots (0013) the same way, smaller: saves of the same and different ids by two Corp Dev logins, one after the other and at the same moment (the first to commit keeps the id; a rolled-back save leaves it free); every statement that could change or remove a row (UPDATE, DELETE, TRUNCATE, an upsert, MERGE, SELECT FOR UPDATE, a direct INSERT) under every login, the service key and the table's owner; and documents damaged at random, which must be refused with DD010 or DD011 and nothing else, leave no row, and never be kept against the documented rules. |
+| `db/*.pending.mjs` | Known defects, one file each, found by the two suites above. Each fails today, and its first lines say what goes wrong, where, how serious it is and the smallest fix. `run.mjs` does not run them. Run one with `node tests/db/<name>.pending.mjs`; once its defect is fixed, rename it to `<name>.test.mjs` and take its name out of the suite that steers round it. |
 | `db/postgrest_trash.test.mjs` | The same functions through a real PostgREST (`POSTGREST_BIN`), as the page calls them, each answer compared with the mock's (status, code, message, details, the data's shape), and what a database without 0012 answers, read by the page's own `trashMissingErr()`. |
 | `db/backup_trash.test.mjs` | A backup with records in the trash restored into a fresh project (into the trash, never the tracker), in place after things moved (a record trashed since is held back), with an entry whose record is live here (left out, said), a record in the trash in the backup and restored here since (never removed by `--remove-extra`, said), into a replacement project with 0010 (the trash with its own stamps, its history marked through restore_trash_history, then restored from that trash), a deal with 650 notes moved to the trash while the notes are read, and restored between two tables (each read again, every note in the file once), and into a project without 0012 (refused). |
 | `db/mock_conformance.test.mjs` | The same operations, written as the page writes them, against `web/mock-supabase.js` and against the database: where they agree, and every place the mock is kinder (listed below). |
@@ -200,6 +203,38 @@ as skipped for want of PostgREST. With `POSTGREST_BIN` set but nothing there, it
 PostgREST v12.2.3 (`postgrest-v12.2.3-linux-static-x64.tar.xz`), checks its SHA-256 against the one pinned in
 `.github/workflows/tests.yml` (a different file stops the run) and sets `POSTGREST_BIN`, so both PostgREST suites run
 there.
+
+### Randomised suites and pending tests
+
+`db/trash_random.test.mjs` and `db/snapshots_random.test.mjs` make their requests up from a seed. The same seed gives
+the same sequence, on any machine. Inside `npm test` each runs a fixed set of seeds (the trash suite about half a
+minute and the snapshots suite about a quarter of one on a busy four-core machine) and stops early rather than run
+past its share of a minute.
+
+```bash
+node tests/db/trash_random.test.mjs                              # the default seeds
+TRASH_RANDOM_SEED=random node tests/db/trash_random.test.mjs     # new seeds; the first is printed
+TRASH_RANDOM_MINUTES=30 node tests/db/trash_random.test.mjs      # long mode: new seeds for 30 minutes
+TRASH_RANDOM_SEED=20261226 TRASH_RANDOM_RUNS=1 node tests/db/trash_random.test.mjs    # one sequence again
+TRASH_RANDOM_REPLAY=tests/out/trash_random-20261226.json node tests/db/trash_random.test.mjs
+```
+
+(`SNAPSHOTS_RANDOM_...` for the other suite; add `_VERBOSE=1` to print every request and its answer.)
+
+**When one fails** it prints the seed, the shortest prefix of the sequence that still fails, and a shorter list of
+operations it shrank that to, with what the model expected and what the database held or answered. The shrunk list is
+also written to `tests/out/<suite>-<seed>.json` for `_REPLAY`. A sequence is replayed against an empty database, so a
+failure that comes back is a property of the sequence, not of what ran before it.
+
+**Two requests at the same moment** are run on two connections kept open for the whole suite (`db/pgwire.mjs`): the
+first is sent and held before its commit, the second is sent and either finishes or is seen waiting for the first
+(`pg_blocking_pids`), and then both end, in either order or with the first rolled back. The result must be what one of
+the two orders, run one after the other, would give. Nothing depends on timing.
+
+**Known defects.** Where a suite found something that is still open, the default run steers round exactly that case
+(`knownDefect()` in the trash suite, `KNOWN_DAMAGE` in the snapshots suite) and a `*.pending.mjs` file reproduces it on
+its own. `TRASH_RANDOM_KNOWN=1` stops steering (the run then fails on the first known defect it meets, which is how
+they were found); `TRASH_RANDOM_KNOWN=trash_restore_race` stops steering round one, to check a fix under random load.
 
 ### The backup and restore scripts against the database
 
