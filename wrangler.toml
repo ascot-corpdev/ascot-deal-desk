@@ -25,7 +25,8 @@ run_worker_first = true
 
 # Which commit this copy runs and when it was deployed, for the version line in the account menu. Before every deploy wrangler runs this
 # small script itself (the command stays `npx wrangler deploy`): it writes web/worker-build.json, not committed, which
-# is uploaded with the site's files. It never stops a deploy; without git the page says "Version unknown".
+# is uploaded with the site's files. Run from the repository root, it never stops a deploy; without git the page says
+# "Version unknown". (From a subfolder wrangler can't find the script and stops before deploying: run it from the root.)
 # watch_dir: during `wrangler dev`, only a change to the Worker reruns it (not the file it writes).
 [build]
 command = "node scripts/worker-stamp.mjs"
