@@ -336,10 +336,11 @@ try {
   ok("the header has a rollback script", i > 0 && a > i && b > a && /drop table if exists public\.archived_history/.test(rollback));
   const before = startDb(), after = startDb();
   try {
-    for (const f of before.migrationFiles()) if (!/0012_/.test(f)) must({ error: before.applyFile(f).error }, f);
+    for (const f of before.migrationFiles()) if (!/00(12|17)_/.test(f)) must({ error: before.applyFile(f).error }, f);   // 0017 needs 0012
     const schemaBefore = before.schemaDump();
     ok("(the comparison database has 0001 to 0011)", !/archives/.test(schemaBefore) && /restore_runs/.test(schemaBefore) && /history_restored_guard/.test(schemaBefore));
-    after.applyMigrations(); after.seedLogins(); seed(after);
+    for (const f of after.migrationFiles()) if (!/0017_/.test(f)) must({ error: after.applyFile(f).error }, f);   // 0017 is rolled back first (newest first): tests/db/trash_fixes.test.mjs
+    after.seedLogins(); seed(after);
     const cd = after.q("corpdev");
     const e1 = rpc(cd, "archive_deal", `'harbor', ${lit(version(after, "deals", "harbor"))}`).rows[0].r;
     rpc(cd, "archive_banker", `'b2', ${lit(version(after, "bankers", "b2"))}`);

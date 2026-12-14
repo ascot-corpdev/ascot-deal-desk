@@ -1,6 +1,5 @@
-// PENDING: fails today. Found while adding restore-marked history rows to tests/db/trash_random.test.mjs (which does
-// not send these two cases unless TRASH_RANDOM_KNOWN names this file); promote to trash_restore_history.test.mjs once
-// fixed, and take "trash_restore_history" out of single() and G.imported() there.
+// Fixed by supabase/migrations/0017_trash_fixes.sql (this was trash_restore_history.pending.mjs, found by the random suite or while
+// writing it); kept as a regression suite. Skipped when DB_SKIP_MIGRATIONS leaves 0017 out. What used to happen:
 //
 // restore_history() (0010: the service key brings a backup's change history back into a replacement project, each
 // row once, marked) does not know about the trash (0012):
@@ -23,9 +22,10 @@
 //     where not exists (select 1 from public.archived_history h where h.restored_source = coalesce(nullif(r.restored_source, ''), p_source) and h.restored_id = r.source_id)
 //       and not exists (select 1 from public.archives a where a.restored_at is null and a.kind || 's' = r.tbl and a.record_id = r.record_id)
 // Severity: low (the service key only, and the restore script avoids it), but the state it leaves needs the owner.
-import { startDb, skipWithoutPostgres, checker, LOGINS, lit } from "./harness.mjs";
+import { startDb, skipWithoutPostgres, checker, LOGINS, lit, skipWithoutMigration } from "./harness.mjs";
 
-skipWithoutPostgres("db/trash_restore_history (pending)");
+skipWithoutPostgres("db/trash_restore_history");
+skipWithoutMigration("db/trash_restore_history", 17);
 const { ok, done } = checker();
 const db = startDb();
 try {

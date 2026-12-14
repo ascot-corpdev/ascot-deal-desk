@@ -1,6 +1,5 @@
-// PENDING: fails today. Found by tests/db/trash_random.test.mjs (TRASH_RANDOM_KNOWN=1, its "phantom" sets of three
-// requests); promote to trash_phantom_parent.test.mjs if supabase/migrations/0012_archive.sql is changed to close
-// it, and take "trash_phantom_parent" out of knownDefect() in trash_random.test.mjs.
+// Fixed by supabase/migrations/0017_trash_fixes.sql (this was trash_phantom_parent.pending.mjs, found by the random suite or while
+// writing it); kept as a regression suite. Skipped when DB_SKIP_MIGRATIONS leaves 0017 out. What used to happen:
 //
 // "No note in the tracker points at a deal or banker in the trash" rests on a row lock: a note's write takes a
 // key-share lock on its deal and banker rows (trash_ids), a restore does the same for the notes it brings back
@@ -23,10 +22,11 @@
 // (a deal deleted for good and made again under its old id, or an import), and nothing is lost: the note is simply
 // visible while its deal is in the trash, and stays where it is when the deal is restored. Reported because it is the
 // one way found to break the rule with every request succeeding.
-import { startDb, skipWithoutPostgres, checker, lit } from "./harness.mjs";
+import { startDb, skipWithoutPostgres, checker, lit, skipWithoutMigration } from "./harness.mjs";
 import { connect, session } from "./pgwire.mjs";
 
-skipWithoutPostgres("db/trash_phantom_parent (pending)");
+skipWithoutPostgres("db/trash_phantom_parent");
+skipWithoutMigration("db/trash_phantom_parent", 17);
 const { ok, done } = checker();
 const db = startDb();
 let conns = [];
@@ -36,17 +36,21 @@ try {
   conns = [A.conn, B.conn];
   const must = (r, what) => { if (r.error) throw new Error(`${what}: ${r.error.code} ${r.error.message}`); return r; };
   const pointing = () => db.rows(`select n.id from public.notes n join public.archived_deals a on a.id = n.doc->>'dealId' order by 1`).map((r) => r.id);
-  /** Creates deal `id` and deletes it as an old copy of the page would (to the trash), each its own request. */
-  const makeAndTrash = async (id) => {
+  /** Creates deal `id`, then deletes it as an old copy of the page would (to the trash), each its own request. The
+   *  delete is sent and not waited for: with 0017 it waits for the first connection's request (which holds the deal's
+   *  id), so the first is ended and then the delete's answer is read (endA). */
+  const makeAndTrash = async (id, endA) => {
     must(await B.request("corpdev2", `insert into public.deals (id, doc) values (${lit(id)}, '{"codename":"Project Alder"}')`), "create");
-    must(await B.request("corpdev2", `delete from public.deals where id = ${lit(id)}`), "an old page's delete");
+    const del = B.request("corpdev2", `delete from public.deals where id = ${lit(id)}`);
+    await new Promise((r) => setTimeout(r, 400));
+    await endA();
+    must(await del, "an old page's delete");
   };
 
   // ---------- 1. a note added for a deal that isn't there yet ----------
   await A.begin("corpdev");
   must(await A.run(`insert into public.notes (id, doc) values ('n1', '{"kind":"Update","text":"Early note","dealId":"d1"}')`), "the note");
-  await makeAndTrash("d1");
-  await A.end("commit");
+  await makeAndTrash("d1", () => A.end("commit"));
   ok("a note added while its deal is created and moved to the trash does not end up in the tracker pointing at the trashed deal", !pointing().includes("n1"), pointing());
 
   // ---------- 2. a restore bringing back a note whose deal isn't there yet ----------
@@ -55,8 +59,7 @@ try {
   const entry = JSON.parse(must(await B.request("corpdev2", `select public.archive_banker('b2', (select updated_at from public.bankers where id = 'b2')) as r`), "move b2").rows[0].r).archive_id;
   await A.begin("corpdev");
   must(await A.run(`select public.restore_archive(${lit(entry)})`), "the restore");
-  await makeAndTrash("d2");
-  await A.end("commit");
+  await makeAndTrash("d2", () => A.end("commit"));
   ok("a note restored while its deal is created and moved to the trash does not end up in the tracker pointing at the trashed deal", !pointing().includes("n2"), pointing());
 } finally {
   for (const c of conns) { try { if (!c.closed && !c.busy) await c.close(); } catch { /* stopping anyway */ } }

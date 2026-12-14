@@ -27,8 +27,8 @@ skipWithoutPostgres("db/restore_drill");
 // Both projects as they are without supabase/migrations/0010_restore_provenance.sql: the restore as it has always
 // worked. tests/db/restore_provenance.test.mjs repeats the drill with 0010. Every other migration is applied, 0011
 // (permission hardening, which doesn't need 0010) included, so the restore is proven under the tightened policies.
-// 0012 (the trash) needs 0010, so a project without 0010 hasn't 0012 either.
-const without0010 = (db) => db.migrationFiles().filter((f) => !/[\\/]00(10|12)_[^\\/]*$/.test(f)).map((f) => db.applyFile(f));
+// 0012 (the trash) needs 0010, and 0017 needs 0012, so a project without 0010 has neither.
+const without0010 = (db) => db.migrationFiles().filter((f) => !/[\\/]00(10|12|17)_[^\\/]*$/.test(f)).map((f) => db.applyFile(f));
 const { ok, done } = checker();
 const PASS = "a long synthetic passphrase for the drill";
 const work = mkdtempSync(join(tmpdir(), "dd-restore-drill-"));   // outside the repository (the scripts refuse inside it)

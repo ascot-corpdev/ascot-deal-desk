@@ -69,8 +69,11 @@
 --
 -- BEFORE YOU RUN IT: take a backup (README section 10: npm run backup). Publish the page first (README sections 5c and
 -- 5e, the go-live checklist).
--- AFTER YOU RUN IT: ask everyone to reload the tracker. A tab that was opened before this file was run still deletes
--- for good (its confirmation says so), notes included, until it is reloaded.
+-- AFTER YOU RUN IT: ask everyone to reload the tracker. A tab of the current page opened before this file was run looks
+-- for the trash before it deletes anything for good and moves the record there instead; it shows the trash only once
+-- reloaded. (A page from before this release deletes as described in README section 5e.)
+-- LATER FIXES: 0017_trash_fixes.sql replaces trash_archive(), trash_restore() and trash_ids() with fixed versions. If
+-- this file is run again on its own after 0017, it puts its own versions back: run 0017 again after it.
 --
 -- HOW TO CHECK IT WORKED (SQL editor). For the owner: the README's go-live checklist (section 5e) has one query that
 -- checks 0010 to 0013 together and can be pasted as it is. The query below is for this file alone, for someone reading
@@ -97,7 +100,8 @@
 -- an error and changes nothing), paste them into an empty query in the SQL editor and run it. It is wrapped in begin
 -- and commit, so it applies whole or not at all. It worked when the editor shows no error; the check above then stops
 -- with the message relation "public.archives" does not exist. Run it once: a second run stops with that same message
--- and changes nothing. Roll this file back before 0010 (0010's own rollback refuses while the trash is there).
+-- and changes nothing. Roll this file back before 0010 (0010's own rollback refuses while the trash is there), and after
+-- 0017 if it was run (0017's rollback first: newest first).
 /*
 -- ROLLBACK BEGIN
 begin;

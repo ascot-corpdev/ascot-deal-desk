@@ -35,10 +35,10 @@
 // one long run shows every way it failed). Environment (see random-kit.mjs): TRASH_RANDOM_SEED,
 // TRASH_RANDOM_RUNS, TRASH_RANDOM_MINUTES (long mode), TRASH_RANDOM_REPLAY, TRASH_RANDOM_KNOWN, TRASH_RANDOM_VERBOSE.
 //
-// Known defects the default run steers round, each with a test that fails until it is fixed (knownDefect() and
-// the generator's notes below name them): trash_restore_race.pending.mjs, trash_recreate_race.pending.mjs,
-// trash_reply_race.pending.mjs, trash_phantom_parent.pending.mjs, trash_restore_history.pending.mjs,
-// trash_unlinked_flag.pending.mjs, trash_ceo_dd006.pending.mjs.
+// Known defects, each with its own suite: trash_restore_race, trash_recreate_race, trash_reply_race,
+// trash_phantom_parent, trash_restore_history, trash_unlinked_flag, trash_ceo_dd006 (tests/db/<name>.test.mjs). Migration
+// 0017 fixes all seven: with it (the default) the run races them like anything else; without it
+// (DB_SKIP_MIGRATIONS=0017) knownDefect() and the generator's notes below steer round them as before.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { startDb, skipWithoutPostgres, checker, ROOT, LOGINS, lit, claimsFor } from "./harness.mjs";
@@ -48,7 +48,12 @@ import { emptyState, applyOp, canon, dbCanon, adopt, diffCanon, maskAnswer, hist
 
 skipWithoutPostgres("db/trash_random");
 const { ok, done } = checker();
-const PLAN = runPlan("TRASH_RANDOM", process.env, { runs: 150, seed: 20261213 });
+const PLAN0 = runPlan("TRASH_RANDOM", process.env, { runs: 150, seed: 20261213 });
+// Migration 0017 fixes these known defects: with 0017 in place (the default) the run races them like anything else;
+// without it (DB_SKIP_MIGRATIONS=0017, as on a project that hasn't run it) it steers round them as before.
+const FIXED_BY_0017 = ["trash_restore_race", "trash_recreate_race", "trash_reply_race", "trash_phantom_parent", "trash_restore_history", "trash_unlinked_flag", "trash_ceo_dd006"];
+let has0017 = false;
+const PLAN = { ...PLAN0, faces: (d) => PLAN0.faces(d) || (has0017 && FIXED_BY_0017.includes(d)) };
 const VERBOSE = process.env.TRASH_RANDOM_VERBOSE === "1";
 const BUDGET_MS = 45_000;                      // the default run stops starting new sequences after this long
 
@@ -81,7 +86,7 @@ function dealDoc(R, id) {
   if (c < 0.78) doc.codename = name; else if (c < 0.85) doc.codename = `  ${name}  `; else if (c < 0.9) doc.codename = "   "; else if (c < 0.95) doc.codename = `${name} ${"and a long name ".repeat(14)}`;
   if (R.chance(0.6)) doc.target = R.pick(TARGETS);
   // The list of linked bankers is always there by default: a deal that has lost the whole field is the known defect
-  // in trash_unlinked_flag.pending.mjs (TRASH_RANDOM_KNOWN=1 writes such deals too).
+  // in trash_unlinked_flag.test.mjs; with 0017 such deals are written by default (TRASH_RANDOM_KNOWN=1 writes such deals too).
   if (b < 0.04) doc.bankerIds = R.pick(POOL.bankers);          // text where the page writes a list: links nothing
   else if (b < 0.92 || !PLAN.faces("trash_unlinked_flag")) doc.bankerIds = R.subset(POOL.bankers, 0.4);
   if (R.chance(0.4)) doc.ev = 10 + R.int(900);
@@ -336,8 +341,8 @@ const PROBES = {
 };
 const predict = (s, op, ctx) => (op.t === "probe" ? [{ state: s, answer: PROBES[op.p].expect(op, s) }] : applyOp(s, op, ctx));
 
-// ---------- known defects: what the default run does not race (each has a *.pending.mjs test) ----------
-/** x: a request held open; y: one sent while it is open; s: the tracker before either. The pending test's name, or null. */
+// ---------- known defects: what the default run does not race (each has its own suite; 0017 fixes them, and with 0017 these are raced) ----------
+/** x: a request held open; y: one sent while it is open; s: the tracker before either. The defect's name, or null. */
 function raceOf(x, y, s) {
   const moving = (o) => (o.t === "archive" && isCorp(o.who) && s.live[TABLE[o.kind]][o.id] ? [o.kind, o.id] : o.t === "del" && !o.all && isCorp(o.who) && o.table !== "notes" && s.live[o.table][o.id] ? [KIND[o.table], o.id] : null);
   const restoring = (o) => (o.t === "restore" && isCorp(o.who) && o.sel === "open" ? openEntry(s, o.kind, o.id) : null);
@@ -768,6 +773,8 @@ const t0 = Date.now();
 try {
   const applied = db.applyMigrations();
   ok("every migration applies", applied.every((r) => r.ok), applied.filter((r) => !r.ok));
+  has0017 = applied.some((r) => /^0017_/.test(r.file));
+  console.log(`db/trash_random: ${has0017 ? "with 0017: the defects it fixes are raced like anything else" : "without 0017: steering round the defects it fixes"}`);
   db.seedLogins();
   await open();
   stats = freshStats();
@@ -809,7 +816,7 @@ try {
     }
     console.log(`db/trash_random: seeds ${PLAN.base} to ${(PLAN.base + Math.max(0, stats.sequences - 1)) >>> 0}, ${stats.sequences} sequences, ${stats.requests} requests in ${stats.steps} steps (${stats.pairs} sets of requests at the same moment: ${stats.waited} where one waited for another, ${stats.rolledBack} with the first rolled back, ${stats.threes} of three), `
       + `${n("archive:ok") + stats.viaDelete} moves to the trash, ${n("restore:ok") - stats.already} restores (${stats.handed} left notes in the trash), ${stats.marked} restore-marked history rows through the trash, ${stats.roundtrips} whole-tracker round trips, ${((Date.now() - t0) / 1000).toFixed(1)} s`
-      + (Object.keys(stats.steered).length ? `; not raced (known defects, see the *.pending.mjs tests): ${Object.entries(stats.steered).map(([k, v]) => `${k} ${v}`).join(", ")}` : ""));
+      + (Object.keys(stats.steered).length ? `; not raced (known defects, 0017 not run; see each defect's suite): ${Object.entries(stats.steered).map(([k, v]) => `${k} ${v}`).join(", ")}` : ""));
     if (PLAN.minutes || VERBOSE || process.env.TRASH_RANDOM_STATS === "1") console.log("outcomes: " + JSON.stringify(Object.fromEntries(Object.entries(o).sort())));
   }
 } finally {

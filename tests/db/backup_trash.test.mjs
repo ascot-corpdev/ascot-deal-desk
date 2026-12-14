@@ -20,7 +20,7 @@ const docs = (db, t, where = "true") => db.rows(`select id, doc::text as doc, cr
 
 function project({ skip0012 = false } = {}) {
   const db = startDb();
-  for (const f of db.migrationFiles()) { if (skip0012 && /0012_/.test(f)) continue; const r = db.applyFile(f); if (!r.ok) throw new Error(f + " " + j(r.error)); }
+  for (const f of db.migrationFiles()) { if (skip0012 && /00(12|17)_/.test(f)) continue; /* 0017 needs 0012 */ const r = db.applyFile(f); if (!r.ok) throw new Error(f + " " + j(r.error)); }
   db.seedLogins();
   return db;
 }

@@ -40,6 +40,7 @@ For Copilot (and other coding assistants): how the code works and the rules for 
 | `supabase/migrations/0003_history.sql` | Supabase Postgres | Change history: a trigger records who changed which deal or banker field, from what, to what. Shown in each drawer, in the weekly digest and in the board pack's "What changed" slide. Run once after 0001. |
 | `supabase/migrations/0004_settings.sql` | Supabase Postgres | Shared settings: the site links (SNL lookup, Performance Benchmarking, the AGL financials link; links only; sections 7 and 11), the league table's companies, the Valuation settings, the alert list and the Watchlist. |
 | `supabase/migrations/0005_ceo_questions.sql` | Supabase Postgres | CEO questions on deals: lets any login add a question to a deal in their own name. Corp Dev answers with notes. Run once after 0001. |
+| `supabase/migrations/0017_trash_fixes.sql` | Supabase Postgres | Fixes to the trash (0012) for rare cases found after it went live: two requests at the same instant, the CEO probing the trash, a backup's history for a record in the trash. Run after 0012; see section 5e, "Then 0017". |
 | `supabase/migrations/0013_snapshots.sql` | Supabase Postgres | Weekly pipeline snapshots: one table nobody can change or empty, written only by Corp Dev through `snapshot_save()`, read by every login. Optional; see section 5d. |
 | `supabase/functions/digest` | Supabase Edge Function | Optional weekly email digest (overdue, stalled, due this week, cold bankers, what changed), sent through Resend on a Supabase Cron schedule (`supabase/digest_schedule.sql`). |
 | `supabase/functions/deal-alert` | Supabase Edge Function | Optional: lets the site send a deal's opportunity alert itself, through Resend, when Corp Dev clicks Send. Not needed for alerts, which the page builds and you send from your own email app. Built from the deal as saved; goes only to people on the alert list. Corp Dev logins only. See section 12. |
@@ -352,7 +353,7 @@ Also on deals: **Add to calendar** next to each next step (in the deal, the edit
 2. **SQL editor:** paste and run `supabase/migrations/0011_permission_hardening.sql` once. In the go-live order (section 5e) it comes after 0010 and before 0012; it needs only 0001, so it also works on its own. It's safe to run again.
 3. Check it worked: run the status check in section 5e. The row for 0011 says `true`. (The file's header has the same test for this file alone under "Verify". It is written there as a note: pasted as it is, nothing runs and no error shows, so the two dashes at the start of each line have to be removed first.)
 
-Until it's run, everything works as before. If you run 0005 after it, run 0011 again. To undo it, copy the lines from `-- ROLLBACK BEGIN` to `-- ROLLBACK END` at the top of the file into a new query and run them (section 5e, "How to go back"); nothing is lost. Running 0001, 0003, 0004 or 0005 again on its own is now safe: they no longer put back an older, broader rule that 0009 or 0011 narrowed (before, running 0001 or 0004 again let the CEO login read the alert list and sent alerts until 0009 was run again), nor the older trigger functions that 0010 replaced. Use the files as they are in this repository. A copy of 0001, 0003, 0004 or 0005 saved before this change still puts back the older rules if run again (and 0001 and 0003 the older trigger functions, switching the trash's and 0010's handling off). To put it right, run again, in this order, each of 0009, 0010, 0011 and 0012 that you had run before. Running 0010 again on its own is not enough once 0012 is in place.
+Until it's run, everything works as before. If you run 0005 after it, run 0011 again. To undo it, copy the lines from `-- ROLLBACK BEGIN` to `-- ROLLBACK END` at the top of the file into a new query and run them (section 5e, "How to go back"); nothing is lost. Running 0001, 0003, 0004 or 0005 again on its own is now safe: they no longer put back an older, broader rule that 0009 or 0011 narrowed (before, running 0001 or 0004 again let the CEO login read the alert list and sent alerts until 0009 was run again), nor the older trigger functions that 0010 replaced. Use the files as they are in this repository. A copy of 0001, 0003, 0004 or 0005 saved before this change still puts back the older rules if run again (and 0001 and 0003 the older trigger functions, switching the trash's and 0010's handling off). To put it right, run again, in this order, each of 0009, 0010, 0011, 0012 and 0017 that you had run before. Running 0010 again on its own is not enough once 0012 is in place.
 
 ### 5c. Trash for deleted deals and bankers (recommended)
 
@@ -385,10 +386,10 @@ One list for the release that brings restores that keep their history (0010), ti
 
 **It worked** when the editor shows a success message with no rows and no red error. That alone proves little: a paste cut short at the end also shows no error, and changes nothing. So run the status check after every file.
 
-**The status check.** Paste this into a new query and run it. It only reads, and can be run at any time. It answers with four rows, one for each file, and `true` once that file is fully in place:
+**The status check.** Paste this into a new query and run it. It only reads, and can be run at any time. It answers with five rows, one for each file (0017 is the fixes to the trash that came after this release; see "Then 0017" below), and `true` once that file is fully in place:
 
 ```sql
--- deal desk: which of 0010 to 0013 are in place (reads only; safe to run at any time)
+-- deal desk: which of 0010 to 0013, and 0017, are in place (reads only; safe to run at any time)
 select step, done from (values
   (1, '0010 restores keep their history',
       to_regclass('public.restore_runs') is not null
@@ -423,7 +424,12 @@ select step, done from (values
       and to_regprocedure('public.snapshot_save(text,jsonb)') is not null
       and coalesce((select relrowsecurity from pg_class where oid = to_regclass('public.snapshots')), false)
       and not coalesce(has_table_privilege('authenticated', to_regclass('public.snapshots'), 'insert,update,delete,truncate'), true)
-      and (select count(*) from pg_trigger where tgrelid = to_regclass('public.snapshots') and tgname in ('snapshots_no_change', 'snapshots_no_truncate')) = 2)
+      and (select count(*) from pg_trigger where tgrelid = to_regclass('public.snapshots') and tgname in ('snapshots_no_change', 'snapshots_no_truncate')) = 2),
+  (5, '0017 trash fixes',
+      coalesce((select prosrc like '%pg_advisory_xact_lock%' from pg_proc where oid = to_regprocedure('public.trash_archive(text,text,timestamptz,uuid,text)')), false)
+      and coalesce((select prosrc like '%pg_advisory_xact_lock%' from pg_proc where oid = to_regprocedure('public.trash_restore(text,uuid)')), false)
+      and coalesce((select prosrc like '%pg_advisory_xact_lock%' from pg_proc where oid = to_regprocedure('public.trash_ids()')), false)
+      and exists (select 1 from pg_trigger where tgrelid = to_regclass('public.history') and tgname = 'history_restore_trash'))
 ) as t(n, step, done) order by n;
 ```
 
@@ -433,6 +439,8 @@ select step, done from (values
 | --- | --- | --- |
 | `Run supabase/migrations/0010_restore_provenance.sql (and 0011) before 0012_archive.sql.` | 0012 was pasted before 0010. | Go back to step 9. |
 | `deadlock detected` | Someone's save or page load landed at the same instant. | Wait a few seconds and run the same file again. |
+| `canceling statement due to lock timeout` (0017 only) | Someone's save held a table 0017 changes for more than two seconds; 0017 gave way rather than make them wait. | Run the same file again a few seconds later. |
+| `Run supabase/migrations/0012_archive.sql before 0017_trash_fixes.sql.` | 0017 was pasted before 0012. | Run 0012 first. |
 | Anything else, such as `syntax error` or `unterminated` | The paste was incomplete, or the query box held something else as well. | Empty the query box, copy the whole file again, paste and run. |
 
 Running a file a second time is safe: the second run changes nothing. If a colleague was saving at the very instant a file ran, their save may fail once, after a pause of about a second, instead of the file: saving again works.
@@ -464,12 +472,12 @@ Running a file a second time is safe: the second run changes nothing. If a colle
    ```
 
    You should see a count for each table, the line "(not set up yet, skipped: restore_runs, archives, ...)" (expected: those tables arrive with the files below), and "Saved ... (checked: it opens with the passphrase and holds every row)". Note the counts. If it fails, stop: don't run the files without a backup.
-8. **Run the status check** (above). You should see four rows, all `false`. A row that already says `true` means that file was run before: skip its step.
+8. **Run the status check** (above). You should see five rows, all `false`. A row that already says `true` means that file was run before: skip its step.
 9. **Paste `supabase/migrations/0010_restore_provenance.sql`.** Then the status check: the first row says `true`.
 10. **Paste `supabase/migrations/0011_permission_hardening.sql`.** Status check: the second row says `true`.
 11. **Paste `supabase/migrations/0012_archive.sql`.** Status check: the third row says `true`.
 12. **Paste `supabase/migrations/0013_snapshots.sql`** (optional: skip it if you don't want weekly snapshots yet; it can be run any time later). Status check: the fourth row says `true`.
-13. **Ask everyone to reload the tracker again.** This matters: a tab that was open before step 11 still deletes for good (its confirmation says so, and the deal's notes go for good with it) until it is reloaded.
+13. **Ask everyone to reload the tracker again.** A tab of the new page that was open before step 11 looks for the trash before it deletes anything for good and moves the record there instead, but it shows the trash and Move to trash only once it is reloaded.
 14. **Look at the page** as a Corp Dev login, after reloading: the Deals tab has a **Trash** link, a deal's editor has **Move to trash** where **Delete deal** was, and the Insights tab starts with **Weekly pipeline snapshots** and **Capture baseline** (if you ran 0013). Ask the CEO to check that asking a question on a deal still works.
 15. **Back up again**, with the same command as step 7. You should see the same counts as in step 7 for deals, bankers, notes, history and settings (unless someone used the tracker in between), new lines for `restore_runs`, `archives`, the four `archived_` tables and `snapshots`, and no "skipped" line (if you left 0013 out, `snapshots` is still listed as skipped).
 16. **Only if the weekly email is set up** (section 6), redeploy its function. The new one carries the new rule for what counts as deal activity and reads every note; the one from before this release reads only the first 1,000 notes, so on a tracker with more than that it lists deals as stalled that are not:
@@ -482,6 +490,8 @@ Running a file a second time is safe: the second run changes nothing. If a colle
 17. **Optional: the weekly backup on GitHub** (section 10, "Back up on a schedule", route B). Read what that section says about a public repository before adding the two secrets.
 
 Each file takes well under a second, even on a tracker ten times the size of a few hundred deals and five thousand notes; a page that loads or saves at that instant waits that long.
+
+**Then 0017 (the trash fixes; any time after step 11, with the published page).** `supabase/migrations/0017_trash_fixes.sql` closes some rare cases found by testing after 0012 went live: two people restoring at the same instant could leave a note out of sight, a record written again during its move to the trash could end up in both places, the CEO could tell whether an id was in the trash, and a backup's history restored by the service key could land in the tracker for a record in the trash (the file's header lists them all). Nothing changes on screen. It needs no quiet moment: if a save holds a table it changes, it stops after two seconds with `canceling statement due to lock timeout`, changing nothing; run it again. Back up first (step 7's command), paste it as in steps 9 to 12, then run the status check: the fifth row says `true`. If 0012 is ever run again on its own, run 0017 again after it.
 
 **If the steps were done in another order**
 
@@ -503,6 +513,7 @@ Each file takes well under a second, even on a tracker ten times the size of a f
 
 | File | What rolling it back loses | Notes |
 | --- | --- | --- |
+| 0017 | Nothing. The rare cases it fixed become possible again. | Roll it back before 0012. |
 | 0013 | Every weekly snapshot and baseline. Back up first: the backup holds them, and a restore puts them back once 0013 is run again. | Nothing else changes. |
 | 0012 | No record: everything in the trash is put back into the tracker first, with its notes and history. The list of what was in the trash goes, and Delete is for good again. | Ask everyone to reload. Run it once: a second run stops with `relation "public.archives" does not exist` and changes nothing. |
 | 0011 | Nothing. The rules are as loose as they were before it. | |

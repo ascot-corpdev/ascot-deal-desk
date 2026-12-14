@@ -114,7 +114,7 @@ try {
 // does with several statements. The harness applies such a file as it is pasted (no transaction of its own around it,
 // so a stray begin or commit would show as a warning, and none may), and a failure at the very end leaves nothing.
 {
-  const OWN = ["0010_restore_provenance.sql", "0011_permission_hardening.sql", "0012_archive.sql", "0013_snapshots.sql"];
+  const OWN = ["0010_restore_provenance.sql", "0011_permission_hardening.sql", "0012_archive.sql", "0013_snapshots.sql", "0017_trash_fixes.sql"];
   const statements = (text) => text.replace(/\/\*[\s\S]*?\*\//g, "").split("\n").filter((l) => l.trim() && !/^\s*--/.test(l)).map((l) => l.trim());
   for (const f of OWN) {
     const st = statements(readFileSync(join(ROOT, "supabase", "migrations", f), "utf8"));
