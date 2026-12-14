@@ -157,7 +157,7 @@
       if(table === "kensho_store" && st.op !== "select") return {data:null, error:{code:"42501", message:'permission denied for table kensho_store'}};
       if(table === "history" && window.__noHistory) return {data:null, error:{code:"PGRST205", message:"Could not find the table 'public.history' in the schema cache"}};
       if(TRASH_TABLES.includes(table)){ const t = trashTable(table, st.op); if(t) return t; }   // section "the trash"
-      if(table === "snapshots"){ const t = snapTable(st.op); if(t) return t; }   // section "snapshots"
+      if(SNAP_TABLES.includes(table)){ const t = snapTable(table, st.op); if(t) return t; }   // section "snapshots"
       if(st.op === "select"){
         const rows = shape(Object.values(T).filter(match)).map(pick);
         M.reads.push({table, filters:st.desc.slice(), order:st.ord.map(o=>o[0]), rows:rows.length});
@@ -319,7 +319,7 @@
   const RPC_ARGS = {archive_deal:["deal_id","expected_updated_at"], archive_banker:["banker_id","expected_updated_at"], restore_archive:["entry_id"]};
   function rpcRun(fn, args){
     args = args||{};
-    if(fn === "snapshot_save") return snapRpc(args);   // section "snapshots"
+    if(SNAP_FNS[fn]) return snapRpc(fn, args);   // section "snapshots"
     const want = RPC_ARGS[fn];
     if(!want || !trashOn()) return {data:null, error:pgErr("PGRST202", `Could not find the function public.${fn}(${Object.keys(args).join(", ")}) in the schema cache`, `Searched for the function public.${fn} with parameter${Object.keys(args).length===1?"":"s"} ${Object.keys(args).sort().join(", ")} or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache.`), status:404};
     if(meRole()!=="corpdev") return {data:null, error:pgErr("42501", fn==="restore_archive" ? "Only Corp Dev logins can restore records from the trash." : "Only Corp Dev logins can move records to the trash."), status:403};
@@ -332,65 +332,156 @@
 
   /* ---- weekly pipeline snapshots (supabase/migrations/0013_snapshots.sql), as the database does it ----
      Off unless a test sets window.__snapshots = true (the other suites model a project where 0013 hasn't been run:
-     the table answers PGRST205 and the function PGRST202). With it: any login with a profile reads every row (none
-     without one); a direct insert, update or delete is refused (42501, no grant); rpc("snapshot_save",
-     {snapshot_id, snapshot_doc}) is Corp Dev only (42501), checks the shape (DD010) and size (DD011) as the function
-     does, and inserts only when the id is new: a repeat answers status "exists" with the stored row, unchanged.
-     tests/db/mock_conformance.test.mjs runs the same calls against both. Hooks: __mock.onRpc as for the trash;
-     __mock.otherSnapshot(id, doc) saves one as Corp Dev 1 (another page). */
+     the tables answer PGRST205 and the functions PGRST202). With it, three tables, read by Corp Dev only (the CEO and a
+     login with no profile read none), never written directly (42501): snapshots {id, doc, summary, created_at,
+     created_by}, snapshot_withdrawals {id, snapshot_id, reason, withdrawn_at, withdrawn_by}, snapshot_schedules {id,
+     weekday, at_time, tz, effective_from, set_at, set_by, set_by_name}; and four functions, Corp Dev only, with the
+     real ones' checks, codes and messages: snapshot_schedule_set, snapshot_due, snapshot_save, snapshot_withdraw.
+     The database's clock is the page's (Date.now(), which the suites fix). tests/db/mock_conformance.test.mjs runs the
+     same calls against both. Hooks: __mock.onRpc as for the trash; __mock.otherSnapshot(id, doc) saves as Corp Dev 1;
+     __mock.seedSchedule({weekday, at_time, tz, effective_from, set_at}) adds a schedule row as the service key would;
+     window.__dbUnknownZones: zone names this "database" doesn't know (a browser's legacy names). */
+  const SNAP_TABLES = ["snapshots","snapshot_withdrawals","snapshot_schedules"];
   const snapOn = () => !!window.__snapshots;
-  function snapTable(op){
-    if(!snapOn()) return {data:null, error:pgErr("PGRST205", "Could not find the table 'public.snapshots' in the schema cache"), status:404};
-    if(op !== "select") return {data:null, error:pgErr("42501", "permission denied for table snapshots"), status:403};
-    if(!meRole()) return {data:[], error:null, status:200};
+  ["snapshot_withdrawals","snapshot_schedules"].forEach(t=>{ store[t]=store[t]||{}; });
+  function snapTable(table, op){
+    if(!snapOn()) return {data:null, error:pgErr("PGRST205", `Could not find the table 'public.${table}' in the schema cache`), status:404};
+    if(op !== "select") return {data:null, error:pgErr("42501", `permission denied for table ${table}`), status:403};
+    if(meRole()!=="corpdev") return {data:[], error:null, status:200};
     return null;
   }
-  const SNAP_ID = /^(wk-[0-9]{4}-[0-9]{2}-[0-9]{2}|bl-[a-z0-9]{8,40})$/;
+  const SNAP_ID = /^(wk-[0-9]{4}-[0-9]{2}-[0-9]{2}(-r([2-9]|[1-9][0-9]))?|bl-[a-z0-9]{8,40})$/;
   const SNAP_KEYS = ["v","kind","label","reportDate","tz","cutoff","capturedAt","capturedByName","currency","unit","rules","deals","totals"];
+  const SNAP_RULE_KEYS = ["pipelineStages","stageOrder","missingEv","stallDays","stallRule","exits","lateAfterMinutes"];
+  const SNAP_TOTAL_KEYS = ["deals","pipelineDeals","pipelineEv","pipelineEvKnown","pipelineEvMissing","stalled","decisionsOutstanding"];
   const SNAP_DEAL_KEYS = ["id","name","stage","track","ev","deadReason","outcomeDate","stageSince","createdAt","lastActivityAt","decisions"];
+  const SNAP_DEAL_NEED = ["id","name","stage","track","ev","stageSince","createdAt","lastActivityAt","decisions"];
+  const ISO_T = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?(Z|[+-][0-9]{2}:[0-9]{2})$/, ISO_D = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
   const isObj = x => !!x && typeof x==="object" && !Array.isArray(x);
-  const tzDate = (ms, tz) => { const p={}; for(const x of new Intl.DateTimeFormat("en-US",{timeZone:tz, year:"numeric", month:"2-digit", day:"2-digit"}).formatToParts(new Date(ms))) p[x.type]=x.value; return `${p.year}-${p.month}-${p.day}`; };
+  const isNum = (v, lo, hi, whole) => typeof v==="number" && Number.isFinite(v) && v>=lo && v<=hi && (!whole || Number.isInteger(v));
+  const isStr = (v, max) => typeof v==="string" && v.length<=max;
+  const realDate = s => { const m=ISO_D.exec(s); if(!m) return false; const d=new Date(s+"T00:00:00Z"); return !isNaN(d) && d.toISOString().slice(0,10)===s; };
+  const pgTs = ms => new Date(ms).toISOString().replace(/\.000Z$/, "+00:00").replace(/Z$/, "+00:00");
+  const jsonBytes = d => { const s=JSON.stringify(d); let n=0; for(let i=0;i<s.length;i++){ const c=s.charCodeAt(i); n += c<0x80?1:c<0x800?2:(c>=0xD800&&c<=0xDBFF)?(i++,4):3; if(c===44||c===58) n++; } return n; };
+  const zoneKnown = tz => { if(typeof tz!=="string" || !/^[A-Za-z][A-Za-z0-9_+-]*(\/[A-Za-z0-9_+-]+){0,2}$/.test(tz) || /^(posix|right)\//i.test(tz) || (window.__dbUnknownZones||[]).includes(tz)) return false;
+    try{ new Intl.DateTimeFormat("en-US",{timeZone:tz}); return true; }catch{ return false; } };
+  // wall clock in a zone, and back
+  const WDN = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+  function parts(ms, tz){ const p={}; for(const x of new Intl.DateTimeFormat("en-US",{timeZone:tz, hourCycle:"h23", weekday:"short", year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit", second:"2-digit"}).formatToParts(new Date(ms))) p[x.type]=x.value;
+    return {y:+p.year, mo:+p.month, d:+p.day, h:+p.hour%24, mi:+p.minute, s:+p.second, wd:WDN.indexOf(p.weekday)}; }
+  const offset = (ms, tz) => { const p=parts(ms, tz); return Date.UTC(p.y,p.mo-1,p.d,p.h,p.mi,p.s) - Math.floor(ms/1000)*1000; };
+  function wall(y, mo, d, h, mi, tz){ const g=Date.UTC(y,mo-1,d,h,mi), DAY=86400000;
+    const c=[...new Set([g-offset(g-DAY,tz), g-offset(g,tz), g-offset(g+DAY,tz)])].filter(t=>{ const p=parts(t,tz); return p.y===y&&p.mo===mo&&p.d===d&&p.h===h&&p.mi===mi; });
+    return c.length ? Math.min(...c) : g-offset(g-DAY,tz); }
+  const tzDate = (ms, tz) => { const p=parts(ms, tz); return `${p.y}-${String(p.mo).padStart(2,"0")}-${String(p.d).padStart(2,"0")}`; };
+  function cutoffAtOrBefore(r, t){ const p=parts(t, r.tz), [h,mi]=r.at_time.split(":").map(Number); let back=(p.wd - r.weekday + 7) % 7;
+    for(let i=0;i<3;i++, back+=7){ const u=new Date(Date.UTC(p.y,p.mo-1,p.d-back)); const c=wall(u.getUTCFullYear(), u.getUTCMonth()+1, u.getUTCDate(), h, mi, r.tz); if(c<=t) return c; } return null; }
+  const schedRows = () => Object.values(store.snapshot_schedules).sort((a,b)=>Date.parse(a.set_at)-Date.parse(b.set_at) || (a.id<b.id?-1:1));
+  function latest(now){ let best=null, tz=null; const L=schedRows();
+    L.forEach((r,i)=>{ const until=i+1<L.length ? Date.parse(L[i+1].effective_from) : now, from=Date.parse(r.effective_from);
+      const c=cutoffAtOrBefore(r, Math.min(now, until)); if(c!=null && (c>from || (i===0 && c>=from)) && (best==null || c>=best)){ best=c; tz=r.tz; } });
+    return best==null ? null : {cutoff:best, tz}; }
+  const wd = id => store.snapshot_withdrawals[id];
+  function dueFor(week, now){
+    let c, z, wk;
+    if(week==null){ if(!Object.keys(store.snapshot_schedules).length) return {status:"no_schedule"};
+      const l=latest(now); if(!l) return {status:"not_yet"}; c=l.cutoff; z=l.tz; wk=tzDate(c, z); }
+    else { if(!ISO_D.test(week)) return {status:"unknown_week"}; wk=week; const base=store.snapshots["wk-"+wk]; if(!base) return {status:"unknown_week"}; c=Date.parse(base.summary.cutoff); z=base.summary.tz; }
+    let cand="wk-"+wk, prev=null, n=1;
+    for(;;){ if(!store.snapshots[cand]) break;
+      if(!wd(cand)) return {status: week==null ? "taken" : "not_withdrawn", id:cand, week:wk};
+      prev=cand; n++; if(n>99) return {status:"taken", id:cand, week:wk}; cand=`wk-${wk}-r${n}`; }
+    return {status:"due", id:cand, week:wk, cutoff:pgTs(c), tz:z, replaces:prev, late: now > c + 15*60000};
+  }
   function snapCheck(id, d){
     const bad = m => ({error:pgErr("DD010", m)});
-    if(typeof id!=="string" || !SNAP_ID.test(id)) return bad("That snapshot id isn't one the page makes.");
     if(!isObj(d)) return bad("A snapshot must be a JSON object.");
-    if(JSON.stringify(d).length > 1000000) return {error:pgErr("DD011", "This snapshot is too big to save (over 1,000,000 bytes).")};
+    if(jsonBytes(d) > 1000000) return {error:pgErr("DD011", "This snapshot is too big to save (over 1,000,000 bytes).")};
     const extra = Object.keys(d).filter(k=>!SNAP_KEYS.includes(k)).sort();
     if(extra.length) return bad("A snapshot can't hold " + extra.join(", ") + ".");
-    const kind = d.kind;
-    if(d.v!==1 || !["weekly","manual"].includes(kind) || (kind==="weekly")!==id.startsWith("wk-") || typeof d.tz!=="string" || typeof d.capturedAt!=="string" || typeof d.reportDate!=="string"
-       || d.currency!=="USD" || d.unit!=="$M" || !isObj(d.rules) || !isObj(d.totals) || !Array.isArray(d.deals))
-      return bad("This snapshot is missing something it needs (version, kind, time zone, dates, currency, rules, deals or totals).");
+    if(Object.keys(d).length!==13) return bad("This snapshot is missing something it needs (version, kind, label, dates, time zone, currency, rules, deals or totals).");
+    if(d.v!==1 || !["weekly","manual"].includes(d.kind) || (d.kind==="weekly")!==id.startsWith("wk-") || !isStr(d.label,80) || typeof d.reportDate!=="string" || !ISO_D.test(d.reportDate)
+       || typeof d.tz!=="string" || d.tz.length<1 || d.tz.length>64 || typeof d.cutoff!=="string" || !ISO_T.test(d.cutoff) || typeof d.capturedAt!=="string" || !ISO_T.test(d.capturedAt)
+       || !isStr(d.capturedByName,80) || d.currency!=="USD" || d.unit!=="$M" || !isObj(d.rules) || !isObj(d.totals) || !Array.isArray(d.deals))
+      return bad("This snapshot's version, kind, label, dates, time zone, currency, rules, deals or totals aren't in the form the page writes.");
+    if(!realDate(d.reportDate) || isNaN(Date.parse(d.cutoff)) || isNaN(Date.parse(d.capturedAt))) return bad("This snapshot's dates can't be read.");
+    const R=d.rules, strs=(a)=>Array.isArray(a) && a.length<=20 && a.every(x=>isStr(x,40));
+    if(Object.keys(R).length!==7 || Object.keys(R).some(k=>!SNAP_RULE_KEYS.includes(k)) || !strs(R.pipelineStages) || !strs(R.stageOrder) || !isStr(R.missingEv,300) || !isStr(R.stallRule,300) || !isStr(R.exits,300)
+       || !isNum(R.stallDays,1,365,true) || !isNum(R.lateAfterMinutes,0,1440,true)) return bad("This snapshot's inclusion rules aren't in the form the page writes.");
+    const T=d.totals;
+    if(Object.keys(T).length!==7 || Object.entries(T).some(([k,v])=>!SNAP_TOTAL_KEYS.includes(k) || (k==="pipelineEv" ? !isNum(v,-1e16,1e16,false) : k==="decisionsOutstanding" ? !(v===null || isNum(v,0,1e9,true)) : !isNum(v,0,5000,true))))
+      return bad("This snapshot's totals aren't in the form the page writes.");
     if(d.deals.length > 5000) return {error:pgErr("DD011", "This snapshot has more than 5,000 deals.")};
-    if(d.deals.some(e=>!isObj(e) || typeof e.id!=="string" || ("ev" in e && e.ev!==null && typeof e.ev!=="number") || Object.keys(e).some(k=>!SNAP_DEAL_KEYS.includes(k))))
-      return bad("A deal in this snapshot isn't in the shape the page writes.");
-    let captured, cutoff;
-    try{ new Intl.DateTimeFormat("en-US",{timeZone:d.tz}); captured=Date.parse(d.capturedAt); cutoff=kind==="weekly" ? Date.parse(d.cutoff) : null; if(isNaN(captured) || (kind==="weekly" && isNaN(cutoff))) throw 0; }
-    catch{ return bad("This snapshot's time zone or times can't be read."); }
-    if(Math.abs(captured-Date.now()) > 86400000) return bad("This snapshot's capture time is more than a day from the database's clock. Check the computer's clock.");
-    if(kind==="weekly"){ if(cutoff > Date.now()+60000 || captured < cutoff-60000 || id !== "wk-"+tzDate(cutoff, d.tz)) return bad("A weekly snapshot's id must be its cutoff's date, for a cutoff that has passed."); }
-    else if(typeof d.label!=="string" || d.label.trim().length<1 || d.label.trim().length>80) return bad("A baseline needs a label of 1 to 80 characters.");
+    const okDeal = e => isObj(e) && SNAP_DEAL_NEED.every(k=>k in e) && Object.entries(e).every(([k,v])=> SNAP_DEAL_KEYS.includes(k) && (
+      k==="id" ? typeof v==="string" && v.length>=1 && v.length<=64 : (k==="name"||k==="deadReason") ? isStr(v,120) : k==="stage" ? isStr(v,40) : k==="track" ? ["Acquire","Add"].includes(v)
+      : k==="outcomeDate" ? typeof v==="string" && ISO_D.test(v) : k==="ev" ? v===null || isNum(v,-1e12,1e12,false) : k==="decisions" ? v===null || isNum(v,0,1e6,true) : v===null || isNum(v,0,1e14,true)));
+    if(!d.deals.every(okDeal)) return bad("A deal in this snapshot isn't in the form the page writes.");
+    if(new Set(d.deals.map(e=>e.id)).size!==d.deals.length) return bad("A deal appears twice in this snapshot.");
     return null;
   }
-  function snapSaveAs(id, doc, by){
-    const c = snapCheck(id, doc); if(c) return c;
-    const T = store.snapshots;
-    if(T[id]){ const r=T[id]; return {data:{status:"exists", id:r.id, doc:clone(r.doc), created_at:r.created_at, created_by:r.created_by}}; }
-    T[id] = {id, doc:clone(doc), created_at:pgNow(), created_by:by};
+  const snapRow = (r) => ({status:"exists", id:r.id, doc:clone(r.doc), summary:clone(r.summary), created_at:r.created_at, created_by:r.created_by});
+  function snapSaveAs(id, d, by){
+    const now=Date.now(), T=store.snapshots;
+    if(typeof id!=="string" || !SNAP_ID.test(id)) return {error:pgErr("DD010", "That snapshot id isn't one the page makes.")};
+    if(T[id]) return {data:snapRow(T[id])};
+    const c=snapCheck(id, d); if(c) return c;
+    if(Math.abs(Date.parse(d.capturedAt)-now) > 300000) return {error:pgErr("DD010", "This computer's clock is more than 5 minutes from the database's, so nothing was saved. Check the computer's clock.")};
+    let summary;
+    if(d.kind==="weekly"){
+      const wk=id.slice(3,13), due=dueFor(/-r[0-9]+$/.test(id) ? wk : null, now);
+      if(due.status!=="due" || due.id!==id) return {error:pgErr("DD012", due.status==="no_schedule" ? "No weekly cutoff has been confirmed yet, so no weekly snapshot is due." : due.status==="not_yet" ? "The first weekly cutoff hasn't come yet." : "That week's snapshot isn't the one due now by the database's clock, so nothing was saved.")};
+      if(Date.parse(d.cutoff)!==Date.parse(due.cutoff) || d.tz!==due.tz || d.reportDate!==wk || d.label!=="") return {error:pgErr("DD010", "This weekly snapshot's cutoff, time zone or date isn't the week's.")};
+      const cut=Date.parse(due.cutoff);
+      summary={kind:"weekly", label:"", week:wk, reportDate:wk, cutoff:due.cutoff, tz:due.tz, capturedAt:pgNow(), late:now>cut+15*60000, lateMinutes:Math.max(0,Math.floor((now-cut)/60000)), replaces:due.replaces, totals:clone(d.totals), deals:d.deals.length};
+    } else {
+      const lab=d.label.trim();
+      if(lab.length<1 || lab.length>80) return {error:pgErr("DD010", "A baseline needs a label of 1 to 80 characters.")};
+      if(!zoneKnown(d.tz)) return {error:pgErr("DD014", `The database doesn't know the time zone "${d.tz.slice(0,64)}". Confirm the weekly cutoff with a time zone it knows first.`)};
+      if(Object.values(T).filter(s=>s.created_by===by && s.summary.kind==="manual" && Date.parse(s.created_at)>now-86400000).length>=20) return {error:pgErr("DD013", "You've saved 20 baselines in the last 24 hours, the most allowed. Try again tomorrow.")};
+      const at=pgNow(); summary={kind:"manual", label:lab, week:null, reportDate:d.reportDate, cutoff:at, tz:d.tz, capturedAt:at, late:false, lateMinutes:0, replaces:null, totals:clone(d.totals), deals:d.deals.length};
+    }
+    T[id]={id, doc:clone(d), summary, created_at:summary.capturedAt, created_by:by};
     log.push({op:"snapshot", id});
-    return {data:{status:"saved", id, created_at:T[id].created_at, created_by:by}};
+    return {data:{status:"saved", id, summary:clone(summary), created_at:T[id].created_at, created_by:by}};
   }
-  function snapRpc(args){
-    if(!snapOn()) return {data:null, error:pgErr("PGRST202", `Could not find the function public.snapshot_save(${Object.keys(args).join(", ")}) in the schema cache`, null, null), status:404};
-    const ks = Object.keys(args).sort().join();
-    if(ks !== "snapshot_doc,snapshot_id") return {data:null, error:pgErr("PGRST202", `Could not find the function public.snapshot_save(${Object.keys(args).join(", ")}) in the schema cache`), status:404};
-    if(meRole()!=="corpdev") return {data:null, error:pgErr("42501", "Only Corp Dev logins can save snapshots."), status:403};
-    M.rpcs.push({fn:"snapshot_save", args:clone(args)});
-    if(M.onRpc){ const h=M.onRpc({fn:"snapshot_save", args:clone(args)}); if(h && h.error) return {data:null, error:h.error, status:400}; }
-    const r = snapSaveAs(args.snapshot_id, args.snapshot_doc, ME);
+  function schedSet(args, by){
+    const {p_weekday:w, p_time:t, p_tz:z}=args;
+    if(!Number.isInteger(w) || w<0 || w>6 || typeof t!=="string" || !/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(t)) return {error:pgErr("DD014", "Choose a day of the week and a time such as 17:00.")};
+    if(!zoneKnown(z)) return {error:pgErr("DD014", `The database doesn't know the time zone "${String(z??"").slice(0,64)}". Choose another, such as America/New_York or Europe/London.`)};
+    const now=Date.now(), L=schedRows(), cur=L.filter(r=>Date.parse(r.effective_from)<=now).pop();
+    let eff=now;
+    if(cur){ const last=L[L.length-1]; if(last.weekday===w && last.at_time===t && last.tz===z) return {data:{status:"unchanged"}};
+      let c=cutoffAtOrBefore(cur, now+7*86400000); if(c<=now) c+=7*86400000; eff=c; }
+    const id="s"+Math.random().toString(16).slice(2,10)+"-0000-4000-8000-"+String(Object.keys(store.snapshot_schedules).length).padStart(12,"0");
+    const p=store.profiles[by]; const row={id, weekday:w, at_time:t, tz:z, effective_from:pgTs(eff), set_at:pgNow(), set_by:by, set_by_name:(p&&(p.display_name||p.username))||""};
+    store.snapshot_schedules[id]=row; log.push({op:"snapshot_schedule", id});
+    return {data:{status:"set", id, weekday:w, at_time:t, tz:z, effective_from:row.effective_from, set_at:row.set_at}};
+  }
+  function withdraw(args, by){
+    const id=args.snapshot_id, why=String(args.reason??"").trim();
+    if(!store.snapshots[id]) return {error:pgErr("DD003", "That snapshot doesn't exist.")};
+    if(why.length<1 || why.length>200) return {error:pgErr("DD010", "Say why the snapshot is withdrawn, in 1 to 200 characters.")};
+    const W=store.snapshot_withdrawals;
+    if(W[id]) return {data:{status:"already", ...clone(W[id])}};
+    W[id]={id:"w"+Math.random().toString(16).slice(2,10)+"-0000-4000-8000-000000000000", snapshot_id:id, reason:why, withdrawn_at:pgNow(), withdrawn_by:by}; log.push({op:"snapshot_withdraw", id});
+    return {data:{status:"withdrawn", ...clone(W[id])}};
+  }
+  const SNAP_FNS = {snapshot_save:["snapshot_doc","snapshot_id"], snapshot_due:["p_week"], snapshot_withdraw:["reason","snapshot_id"], snapshot_schedule_set:["p_time","p_tz","p_weekday"]};
+  const SNAP_WHO = {snapshot_save:"Only Corp Dev logins can save snapshots.", snapshot_due:"Only Corp Dev logins can save snapshots.", snapshot_withdraw:"Only Corp Dev logins can withdraw snapshots.", snapshot_schedule_set:"Only Corp Dev logins can set the weekly cutoff."};
+  function snapRpc(fn, args){
+    const ks=Object.keys(args).sort().join();
+    if(!snapOn() || (ks!==SNAP_FNS[fn].join() && !(fn==="snapshot_due" && ks==="")))
+      return {data:null, error:pgErr("PGRST202", `Could not find the function public.${fn}(${Object.keys(args).join(", ")}) in the schema cache`), status:404};
+    if(meRole()!=="corpdev") return {data:null, error:pgErr("42501", SNAP_WHO[fn]), status:403};
+    M.rpcs.push({fn, args:clone(args)});
+    if(M.onRpc){ const h=M.onRpc({fn, args:clone(args)}); if(h && h.error) return {data:null, error:h.error, status:400}; if(h && h.data) return {data:h.data, error:null, status:200}; }
+    const r = fn==="snapshot_save" ? snapSaveAs(args.snapshot_id, args.snapshot_doc, ME) : fn==="snapshot_due" ? {data:dueFor(args.p_week==null?null:args.p_week, Date.now())}
+      : fn==="snapshot_withdraw" ? withdraw(args, ME) : schedSet(args, ME);
     return r.error ? {data:null, error:r.error, status:400} : {data:r.data, error:null, status:200};
   }
   M.otherSnapshot = (id, doc) => snapSaveAs(id, doc, OTHER);
+  M.seedSchedule = (r) => { const id=r.id||("seed"+Object.keys(store.snapshot_schedules).length); store.snapshot_schedules[id]={id, weekday:r.weekday, at_time:r.at_time, tz:r.tz, effective_from:r.effective_from, set_at:r.set_at||r.effective_from, set_by:r.set_by||OTHER, set_by_name:r.set_by_name||"Corp Dev 1"}; };
+  M.snapDue = (week) => dueFor(week==null?null:week, Date.now());
   M.otherArchive = (kind, id) => { const r=trashArchive(kind, id, (store[kind==="deal"?"deals":"bankers"][id]||{}).updated_at, OTHER, "trash"); return r.data ? r.data.archive_id : null; };
   M.otherRestore = entry => trashRestore(entry, OTHER).data;
 
