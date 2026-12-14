@@ -19,8 +19,8 @@ const SEED=[
   ["bankers","b2",{name:"Old Banker"}],
   ["notes","n1",{dealId:"d1",kind:"Call",text:"Spoke to the seller.",createdAt:now-DAY}],
 ];
-const CORP=["Decision requests for the CEO","Banker introductions","Possible coverage gaps","Weekly pipeline snapshots","Which version you're using","Trash","Stalled means no real activity","Last contact follows real contact","Every note counts","Quick find","Diligence workstreams","Pipeline insights","Tidy up","Compare deals","Key dates","Board view","Follow-ups","One-pager and call sheet","Watchlist"];
-const CEO=["Decisions needed","Which version you're using","Stalled means no real activity","Every note counts","Quick find","Diligence workstreams","Compare deals","Key dates","Look again on parked deals","One-pager for a deal"];
+const CORP=["Meeting mode","Decision requests for the CEO","Banker introductions","Possible coverage gaps","Weekly pipeline snapshots","Which version you're using","Trash","Stalled means no real activity","Last contact follows real contact","Every note counts","Quick find","Diligence workstreams","Pipeline insights","Tidy up","Compare deals","Key dates","Board view","Follow-ups","One-pager and call sheet","Watchlist"];
+const CEO=["Meeting mode","Decisions needed","Which version you're using","Stalled means no real activity","Every note counts","Quick find","Diligence workstreams","Compare deals","Key dates","Look again on parked deals","One-pager for a deal"];
 
 (async()=>{
   fs.mkdirSync(SHOTS,{recursive:true});
@@ -65,11 +65,11 @@ const CEO=["Decisions needed","Which version you're using","Stalled means no rea
   ok("menu: opens the panel and closes the menu", await isOpen(p) && !(await p.isVisible("#whoMenu")));
   ok("panel: a dialog titled What's new, heading focused", (await txt(p,"#drawerRoot #drTitle"))==="What's new" && (await p.getAttribute("#drawerRoot aside","role"))==="dialog" && await activeIs(p,"#drTitle"));
   ok("Corp Dev sees every feature, in the brief's order", JSON.stringify(await titles(p))===JSON.stringify(CORP), await titles(p));
-  ok("grouped by date, the date as a small heading", JSON.stringify(await p.$$eval("#wnBody h3.sec",h=>h.map(x=>x.textContent.trim())))==='["13 Dec"]' || (await p.$$eval("#wnBody h3.sec",h=>h.length))===1, await p.$$eval("#wnBody h3.sec",h=>h.map(x=>x.textContent.trim())));
+  ok("grouped by date, the date as a small heading", JSON.stringify(await p.$$eval("#wnBody h3.sec",h=>h.map(x=>x.textContent.trim())))==='["14 Dec","13 Dec"]', await p.$$eval("#wnBody h3.sec",h=>h.map(x=>x.textContent.trim())));
   ok("each entry: text and Where", await p.$$eval("#wnBody .wnl li",l=>l.every(x=>x.querySelectorAll("p").length>=2 && /^Where: \S/.test(x.querySelector(".wnw").textContent.trim()))));
   ok("no em dash anywhere in the panel", !(await txt(p,"#wnBody")).includes("—"));
   const corpShow=await p.$$eval('#wnBody [data-act="wn-show"]',x=>x.map(e=>e.closest("li").querySelector("h4").textContent.trim()+":"+e.dataset.k));
-  ok("Show me where it's simple: banker introductions, coverage gaps, snapshots, find, insights, tidy, compare, key dates, board, follow-ups, watchlist", corpShow.join("|")==="Banker introductions:bankers-intro|Possible coverage gaps:coverage-gaps|Weekly pipeline snapshots:snapshots|Quick find:find|Pipeline insights:insights|Tidy up:tidy|Compare deals:compare|Key dates:keydates|Board view:board|Follow-ups:followups|Watchlist:watchlist", corpShow);
+  ok("Show me where it's simple: meeting mode, banker introductions, coverage gaps, snapshots, find, insights, tidy, compare, key dates, board, follow-ups, watchlist", corpShow.join("|")==="Meeting mode:meeting|Banker introductions:bankers-intro|Possible coverage gaps:coverage-gaps|Weekly pipeline snapshots:snapshots|Quick find:find|Pipeline insights:insights|Tidy up:tidy|Compare deals:compare|Key dates:keydates|Board view:board|Follow-ups:followups|Watchlist:watchlist", corpShow);
   ok("Show me buttons say which entry", await p.$$eval('#wnBody [data-act="wn-show"]',x=>x.every(e=>e.getAttribute("aria-label")==="Show me: "+e.closest("li").querySelector("h4").textContent.trim())));
   await p.waitForTimeout(500); await p.screenshot({path:OUTDIR+"/whatsnew-corpdev-desk.png"}); fs.copyFileSync(OUTDIR+"/whatsnew-corpdev-desk.png",SHOTS+"/whatsnew-corpdev-desk.png");
   // keyboard: Tab stays in the panel; Escape closes and returns focus to the initials
@@ -141,7 +141,7 @@ const CEO=["Decisions needed","Which version you're using","Stalled means no rea
   ok("CEO: menu opens the panel", await isOpen(p) && !(await p.isVisible("#whoMenu")));
   ok("CEO sees only what the CEO login has", JSON.stringify(await titles(p))===JSON.stringify(CEO), await titles(p));
   const ceoShow=await p.$$eval('#wnBody [data-act="wn-show"]',x=>x.map(e=>e.closest("li").querySelector("h4").textContent.trim()+":"+e.dataset.k));
-  ok("CEO Show me: decisions needed, find, deal summaries, next 90 days", ceoShow.join("|")==="Decisions needed:ceo-decisions|Quick find:find|Diligence workstreams:ceo-deals|Compare deals:ceo-deals|Key dates:ceo-next", ceoShow);
+  ok("CEO Show me: meeting mode, decisions needed, find, deal summaries, next 90 days", ceoShow.join("|")==="Meeting mode:meeting|Decisions needed:ceo-decisions|Quick find:find|Diligence workstreams:ceo-deals|Compare deals:ceo-deals|Key dates:ceo-next", ceoShow);
   const ceoText=await txt(p,"#wnBody");
   ok("CEO list never mentions Corp Dev-only places", !/Insights tab|Tidy up|Watchlist|Board|Banker CRM|All key dates|Call sheet|Deals tab|deal editor/.test(ceoText), ceoText);
   await p.waitForTimeout(500); await p.screenshot({path:OUTDIR+"/whatsnew-ceo-desk.png"}); fs.copyFileSync(OUTDIR+"/whatsnew-ceo-desk.png",SHOTS+"/whatsnew-ceo-desk.png");

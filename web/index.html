@@ -891,6 +891,55 @@ table.cmptbl{table-layout:fixed}
 .cmptbl .over{color:var(--magenta)}
 @media (max-width:700px){.cmptbl col.cmpcl{width:112px}.cmptbl{font-size:12px}.cmptbl tbody th.cmplab{font-size:11px}.cmpacts .btn{flex:1 1 auto;justify-content:center}}
 @media print{.cmptick,.cmpbar,.cmpacts,.cmpmore,.cmprm{display:none!important}.cmptbl th.cmplab{position:static}.cmpclamp{display:block;-webkit-line-clamp:unset;overflow:visible}}
+/* Meeting mode: the walk-through for the meeting, over the page (full screen where the browser allows); a scrolling list on phones */
+body.mt-on{overflow:hidden}
+#mtRoot .mt{position:fixed;inset:0;z-index:35;background:var(--bg);display:flex;flex-direction:column}
+.mt-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:10px max(16px,env(safe-area-inset-left,0px));border-bottom:1px solid var(--grid);background:var(--surface)}
+.mt-bar .sp{flex:1}
+.mtprog{margin:0;display:flex;align-items:center;gap:10px;font-weight:bold;font-variant-numeric:tabular-nums}
+.mtbar{display:inline-block;width:160px;height:6px;background:var(--tile)}.mtbar i{display:block;height:100%;background:var(--magenta)}
+.mt-b{flex:1;min-height:0;overflow:auto;padding:28px max(16px,env(safe-area-inset-left,0px)) 48px}
+.mtscr{max-width:1240px;margin:0 auto;display:flex;flex-direction:column;gap:20px;font-size:20px;line-height:1.4;overflow-wrap:anywhere}
+.mtscr h2{margin:0;font-size:40px;line-height:1.15;font-weight:normal;color:var(--magenta);text-wrap:balance}
+.mtscr h2:focus,.mtscr h2:focus-visible{outline:none}   /* focused so a screen reader reads it on each step; not a control */
+.mtscr .sec{font-size:17px;margin-bottom:8px}
+.mtscr .t2{color:var(--muted)}
+.mtscr .over{color:var(--magenta);font-weight:bold}
+.mtline,.mtnote,.mtsub,.mtact,.mtfacts,.mtmet,.mtask{margin:0}
+.mtnote{font-size:15px;color:var(--muted);border-left:4px solid var(--grid);padding:4px 12px}
+.mtsub{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;font-size:22px}
+.mtact{font-size:22px;font-weight:bold;color:var(--ink)}
+.mtfacts{font-size:16px}
+.mtmet{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:16px}.mtmet>span{white-space:nowrap}
+.mttiles{grid-template-columns:repeat(4,minmax(0,1fr))}
+.mttiles .tile b{font-size:36px;overflow-wrap:anywhere}
+.mttiles .tile span{font-size:15px}.mttiles .tile small{font-size:13px}
+.mtdt .tile b{font-size:30px}
+.mtnext .mtnx{font-size:18px;font-weight:bold;margin-top:6px}.mtnext .mtnx .t2{font-weight:normal;font-size:15px}
+.mtcols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 36px}
+.mtcol{display:flex;flex-direction:column;gap:18px;min-width:0}
+.mtlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.mtlist li{padding:8px 0;border-bottom:1px solid var(--grid)}
+.mtlist .t2{font-size:15px}
+.mtdcl li{padding:14px 0 14px 14px;border-left:4px solid var(--grid)}.mtdcl li.dlate{border-left-color:var(--magenta)}
+.mtdch{margin:0 0 4px;font-size:17px}.mtask{font-size:24px;font-weight:bold}
+.mtkv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 16px;margin:8px 0 0;font-size:17px}.mtkv dt{color:var(--muted)}.mtkv dd{margin:0}
+.mtdates li{grid-template-columns:110px minmax(0,1fr);padding:12px 0}.mtdates .d{font-size:16px}.mtdates .meta{font-size:15px}
+.mtpick{max-width:520px;font-size:15px}
+.mttick{display:inline-flex;align-items:center;gap:10px;align-self:flex-start;margin-top:8px;padding:8px 12px;border:1px solid var(--grid);font-size:15px;font-weight:bold;cursor:pointer}
+.mttick input{width:20px;height:20px;margin:0}
+.mtacts{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin:0}.mtacts .t2{font-size:14px}
+.mtscr .source{font-size:13px}
+@media (max-width:900px){.mttiles{grid-template-columns:repeat(2,minmax(0,1fr))}.mtcols{grid-template-columns:1fr}}
+@media (max-width:700px){
+  .mt-b{padding:16px max(16px,env(safe-area-inset-left,0px)) 40px}
+  .mtprog{display:none}   /* each screen carries its own "n of N" in the list */
+  .mtscr{font-size:16px;gap:14px}.mtscr+.mtscr{margin-top:28px;padding-top:22px;border-top:3px solid var(--ink)}
+  .mtscr h2{font-size:26px}.mtask{font-size:18px}.mtsub,.mtact{font-size:17px}
+  .mttiles .tile b,.mtdt .tile b{font-size:24px}.mtnext .mtnx{font-size:15px}
+  .mtdates li{grid-template-columns:72px minmax(0,1fr)}.mtdates .d{font-size:13px}
+}
+@media print{#mtRoot{display:none!important}}
 /* Call sheet (banker drawer, Corp Dev): one banker on one page, over the drawer; full screen on phones; prints alone */
 .cs-scrim{position:fixed;inset:0;background:var(--overlay);z-index:46}
 .cs{position:fixed;z-index:47;top:5vh;left:50%;transform:translateX(-50%);width:min(760px,calc(100% - 32px));max-height:90vh;display:flex;flex-direction:column;background:var(--surface);box-shadow:var(--shadow);border-top:4px solid var(--magenta)}
@@ -1054,6 +1103,9 @@ const DEAL_FIELDS = ["codename","target","type","sector","stage","priority","ori
 const BANKER_FIELDS = ["name","firm","title","email","phone","coverage","relationship","lastContact","context","followUpDate","followUpNote"];
 /* Diligence workstreams on a deal (d.workstreams; section "diligence workstreams" below). Here because the example data uses them. */
 const WS_STATUSES = ["Not started","On track","At risk","Blocked","Done"];
+/* Meeting mode (section "meeting mode"): the full-screen walk-through for the Corp Dev and CEO meeting. Here because What's
+   new reads it. false takes away the Start meeting buttons, the #meeting address and the What's new entry. */
+const MEETING_MODE=true;
 const WS_STANDARD = ["Financial and accounting","Actuarial and reserves","Underwriting and pricing","Claims","Reinsurance","Investments","Legal","Tax","Regulatory approvals","Technology and data","People and culture"];
 
 /* ---------- example data (in memory only, never written) ---------- */
@@ -1236,6 +1288,8 @@ function isCEO(){ return S.session && S.session.role==="ceo"; }
 function parseHash(){ let h=(location.hash||"").replace(/^#/,""); try{ h=decodeURIComponent(h); }catch{} const m=h.match(/^(deal|banker)\/(.+)$/); return m?{kind:m[1],id:m[2]}:{view:h}; }
 function route(){
   const r=parseHash();
+  if(MEETING_MODE && /^meeting(\/|$)/.test(r.view||"")){ mtRoute(r.view); return; }   // #meeting, #meeting/<n> (section "meeting mode")
+  if(S.mt && !r.kind && !/^decision\//.test(r.view||"")) mtLeave({keepHash:true});   // another view: the meeting ends (a record opens over it)
   if(/^decision\/./.test(r.view||"")){ dcRoute(r.view.slice(9)); return; }   // #decision/<id>: its deal (section "the decision queue")
   if(r.kind){
     S.view = r.kind==="banker" ? "bankers" : (S.routed && ["ceo","team","valuation","insights","compare","watchlist","trash"].includes(S.view)) ? S.view : isCEO() ? "ceo" : "deals";
@@ -1276,6 +1330,7 @@ function goRecord(kind,id,mode){
 }
 function focusBack(){
   if(S.drawer) return;
+  if(S.mt){ S.lastFocusEl=null; S.lastFocusId=null; mtFocusBack(); return; }   // a drawer opened over the meeting: back to the meeting
   const el=S.lastFocusEl, id=S.lastFocusId; S.lastFocusEl=null; S.lastFocusId=null;
   if(el && el.isConnected){ el.focus(); return; }
   if(id){ const q=CSS.escape(id); (document.querySelector(`tr[data-id="${q}"]`)||document.querySelector(`li[data-id="${q}"]`)||document.querySelector(`[data-id="${q}"]`))?.focus(); }
@@ -1341,6 +1396,7 @@ function render(){
   qfSync();   // quick find: the header button, and the open panel's results
   csSync();   // banker call sheet: redrawn with live data, closed on sign-out
   wnSync();   // what's new: the footer link, and the open panel for the login's role
+  mtSync();   // meeting mode: the open meeting redrawn in place with live data, closed on sign-out
   if(!S.session){ const keep=keepInputs(["li_user","li_pw"]); v0.innerHTML = loginHTML(); keep(); renderDrawer(); renderAI(); renderCP(); return; }
   document.querySelectorAll("nav.tabs a[data-view]").forEach(a => a.setAttribute("aria-current", a.dataset.view===(S.view==="watchlist"||S.view==="trash"?"deals":S.view) ? "page" : "false"));   // the Watchlist and the Trash are part of Deals
   document.getElementById("tagDeals").textContent = canEditNow() ? "production" : "view only";
@@ -1513,7 +1569,7 @@ function renderCEO(){
     <div class="ceoleft"><div class="seg ceomode" role="group" aria-label="View">${[["dash","Dashboard"],["slide","Pipeline slide"]].map(([v,l])=>`<button type="button" class="btn sm" data-act="ceo-mode" data-v="${v}" aria-pressed="${mode===v}">${l}</button>`).join("")}</div>
       <div class="seg ceotrack" role="group" aria-label="Show deals">${[["all","All deals"],["acquire","Acquire"],["add","Add"]].map(([v,l])=>`<button type="button" class="btn sm" data-act="ceo-track" data-v="${v}" aria-pressed="${tf===v}">${v==="all"?"":`<span class="sw ${v==="add"?"trk-add":"trk-acq"}" aria-hidden="true"></span>`}${l}</button>`).join("")}</div>
       ${tfName?`<p class="printonly">Showing ${tfName} deals only.</p>`:""}</div>
-    <div class="ceoacts">${mode==="slide"?`<button type="button" class="btn sm" data-act="pipeline-pptx">Download slide (.pptx)</button>`:`<button type="button" class="btn sm" data-act="board-pack">Board pack (.pptx)</button>`}<button type="button" class="btn sm" data-act="print">Print or save as PDF</button></div></section>`;
+    <div class="ceoacts">${mtBtnHTML("mtStart","btn sm primary")}${mode==="slide"?`<button type="button" class="btn sm" data-act="pipeline-pptx">Download slide (.pptx)</button>`:`<button type="button" class="btn sm" data-act="board-pack">Board pack (.pptx)</button>`}<button type="button" class="btn sm" data-act="print">Print or save as PDF</button></div></section>`;
   if(mode==="slide") return head+pipelineSlideHTML(deals, ex);
   const metricCell = v => v==="n/d" ? `<span class="t2">n/d</span>` : esc(v);
   const dealsBody = `${drill?`<p class="drillbar" role="status"><span>Showing <b>${esc(drill.label)}</b>: ${sorted.length} of ${active.length} active deal${active.length===1?"":"s"}</span><button type="button" class="btn sm" data-act="ceo-drill-clear">Show all deals</button></p>`:""}
@@ -1601,7 +1657,7 @@ function renderDeals(){
   <section><h2 class="action-title">Deal tracker</h2><p class="sub">${edit?"Add, edit and close out deals. Changes save to the shared tracker and show in the CEO view straight away.":"You have view access. Ask the tracker owner for Contributor access to edit."}</p></section>
   <section class="toolbar">
     <div class="grow"><input type="search" id="q" placeholder="Search deals and their notes" aria-label="Search deals and their notes"></div>
-    ${tdBtnHTML()}${wlBtnHTML()}${trashBtnHTML()}
+    ${tdBtnHTML()}${wlBtnHTML()}${trashBtnHTML()}${mtBtnHTML("mtStartDeals","btn")}
     ${S.downloads?`<button class="btn" data-act="export">Export CSV</button>`:""}
     ${edit&&S.downloads?`<button class="btn" data-act="ics-all" title="Every coming key date and next step of the active deals, for Outlook">All key dates (.ics)</button>`:""}
     ${edit?`<button class="btn" data-act="lookup-settings" title="Set the addresses of SNL lookup, Performance Benchmarking and the AGL financials">Site links</button>`:""}
@@ -7451,6 +7507,8 @@ document.addEventListener("change", e=>{
    tests/web/whatsnew.test.cjs runs it; an entry it faults is left out of the panel. Nothing is stored: no unread
    marker, badge or "seen" flag. */
 const WHATS_NEW = [
+  {date:"2026-12-14", title:"Meeting mode", text:"Start meeting walks through the meeting full screen, straight from the tracker: the decisions waiting for you, the next 30 days, then each active deal. Tick what to follow up and copy the wrap-up as text; nothing is saved.", where:"Start meeting, at the top of your dashboard.", roles:["ceo"], show:"meeting"},
+  {date:"2026-12-14", title:"Meeting mode", text:"Start meeting walks through the meeting with the CEO full screen, straight from the tracker: decisions waiting, what changed since the last baseline or weekly snapshot, the next 30 days, then each active deal. Tick what to follow up and copy the wrap-up as text; nothing is saved.", where:"Start meeting, at the top of the CEO view and on the Deals tab.", roles:["corpdev"], show:"meeting"},
   {date:"2026-12-13", title:"Decisions needed", text:"Decisions Corp Dev needs from you are listed near the top of your dashboard, overdue first, with Corp Dev's recommendation, the owner and the deadline, and below them what was recently decided. Open one to see the deal, the supporting material and the request's full timeline.", where:"Decisions needed, under the headline numbers on your dashboard.", roles:["ceo"], show:"ceo-decisions"},
   {date:"2026-12-13", title:"Decision requests for the CEO", text:"Ask the CEO for a decision on a deal, with your recommendation, an owner, a deadline and supporting material, then record the decision (Approve or Decline: by whom, why, what next) or a discussion, which keeps it waiting. Each request keeps its whole timeline; reopening or replacing one keeps earlier outcomes.", where:"Decisions in a deal's drawer; open requests are listed above the Deals table.", roles:["corpdev"]},
   {date:"2026-12-13", title:"Banker introductions", text:"Record who introduced each deal (Introduced by, under the bankers on a deal). Introductions in the Banker CRM then shows, by person and by firm, the deals introduced and how many reached NDA, LOI and closing, the deals advised but not introduced, and relationships due for attention with the reason.", where:"Banker CRM, Introductions; the source is set in the deal editor.", roles:["corpdev"], show:"bankers-intro"},
@@ -7478,6 +7536,7 @@ const WHATS_NEW = [
   {date:"2026-12-13", title:"One-pager for a deal", text:"Download one-pager (.pptx) builds one slide on a deal in the board pack's style: where it stands and what's next, the figures, the summary and key risks.", where:"At the foot of a deal when you open it.", roles:["ceo"]},
   {date:"2026-12-13", title:"Watchlist", text:"The team's shared list of companies worth knowing before they are deals, with why each is interesting, how likely it is to come up, who follows it and dated notes. Start a deal fills in the new deal form from an entry.", where:"Watchlist on the Deals tab.", roles:["corpdev"], show:"watchlist"}
 ];
+if(!MEETING_MODE) for(let i=WHATS_NEW.length-1; i>=0; i--) if(WHATS_NEW[i].show==="meeting") WHATS_NEW.splice(i, 1);   // meeting mode switched off: no entries
 const WN_ROLES = ["ceo","corpdev"], WN_KEYS = ["date","title","text","where","roles","show"], WN_MAX = {title:60, text:360, where:200};
 /* Show me: where each goes. roles: who it works for; ok: anything else it needs; go: a panel opened in place; hash
    (or a function giving one): the route; prep: in-memory state set first (never a stored preference, so
@@ -7499,7 +7558,8 @@ const WN_SHOW = {
   watchlist:  {roles:["corpdev"], ok:()=>wlOk(), hash:"#watchlist", focus:["#wlTitle"]},
   "ceo-next": {roles:["ceo"], hash:"#ceo", prep:()=>{ S.ceoMode="dash"; S.ceoFold.next=true; }, focus:[()=>wnSecHead("next")]},
   "ceo-deals":{roles:["ceo"], hash:"#ceo", prep:()=>{ S.ceoMode="dash"; S.ceoFold.deals=true; }, focus:[()=>wnSecHead("deals")]},
-  "ceo-decisions":{roles:["ceo"], ok:()=>dcReady(), hash:"#ceo", prep:()=>{ S.ceoMode="dash"; S.ceoFold.decisions=true; }, focus:[()=>wnSecHead("decisions")]}
+  "ceo-decisions":{roles:["ceo"], ok:()=>dcReady(), hash:"#ceo", prep:()=>{ S.ceoMode="dash"; S.ceoFold.decisions=true; }, focus:[()=>wnSecHead("decisions")]},
+  meeting:    {roles:["ceo","corpdev"], ok:()=>MEETING_MODE, hash:"#ceo", focus:["#mtStart"]}
 };
 const wnRole = () => S.session && S.session.role==="ceo" ? "ceo" : "corpdev";
 const wnRealDate = s => typeof s==="string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s+"T00:00:00Z")) && new Date(s+"T00:00:00Z").toISOString().slice(0,10)===s;
@@ -7685,6 +7745,7 @@ function dcShown(){
   if(S.dcPending && dcReady()){ const id=S.dcPending; S.dcPending=null; dcRoute(id); }
   else if(S.dcPending && S.dc && S.dc.loaded){ S.dcPending=null; toast(S.dc.missing ? "Decision requests aren't set up in this tracker yet." : "Couldn't load the decision requests. Try again in a moment."); history.replaceState(null,"",viewHash()); }
   const sig=dcSig(null); if(["ceo","deals"].includes(S.view) && sig!==dcShown.sig){ dcShown.sig=sig; render(); }
+  else mtSync();   // section "meeting mode"
   dcRefreshBox();
 }
 function dcSig(dealId){ const T=S.dc; if(!T) return "none";
@@ -8004,6 +8065,397 @@ function dcQfGroup(cs, words, {opt, group, cap, more}){
     cs.length, more("decisions",cs.length,"decision requests"));
 }
 function dcGoto(id){ const h="#decision/"+encodeURIComponent(id); if(location.hash===h) route(); else location.hash=h; }
+
+/* ---------- meeting mode: a full-screen walk-through for the Corp Dev and CEO meeting, from the live tracker ----------
+   Start meeting (mtBtnHTML: the CEO view's actions, and the Deals toolbar for Corp Dev; MEETING_MODE, with the
+   constants, turns it all off) opens #mtRoot over the page: full screen through the Fullscreen API where the browser has
+   it (the whole document, so a deal's drawer can open over the meeting), a full-window overlay otherwise; on phones
+   (PHONE_MQ) the same screens as one scrolling list. The screens, in order (mtOrder): decisions needed (the decision
+   queue's own order, dcQueue), what changed since the last meeting (snapReport() between the chosen opening snapshot
+   and the tracker now, built in memory with snapBuild() as a capture builds it, never saved), coming up in the next
+   MT_DAYS days (kdTimelineItems, decision deadlines, late workstreams by wsLate, and for Corp Dev only the follow-ups
+   fuShown() allows), one screen per active deal in defaultDealOrder (opTitle, opLines and opMetrics from the
+   one-pager), then the wrap-up. Each login sees only what it sees elsewhere on the page: the CEO gets step 2 only when
+   snapCeoOk() (SNAP_CEO), no follow-up dates, no banker introductions, Alert notes, trash or team; a step a login
+   can't have is left out without a word, and one Corp Dev can't have yet says so in one line on the first screen.
+   Nothing is written, stored or sent: reads are the page's own (the queue, the snapshot list, snapFetchDocs for the
+   opening doc). State S.mt (screen, ticks for "Follow up after the meeting", decisions shown, the chosen opening
+   snapshot) lives only while the meeting is open; render() calls mtSync(), which redraws the screen in place when
+   someone's save arrives and keeps the position (mtKeep) when a screen comes or goes. Keys: Right / Left, Page Down /
+   Page Up, Home, End, Escape (a window capture listener, so the page's own shortcuts don't run underneath; Tab stays in
+   the meeting). Address: #meeting/<n> (mtRoute; history.replaceState on each step). S.mt and S.mtPending are cleared
+   by forgetSession(). tests/web/meeting.test.cjs checks all this. */
+const MT_DAYS=30, MT_DC_SHOW=4, MT_WS_SHOW=6;
+// meeting-mode-begin
+/* The pure part: no DOM, no page state, no requests (tests/web/meeting.test.cjs runs this block under Node). */
+/* The opening snapshot when nobody chose one: the latest meeting baseline (kind "manual") if there is one, else the
+   latest weekly snapshot. rows: live snapshots as the page lists them, {id, summary:{kind, capturedAt, cutoff}}. */
+function mtOpening(rows){
+  const t=v=>{ const x=Date.parse(v); return isNaN(x) ? -Infinity : x; };
+  const ok=(rows||[]).filter(r=>r && typeof r.id==="string" && r.summary && (r.summary.kind==="manual"||r.summary.kind==="weekly"));
+  const latest=(kind, at)=>ok.filter(r=>r.summary.kind===kind).sort((a,b)=>at(b)-at(a) || t(b.summary.capturedAt)-t(a.summary.capturedAt) || (a.id<b.id?1:-1))[0]||null;
+  const m=latest("manual", r=>t(r.summary.capturedAt)); if(m) return m.id;
+  const w=latest("weekly", r=>t(r.summary.cutoff)); return w ? w.id : null;
+}
+/* The screens' keys in order: "decisions", "changes", "coming", "deal:<id>" for each id as given, "wrap" */
+function mtOrder(o){
+  return [...(o.decisions?["decisions"]:[]), ...(o.changes?["changes"]:[]), ...(o.coming===false?[]:["coming"]), ...(o.deals||[]).map(id=>"deal:"+id), "wrap"];
+}
+/* Where to stand when the screens change under the meeting: the same screen if it is still there; else the next one of
+   the old order that still is; else just after the last one before it that still is */
+function mtKeep(was, i, now){
+  if(!now.length) return 0;
+  const j=now.indexOf(was[i]); if(j>=0) return j;
+  for(let x=i+1; x<was.length; x++){ const k=now.indexOf(was[x]); if(k>=0) return k; }
+  for(let x=Math.min(i, was.length)-1; x>=0; x--){ const k=now.indexOf(was[x]); if(k>=0) return Math.min(k+1, now.length-1); }
+  return Math.max(0, Math.min(i, now.length-1));
+}
+/* The wrap-up as plain text. w: {title, asOf, decisions:[{deal, ask, rec, owner, due, state}], follow:[text]}, every value
+   already worded (n/d for missing) */
+function mtWrapText(w){
+  const s=v=>String(v==null||v===""?"n/d":v).replace(/\s+/g," ").trim().replace(/[.\s]+$/,"");
+  const L=[s(w.title||"Meeting wrap-up"), ""];
+  L.push(`Decisions shown (${w.decisions.length})`);
+  if(!w.decisions.length) L.push("None.");
+  for(const d of w.decisions) L.push(`- ${s(d.deal)}: ${s(d.ask)}. Corp Dev recommends: ${s(d.rec)}. Owner: ${s(d.owner)}. Deadline: ${s(d.due)}.${d.state?` ${s(d.state)}.`:""}`);
+  L.push("", `To follow up (${w.follow.length})`);
+  if(!w.follow.length) L.push("None.");
+  for(const f of w.follow) L.push(`- ${s(f)}`);
+  L.push("", `From the Corp Dev deal tracker as of ${s(w.asOf)}. Nothing was recorded by the meeting.`);
+  return L.join("\n");
+}
+// meeting-mode-end
+
+const mtBtnHTML = (id, cls) => MEETING_MODE && S.session ? `<button type="button" class="${cls}" id="${id}" data-act="mt-start" title="A full-screen walk-through for the meeting: decisions, what changed, the next ${MT_DAYS} days and each active deal">Start meeting</button>` : "";
+/* The tracker as it really is: example rows (an empty tracker) and a tracker that isn't set up give an empty meeting */
+const mtData = () => (demoMode()||S.dbMissing) ? {deals:[], bankers:[], notes:[]} : {deals:S.deals, bankers:S.bankers, notes:S.notes};
+const mtDeals = () => mtData().deals.filter(isActive).sort(defaultDealOrder);   // the pipeline rule (isActive), the page's default order
+function mtDcState(){ if(S.dbMissing) return "off"; const T=S.dc; if(!T || !T.loaded) return "loading"; return T.missing ? "missing" : !T.ok ? "error" : "ok"; }
+function mtQueue(){ if(mtDcState()!=="ok") return []; const ids=new Set(mtData().deals.map(d=>d.id)); return dcQueue(dcLive().filter(x=>ids.has(x.deal_id))); }
+/* Step 2 for this login: "ok", "loading", or why not ("missing", "none", "error"); "off" when the login doesn't have it */
+function mtSnapState(){
+  if(isCEO()) return snapCeoOk() ? "ok" : "off";
+  if(!snapUseOk()) return "off";
+  const st=S.snap; if(!st || st.state==="idle" || st.state==="loading") return "loading";
+  if(st.state==="missing") return "missing"; if(st.state==="error") return "error";
+  return snapLive().length ? "ok" : "none";
+}
+function mtPlan(){
+  const ceo=isCEO(), notes=[], dc=mtDcState(), sn=mtSnapState(), deals=mtDeals();
+  if(dc==="missing" && !ceo) notes.push("Decision requests aren't set up in this tracker yet (migration 0014), so there is no decisions step.");
+  if(!ceo && sn==="missing") notes.push("Weekly snapshots aren't set up in this tracker yet (migration 0013), so what changed since the last meeting is left out.");
+  else if(!ceo && sn==="none") notes.push("No weekly snapshot or baseline has been captured yet, so what changed since the last meeting is left out.");
+  else if(!ceo && sn==="error") notes.push("Couldn't load the weekly snapshots, so what changed since the last meeting is left out.");
+  const keys=mtOrder({decisions:["ok","loading","error"].includes(dc), changes:sn==="ok"||sn==="loading", coming:true, deals:deals.map(d=>d.id)});
+  return {keys, notes, byId:new Map(deals.map(d=>[d.id,d]))};
+}
+function mtTitle(k, P){
+  if(k==="decisions"){ const n=mtQueue().length; return n ? `Decisions needed (${n})` : "Decisions needed"; }
+  if(k==="changes") return "What changed since the last meeting";
+  if(k==="coming") return `Coming up in the next ${MT_DAYS} days`;
+  if(k==="wrap") return "Wrap-up";
+  const d=P.byId.get(k.slice(5)); return d ? String(d.codename||"Untitled deal") : "Deal";
+}
+const mtNd = `<span class="t2">n/d</span>`;
+const mtDue = s => { const n=daysUntil(s); return n<0 ? `<span class="over">Overdue: ${esc(fmtDate(s))}</span>` : esc(fmtDate(s)); };
+
+/* ----- 1. decisions needed ----- */
+function mtDcItemHTML(x, d){
+  const doc=dcDoc(x), over=dcOverdue(x), dl=dcDeadline(x);
+  return `<li class="mtdc${over?" dlate":""}"><p class="mtdch"><b>${esc((d&&d.codename)||"Untitled deal")}</b>${d&&d.target?` <span class="t2">${esc(d.target)}</span>`:""}${x.status==="reopened"?` <span class="pill qopen">Reopened</span>`:""}</p>
+    <p class="mtask">${esc(dcText(doc.ask)||"Decision request")}</p>
+    <dl class="mtkv"><dt>Corp Dev recommends</dt><dd>${dcText(doc.recommendation)?esc(dcText(doc.recommendation)):mtNd}</dd><dt>Owner</dt><dd>${dcText(doc.owner)?esc(dcText(doc.owner)):mtNd}</dd>
+      <dt>Deadline</dt><dd>${dl?esc(fmtDate(dl)):"None"}${over?` <b class="dcover">Overdue by ${over} day${over===1?"":"s"}</b>`:""}</dd></dl></li>`;
+}
+function mtDecisionsHTML(M, P){
+  const s=mtDcState();
+  if(s==="loading") return `<p class="mtline">Loading decision requests…</p>`;
+  if(s==="error") return `<p class="mtline">Couldn't load the decision requests. The meeting tries again when the queue is read next.</p>`;
+  const q=mtQueue(), byId=new Map(mtData().deals.map(d=>[d.id,d]));
+  if(!q.length) return `<p class="mtline">Nothing is waiting for a decision.</p>`;
+  for(const x of q){ const d=byId.get(x.deal_id), doc=dcDoc(x), dl=dcDeadline(x), over=dcOverdue(x);   // the wrap-up lists what was shown
+    M.shownDc.set(x.id, {deal:(d&&d.codename)||"Untitled deal", ask:dcText(doc.ask)||"Decision request", rec:dcText(doc.recommendation), owner:dcText(doc.owner), due:dl?fmtDate(dl)+(over?`, overdue by ${over} day${over===1?"":"s"}`:""):"none"}); }
+  const nOver=q.filter(dcOverdue).length;
+  return `<p class="mtline t2">${q.length} waiting${nOver?`, ${nOver} overdue`:""}: overdue first, then the nearest deadline.</p><ul class="mtlist mtdcl">${q.map(x=>mtDcItemHTML(x, byId.get(x.deal_id))).join("")}</ul>`;
+}
+
+/* ----- 2. what changed since the last meeting ----- */
+const mtSnapLabel = r => r.summary.kind==="manual" ? `Baseline "${String(r.summary.label||"")}" (${snapWhenDay(r.summary.capturedAt, r.summary.tz)})` : `Week to ${snapWhenDay(r.summary.cutoff, r.summary.tz)}${r.summary.late?" (captured late)":""}`;
+function mtOpenId(M){ const live=snapLive(); return M.open && live.some(r=>r.id===M.open) ? M.open : mtOpening(live); }
+function mtReport(M){
+  const st=S.snap, id=mtOpenId(M); if(!id) return {state:"none"};
+  const A=st.docs[id];
+  if(!A){
+    if(st.docErr && M.tried[id]) return {state:"err", id};
+    if(!st.docBusy && !M.tried[id]){ M.tried[id]=true; Promise.resolve(snapFetchDocs([id])).then(()=>mtSync()); }
+    else if(st.docBusy) setTimeout(()=>mtSync(), 300);
+    return {state:"loading", id};
+  }
+  const now=Date.now(), tz=snapTzOk(A.tz) ? A.tz : "UTC";
+  // the tracker now, as a capture would keep it, in memory only (never saved)
+  const B=snapBuild({kind:"manual", label:"Now", tz, cutoff:now, capturedAt:now, capturedByName:"", rules:snapRulesNow(), deals:mtData().deals.map(snapDealRow)});
+  return {state:"ok", id, R:snapReport(A, B, snapMeta(id), {late:false, capturedAt:B.capturedAt})};
+}
+function mtChangesHTML(M){
+  const sn=mtSnapState();
+  if(sn==="loading") return `<p class="mtline">Loading the weekly snapshots…</p>`;
+  const live=snapLive().slice().sort((a,b)=>Date.parse(b.summary.capturedAt)-Date.parse(a.summary.capturedAt)), rep=mtReport(M);
+  const pick=live.length>1 ? `<label class="f mtpick">Since<select id="mt_open">${live.map(r=>`<option value="${esc(r.id)}"${r.id===rep.id?" selected":""}>${esc(mtSnapLabel(r))}</option>`).join("")}</select></label>`
+    : live.length ? `<p class="mtline t2">Since ${esc(mtSnapLabel(live[0]))}.</p>` : "";
+  if(rep.state==="loading") return pick+`<p class="mtline">Loading the report…</p>`;
+  if(rep.state==="err") return pick+`<p class="mtline">Couldn't load that snapshot. ${esc(S.snap.docErr||"")} <button type="button" class="btn sm" data-act="mt-snap-retry">Try again</button></p>`;
+  if(rep.state!=="ok") return `<p class="mtline">No snapshot to compare with.</p>`;
+  const R=rep.R;
+  if(!R.ok) return pick+`<p class="mtline">This report doesn't add up, so its figures aren't shown. ${R.why.map(esc).join(" ")}</p>`;
+  const L=R.lists, p=R.p, bo=R.bridge[0], bc=R.bridge[R.bridge.length-1];
+  const ev=x=>x.allMissing ? "n/d" : snapFmt(x.ev, p);
+  const tile=(v,l,s)=>`<div class="tile"><b>${esc(v)}</b><span>${esc(l)}</span>${s?`<small>${esc(s)}</small>`:""}</div>`;
+  const exits=R.exitsByReason.reduce((n,g)=>n+g.n,0), vals=[...L.revisions, ...L.filled, ...L.cleared];
+  const nDeals=(T,miss)=>`${T.pipelineDeals} deal${T.pipelineDeals===1?"":"s"}${miss?`; ${miss} with no EV`:""}`;
+  const list=(title, items, f)=>items.length ? `<div class="mtcol"><h3 class="sec">${esc(title)} (${items.length})</h3><ul class="mtlist">${items.map(x=>`<li><b>${esc(x.name)}</b> ${f(x)}</li>`).join("")}</ul></div>` : "";
+  const move=x=>`<span class="t2">${esc(x.from||"not in the tracker")} to ${esc(x.to||"not in the tracker")}</span>`;
+  const lists=[
+    list("New", L.newDeals, x=>`<span class="t2">${esc(x.to)}, ${esc(snapMoney(x.evClose))}</span>`),
+    list("Reopened or back in the tracker", L.reopened, x=>`<span class="t2">${esc(x.to)}, ${esc(snapMoney(x.evClose))}</span>`),
+    list("Advances", L.advances, move), list("Regressions", L.regressions, move),
+    list("Valuation changes", vals, x=>`<span class="t2">${esc(snapMoney(x.evOpen))} to ${esc(snapMoney(x.evClose))} (${esc(snapSignedM(x.delta))})</span>`),
+    R.exitsByReason.length ? `<div class="mtcol"><h3 class="sec">Exits by reason (${exits})</h3><ul class="mtlist">${R.exitsByReason.map(g=>`<li><b>${esc(g.reason)}</b>: ${g.items.map(x=>esc(x.name)).join(", ")} <span class="t2">(${g.n===g.missing?"n/d":esc(snapMoney(g.ev))} at opening)</span></li>`).join("")}</ul></div>` : ""
+  ].join("");
+  return `${pick}<div class="tiles mttiles">${tile(ev(bo),"Opening pipeline EV",nDeals(R.TA,R.TA.pipelineEvMissing))}${tile(ev(bc),"Pipeline EV now",nDeals(R.TB,R.TB.pipelineEvMissing))}
+      ${tile(String(R.newCount),"New")}${tile(String(L.reopened.length),"Reopened")}${tile(String(L.advances.length),"Advances")}${tile(String(L.regressions.length),"Regressions")}${tile(String(vals.length),"Valuation changes")}${tile(String(exits),"Exits")}</div>
+    ${lists?`<div class="mtcols">${lists}</div>`:`<p class="mtline">No deal has moved since then.</p>`}
+    <p class="source">From the opening snapshot to the tracker as it is now, worked out as the weekly report is; not saved. EV in $M; deals with no EV aren't counted.</p>`;
+}
+
+/* ----- 3. coming up ----- */
+function mtComingItems(){
+  const data=mtData(), act=data.deals.filter(isActive), byId=new Map(data.deals.map(d=>[d.id,d])), out=[], soon=s=>!!s && daysUntil(s)<=MT_DAYS;
+  for(const m of kdTimelineItems(act)) if(soon(m.date)) out.push({date:m.date, kind:m.key?"Key date":"Next step", deal:m.d.codename, label:m.label});
+  for(const x of mtQueue()){ const dl=dcDeadline(x), d=byId.get(x.deal_id); if(soon(dl)) out.push({date:dl, kind:"Decision due", deal:d&&d.codename, label:clip(dcText(dcDoc(x).ask),160)||"Decision request"}); }
+  for(const d of act) for(const w of wsList(d)) if(wsLate(w)) out.push({date:wsDate(w.due), kind:"Diligence", deal:d.codename, label:`${wsText(w.name,WS_NAME_MAX)||"Untitled workstream"}, ${wsStatus(w.status).toLowerCase()}${wsText(w.owner,WS_OWNER_MAX)?` (${wsText(w.owner,WS_OWNER_MAX)})`:""}`});
+  if(fuShown()){   // Corp Dev's follow-ups only, as on the Deals and Banker CRM tabs
+    for(const d of data.deals){ const s=fuDealDate(d); if(soon(s)) out.push({date:s, kind:"Look again", deal:d.codename, label:fuText(d.lookAgainWhy)||`${d.stage}`}); }
+    for(const b of data.bankers){ const s=fuBankerDate(b); if(soon(s)) out.push({date:s, kind:"Banker follow-up", deal:b.name, label:fuText(b.followUpNote)||"Follow up"}); }
+  }
+  return out.sort((a,b)=>a.date.localeCompare(b.date) || a.kind.localeCompare(b.kind));
+}
+function mtComingHTML(){
+  const items=mtComingItems();
+  if(!items.length) return `<p class="mtline">Nothing is due in the next ${MT_DAYS} days, and nothing is late.</p>`;
+  const late=items.filter(x=>daysUntil(x.date)<0).length;
+  return `${late?`<p class="mtline t2">${late} late or overdue, listed first.</p>`:""}<ul class="mlist mtdates">${items.map(x=>{ const n=daysUntil(x.date);
+    return `<li><span class="d${n<0?" over":""}">${n<0?"Late":esc(fmtDate(x.date))}</span><div><p><b>${esc(x.deal||"Untitled deal")}</b>: ${esc(x.label)}</p><p class="meta">${esc(x.kind)}${n<0?`, due ${esc(fmtDate(x.date))}`:n===0?", today":""}</p></div></li>`; }).join("")}</ul>`;
+}
+
+/* ----- 4. one screen per active deal ----- */
+/* A request's latest timeline line, in a few words */
+function mtDcLast(x){
+  const e=dcEvents(x.id).pop(); if(!e) return ""; const d=e.doc&&typeof e.doc==="object"?e.doc:{}, on=t=>{ const ms=Date.parse(t); return isNaN(ms) ? "" : ` on ${fmtDate(iso(new Date(ms)))}`; };
+  if(e.kind==="decided") return `decided: ${dcOutcomeWord(d.outcome)}, by ${dcText(d.decisionMaker)||"n/d"}${realDay(d.decidedOn)?` on ${fmtDate(d.decidedOn)}`:""}`;
+  if(e.kind==="discussed") return `discussed${dcText(d.discussedWith)?` with ${dcText(d.discussedWith)}`:""}${realDay(d.discussedOn)?` on ${fmtDate(d.discussedOn)}`:""}`;
+  if(e.kind==="response") return `the CEO's own response: ${dcOutcomeWord(d.outcome).toLowerCase()}`;
+  const w={requested:"requested", edited:"changed", reopened:"reopened", superseded:"replaced", withdrawn:"withdrawn"}[e.kind]||String(e.kind);
+  return w+on(e.created_at);
+}
+function mtDealDcHTML(d){
+  if(mtDcState()!=="ok") return "";
+  const mine=dcLive().filter(x=>x.deal_id===d.id); if(!mine.length) return "";
+  const order=x=>dcWaiting(x)?0:x.status==="decided"?1:2; mine.sort((a,b)=>order(a)-order(b) || String(b.created_at).localeCompare(String(a.created_at)));
+  const w=mine.filter(dcWaiting).length;
+  return `<div><h3 class="sec">Decisions</h3><p class="t2">${mine.length} request${mine.length===1?"":"s"}${w?`, ${w} waiting`:""}</p><ul class="mtlist">${mine.slice(0,MT_DC_SHOW).map(x=>{ const st=DC_STATUS[x.status]||[x.status,"qclosed"], over=dcOverdue(x), last=mtDcLast(x);
+    return `<li><span class="pill ${st[1]}">${esc(st[0])}</span> ${esc(clip(dcText(dcDoc(x).ask),160)||"Decision request")}${over?` <b class="dcover">Overdue by ${over} day${over===1?"":"s"}</b>`:""}${last?`<div class="t2">Last: ${esc(last)}</div>`:""}</li>`; }).join("")}</ul>${mine.length>MT_DC_SHOW?`<p class="t2">And ${mine.length-MT_DC_SHOW} more on the deal.</p>`:""}</div>`;
+}
+function mtDealHTML(d){
+  const a=stageAge(d), over=isOverdue(d), [,facts]=opLines(d), m=opMetrics(d,"derived").slice(1);
+  const qs=qThreads(d.id).filter(t=>t.open), ws=wsList(d), wc=wsCounts(ws), kd=kdOrdered(d).list.filter(it=>!it.done).slice(0,3);
+  const wsShow=ws.filter(w=>wsLate(w) || ["At risk","Blocked"].includes(wsStatus(w.status))).slice(0,MT_WS_SHOW);
+  const tile=(v,l,cls)=>`<div class="tile"><b class="${cls||""}">${v}</b><span>${l}</span></div>`;
+  const next=d.nextStep ? `${esc(clip(d.nextStep,140))}${d.nextStepDate?`<div class="t2">${over?`<span class="over">Overdue: due ${esc(fmtDate(d.nextStepDate))}</span>`:`Due ${esc(fmtDate(d.nextStepDate))}`}</div>`:""}` : `<span class="t2">Not set</span>${d.nextStepDate?`<div class="t2">Due ${esc(fmtDate(d.nextStepDate))}</div>`:""}`;
+  return `<p class="mtsub">${d.target?esc(d.target):`<span class="t2">Target n/d</span>`} ${trackPill(d)} ${stagePill(d.stage)}</p>
+    <p class="mtact">${esc(opTitle(d))}</p>
+    <div class="tiles mttiles mtdt">${tile(esc(money(d.ev)),"Valuation"+(stakeNote(d)?` <em>(100%; ${esc(stakeNote(d))})</em>`:""),"c-blue")}${tile(esc(d.stage||"n/d"),a&&a.n!=null?`${a.n}${a.exact?"":"+"} day${a.n===1?"":"s"} in stage`:"Stage")}
+      <div class="tile mtnext"><span>Next step</span><div class="mtnx">${next}</div></div>${tile(esc(d.lead||"n/d"),"Deal lead")}</div>
+    ${facts?`<p class="mtfacts">${esc(facts)}</p>`:""}
+    <p class="mtmet">${m.map(([l,v])=>`<span><span class="t2">${esc(l)}</span> ${esc(v)}</span>`).join("")}</p>
+    <div class="mtcols">
+      <div class="mtcol"><div><h3 class="sec">Summary for the CEO</h3><p class="prose">${esc(opClip(d.ceoSummary,700)||"No summary yet.")}</p></div>
+        ${d.keyRisks?`<div><h3 class="sec">Key risks</h3><p class="prose">${esc(opClip(d.keyRisks,400))}</p></div>`:""}</div>
+      <div class="mtcol">
+        <div><h3 class="sec">Open CEO questions${qs.length?` (${qs.length})`:""}</h3>${qs.length?`<ul class="mtlist">${qs.map(t=>`<li>${esc(clip(t.q.text,220))}<div class="t2">${esc(t.q.authorName||nameOf(t.q.authorId))}${t.q.createdAt?`, ${esc(fmtDate(iso(new Date(t.q.createdAt))))}`:""}</div></li>`).join("")}</ul>`:`<p class="t2">None open.</p>`}</div>
+        <div><h3 class="sec">Diligence</h3>${ws.length?`<p>${esc(wsSummary(ws))}${wc.late?`; <span class="over">${wc.late} late</span>`:""}</p>${wsShow.length?`<ul class="mtlist">${wsShow.map(w=>`<li>${esc(wsText(w.name,WS_NAME_MAX)||"Untitled workstream")} ${wsPill(w.status)}${wsLate(w)?wsLateTag(w):""}<div class="t2">${esc(wsText(w.owner,WS_OWNER_MAX)||"No owner")}${wsDate(w.due)?`, due ${esc(fmtDate(w.due))}`:""}</div></li>`).join("")}</ul>`:""}`:`<p class="t2">No diligence workstreams.</p>`}</div>
+        ${mtDealDcHTML(d)}
+        ${kd.length?`<div><h3 class="sec">Next key dates</h3><ul class="mtlist">${kd.map(it=>`<li>${kdLate(it,d)?`<span class="over">Late:</span> `:""}${esc(it.label)}, ${esc(fmtDate(it.date))} <span class="t2">(${esc(kdRel(it.date))})</span></li>`).join("")}</ul></div>`:""}
+      </div></div>
+    <p class="mtacts"><button type="button" class="btn" data-act="mt-deal" data-id="${esc(d.id)}">Open the deal</button><span class="t2">Opens the deal's usual drawer over the meeting.</span></p>`;
+}
+
+/* ----- 5. wrap-up ----- */
+function mtWrapModel(M){
+  const decisions=[...M.shownDc.entries()].map(([id,v])=>{ const x=dcOf(id);
+    const state = !x ? "No longer in the tracker" : dcWaiting(x) ? "" : x.status==="decided" ? `Now decided: ${dcOutcomeWord((dcDoc(x).outcome||{}).outcome)}` : `Now ${(DC_STATUS[x.status]||[x.status])[0].toLowerCase()}`;
+    return {...v, rec:v.rec||"n/d", owner:v.owner||"n/d", state}; });
+  const follow=[...M.ticks.values()];
+  const now=new Date();
+  return {title:`Meeting wrap-up, ${now.toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"})}`, asOf:fmtWhen(now.getTime()), decisions, follow};
+}
+function mtWrapHTML(M){
+  const W=mtWrapModel(M);
+  return `<div class="mtcols"><div class="mtcol"><h3 class="sec">Decisions shown (${W.decisions.length})</h3>${W.decisions.length?`<ul class="mtlist">${W.decisions.map(d=>`<li><b>${esc(d.deal)}</b>: ${esc(d.ask)}<div class="t2">Corp Dev recommends: ${esc(d.rec)}. Owner: ${esc(d.owner)}. Deadline: ${esc(d.due)}.${d.state?` ${esc(d.state)}.`:""}</div></li>`).join("")}</ul>`:`<p class="t2">No decisions were shown.</p>`}</div>
+    <div class="mtcol"><h3 class="sec">To follow up (${W.follow.length})</h3>${W.follow.length?`<ul class="mtlist">${W.follow.map(f=>`<li>${esc(f)}</li>`).join("")}</ul>`:`<p class="t2">Nothing ticked. Tick Follow up after the meeting on any screen to list it here.</p>`}</div></div>
+    <p class="mtline t2">Nothing here is saved. Outcomes and next steps go in the tracker as usual.</p>
+    <p class="mtacts"><button type="button" class="btn primary" data-act="mt-copy">Copy as text</button><button type="button" class="btn" data-act="mt-leave">Leave meeting</button></p>`;
+}
+
+/* ----- drawing ----- */
+function mtScreenHTML(M, P, i, phone){
+  const k=P.keys[i], n=P.keys.length, title=mtTitle(k, P), d=k.startsWith("deal:") ? P.byId.get(k.slice(5)) : null;
+  const body = k==="decisions" ? mtDecisionsHTML(M, P) : k==="changes" ? mtChangesHTML(M) : k==="coming" ? mtComingHTML() : k==="wrap" ? mtWrapHTML(M) : d ? mtDealHTML(d) : "";
+  const label = d && d.target ? `${title} (${d.target})` : title;
+  const tick = k==="wrap" ? "" : `<label class="mttick"><input type="checkbox" data-mtk="${esc(k)}" data-label="${esc(label)}"${M.ticks.has(k)?" checked":""}> Follow up after the meeting</label>`;
+  return `<section class="mtscr" data-k="${esc(k)}" aria-labelledby="mtH${i}">${phone?`<div class="kicker">${i+1} of ${n}</div>`:""}
+    <h2 id="mtH${i}" tabindex="-1">${esc(title)}</h2>${i===0&&P.notes.length?P.notes.map(t=>`<p class="mtnote">${esc(t)}</p>`).join(""):""}${body}${tick}</section>`;
+}
+function mtRoot(){ let r=document.getElementById("mtRoot"); if(!r){ r=document.createElement("div"); r.id="mtRoot"; document.body.insertBefore(r, document.getElementById("drawerRoot")); } return r; }
+/* Draws the meeting (the current screen, or every screen on a phone) from the live tracker; touches the page only when
+   something changed, and keeps focus and the ticks */
+function mtDraw(){
+  const M=S.mt; if(!M) return; const body=document.getElementById("mtBody"); if(!body) return;
+  const P=mtPlan(), was=M.keys, cur=was[M.i];
+  if(was.length && was.join("\n")!==P.keys.join("\n")) M.i=mtKeep(was, M.i, P.keys);
+  M.i=Math.max(0, Math.min(M.i, P.keys.length-1)); M.keys=P.keys;
+  const gone = cur && !P.keys.includes(cur) && cur.startsWith("deal:") ? (M.titles[cur]||"That deal") : "";
+  P.keys.forEach(k=>{ M.titles[k]=mtTitle(k, P); });
+  const phone=PHONE_MQ.matches, n=P.keys.length;
+  const html=(phone ? P.keys.map((_,i)=>mtScreenHTML(M, P, i, true)) : [mtScreenHTML(M, P, M.i, false)]).join("");
+  const prog=document.getElementById("mtProg");
+  if(prog){ const t=`${M.i+1} of ${n}`; if(prog.dataset.t!==t){ prog.dataset.t=t; prog.innerHTML=`<span>${t}</span><span class="mtbar" aria-hidden="true"><i style="width:${Math.round((M.i+1)/n*100)}%"></i></span>`; } }
+  document.querySelectorAll('#mtRoot [data-act="mt-prev"]').forEach(b=>{ b.disabled=!phone && M.i===0; });   // a phone steps from the screen in view
+  document.querySelectorAll('#mtRoot [data-act="mt-next"]').forEach(b=>{ b.disabled=!phone && M.i>=n-1; });
+  if(phone!==M.phone){ M.phone=phone; M.html=""; }
+  if(html===M.html) return;
+  const a=document.activeElement, inBody=a && body.contains(a), top=body.scrollTop;
+  const sel = !inBody ? null : a.id ? "#"+CSS.escape(a.id) : a.dataset.mtk ? `input[data-mtk="${CSS.escape(a.dataset.mtk)}"]` : a.dataset.act ? `[data-act="${CSS.escape(a.dataset.act)}"]${a.dataset.id?`[data-id="${CSS.escape(a.dataset.id)}"]`:""}` : null;
+  M.html=html; body.innerHTML=html;
+  if(gone){ mtSay(`${gone} is no longer in the pipeline. Now showing ${M.titles[P.keys[M.i]]}, ${M.i+1} of ${n}.`); mtHash(); if(!S.drawer) mtHead(); return; }
+  if(!phone) body.scrollTop=top;
+  if(inBody){ const el=sel && body.querySelector(sel); if(el) el.focus({preventScroll:true}); else mtHead(); }
+}
+function mtHead(){ const M=S.mt; if(!M) return; const h=document.getElementById("mtH"+M.i); if(!h) return;
+  if(M.phone) h.closest(".mtscr")?.scrollIntoView({block:"start"}); h.focus({preventScroll:true}); }
+function mtSay(t){ const l=document.getElementById("mtLive"); if(!l) return; l.textContent=""; setTimeout(()=>{ if(document.getElementById("mtLive")===l) l.textContent=t; }, 40); }
+function mtHash(){ const M=S.mt; if(!M) return; const h="#meeting/"+(M.i+1); if(location.hash!==h) history.replaceState(null,"",h); }
+/* On a phone, the screen in view: the last one whose top has scrolled to the top of the list */
+function mtPhoneAt(){ const b=document.getElementById("mtBody"); if(!b) return 0; const top=b.getBoundingClientRect().top+8; let at=0;
+  b.querySelectorAll(".mtscr").forEach((x,i)=>{ if(x.getBoundingClientRect().top<=top) at=i; }); return at; }
+const mtStep = n => { const M=S.mt; if(M) mtGo((M.phone ? mtPhoneAt() : M.i)+n); };
+/* One step: the screen, its heading focused (what a screen reader reads), the address */
+function mtGo(i){
+  const M=S.mt; if(!M) return; const was=M.i; M.i=Math.max(0, Math.min(i, M.keys.length-1)); mtDraw();
+  const b=document.getElementById("mtBody"); if(b && !M.phone && M.i!==was) b.scrollTop=0;
+  mtHead(); mtHash();
+}
+/* The inert page behind: keyboard and screen readers stay in the meeting (a drawer opened over it is outside) */
+function mtInert(on){ for(const el of document.querySelectorAll("body > .stripe, header.top, main, footer.foot")) el.inert=!!on; }
+function mtStart(n, opener){
+  if(!MEETING_MODE || !S.session) return;
+  if(S.mt){ mtGo((n||1)-1); return; }
+  if(!dataReady()){ S.mtPending=n||1; return; }
+  if(S.qf) qfClose(false);
+  if(S.drawer){ S.drawer=null; renderDrawer(); }
+  setMenu(false);
+  const from=/^#meeting/.test(location.hash) ? "" : location.hash;
+  S.mt={i:0, keys:[], titles:{}, role:S.session.role, ticks:new Map(), shownDc:new Map(), open:null, tried:{}, from, html:"", phone:null, fs:false,
+    returnTo:opener||null, returnId:(opener&&opener.id)||""};
+  mtRoot().innerHTML=`<div class="mt" role="dialog" aria-modal="true" aria-label="Meeting"><div class="stripe" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="mt-bar"><span class="kicker">Meeting</span><p class="mtprog" id="mtProg"></p><span class="sp"></span>
+      <button type="button" class="btn sm" data-act="mt-prev" aria-keyshortcuts="ArrowLeft PageUp">Previous</button><button type="button" class="btn sm primary" data-act="mt-next" aria-keyshortcuts="ArrowRight PageDown">Next</button><button type="button" class="btn sm ghost" data-act="mt-leave" aria-keyshortcuts="Escape">Leave meeting</button></div>
+    <div class="mt-b" id="mtBody"></div><div class="sr" id="mtLive" aria-live="polite"></div></div>`;
+  document.body.classList.add("mt-on"); mtInert(true);
+  // full screen where the browser allows it (a click; never on a phone, where the list scrolls); the whole page, so a
+  // deal's drawer can open over the meeting
+  const de=document.documentElement;
+  if(opener && !PHONE_MQ.matches && document.fullscreenEnabled && de.requestFullscreen && !document.fullscreenElement){
+    try{ Promise.resolve(de.requestFullscreen()).then(()=>{ if(S.mt) S.mt.fs=true; }, ()=>{}); }catch{} }
+  if(S.dc && S.dc.loaded) dcLoadSoon();   // the queue as it is now (the page's own read)
+  S.mt.keys=mtPlan().keys; mtGo((n||1)-1);
+}
+function mtLeave(o){
+  o=o||{}; const M=S.mt; if(!M) return; S.mt=null;
+  const r=document.getElementById("mtRoot"); if(r) r.innerHTML="";
+  document.body.classList.remove("mt-on"); mtInert(false);
+  if(document.fullscreenElement && document.exitFullscreen){ try{ Promise.resolve(document.exitFullscreen()).catch(()=>{}); }catch{} }
+  if(o.quiet) return;
+  if(!o.keepHash){ history.replaceState(null,"",M.from || viewHash()); }
+  const el=(M.returnTo && M.returnTo.isConnected && M.returnTo) || (M.returnId && document.getElementById(M.returnId)) || document.getElementById("mtStart") || document.getElementById("mtStartDeals") || document.querySelector("#view h2");
+  if(el) el.focus();
+}
+/* #meeting and #meeting/<n>: the meeting at that screen, once signed in and the tracker has loaded */
+function mtRoute(view){
+  const n=Math.max(1, parseInt(String(view||"").split("/")[1],10)||1);
+  if(S.mt){ mtGo(n-1); return; }
+  if(!S.routed || isCEO()){ S.view = isCEO() ? "ceo" : S.routed ? S.view : "deals"; }
+  S.routed=true; S.mtPending=n; render();   // render() starts it (mtSync) once the tracker is in
+}
+/* From render(): a meeting waiting for the data starts; the open one follows live data, a sign-out or a change of role */
+function mtSync(){
+  if(S.mtPending!=null && !S.mt){
+    if(!S.session || !dataReady() || !MEETING_MODE) return;
+    const n=S.mtPending; S.mtPending=null; setTimeout(()=>{ if(!S.mt && S.session) mtStart(n, null); }, 0); return; }
+  const M=S.mt; if(!M) return;
+  if(!S.session || !MEETING_MODE || S.session.role!==M.role){ mtLeave({quiet:true}); return; }
+  if(!dataReady()) return;   // a failed refresh keeps the last screen drawn
+  mtDraw();
+}
+/* After a drawer opened over the meeting closes: the Open the deal button on the screen, else its heading */
+function mtFocusBack(){
+  const M=S.mt; if(!M) return; const k=M.keys[M.i];
+  const b=k && k.startsWith("deal:") && document.querySelector(`#mtBody [data-act="mt-deal"][data-id="${CSS.escape(k.slice(5))}"]`);
+  if(b) b.focus(); else mtHead();
+}
+async function mtAct(a, t){
+  if(a==="mt-start"){ mtStart(1, t); return; }
+  const M=S.mt; if(!M) return;
+  if(a==="mt-prev"){ mtStep(-1); return; }
+  if(a==="mt-next"){ mtStep(1); return; }
+  if(a==="mt-leave"){ mtLeave(); return; }
+  if(a==="mt-snap-retry"){ if(S.snap) S.snap.docErr=null; M.tried={}; mtDraw(); return; }
+  if(a==="mt-deal"){ const id=t.dataset.id; if(!mtData().deals.some(d=>d.id===id)) return;
+    S.lastFocusEl=t; S.lastFocusId=null; S.drawer={kind:"view-deal", id}; renderDrawer();   // the usual read-only drawer, over the meeting
+    const h=document.getElementById("drTitle"); if(h){ h.tabIndex=-1; h.focus({preventScroll:true}); } return; }
+  if(a==="mt-copy"){ const done=await copyText(mtWrapText(mtWrapModel(M)));
+    const msg = done ? "Wrap-up copied as text" : "Your browser didn't allow copying. Select the wrap-up and copy it instead.";
+    toast(msg); mtSay(msg); }
+}
+/* While the meeting is open (and no drawer is over it) it keeps the keyboard: the page's own shortcuts don't run underneath */
+window.addEventListener("keydown", e=>{
+  const M=S.mt; if(!M || S.drawer || S.cs || S.qf) return;
+  const box=document.querySelector("#mtRoot .mt"); if(!box) return;
+  e.stopPropagation();
+  const k=e.key, t=e.target, field=!!(t && t.closest && t.closest("select,textarea,input:not([type=checkbox])"));
+  if(k==="Escape"){ e.preventDefault(); mtLeave(); return; }
+  if(k==="Tab"){
+    const f=[...box.querySelectorAll('button:not([disabled]),a[href],select,input,[tabindex]:not([tabindex="-1"])')].filter(x=>x.offsetParent!==null);
+    if(!f.length) return; const first=f[0], last=f[f.length-1], at=document.activeElement;
+    if(!box.contains(at)){ e.preventDefault(); (e.shiftKey?last:first).focus(); }
+    else if(e.shiftKey && at===first){ e.preventDefault(); last.focus(); }
+    else if(!e.shiftKey && at===last){ e.preventDefault(); first.focus(); }
+    return;
+  }
+  if(e.altKey || e.ctrlKey || e.metaKey || e.isComposing || field) return;
+  if(k==="ArrowRight" || k==="PageDown"){ e.preventDefault(); mtStep(1); }
+  else if(k==="ArrowLeft" || k==="PageUp"){ e.preventDefault(); mtStep(-1); }
+  else if(k==="Home"){ e.preventDefault(); mtGo(0); }
+  else if(k==="End"){ e.preventDefault(); mtGo(M.keys.length-1); }
+}, true);
+document.addEventListener("change", e=>{ const t=e.target, M=S.mt; if(!M || !t || !t.closest || !t.closest("#mtRoot")) return;
+  if(t.dataset.mtk){ if(t.checked) M.ticks.set(t.dataset.mtk, t.dataset.label||t.dataset.mtk); else M.ticks.delete(t.dataset.mtk); mtDraw(); return; }
+  if(t.id==="mt_open"){ M.open=t.value; mtDraw(); document.getElementById("mt_open")?.focus(); } });
+/* Leaving full screen (the browser's own Escape) ends the meeting, unless a drawer is open over it: then the meeting
+   stays, as a full-window overlay */
+document.addEventListener("fullscreenchange", ()=>{ const M=S.mt; if(!M) return;
+  if(document.fullscreenElement){ M.fs=true; return; }
+  if(M.fs){ M.fs=false; if(!S.drawer) mtLeave(); } });
+PHONE_MQ.addEventListener("change", ()=>{ if(S.mt){ S.mt.html=""; mtDraw(); mtHead(); } });
 
 /* ---------- the trash: Move to trash, Restore and Undo (supabase/migrations/0012_archive.sql) ----------
    Corp Dev's "Move to trash" on a deal or banker is one database transaction (rpc archive_deal / archive_banker):
@@ -9805,6 +10257,7 @@ document.addEventListener("click", async e=>{
     case "ceo-next-all": S.nextAll=!S.nextAll; render(); break;
     case "qf-open": case "qf-close": case "qf-go": case "qf-back": qfAct(a,t); break;
     case "wn-open": case "wn-show": wnAct(a,t); break;
+    case "mt-start": case "mt-prev": case "mt-next": case "mt-leave": case "mt-deal": case "mt-copy": case "mt-snap-retry": mtAct(a,t); break;
     case "wl-new": case "wl-open": case "wl-filter": case "wl-fold": case "wl-today": case "wl-save": case "wl-note": case "wl-deal": case "wl-rm": case "wl-rm-no": case "wl-rm-yes": case "wl-undo": case "wl-restore": if(wlOk()){ t.disabled=t.tagName==="BUTTON"&&["wl-save","wl-note","wl-rm-yes","wl-undo","wl-restore"].includes(a); await wlAct(a,t); if(t.isConnected) t.disabled=false; } break;
     case "td-toggle": case "td-fold": case "td-more": case "td-showdis": case "td-go": case "td-dismiss": case "td-back": if(tdOk()) tdAct(a,t); break;
     case "cmp-pick": case "cmp-go": case "cmp-clear": case "cmp-back": case "cmp-rm": case "cmp-diff": case "cmp-more": case "cmp-copy": case "cmp-pptx": await cmpAct(a,t); break;
@@ -10231,7 +10684,7 @@ function forgetSession(){
   stopData(); S.session=null; S.drawer=null; S.ai.open=false; S.ai.msgs=[]; S.ai.api=[]; S.sample=null;
   if(S.cp.ctrl) S.cp.ctrl.abort(); if(S.cp.cancelSignIn) S.cp.cancelSignIn(); S.cp=cpFresh(); S.tc=tcFresh(); S.league=null; S.leagueCache=null; S.leagueDefault=null; S.lgEdit=false; S.lgOpen=null; S.storeMissing=false; S.compsMoved=false; S.valIn={}; S.valuation=null; S.valuationCache=null; S.valIdx=null; S.pc=null;
   // the newer views' state and caches hold the last login's deals, bankers, searches and picks: all of it goes
-  S.ins=null; S.td=null; S.wl=null; S.cmp=null; S.bd=null; S.fuUndo=null; S.qf=null; S.cs=null; S.trash=null; S.trashUndo=null; S.snap=null; S.bx=null; S.dc=null; S.dcFocus=null; S.dcPending=null; S.dcAll=null; S.dcCeoAll=null; S.dcRecentAll=null; dcShown.sig=undefined; tdItems.m=null; lastNoteAt.src=null; lastNoteAt.m={};
+  S.ins=null; S.td=null; S.wl=null; S.cmp=null; S.bd=null; S.fuUndo=null; S.qf=null; S.cs=null; S.trash=null; S.trashUndo=null; S.snap=null; S.bx=null; S.dc=null; S.dcFocus=null; S.dcPending=null; S.dcAll=null; S.dcCeoAll=null; S.dcRecentAll=null; dcShown.sig=undefined; mtLeave({quiet:true}); S.mtPending=null; tdItems.m=null; lastNoteAt.src=null; lastNoteAt.m={};
   // and the settings rows (the watchlist, Tidy up's dismissals, Corp Dev's alert list), the last calendar event and alert
   // email copied, and records still waiting to be focused
   S.settings=undefined; S.qfRow=null; S.qfFlash=null; S.qfLand=false; S.fuJump=null; S.fuStage=null; S.wnLand=null; S.wnKeep=null; S.lastIcs=null; S.lastAlertCopy=null;
