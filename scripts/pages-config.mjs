@@ -4,21 +4,25 @@
 // "Version abc1234, built 13 Dec 2026" in the account menu. The Cloudflare Worker writes the same keys itself
 // (worker/index.js, pageSettings), so the two copies stay alike; tests/worker/signon.test.mjs checks they do.
 //
-//   SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY (or the legacy SUPABASE_ANON_KEY): required; never a secret key
+//   SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY (or the legacy SUPABASE_ANON_KEY): required; never a secret key (the
+//   Worker's isSecretKey decides, so both copies refuse the same keys)
 //   USERNAME_DOMAIN, COPILOT_CLIENT_ID, COPILOT_TENANT_ID, TEAMS_CHAT_ID, TEAMS_CHAT_NAME, MS_CLIENT_ID, MS_TENANT_ID
 //   BUILD_SHA   the full commit id the tests passed; BUILD_DATE an ISO time (defaults to now)
 import { writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+// One rule for what counts as a secret key, the Worker's (trimmed; sb_secret_ in any case; a legacy JWT whose role is
+// service_role): worker/index.js is a plain module with no dependencies, so it can be imported here as it is.
+import { isSecretKey } from "../worker/index.js";
 
 /** The page's settings keys, in the order both hosts write them (the Worker adds signOn and msRedirectAdded). */
 export const PAGE_KEYS = ["supabaseUrl", "supabaseAnonKey", "usernameDomain", "copilotClientId", "copilotTenantId", "teamsChatId", "teamsChatName", "msClientId", "msTenantId"];
 
 /** {config} or {error}: the same checks and messages the workflow has always had. */
 export function pagesConfig(env, now = () => new Date()) {
-  const url = String(env.SUPABASE_URL || "").trim(), key = String(env.SUPABASE_PUBLISHABLE_KEY || env.SUPABASE_ANON_KEY || "");
+  const url = String(env.SUPABASE_URL || "").trim(), key = String(env.SUPABASE_PUBLISHABLE_KEY || env.SUPABASE_ANON_KEY || "").trim();
   if (!url || !key) return { error: "Add repository variables SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY (Settings > Secrets and variables > Actions > Variables)." };
-  if (/^sb_secret_/.test(key)) return { error: "SUPABASE_PUBLISHABLE_KEY holds a secret key (sb_secret_...). Use the publishable key (sb_publishable_...) and delete this variable's value." };
+  if (isSecretKey(key)) return { error: "SUPABASE_PUBLISHABLE_KEY holds a secret key (sb_secret_..., or a legacy service_role key). Use the publishable key (sb_publishable_...) and delete this variable's value." };
   const t = (v) => String(v || "").trim();
   const sha = t(env.BUILD_SHA).toLowerCase();
   const when = new Date(t(env.BUILD_DATE) || now());
