@@ -18,6 +18,10 @@
 --     CEO can read and nothing from Alert notes or the alert list). A login with no profile reads none; anonymous
 --     visitors get nothing.
 --
+-- For the owner: the README's go-live checklist (section 5e) has one query that checks 0010 to 0013 together and can
+-- be pasted as it is. The query below is for this file alone, for someone reading the file: remove the two dashes and
+-- the spaces at the start of each line, then run it. If it stops with the message relation "public.snapshots" does
+-- not exist, this file has not been run (or it stopped with an error, which changes nothing).
 -- HOW TO CHECK IT WORKED (SQL editor). Expect one row, every column true:
 --   select to_regclass('public.snapshots') is not null as snapshots_table,
 --          to_regprocedure('public.snapshot_save(text,jsonb)') is not null as save_fn,
