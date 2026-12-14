@@ -8,7 +8,9 @@
 // at once, replies with no deal of their own), move a note, delete a note, archive_deal / archive_banker with the
 // right, a stale or no version, a plain DELETE (to the trash for Corp Dev, for good for the service key),
 // restore_archive of an entry in any order, twice, or one that doesn't exist, a record written with an id that is in
-// the trash, an id change, attempts on every trash table and inner function, a restore meeting a planted clash, and
+// the trash, an id change, a history row brought back from a backup with 0010's restore marks (which must then go
+// through the trash and back with them), attempts on every trash table and inner function, a restore meeting a
+// planted clash, and
 // PAIRS of requests on two connections at the same moment: one is run and held open before its commit, the other
 // runs until it finishes or waits for the first, then both end (in either order, or the first rolled back); now and
 // then a third request runs and commits before the first ends. No sleeps: the interleaving is exact and the same on
@@ -34,13 +36,14 @@
 //
 // Known defects the default run steers round, each with a test that fails until it is fixed (knownDefect() and
 // the generator's notes below name them): trash_restore_race.pending.mjs, trash_recreate_race.pending.mjs,
-// trash_reply_race.pending.mjs, trash_phantom_parent.pending.mjs, trash_unlinked_flag.pending.mjs, trash_ceo_dd006.pending.mjs.
+// trash_reply_race.pending.mjs, trash_phantom_parent.pending.mjs, trash_restore_history.pending.mjs,
+// trash_unlinked_flag.pending.mjs, trash_ceo_dd006.pending.mjs.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { startDb, skipWithoutPostgres, checker, ROOT, LOGINS, lit, claimsFor } from "./harness.mjs";
 import { connect, session, settledOrBlocked } from "./pgwire.mjs";
 import { rng, runPlan, shrink } from "./random-kit.mjs";
-import { emptyState, applyOp, canon, dbCanon, adopt, diffCanon, maskAnswer, stable, loose, isCorp, openEntry, lastClosed, inTrash, rowOf, goesWith, TABLE, KIND, OLD, NOSUCH } from "./trash-model.mjs";
+import { emptyState, applyOp, canon, dbCanon, adopt, diffCanon, maskAnswer, histContent, stable, loose, isCorp, openEntry, lastClosed, inTrash, rowOf, goesWith, TABLE, KIND, OLD, NOSUCH, RUN } from "./trash-model.mjs";
 
 skipWithoutPostgres("db/trash_random");
 const { ok, done } = checker();
@@ -61,6 +64,7 @@ const WRITERS = [["corpdev", 58], ["corpdev2", 24], ["service", 6], ["owner", 2]
 const CORP = [["corpdev", 65], ["corpdev2", 35]];
 const CALLERS = [["corpdev", 55], ["corpdev2", 28], ["ceo", 6], ["noprofile", 4], ["anon", 3], ["service", 3], ["owner", 1]];
 const notOwner = (who) => (who === "owner" ? "service" : who);   // a pair runs on the API's two connections
+const SOURCE = "a.example.test";                                 // the made-up project the backup's history rows came from
 
 function classes(s, table) {
   return { live: POOL[table].filter((id) => s.live[table][id]), trash: POOL[table].filter((id) => inTrash(s, table, id)), free: POOL[table].filter((id) => !s.live[table][id] && !inTrash(s, table, id)) };
@@ -180,6 +184,15 @@ const G = {
     const e = want.entry || (sel === "open" ? R.pick(open) : sel === "closed" ? R.pick(closed) : null);
     return { t: "restore", sel, kind: e ? e.kind : "deal", id: e ? e.record_id : "d1", who: want.who || R.weighted(CALLERS) };
   },
+  /** A history row brought back from a backup (0010's restore_history, the service key), marked as restored: for a
+   *  record in the tracker (or one that isn't anywhere), so that it then travels through the trash with its marks. */
+  imported(R, s) {
+    const facing = PLAN.faces("trash_restore_history"), table = R.pick(["deals", "deals", "bankers"]), id = someId(R, s, table, { live: 8.5, free: 1.5, trash: facing ? 4 : 0 });
+    const inTheTrash = new Set(s.entries.flatMap((e) => e.history).filter((h) => h.marks).map((h) => h.marks[2]));
+    let n = 1 + R.int(30); while (!facing && inTheTrash.has(n)) n++;       // an earlier row again only while it is in the tracker (then: skipped, 0 added)
+    return { t: "imported", table, id, source: SOURCE, n, op: "update", changes: { stage: { from: R.pick(STAGES), to: R.pick(STAGES) } }, at: `2026-0${1 + R.int(9)}-1${R.int(10)}T09:00:00+00:00`,
+      by: R.pick([LOGINS.corpdev.id, LOGINS.corpdev2.id, null]), who: R.weighted([["service", 88], ["corpdev", 5], ["ceo", 4], ["anon", 3]]) };
+  },
   idChange(R, s) {
     const table = R.pick(["deals", "bankers", "notes"]), from = someId(R, s, table, { live: 8, trash: 1, free: 1 });
     return { t: "idchange", table, from, to: R.pick(POOL[table].filter((x) => x !== from)), who: R.weighted([["corpdev", 40], ["corpdev2", 15], ["service", 20], ["owner", 15], ["ceo", 5], ["anon", 5]]) };
@@ -290,7 +303,7 @@ function nextOp(R, s, i, warm) {
   return R.weighted([
     [() => G.putRecord(R, s), 7], [() => G.putNote(R, s), 12], [() => G.ask(R, s), 4], [() => G.editRecord(R, s), 9], [() => G.editNote(R, s), 8], [() => G.delNote(R, s), 4],
     [() => G.archive(R, s), 11], [() => G.archiveOther(R, s), open ? 3 : 0], [() => G.delRecord(R, s), 5], [() => G.restore(R, s), open ? 13 : 3], [() => G.idChange(R, s), 2], [() => G.probe(R, s), 7],
-    [() => G.pair(R, s), 14], [() => G.plant(R, s), open ? 1.5 : 0], [() => G.delAll(R), 0.6], [() => G.roundtrip(R), 0.7],
+    [() => G.pair(R, s), 14], [() => G.plant(R, s), open ? 1.5 : 0], [() => G.delAll(R), 0.6], [() => G.roundtrip(R), 0.7], [() => G.imported(R, s), 3],
   ])();
 }
 
@@ -336,9 +349,10 @@ function raceOf(x, y, s) {
     const others = s.entries.filter((o) => o.restored_at === null && o.id !== ex.id && o.id !== ey.id);
     if (others.some((o) => handsTo(ex, o) && handsTo(ey, o))) return "trash_restore_race";
   }
-  // trash_recreate_race: a record (or one of its notes) written again while its move to the trash is open
-  const mx = moving(x);
-  if (mx && y.t === "put" && (isCorp(y.who) || y.who === "service") && ((y.table === TABLE[mx[0]] && y.id === mx[1]) || (y.table === "notes" && goesWith(s, mx[0], mx[1]).includes(y.id)))) return "trash_recreate_race";
+  // trash_recreate_race: a record (or one of its notes) written again while its move to the trash is open (by anyone
+  // whose write could go through: Corp Dev, the service key, or the CEO's question under a moved note's id)
+  const mx = moving(x), couldWrite = isCorp(y.who) || y.who === "service" || (y.who === "ceo" && y.table === "notes");
+  if (mx && y.t === "put" && couldWrite && ((y.table === TABLE[mx[0]] && y.id === mx[1]) || (y.table === "notes" && goesWith(s, mx[0], mx[1]).includes(y.id)))) return "trash_recreate_race";
   // trash_reply_race: a note leaves a deal (moved to another, deleted, or taken to the trash by its banker or by the
   // deal of the note it replies to) while the deal itself is moved: a reply to that note which is not on the deal
   // itself (a shape the page never writes) goes to the trash with the deal anyway
@@ -426,6 +440,7 @@ function sqlOf(op, ctx) {
     case "archive": return `select public.archive_${op.kind}(${lit(op.id)}, ${ctx.V === null ? "null" : lit(ctx.V)}) as r`;
     case "restore": return `select public.restore_archive(${lit(ctx.entryId)}) as r`;
     case "idchange": return counted(`update public.${op.table} set id = ${lit(op.to)} where id = ${lit(op.from)}`);
+    case "imported": return `select public.restore_history(${lit(RUN)}, ${lit(op.source)}, ${J([{ tbl: op.table, record_id: op.id, op: op.op, changes: op.changes, changed_at: op.at, changed_by: op.by, source_id: op.n }])}) as n`;
     case "probe": return PROBES[op.p].sql(op, ctx);
     default: throw new Error("no SQL for " + op.t);
   }
@@ -438,7 +453,7 @@ const show = (op) => {
 
 // ---------- checking ----------
 let model, prev, ledger, stats;
-const freshStats = () => ({ sequences: 0, requests: 0, steps: 0, pairs: 0, threes: 0, waited: 0, rolledBack: 0, steered: {}, out: {}, handed: 0, already: 0, viaDelete: 0, realDelete: 0, asked: 0, branches: 0, roundtrips: 0, secondOrder: 0 });
+const freshStats = () => ({ sequences: 0, requests: 0, steps: 0, pairs: 0, threes: 0, waited: 0, rolledBack: 0, steered: {}, out: {}, handed: 0, already: 0, viaDelete: 0, realDelete: 0, asked: 0, branches: 0, roundtrips: 0, secondOrder: 0, marked: 0 });
 const bump = (o, k, n = 1) => { o[k] = (o[k] || 0) + n; };
 
 /** pair: the informational parts are left out (see trash-model.mjs, entryRow). undone: the request was rolled back
@@ -509,22 +524,25 @@ function conservation(L, before, raw, { mayGo, alone }) {
     }
     if (alone) for (const [id, r] of Object.entries(live)) if (wasGone[id] && !same(wasGone[id].slice(0, 4), r)) bad.push(`${t} ${id} came back from the trash different from how it went in (doc, created_at, updated_at, updated_by)`);
   }
-  const all = { ...raw.archived_history, ...raw.history };
-  for (const [id, text] of L.hist) { if (!all[id]) bad.push(`history row ${id} is gone`); else if (stable(all[id].slice(0, 6)) !== text) bad.push(`history row ${id} changed: was ${text}, is ${stable(all[id].slice(0, 6))}`); }
-  for (const [id, r] of Object.entries(all)) L.hist.set(id, stable(r.slice(0, 6)));
+  const all = {};
+  for (const [id, r] of Object.entries(raw.archived_history)) all[id] = stable(histContent(r, true));
+  for (const [id, r] of Object.entries(raw.history)) all[id] = stable(histContent(r, false));
+  for (const [id, text] of L.hist) { if (!all[id]) bad.push(`history row ${id} is gone`); else if (all[id] !== text) bad.push(`history row ${id} changed (what, when, by whom or its restore marks): was ${text}, is ${all[id]}`); }
+  for (const [id, text] of Object.entries(all)) L.hist.set(id, text);
   for (const [aid, a] of Object.entries(raw.archives)) {
     const p = before.archives[aid], tbl = a[0] + "s", what = `${a[0]} ${a[1]}`;
     if (p && p[9] === null && a[9] !== null) {          // restored by this step: its history is back, ids and all, plus one line
       // (in a step of several requests the record may have been moved again since: the rows are then in the trash
       // again, and "no history row ever changes or disappears" above is the check)
       const went = Object.entries(before.archived_history).filter(([, r]) => r[6] === aid), now = Object.entries(raw.history).filter(([, r]) => r[0] === tbl && r[1] === a[1]);
-      if (alone && went.some(([id, r]) => !raw.history[id] || !same(raw.history[id].slice(0, 6), r.slice(0, 6)))) bad.push(`restored ${what}: a history row didn't come back as it went (id, time, author)`);
+      stats.marked += went.filter(([, r]) => r[7] !== null).length;      // rows with 0010's restore marks that went through the trash
+      if (alone && went.some(([id, r]) => !raw.history[id] || !same(histContent(raw.history[id], false), histContent(r, true)))) bad.push(`restored ${what}: a history row didn't come back as it went (id, time, author, restore marks)`);
       const added = now.filter(([id]) => !went.some(([i]) => i === id));
       if (alone && !(added.length === 1 && added[0][1][2] === "restore" && added[0][1][4] === a[9] && added[0][1][5] === a[10])) bad.push(`restored ${what}: expected one new history line ("restored", by who restored it, when), got ${stable(added)}`);
     }
     if (!p && a[9] === null && alone) {                 // moved by this step: its history went with it, plus one line
       const had = Object.entries(before.history).filter(([, r]) => r[0] === tbl && r[1] === a[1]), holds = Object.entries(raw.archived_history).filter(([, r]) => r[6] === aid);
-      if (had.some(([id, r]) => !raw.archived_history[id] || !same(raw.archived_history[id].slice(0, 6), r.slice(0, 6))) || holds.length !== had.length + 1) bad.push(`moved ${what}: its history rows should have gone with it unchanged, plus one line`);
+      if (had.some(([id, r]) => !raw.archived_history[id] || !same(histContent(raw.archived_history[id], true), histContent(r, false))) || holds.length !== had.length + 1) bad.push(`moved ${what}: its history rows should have gone with it unchanged, plus one line`);
     }
   }
   return bad;
@@ -599,6 +617,10 @@ const tally = (op, got) => {
   if (op.t === "put" && op.who === "ceo") stats.asked++;
 };
 async function single(op) {
+  // trash_restore_history: a backup's history row for a record that is in the trash here, or a row whose first copy
+  // is. The restore script never sends either (restore-lib.mjs plans round the trash); the database takes both.
+  if (op.t === "imported" && op.who === "service" && !PLAN.faces("trash_restore_history")
+    && (inTrash(model, op.table, op.id) || model.entries.some((e) => e.history.some((h) => h.marks && h.marks[1] === op.source && h.marks[2] === op.n)))) { bump(stats.steered, "trash_restore_history"); return null; }
   const ctx = resolve(op, model), got = await (op.who === "owner" ? OWN : S1).request(op.who, sqlOf(op, ctx));
   ctx.T = got.now; tally(op, got); stats.steps++;
   if (VERBOSE) console.log(`    ${show(op)}  ->  ${JSON.stringify(brief(got)).slice(0, 300)}`);
@@ -681,7 +703,7 @@ async function drain(op) {
   const stillOpen = Object.entries(prev.archives).filter(([, a]) => a[9] === null).map(([id]) => id);
   if (left.length || stillOpen.length) fail("drain", "after restoring everything in the trash, the trash should be empty", { tablesWithRows: left, entriesStillOpen: stillOpen });
 }
-const RUN = { pair, plant, roundtrip, drain };
+const STEP = { pair, plant, roundtrip, drain };
 
 async function reset() {
   if ([obs, S1.conn, S2.conn, OWN.conn].some((c) => c.closed || c.busy) || S1.held || S2.held) {   // a step was abandoned: start the connections again
@@ -690,7 +712,9 @@ async function reset() {
     await o2.close(); await new Promise((r) => setTimeout(r, 200));
     await open();
   }
-  await admin(`truncate public.deals, public.bankers, public.notes, public.history, public.archives, public.archived_deals, public.archived_bankers, public.archived_notes, public.archived_history, deal_desk_private.trash_restoring, deal_desk_private.restoring restart identity cascade`);
+  await admin(`truncate public.deals, public.bankers, public.notes, public.history, public.restore_runs, public.archives, public.archived_deals, public.archived_bankers, public.archived_notes, public.archived_history, deal_desk_private.trash_restoring, deal_desk_private.restoring restart identity cascade`);
+  const began = await S1.request("service", `select public.restore_begin(${lit(RUN)}, ${lit(JSON.stringify({ mode: "replacement", from: SOURCE }))})`);   // 0010: the run "imported" history rows are marked with
+  if (began.error) throw new Error(`restore_begin: ${began.error.code} ${began.error.message}`);
   model = emptyState(); prev = await readDb(); ledger = { rows: { deals: new Set(), bankers: new Set(), notes: new Set() }, hist: new Map() };
 }
 
@@ -705,7 +729,7 @@ async function runSequence({ ops = null, seed = null }) {
       const op = !R ? ops[i] : i === length ? G.roundtrip(R) : i === length + 1 ? G.drain(R) : nextOp(R, model, i, warm);
       ran.push(op);
       if (VERBOSE) console.log(`  ${i + 1}. ${show(op)}`);
-      await (RUN[op.t] || single)(op);
+      await (STEP[op.t] || single)(op);
     }
   } catch (e) {
     if (!(e instanceof Failure)) throw e;
@@ -769,11 +793,12 @@ try {
         "refused callers (42501)": n("archive:42501") + n("restore:42501"), restores: n("restore:ok"), "restores that left a note in the trash": stats.handed, "second restores": stats.already,
         "an old page's deletes": stats.viaDelete, "the service key's deletes": stats.realDelete, "CEO questions": stats.asked, "pairs where one waited": stats.waited, "pairs where neither waited": stats.pairs - stats.waited,
         "pairs that only match the second order": stats.secondOrder, "pairs with the first rolled back": stats.rolledBack, "steps with more than one allowed outcome": stats.branches,
+        "restore-marked history rows (0010) through the trash and back": stats.marked,
       }).filter(([, v]) => v < 3).map(([k, v]) => `${k}: ${v}`);
       ok("the sequences reached every kind of outcome at least three times", thin.length === 0, thin);
     }
     console.log(`db/trash_random: seeds ${PLAN.base} to ${(PLAN.base + Math.max(0, stats.sequences - 1)) >>> 0}, ${stats.sequences} sequences, ${stats.requests} requests in ${stats.steps} steps (${stats.pairs} sets of requests at the same moment: ${stats.waited} where one waited for another, ${stats.rolledBack} with the first rolled back, ${stats.threes} of three), `
-      + `${n("archive:ok") + stats.viaDelete} moves to the trash, ${n("restore:ok") - stats.already} restores (${stats.handed} left notes in the trash), ${stats.roundtrips} whole-tracker round trips, ${((Date.now() - t0) / 1000).toFixed(1)} s`
+      + `${n("archive:ok") + stats.viaDelete} moves to the trash, ${n("restore:ok") - stats.already} restores (${stats.handed} left notes in the trash), ${stats.marked} restore-marked history rows through the trash, ${stats.roundtrips} whole-tracker round trips, ${((Date.now() - t0) / 1000).toFixed(1)} s`
       + (Object.keys(stats.steered).length ? `; not raced (known defects, see the *.pending.mjs tests): ${Object.entries(stats.steered).map(([k, v]) => `${k} ${v}`).join(", ")}` : ""));
     if (PLAN.minutes || VERBOSE || process.env.TRASH_RANDOM_STATS === "1") console.log("outcomes: " + JSON.stringify(Object.fromEntries(Object.entries(o).sort())));
   }

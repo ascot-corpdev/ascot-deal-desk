@@ -3,6 +3,10 @@
 // rules the migrations document (0012's header: what a move takes, what a restore puts back, who may do what, the
 // refusal codes DD001 to DD007; 0001, 0003, 0005, 0009 and 0011 for who may write what and how a change is logged),
 // not from 0012's SQL: no locks, no triggers, no queries, only "this record and these notes are now in that entry".
+// Where the header is silent the model takes the rule from the words the migration itself uses elsewhere, and says so
+// at that line: a reply goes with the deal of the note it answers ("every note on the deal, and any reply to one of
+// them"), what an entry's counts count, the names given to a record with none, and what a restore's answer lists
+// (bankers and deals still in the trash, deals that no longer link).
 //
 // The database decides three things the rules leave open, and the model takes them from it: each request's time
 // (now() in its transaction, which every stamp of that request carries), the ids of new history rows and of new trash
@@ -23,6 +27,8 @@ export const TABLE = { deal: "deals", banker: "bankers" };
 export const KIND = { deals: "deal", bankers: "banker" };
 export const OLD = "2000-01-01T00:00:00+00:00";      // a version no record ever had
 export const NOSUCH = "a" + "0".repeat(32);          // a trash entry id that never exists
+export const RUN = "00000000-0000-4000-8000-0000000000b7";   // the restore (0010) that brought back the marked history rows
+const NO_MARKS = [null, null, null];                 // a row the database's own trigger wrote: no restore marks
 const BOOKKEEPING = new Set(["updatedAt", "updatedBy", "updatedByName", "stageSince"]);   // 0003: not edits
 
 export const emptyState = () => ({ live: { deals: {}, bankers: {}, notes: {} }, history: [], entries: [], past: { deals: {}, bankers: {}, notes: {} }, n: 0 });
@@ -50,6 +56,8 @@ export const inTrash = (s, table, id) => (table === "notes" ? !!noteEntry(s, id)
 /** The row as it is wherever it is (the tracker or the trash), or null. */
 export const rowOf = (s, table, id) => s.live[table][id] || (table === "notes" ? noteEntry(s, id)?.notes[id] : openEntry(s, KIND[table], id)?.rec) || null;
 
+/** What an entry's counts count (0012 writes them with each move): ordinary notes, questions that start a thread,
+ *  questions and answers together, alert records, and all of them. */
 const noteCounts = (docs) => ({
   notes: docs.filter((d) => !["Question", "Answer", "Alert"].includes(str(d.kind) ?? "")).length,
   questions: docs.filter((d) => d.kind === "Question" && !("replyTo" in d)).length,
@@ -86,7 +94,8 @@ function moveToTrash(s, kind, id, actor, T, via) {
   const key = `§E${++s.n}§`;
   const e = {
     key, id: key, kind, record_id: id, archived_at: T, archived_by: actor, via, links,
-    name: cut(kind === "deal" ? nameOr(doc.codename, "Untitled deal") : nameOr(doc.name, "Unnamed banker")),   // the entry keeps the first 200 characters
+    // the codename or name at the time, trimmed (0012's words for a record with none); the entry keeps 200 characters
+    name: cut(kind === "deal" ? nameOr(doc.codename, "Untitled deal") : nameOr(doc.name, "Unnamed banker")),
     subtitle: cut(str(kind === "deal" ? doc.target : doc.firm) ?? ""),
     counts: { [kind + "s"]: 1, ...noteCounts(Object.values(notes).map((n) => n.doc)), history: mine.length, linkedDeals: kind === "banker" ? links.deals.length : 0 },
     restored_at: null, restored_by: null, restore_note: null, rec, notes,
@@ -121,6 +130,8 @@ function restoreBranches(s0, entryId, actor, T) {
     for (const [nid, n] of Object.entries(e.notes)) s.live.notes[nid] = n;
     s.history.push(...e.history);
     logged(s, table, e.record_id, "restore", { "In the trash": { from: "yes", to: "no" } }, T, actor);
+    // "Things worth saying that never block a restore" (0012): a deal's bankers still in the trash; for a banker, the
+    // deals that linked to them which are in the trash, or no longer link
     let flags;
     if (e.kind === "deal") {
       const ids = Array.isArray(e.rec.doc.bankerIds) ? e.rec.doc.bankerIds : [];
@@ -261,6 +272,15 @@ export function applyOp(s0, op, ctx) {
     return restoreBranches(s0, e.id, actor, T);
   }
 
+  if (op.t === "imported") {                     // 0010's restore_history (the service key): a history row from a backup, marked, once
+    if (who !== "service") return one({ error: "42501" });
+    // each row once, wherever its first copy is now; and a record in the trash gets no history in the tracker
+    const held = [...s.history, ...s.entries.flatMap((e) => e.history)].some((h) => h.marks && h.marks[1] === op.source && h.marks[2] === op.n);
+    if (held || inTrash(s, op.table, op.id)) return one({ n: 0 });
+    s.history.push({ id: null, tbl: op.table, record_id: op.id, op: op.op, changes: op.changes, changed_at: op.at, changed_by: op.by, marks: [RUN, op.source, op.n] });
+    return one({ n: 1 }, s);
+  }
+
   if (op.t === "idchange") {                     // DD007: never, for anyone who can write at all
     if (who === "anon") return one({ error: "42501" });
     if (!isCorp(who) && !unbound(who)) return one({ n: 0 });
@@ -298,7 +318,7 @@ export function canon(s, mask = null) {
   const out = { deals: {}, bankers: {}, notes: {}, history: {}, archives: {}, archived_deals: {}, archived_bankers: {}, archived_notes: {}, archived_history: {} };
   let unknown = 0;
   const row = (r, ...more) => stable([r.doc, r.created_at, r.updated_at, r.updated_by, ...more]);
-  const hist = (h, ...more) => stable([h.tbl, h.record_id, h.op, h.changes, h.changed_at, h.changed_by, ...more]);
+  const hist = (h, ...more) => stable([h.tbl, h.record_id, h.op, h.changes, h.changed_at, h.changed_by, ...(h.marks || NO_MARKS), ...more]);
   for (const t of ["deals", "bankers", "notes"]) for (const [id, r] of Object.entries(s.live[t])) out[t][id] = row(r);
   for (const h of s.history) out.history[h.id ?? "?" + ++unknown] = hist(h);
   for (const e of s.entries) {
@@ -311,12 +331,16 @@ export function canon(s, mask = null) {
   return out;
 }
 
+/** A history row's content as the database returns it (what it is, when, by whom, and 0010's three restore marks),
+ *  from public.history or (archived: the entry's id sits before the marks) public.archived_history. */
+export const histContent = (h, archived) => (archived ? [...h.slice(0, 6), ...h.slice(7, 10)] : h.slice(0, 9));
+
 /** The same shape from the database's rows (the object the suite's one read returns). */
 export function dbCanon(raw, mask = null) {
   const out = { deals: {}, bankers: {}, notes: {}, history: {}, archives: {}, archived_deals: {}, archived_bankers: {}, archived_notes: {}, archived_history: {} };
   for (const t of ["deals", "bankers", "notes", "archived_deals", "archived_bankers", "archived_notes"]) for (const [id, r] of Object.entries(raw[t])) out[t][id] = stable(r);
-  for (const [id, h] of Object.entries(raw.history)) out.history[id] = stable(h.slice(0, 6));
-  for (const [id, h] of Object.entries(raw.archived_history)) out.archived_history[id] = stable(h.slice(0, 7));
+  for (const [id, h] of Object.entries(raw.history)) out.history[id] = stable(histContent(h, false));
+  for (const [id, h] of Object.entries(raw.archived_history)) out.archived_history[id] = stable([...histContent(h, true), h[6]]);
   for (const [id, a] of Object.entries(raw.archives)) out.archives[id] = entryRow(...a, !!mask && mask.has(id));
   return out;
 }
@@ -334,11 +358,11 @@ export function adopt(state, raw, answers = []) {
   }
   const out = JSON.parse(text), s = out.state;
   const have = new Set([...s.history, ...s.entries.flatMap((e) => e.history)].map((h) => h.id).filter((id) => id !== null).map(String));
-  const fresh = [...Object.entries(raw.history).map(([id, h]) => [id, stable(h.slice(0, 6))]), ...Object.entries(raw.archived_history).map(([id, h]) => [id, stable(h.slice(0, 6))])]
+  const fresh = [...Object.entries(raw.history).map(([id, h]) => [id, stable(histContent(h, false))]), ...Object.entries(raw.archived_history).map(([id, h]) => [id, stable(histContent(h, true))])]
     .filter(([id]) => !have.has(id)).sort((a, b) => Number(a[0]) - Number(b[0]));
   for (const h of [...s.history, ...s.entries.flatMap((e) => e.history)]) {
     if (h.id !== null) continue;
-    const want = stable([h.tbl, h.record_id, h.op, h.changes, h.changed_at, h.changed_by]);
+    const want = stable([h.tbl, h.record_id, h.op, h.changes, h.changed_at, h.changed_by, ...(h.marks || NO_MARKS)]);
     const i = fresh.findIndex(([, text2]) => text2 === want);
     if (i >= 0) { h.id = Number(fresh[i][0]); fresh.splice(i, 1); }
   }

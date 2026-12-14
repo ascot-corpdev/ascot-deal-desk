@@ -17,9 +17,10 @@
 //          entry and no "delete" history line: trash_on_delete() and log_change() both take "its id is in
 //          archived_deals" to mean "trash_archive() is moving this row", so the newer copy disappears silently.
 //   The same happens to a note whose banker (or deal) is being moved, when the note is written again without that
-//   banker in it.
+//   banker in it; the CEO's one permitted write, a question, does it too if it is sent under the id of a note that
+//   is being moved (the random suite's long run found that one: seed 1980791564).
 //
-// Where: trash_ids(), 0012_archive.sql lines 671 to 676: the DD006 check reads the archived tables once, before the
+// Where: trash_ids(), 0012_archive.sql lines 672 to 676: the DD006 check reads the archived tables once, before the
 // write has waited for anything; the "wait, then check again" it does for a note's deal and banker (lines 683 to 697)
 // is not done for the record's own id.
 // Smallest fix: in trash_ids(), for an INSERT, first wait for a move of the same id that is under way, then check:
