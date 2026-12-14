@@ -426,7 +426,7 @@ select step, done from (values
 | `deadlock detected` | Someone's save or page load landed at the same instant. | Wait a few seconds and run the same file again. |
 | Anything else, such as `syntax error` or `unterminated` | The paste was incomplete, or the query box held something else as well. | Empty the query box, copy the whole file again, paste and run. |
 
-Running a file a second time is safe: the second run changes nothing.
+Running a file a second time is safe: the second run changes nothing. If a colleague was saving at the very instant a file ran, their save may fail once, after a pause of about a second, instead of the file: saving again works.
 
 **The steps**
 
@@ -482,6 +482,7 @@ Each file takes well under a second, even on a tracker ten times the size of a f
 | 0012 before 0010 | It is refused with the message in the table above, and nothing changes. |
 | 0011 skipped, or run last; 0013 run first | Fine. Once all four are run the result is the same in any order. |
 | A file run twice | The second run changes nothing. |
+| A file pasted without its first lines (for example with only its lower part highlighted when Run was clicked) | Part of the file can stay in place, and until the whole file is pasted nobody can add a deal, a note or a question: the page says it couldn't save, naming something that does not exist. The status check says `false` for that file. Paste the whole file again: that puts everything right. |
 | The files are run before the page is published, or someone's tab still has the old page | See "An old copy of the page" below. |
 
 **An old copy of the page** (a tab not reloaded since before step 1) on a database that has 0012: editing, adding and deleting notes, and the CEO's questions work as before. When it deletes a deal whose recent notes it has loaded, the deal goes to the trash with all its notes, and that tab then says "Your login can't change the tracker" and refuses to save until it is reloaded. A deal with no recent notes, or a banker, goes to the trash and the tab says "Deal deleted" or "Banker deleted"; for a banker the old copy also takes the banker off its deals. The old copy never shows the trash: restore from Deals > **Trash** on the new page. After restoring such a banker, link them to their deals again (the message after Restore says how many deals were unlinked, and each deal's history shows the banker being taken off).
