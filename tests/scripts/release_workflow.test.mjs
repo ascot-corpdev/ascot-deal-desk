@@ -39,7 +39,7 @@ const t = jobs.test || "";
 ok("test job: the Playwright container", /container:\n {6}image: mcr\.microsoft\.com\/playwright:v1\.63\.0-noble\n/.test(t));
 ok("test job: PostgreSQL 16 installed, no main cluster", t.includes("postgresql-16") && t.includes('echo "create_main_cluster = false"'));
 ok("test job: PostgREST pinned and checked against its SHA-256", t.includes("POSTGREST_VERSION: v12.2.3") && t.includes("POSTGREST_SHA256: 9f71269e61ac3a940281e93ff415760f5957e430e475ba4c3889f3ede7d5527c") && t.includes("sha256sum -c -") && t.includes('echo "POSTGREST_BIN=$PWD/postgrest" >> "$GITHUB_ENV"'));
-ok("test job: every suite with REQUIRE_DB_TESTS=1, nothing allowed to fail quietly", /REQUIRE_DB_TESTS: "1"\n\s+run: npm test\n/.test(t) && !/continue-on-error/.test(y) && !/npm test --|npm test \S/.test(t));
+ok("test job: every suite with REQUIRE_DB_TESTS=1 and REQUIRE_DENO_TESTS=1, nothing allowed to fail quietly", /REQUIRE_DB_TESTS: "1"\n\s+REQUIRE_DENO_TESTS: "1"\n\s+run: npm test\n/.test(t) && !/continue-on-error/.test(y) && !/npm test --|npm test \S/.test(t));
 ok("test job: Deno for the function suites, and screenshots kept when something fails", t.includes("denoland/setup-deno@v2") && /if: failure\(\) \|\| cancelled\(\)\n\s+uses: actions\/upload-artifact@v4/.test(t));
 ok("test job: no extra permissions", !/permissions:/.test(t));
 

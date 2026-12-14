@@ -78,10 +78,12 @@ jobs:
       # folder and ends with a "Database tests:" line saying how many database suites and checks ran.
       # REQUIRE_DB_TESTS=1: PostgreSQL was installed above, so a database suite that finds none fails the run
       # instead of being skipped (on a developer's machine without PostgreSQL they are still skipped). With
-      # POSTGREST_BIN set (above), a PostgREST suite that can't find it fails too.
+      # POSTGREST_BIN set (above), a PostgREST suite that can't find it fails too. REQUIRE_DENO_TESTS=1: Deno was set up
+      # above, so a function suite that can't start it fails the run instead of being skipped.
       - name: Run the tests
         env:
           REQUIRE_DB_TESTS: "1"
+          REQUIRE_DENO_TESTS: "1"
         run: npm test
 
       - name: Keep screenshots and board packs when something fails

@@ -10,7 +10,7 @@ npx playwright install chromium
 npm test
 ```
 
-`npm test -- league qa` runs only the suites whose file names contain those words. The function suites (`functions/*.ts`) need [Deno](https://deno.com) and are skipped without it (set `DENO_BIN` to its path if it isn't on your `PATH`). The database suites (`db/*.test.mjs`) need PostgreSQL's programs and are skipped without them (see [Database tests](#database-tests)).
+`npm test -- league qa` runs only the suites whose file names contain those words. The function suites (`functions/*.ts`) need [Deno](https://deno.com) and are skipped without it (set `DENO_BIN` to its path if it isn't on your `PATH`); with `REQUIRE_DENO_TESTS=1`, as the GitHub workflow sets it, a Deno that doesn't start fails the run instead. The database suites (`db/*.test.mjs`) need PostgreSQL's programs and are skipped without them (see [Database tests](#database-tests)).
 
 ## What's here
 
@@ -67,6 +67,7 @@ npm test
 | `scripts/backup_status.test.mjs` | Scheduled backups: `BACKUP_PASSPHRASE`, whole-or-nothing files, failures, and `npm run backup -- status`. |
 | `scripts/backup_coverage.test.mjs` | Fails when a migration adds a table the backup doesn't list, or the page or a function keeps a user id where a restore doesn't map it. |
 | `scripts/release_workflow.test.mjs` | `.github/workflows/tests.yml`: Pages is published only by the `publish` job, which needs the test job and `release-check` and has no `always()`; never for a pull request; only the tested commit; Pages permissions in that job alone; one publish at a time; the pull request trigger and Run workflow kept; the container, PostgreSQL 16, pinned PostgREST and `REQUIRE_DB_TESTS=1` unchanged; no other workflow publishes Pages or deploys the Worker; the backup and keepalive triggers unchanged; the manual commit-id check run under `sh`. |
+| `scripts/require_deno.test.mjs` | `tests/run.mjs` without Deno: the function suites skipped on a developer's machine, a failed run with `REQUIRE_DENO_TESTS=1` (which the workflow sets beside `REQUIRE_DB_TESTS=1`). |
 | `scripts/release_gate.test.mjs` | `scripts/release-gate.mjs`, the decision to publish: tests failed, cancelled or skipped; an older run finishing after a newer merge, or re-run; a pull request (from a fork too); Run workflow on main, on a branch (a notice, tests only) and on a tag; GitHub not answering; then the script itself with a stand-in GitHub API, in release-check and again inside the publish job (`GATE_STAGE=publish`), where anything but yes stops the job. |
 | `scripts/pages_config.test.mjs` | `scripts/pages-config.mjs`, the GitHub Pages copy's `config.js`: the same checks and keys as before, never a secret key, and the version (`build`: host, commit, date). |
 | `scripts/worker_stamp.test.mjs` | `scripts/worker-stamp.mjs`, the version stamp wrangler writes before each Cloudflare deploy: run for real in throwaway git checkouts (clean, uncommitted changes, another branch, detached, not a checkout, no git, a stamp that can't be written; it never fails the deploy), and `wrangler.toml`, `.gitignore` and `web/.assetsignore` as written. |
