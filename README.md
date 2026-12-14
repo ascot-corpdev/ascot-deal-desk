@@ -44,7 +44,9 @@ For Copilot (and other coding assistants): how the code works and the rules for 
 | `supabase/functions/digest` | Supabase Edge Function | Optional weekly email digest (overdue, stalled, due this week, cold bankers, what changed), sent through Resend on a Supabase Cron schedule (`supabase/digest_schedule.sql`). |
 | `supabase/functions/deal-alert` | Supabase Edge Function | Optional: lets the site send a deal's opportunity alert itself, through Resend, when Corp Dev clicks Send. Not needed for alerts, which the page builds and you send from your own email app. Built from the deal as saved; goes only to people on the alert list. Corp Dev logins only. See section 12. |
 | `supabase/migrations/0009_alerts.sql` | Supabase Postgres | Keeps the alert recipient list and the record of sent alerts to Corp Dev logins (the CEO login can't read them). Run once after 0004 and 0005. See section 12. |
-| `supabase/migrations/0011_permission_hardening.sql` | Supabase Postgres | Tighter permissions, nothing visible: only a login with a profile reads the list of logins, a CEO question holds only what the page sends, no TRUNCATE for logins. Run after the others. See section 5b. |
+| `supabase/migrations/0010_restore_provenance.sql` | Supabase Postgres | Lets a restore into a replacement project bring back the change history and each record's original "last saved" time and person, and records each restore. Nothing visible. The trash (0012) needs it. See sections 5e and 10. |
+| `supabase/migrations/0011_permission_hardening.sql` | Supabase Postgres | Tighter permissions, nothing visible: only a login with a profile reads the list of logins, a CEO question holds only what the page sends, no TRUNCATE for logins. Run after 0010 and before 0012 (section 5e); on its own it needs only 0001. See section 5b. |
+| `supabase/migrations/0012_archive.sql` | Supabase Postgres | The trash: deleting a deal or banker moves it, with its notes and history, to tables no view reads, and Restore puts it back exactly. Needs 0010. See section 5c. |
 | `supabase/functions/comps/` | Shared code (not a function) | The Kensho (kfinance) code the valuation and league functions share: sign-in and requests (`kensho.ts`), ticker lookup (`fetch.ts`), saving to `kensho_store` (`store.ts`) and statement helpers (`core.ts`). The folder keeps its old name; there is no `comps` function any more (section 7). |
 | `supabase/functions/valuation` | Supabase Edge Function | Optional valuation exhibits for the Valuation tab: peer market caps, book and tangible book value, consensus net income, debt to capital, combined ratios and ten years of daily P/TBV, from S&P Global via Kensho (exchange rates from the ECB via Frankfurter). Any login; never receives Ascot's figures. See section 7d. |
 | `supabase/migrations/0008_valuation_store.sql` | Supabase Postgres | Lets the valuation function save its last fetch in `kensho_store` (row `valuation:latest`). Run once after 0007. See section 7d. |
@@ -336,7 +338,7 @@ Also on deals: **Add to calendar** next to each next step (in the deal, the edit
 `supabase/migrations/0011_permission_hardening.sql` closes five gaps the database tests and reviews found. Nothing changes on screen for anyone.
 
 - **The list of logins.** Only a login with a profile can read the usernames, names and roles. Until now a login whose access had just been removed could still read them until its sign-in ran out (up to an hour).
-- **CEO questions.** A question or follow-up can hold only what the page sends: it can't arrive already marked answered, dated more than a day away from now, or under someone else's name. The CEO still chooses the question and the deal. Corp Dev's answers and **Mark answered** are unchanged.
+- **CEO questions.** A question or follow-up can hold only what the page sends: it can't arrive already marked answered, dated more than a day away from now, or under someone else's name. The CEO still chooses the question and the deal. Corp Dev's answers and **Mark answered** are unchanged. One thing to know: a question sent from a computer whose own date is more than a day wrong is refused, and the page then says "Questions aren't switched on yet" and to run 0005, which is not the cause. Correct the computer's date and ask again.
 - **Emptying a table.** Signed-in logins can no longer empty a whole table in one go (TRUNCATE). The site never does; row-level security doesn't cover it.
 - **Anonymous visitors** can no longer call `app_role()`, which only ever told them they had no role.
 - **Trigger functions.** The two functions that stamp each save and write the change history can no longer be called directly by a login or an anonymous visitor. They still run on every save, as before.
@@ -347,32 +349,166 @@ Also on deals: **Add to calendar** next to each next step (in the deal, the edit
    npm run backup
    ```
 
-2. **SQL editor:** paste and run `supabase/migrations/0011_permission_hardening.sql` once, after the others. It's safe to run again.
-3. Check it worked: paste the query under "Verify" at the top of the file into the **SQL editor** and run it. It returns one row, and every column says `true`.
+2. **SQL editor:** paste and run `supabase/migrations/0011_permission_hardening.sql` once. In the go-live order (section 5e) it comes after 0010 and before 0012; it needs only 0001, so it also works on its own. It's safe to run again.
+3. Check it worked: run the status check in section 5e. The row for 0011 says `true`. (The file's header has the same test for this file alone under "Verify". It is written there as a note: pasted as it is, nothing runs and no error shows, so the two dashes at the start of each line have to be removed first.)
 
-Until it's run, everything works as before. If you run 0005 after it, run 0011 again. To undo it, run the statements under "Roll back" at the top of the file. Running 0001, 0003, 0004 or 0005 again on its own is now safe: they no longer put back an older, broader rule that 0009 or 0011 narrowed (before, running 0001 or 0004 again let the CEO login read the alert list and sent alerts until 0009 was run again), nor the older trigger functions that 0010 replaced. Use the files as they are in this repository. A copy of 0001, 0003, 0004 or 0005 saved before this change still puts back the older rules if run again (and 0001 and 0003 the older trigger functions, switching the trash's and 0010's handling off). To put it right, run again, in this order, each of 0009, 0010, 0011 and 0012 that you had run before. Running 0010 again on its own is not enough once 0012 is in place.
+Until it's run, everything works as before. If you run 0005 after it, run 0011 again. To undo it, copy the lines from `-- ROLLBACK BEGIN` to `-- ROLLBACK END` at the top of the file into a new query and run them (section 5e, "How to go back"); nothing is lost. Running 0001, 0003, 0004 or 0005 again on its own is now safe: they no longer put back an older, broader rule that 0009 or 0011 narrowed (before, running 0001 or 0004 again let the CEO login read the alert list and sent alerts until 0009 was run again), nor the older trigger functions that 0010 replaced. Use the files as they are in this repository. A copy of 0001, 0003, 0004 or 0005 saved before this change still puts back the older rules if run again (and 0001 and 0003 the older trigger functions, switching the trash's and 0010's handling off). To put it right, run again, in this order, each of 0009, 0010, 0011 and 0012 that you had run before. Running 0010 again on its own is not enough once 0012 is in place.
 
 ### 5c. Trash for deleted deals and bankers (recommended)
 
-Take a backup first (section 10). Then, in the **SQL editor**, run `supabase/migrations/0012_archive.sql` once (it is safe to run again). From then on, deleting a deal or banker moves it to the **trash** instead: in one step, the record goes with every note on it (questions and answers, alert records, ordinary notes) and its change history. Nothing in the trash shows or counts anywhere: not in any view, search, export, Insights, the board pack, the weekly digest, the opportunity alert or the Copilot brief. **Undo** (in the message that appears) or **Restore** (Deals > **Trash**, Corp Dev only) puts it back exactly as it was, and the history says who moved it and who restored it. A banker in the trash stays linked to their deals, named "in trash", so restoring them puts every link back. If someone saved the record after you opened it, nothing moves and the page says who. The CEO never sees the trash or anything in it (the database enforces this, not only the page); their questions on a deal go to the trash with it and come back with it. A note on both a deal and a banker comes back only when both are out of the trash: restore one while the other is still there and the note waits in the trash with the other. Nothing can be added to, or moved onto, a deal or banker in the trash, and no record's id can be changed (the page never changes one).
+`supabase/migrations/0012_archive.sql` adds the trash. Don't start with that file: the order is below, and section 5e has it step by step. Once it is run, deleting a deal or banker moves it to the **trash** instead: in one step, the record goes with every note on it (questions and answers, alert records, ordinary notes) and its change history. Nothing in the trash shows or counts anywhere: not in any view, search, export, Insights, the board pack, the weekly digest, the opportunity alert or the Copilot brief. **Undo** (in the message that appears) or **Restore** (Deals > **Trash**, Corp Dev only) puts it back exactly as it was, and the history says who moved it and who restored it. A banker in the trash stays linked to their deals, named "in trash", so restoring them puts every link back. If someone saved the record after you opened it, nothing moves and the page says who. The CEO never sees the trash or anything in it (the database enforces this, not only the page); their questions on a deal go to the trash with it and come back with it. A note on both a deal and a banker comes back only when both are out of the trash: restore one while the other is still there and the note waits in the trash with the other. Nothing can be added to, or moved onto, a deal or banker in the trash, and no record's id can be changed (the page never changes one).
 
-To check it worked, run in the SQL editor: `select to_regclass('public.archives') is not null as trash_table, to_regprocedure('public.archive_deal(text,timestamptz)') is not null as archive_fn, to_regprocedure('public.restore_archive(text)') is not null as restore_fn, (select count(*) from public.archives where restored_at is null) as in_trash;` and expect `true, true, true, 0`. The file's header has the rollback (it puts anything in the trash back into the tracker first, and stops without changing anything if it can't; it returns the project to how it was after 0011). Roll 0012 back before 0010: 0010's own rollback refuses while the trash is there. Re-running 0001, 0003 or 0010 on its own after 0012 leaves the trash's versions of the shared functions in place.
+**In this order** (the three new migrations build on each other, and an old copy of the page misbehaves on the trash). Section 5e is the same list step by step, with what to see at each step and what to do if something else shows:
 
-**In this order** (the three new migrations build on each other, and an old copy of the page misbehaves on the trash):
+1. **Publish the page first:** merge to `main` (GitHub Pages updates in a few minutes), then, if you use Cloudflare sign-on, `git pull` and `npx wrangler deploy` (section 4a). Ask everyone to reload open tabs.
+2. **Back up** (section 10; run `git pull` first so the backup script is the merged one), then run the migrations in the **SQL editor**, in order: `0010_restore_provenance.sql`, `0011_permission_hardening.sql`, `0012_archive.sql`. 0012 refuses to run without 0010, and changes nothing when it refuses. After each, run the status check in section 5e.
+3. **Ask everyone to reload again.** A tab of the new page opened before 0012 was run looks for the trash before it deletes anything for good and moves the record there instead, but it shows the trash and Move to trash only once it is reloaded.
+4. **Only if the weekly email is set up** (section 6), **redeploy the digest function:** `supabase functions deploy digest --no-verify-jwt` (it carries the new rule for what counts as deal activity, and reads every note where the earlier one stopped at 1,000).
 
-1. **Publish the page first:** merge to `main` (GitHub Pages updates in a few minutes), then, if you use Cloudflare sign-on, `npx wrangler deploy` (section 4a). Ask everyone to reload open tabs.
-2. **Back up** (section 10), then run the migrations in the **SQL editor**, in order: `0010_restore_provenance.sql`, `0011_permission_hardening.sql`, `0012_archive.sql`. 0012 refuses to run without 0010. Check each with the query at the top of its file.
-3. **Redeploy the digest function:** `supabase functions deploy digest --no-verify-jwt` (it carries the new rule for what counts as deal activity).
+To check the trash alone, run in the SQL editor: `select to_regclass('public.archives') is not null as trash_table, to_regprocedure('public.archive_deal(text,timestamptz)') is not null as archive_fn, to_regprocedure('public.restore_archive(text)') is not null as restore_fn, (select count(*) from public.archives where restored_at is null) as in_trash;` and expect `true, true, true, 0` (the last is how many records are in the trash). Before 0012 is run this query stops with `relation "public.archives" does not exist`; the status check in section 5e answers `false` instead. The file's header has the rollback (it puts anything in the trash back into the tracker first, and stops without changing anything if it can't; it returns the project to how it was after 0011): section 5e, "How to go back", says which lines to copy. Roll 0012 back before 0010: 0010's own rollback refuses while the trash is there. Re-running 0001, 0003 or 0010 on its own after 0012 leaves the trash's versions of the shared functions in place.
 
-Until 0012 is run, the new page keeps **Delete** (for good) and says so; nothing else is different. A tab of the new page opened before 0012 was run looks for the trash once more before it deletes anything for good: if the trash is there by then, the record goes to the trash instead and the page says so; if it can't tell, it deletes nothing. **If the migrations are run before the page is published:** nothing is lost, but a copy of the old page that deletes a deal or banker moves it to the trash (the database does that) and then, finding its notes already gone with it, says "Your login can't change the tracker" and refuses to save anything until it's reloaded. The old page never shows the trash or Undo; the record is in the trash, and Corp Dev can restore it from the new page. The weekly digest, old or new, simply stops seeing what's in the trash.
+Until 0012 is run, the new page keeps **Delete** (for good) and says so; nothing else is different. A tab of the new page opened before 0012 was run looks for the trash once more before it deletes anything for good: if the trash is there by then, the record goes to the trash instead and the page says so; if it can't tell, it deletes nothing. **If the migrations are run before the page is published, or someone's tab still has the old page:** no record is lost, but a copy of the old page that deletes a deal or banker moves it to the trash (the database does that). If it had loaded any of that deal's notes (it loads the newest 1,000), it then finds them already gone with the deal, says "Your login can't change the tracker" and refuses to save anything until it's reloaded; otherwise it says "Deal deleted" or "Banker deleted" as before. After deleting a banker the old page also takes that banker off its deals, so once the banker is restored those deals have to be linked again (the message after Restore says how many, and each deal's history shows the banker being taken off). The old page never shows the trash or Undo; the record is in the trash, and Corp Dev can restore it from the new page. The weekly digest, old or new, simply stops seeing what's in the trash.
 
 **Deleting from the trash for good is not built.** Records stay in the trash until restored. Deciding how long to keep them (and so whether anything is ever purged) is the owner's call; nothing purges them meanwhile.
 
 ### 5d. Weekly pipeline snapshots (optional)
 
-Take a backup first (section 10). Then, in the **SQL editor**, run `supabase/migrations/0013_snapshots.sql` once (it is safe to run again; it needs only 0001). To check it worked, run the query under "HOW TO CHECK IT WORKED" at the top of the file: one row, every column `true`. The header also has the rollback; it removes every snapshot, so back up first.
+Take a backup first (section 10). Then, in the **SQL editor**, run `supabase/migrations/0013_snapshots.sql` once (it is safe to run again; it needs only 0001). To check it worked, run the status check in section 5e: the row for 0013 says `true`. (The query under "HOW TO CHECK IT WORKED" at the top of the file is the same test for this file alone, written as a note: remove the two dashes at the start of each line before running it.) The header also has the rollback (section 5e, "How to go back", says which lines to copy); it removes every snapshot, so back up first.
 
 From then on, the first Corp Dev login to open the tracker sets the weekly cutoff (Friday 17:00 in that browser's time zone; settings row `snapshots`), and each week's snapshot is saved by whichever Corp Dev page is open after the cutoff. Until it's run, the Insights tab tells Corp Dev that weekly snapshots need this step, the CEO sees nothing of it, and nothing else changes. Publish the page first or after: either order works.
+
+### 5e. Go-live checklist for migrations 0010 to 0013
+
+One list for the release that brings restores that keep their history (0010), tighter permissions (0011), the trash (0012) and weekly snapshots (0013). Sections 5b to 5d and 10 say what each is for; this is the order to do it in, with what you should see at each step. Allow half an hour. Pick a quiet time and ask the team not to add, edit or delete anything during steps 8 to 13 (about ten minutes). No step deletes or changes a deal, banker or note.
+
+**To paste a file** (steps 9 to 12): open the file in the repository folder on your computer in any text editor, select all of it (Ctrl+A, or Cmd+A on a Mac) and copy (on GitHub, the **Copy raw file** button on the file's page does the same). In Supabase open **SQL editor**, start a new, empty query, paste, and click **Run**. Paste the whole file and nothing else, and make sure no text is highlighted when you click Run: with text highlighted the editor may run only that part. If Supabase asks you to confirm because the query has a destructive operation, that is expected (these files replace rules and functions): confirm.
+
+**It worked** when the editor shows a success message with no rows and no red error. That alone proves little: a paste cut short at the end also shows no error, and changes nothing. So run the status check after every file.
+
+**The status check.** Paste this into a new query and run it. It only reads, and can be run at any time. It answers with four rows, one for each file, and `true` once that file is fully in place:
+
+```sql
+-- deal desk: which of 0010 to 0013 are in place (reads only; safe to run at any time)
+select step, done from (values
+  (1, '0010 restores keep their history',
+      to_regclass('public.restore_runs') is not null
+      and to_regclass('deal_desk_private.restoring') is not null
+      and exists (select 1 from pg_attribute where attrelid = to_regclass('public.history') and attname = 'restored_from' and not attisdropped)
+      and exists (select 1 from pg_trigger where tgrelid = to_regclass('public.history') and tgname = 'history_restored_guard')
+      and coalesce((select prosrc like '%deal_desk_private.restoring%' from pg_proc where oid = to_regprocedure('public.stamp_update()')), false)
+      and (select count(*) from pg_proc where oid in (to_regprocedure('public.restore_begin(uuid,jsonb)'), to_regprocedure('public.restore_rows(uuid,text,jsonb)'),
+             to_regprocedure('public.restore_history(uuid,text,jsonb)'), to_regprocedure('public.restore_finish(uuid,jsonb)'))) = 4),
+  (2, '0011 tighter permissions',
+      coalesce((select qual in ('(app_role() IS NOT NULL)', '(public.app_role() IS NOT NULL)') from pg_policies
+                 where schemaname = 'public' and tablename = 'profiles' and policyname = 'profiles: signed-in read'), false)
+      and not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'notes'
+                       and policyname = 'insert: questions from any login' and with_check not like '%jsonb_object_keys%createdAt%')
+      and not coalesce(has_function_privilege('anon', to_regprocedure('public.app_role()'), 'execute'), true)
+      and not exists (select 1 from pg_class where relnamespace = 'public'::regnamespace
+                       and relname in ('deals', 'bankers', 'notes', 'profiles', 'history', 'settings')
+                       and has_table_privilege('authenticated', oid, 'truncate'))
+      and not exists (select 1 from pg_proc where oid in (to_regprocedure('public.stamp_update()'), to_regprocedure('public.log_change()'))
+                       and (has_function_privilege('authenticated', oid, 'execute') or has_function_privilege('anon', oid, 'execute')))),
+  (3, '0012 the trash',
+      (select count(*) from pg_class where oid in (to_regclass('public.archives'), to_regclass('public.archived_deals'), to_regclass('public.archived_bankers'),
+             to_regclass('public.archived_notes'), to_regclass('public.archived_history'), to_regclass('deal_desk_private.trash_restoring'))) = 6
+      and (select count(*) from pg_proc where oid in (to_regprocedure('public.archive_deal(text,timestamptz)'), to_regprocedure('public.archive_banker(text,timestamptz)'),
+             to_regprocedure('public.restore_archive(text)'), to_regprocedure('public.trash_archive(text,text,timestamptz,uuid,text)'),
+             to_regprocedure('public.trash_restore(text,uuid)'), to_regprocedure('public.restore_trash_history(uuid,text,jsonb)'))) = 6
+      and (select count(*) from pg_trigger where not tgisinternal and tgname in ('trash_deals', 'trash_bankers', 'trash_ids_deals', 'trash_ids_bankers',
+             'trash_ids_notes', 'keep_id_deals', 'keep_id_bankers', 'keep_id_notes')) = 8
+      and coalesce((select prosrc like '%trash_restoring%' from pg_proc where oid = to_regprocedure('public.stamp_update()')), false)),
+  (4, '0013 weekly snapshots',
+      to_regclass('public.snapshots') is not null
+      and to_regprocedure('public.snapshot_save(text,jsonb)') is not null
+      and coalesce((select relrowsecurity from pg_class where oid = to_regclass('public.snapshots')), false)
+      and not coalesce(has_table_privilege('authenticated', to_regclass('public.snapshots'), 'insert,update,delete,truncate'), true)
+      and (select count(*) from pg_trigger where tgrelid = to_regclass('public.snapshots') and tgname in ('snapshots_no_change', 'snapshots_no_truncate')) = 2)
+) as t(n, step, done) order by n;
+```
+
+**If the editor shows an error after you paste a file**, nothing was changed: each of the four files applies whole or not at all. The message tells you which case it is:
+
+| The error says | What happened | What to do |
+| --- | --- | --- |
+| `Run supabase/migrations/0010_restore_provenance.sql (and 0011) before 0012_archive.sql.` | 0012 was pasted before 0010. | Go back to step 9. |
+| `deadlock detected` | Someone's save or page load landed at the same instant. | Wait a few seconds and run the same file again. |
+| Anything else, such as `syntax error` or `unterminated` | The paste was incomplete, or the query box held something else as well. | Empty the query box, copy the whole file again, paste and run. |
+
+Running a file a second time is safe: the second run changes nothing. If a colleague was saving at the very instant a file ran, their save may fail once, after a pause of about a second, instead of the file: saving again works.
+
+**The steps**
+
+1. **Merge** the pull request into `main`. You should see GitHub > Actions > **Tests** run for a few minutes and end with **test**, **release-check** and **publish** all green. If **test** is red, nothing was published and nothing has changed: section 4 says how to see what failed. Stop here until it is green.
+2. **Look at the page.** Reload the tracker and click your initials: the last line of the menu shows the new version ("Version abc1234, built ..."). Delete on a deal still says it is for good, and there is no Trash link: that is right until step 11.
+3. **Bring the folder on your computer up to date**, so the commands below come from the merged version. In a terminal in the repository folder:
+
+   ```bash
+   git pull
+   ```
+
+   You should see a list of changed files, or "Already up to date." If it reports a problem instead, stop and sort that out first.
+4. **Only if you use the Cloudflare copy** (section 4a), deploy it from the same folder:
+
+   ```bash
+   npx wrangler deploy
+   ```
+
+   You should see a line such as "Version stamp: abc1234." and no error; that copy's account menu then shows the same version as step 2.
+5. **Ask everyone to reload the tracker** (close the tab and open it again), so nobody is left on the old page.
+6. **Point the commands at the live project:** set `SUPABASE_URL` and `SUPABASE_SECRET_KEY` exactly as in section 10, "Make a backup by hand" (two commands; the key is typed without being shown).
+7. **Back up.**
+
+   ```bash
+   npm run backup
+   ```
+
+   You should see a count for each table, the line "(not set up yet, skipped: restore_runs, archives, ...)" (expected: those tables arrive with the files below), and "Saved ... (checked: it opens with the passphrase and holds every row)". Note the counts. If it fails, stop: don't run the files without a backup.
+8. **Run the status check** (above). You should see four rows, all `false`. A row that already says `true` means that file was run before: skip its step.
+9. **Paste `supabase/migrations/0010_restore_provenance.sql`.** Then the status check: the first row says `true`.
+10. **Paste `supabase/migrations/0011_permission_hardening.sql`.** Status check: the second row says `true`.
+11. **Paste `supabase/migrations/0012_archive.sql`.** Status check: the third row says `true`.
+12. **Paste `supabase/migrations/0013_snapshots.sql`** (optional: skip it if you don't want weekly snapshots yet; it can be run any time later). Status check: the fourth row says `true`.
+13. **Ask everyone to reload the tracker again.** This matters: a tab that was open before step 11 still deletes for good (its confirmation says so, and the deal's notes go for good with it) until it is reloaded.
+14. **Look at the page** as a Corp Dev login, after reloading: the Deals tab has a **Trash** link, a deal's editor has **Move to trash** where **Delete deal** was, and the Insights tab starts with **Weekly pipeline snapshots** and **Capture baseline** (if you ran 0013). Ask the CEO to check that asking a question on a deal still works.
+15. **Back up again**, with the same command as step 7. You should see the same counts as in step 7 for deals, bankers, notes, history and settings (unless someone used the tracker in between), new lines for `restore_runs`, `archives`, the four `archived_` tables and `snapshots`, and no "skipped" line (if you left 0013 out, `snapshots` is still listed as skipped).
+16. **Only if the weekly email is set up** (section 6), redeploy its function. The new one carries the new rule for what counts as deal activity and reads every note; the one from before this release reads only the first 1,000 notes, so on a tracker with more than that it lists deals as stalled that are not:
+
+    ```bash
+    supabase functions deploy digest --no-verify-jwt
+    ```
+
+    It should end by saying the function was deployed, with no error. To see the email without sending it, run the preview in section 6, step 4. If you never set the weekly email up, skip this step.
+17. **Optional: the weekly backup on GitHub** (section 10, "Back up on a schedule", route B). Read what that section says about a public repository before adding the two secrets.
+
+Each file takes well under a second, even on a tracker ten times the size of a few hundred deals and five thousand notes; a page that loads or saves at that instant waits that long.
+
+**If the steps were done in another order**
+
+| What was done | What happens |
+| --- | --- |
+| The page is published and no file is run | Everything works. Delete is for good and says so, the Insights tab says weekly snapshots need 0013, and there is no Trash link. |
+| 0012 before 0010 | It is refused with the message in the table above, and nothing changes. |
+| 0011 skipped, or run last; 0013 run first | Fine. Once all four are run the result is the same in any order. |
+| A file run twice | The second run changes nothing. |
+| A file pasted without its first lines (for example with only its lower part highlighted when Run was clicked) | Part of the file can stay in place, and until the whole file is pasted nobody can add a deal, a note or a question: the page says it couldn't save, naming something that does not exist. The status check says `false` for that file. Paste the whole file again: that puts everything right. |
+| The files are run before the page is published, or someone's tab still has the old page | See "An old copy of the page" below. |
+
+**An old copy of the page** (a tab not reloaded since before step 1) on a database that has 0012: editing, adding and deleting notes, and the CEO's questions work as before. When it deletes a deal whose recent notes it has loaded, the deal goes to the trash with all its notes, and that tab then says "Your login can't change the tracker" and refuses to save until it is reloaded. A deal with no recent notes, or a banker, goes to the trash and the tab says "Deal deleted" or "Banker deleted"; for a banker the old copy also takes the banker off its deals. The old copy never shows the trash: restore from Deals > **Trash** on the new page. After restoring such a banker, link them to their deals again (the message after Restore says how many deals were unlinked, and each deal's history shows the banker being taken off).
+
+**How to go back**
+
+- **The page:** section 4, "To go back to an earlier version". The earlier page works on a database that has the four files, with the one difference described just above, so going back to it doesn't need the database rolled back.
+- **The database:** each file's header (its first lines) has its own rollback. Open the file, copy the lines from the one that says `-- ROLLBACK BEGIN` to the one that says `-- ROLLBACK END`, paste them into a new, empty query and run it. Don't copy the `/*` line above them or the `*/` line below: with those two the block is only a note, and running it shows no error and changes nothing. Then run the status check: that file's row says `false`. Roll back newest first:
+
+| File | What rolling it back loses | Notes |
+| --- | --- | --- |
+| 0013 | Every weekly snapshot and baseline. Back up first: the backup holds them, and a restore puts them back once 0013 is run again. | Nothing else changes. |
+| 0012 | No record: everything in the trash is put back into the tracker first, with its notes and history. The list of what was in the trash goes, and Delete is for good again. | Ask everyone to reload. Run it once: a second run stops with `relation "public.archives" does not exist` and changes nothing. |
+| 0011 | Nothing. The rules are as loose as they were before it. | |
+| 0010 | Nothing. | Only after 0012 is rolled back: otherwise it refuses and changes nothing. Afterwards `npm run restore` stops at its first step, saying it could not find the function `public.restore_begin`, until 0010 is run again. |
+
+Any one of 0013, 0012 and 0011 can be rolled back on its own. To go forward again, paste the files again in the order of steps 9 to 12.
 
 ### 6. Weekly email digest (optional)
 
@@ -666,7 +802,7 @@ schtasks /Create /TN "Deal desk backup" /SC WEEKLY /D MON /ST 12:23 /TR "powersh
 
 Task Scheduler shows each run's result (0 is success); failures are in `deal-desk-backup.log`. To stop: `schtasks /Delete /TN "Deal desk backup"`.
 
-**B. On GitHub (only if you're comfortable with what follows).** `.github/workflows/backup.yml` runs every Sunday (and whenever you click **Run workflow** on its page), but does nothing (and shows green) until you add two repository secrets, **Settings > Secrets and variables > Actions > New repository secret**: `BACKUP_SUPABASE_SECRET_KEY` (the `sb_secret_...` key) and `BACKUP_PASSPHRASE` (12+ characters). It uses the `SUPABASE_URL` variable you already have. Each run keeps the encrypted file as the run's artifact for 35 days (**Actions > Encrypted backup > a run > Artifacts**). **Because this repository is public, anyone signed in to GitHub can download those artifacts** (GitHub lets anyone with read access download them, and a public repository gives everyone read access). The file is useless without the passphrase, which lives only in the repository's secrets and your password manager, but it does mean the encrypted tracker is downloadable by strangers and your Supabase secret key sits in GitHub. If either isn't acceptable, use route A. A failed backup turns the run red and GitHub emails whoever last changed the workflow's schedule. To switch it off, delete either secret. GitHub also turns off scheduled workflows after 60 days without a commit; the Actions tab then has a button to turn it back on.
+**B. On GitHub (only if you're comfortable with what follows).** `.github/workflows/backup.yml` runs every Sunday (and whenever you click **Run workflow** on its page), but does nothing (and shows green) until you add two repository secrets, **Settings > Secrets and variables > Actions > New repository secret**: `BACKUP_SUPABASE_SECRET_KEY` (the `sb_secret_...` key) and `BACKUP_PASSPHRASE` (12+ characters). It uses the `SUPABASE_URL` variable you already have. Each run keeps the encrypted file as the run's artifact for 35 days (**Actions > Encrypted backup (off until set up) > a run > Artifacts**; the workflow keeps that name once it is on). To check it is on, click **Run workflow** on that page once, wait for the run and open it: it must list an artifact named `deal-desk-backup-` and a number. A green run with no artifact did nothing (its log says "Backups are off"): a secret is missing or its name is misspelt. The passphrase is used exactly as saved, spaces included, so save it as one line with no space before or after, and keep the same text in your password manager: a restore asks for it. **Because this repository is public, anyone signed in to GitHub can download those artifacts** (GitHub lets anyone with read access download them, and a public repository gives everyone read access). The file is useless without the passphrase, which lives only in the repository's secrets and your password manager, but it does mean the encrypted tracker is downloadable by strangers and your Supabase secret key sits in GitHub. If either isn't acceptable, use route A. A failed backup turns the run red and GitHub emails whoever last changed the workflow's schedule. To switch it off, delete either secret. GitHub also turns off scheduled workflows after 60 days without a commit; the Actions tab then has a button to turn it back on.
 
 #### Restore
 
@@ -710,6 +846,7 @@ A restore never deletes anything (unless you add `--remove-extra`), never touche
 - **If it stops part way** (a dropped connection, a closed laptop), it says what it had written and where it stopped. Run the same command again: what's already restored shows as unchanged and the rest is written. Records that other records point at are always written first, so a half-finished restore never leaves a note without its deal.
 - **What the history shows (replacement project, with `supabase/migrations/0010_restore_provenance.sql`):** every record comes back with its original "last saved" time and person, and the change history comes back too, each change at its original time and by the same person (someone with no login here shows as "Someone"). Restored history rows are marked in the database (`restored_from`, `restored_source`, `restored_id`), so they can always be told from changes made here, and restoring the same backup twice never doubles them. "What changed" on the board pack, the weekly digest and Insights count them at their original dates, not as new this week. Only the service key can do this, through four database functions; no login can.
 - **Without 0010** (or for any in-place restore): records are stamped with the time of the restore, the database's change history logs the restore's writes with no person (shown as "Someone", today's date), and the backup's own history stays in the file. The preview says which of the two will happen, in one line. In place, keeping the old stamps would move a record's "last saved" time backwards, which open pages and concurrent editing rely on never happening, so an in-place restore always stamps what it writes now.
+- **After 0010 has been rolled back** (section 5e, "How to go back") the restore stops at its first step, saying it could not find the function `public.restore_begin`, and writes nothing: the rollback leaves the `restore_runs` table, which the restore takes to mean 0010 is in place. Run `0010_restore_provenance.sql` again, then the same command.
 - A wrong passphrase, a damaged or cut-short file, or a bad mapping each stop with one plain sentence before anything is written.
 
 #### Where user ids are stored
@@ -745,7 +882,7 @@ Proves a backup can be brought back on a new project, without touching the live 
    ```
 
 2. In Supabase, create a new project named `deal-desk-drill` (free tier). Note its Project URL and secret key.
-3. In its **SQL editor**, run every file in `supabase/migrations/` in number order (0002 is optional). The last, `0010_restore_provenance.sql`, is what lets the restore bring back the history and each record's original "last saved" time and person; without it the restore still works, and its preview says what it leaves out.
+3. In its **SQL editor**, run every file in `supabase/migrations/` in number order, from 0001 to the last one in the folder (0002 is optional), each pasted whole as in section 5e. `0010_restore_provenance.sql` is what lets the restore bring back the history and each record's original "last saved" time and person. `0012_archive.sql` and `0013_snapshots.sql` are needed when the backup holds records in the trash or weekly snapshots: without them the restore stops before writing anything and names the file to run.
 4. Point the commands at the drill project, not the live one:
 
    ```bash

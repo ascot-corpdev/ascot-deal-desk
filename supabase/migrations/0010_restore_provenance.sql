@@ -1,5 +1,6 @@
 -- ============================================================================================================
--- 0010: restores keep where things came from (optional; run after 0001 to 0009)
+-- 0010: restores keep where things came from. Run after 0001 to 0008 (and 0009, if you use it); it needs the change
+-- history (0003). 0012 (the trash) needs this file and refuses to run without it. Safe to run again.
 --
 -- WHAT IT DOES
 -- Lets `npm run restore`, recovering a backup into a REPLACEMENT project, bring back two things it can't today:
@@ -24,75 +25,101 @@
 -- history rows marked as restored are refused unless written by restore_history.
 -- In-place restores (the same project) don't use this: they stamp and log as before (see README, section 10).
 --
--- HOW TO VERIFY IT WORKED (SQL editor)
---   select proname, prosecdef from pg_proc where proname like 'restore\_%' order by 1;
---     -> restore_begin, restore_finish, restore_history, restore_rows, each t
---   select has_function_privilege('authenticated', 'public.restore_rows(uuid, text, jsonb)', 'execute');   -> f
---   select has_function_privilege('anon', 'public.restore_rows(uuid, text, jsonb)', 'execute');            -> f
---   select has_function_privilege('service_role', 'public.restore_rows(uuid, text, jsonb)', 'execute');    -> t
---   select count(*) from public.restore_runs;      -> 0 (until a restore runs)
+-- HOW TO CHECK IT WORKED (SQL editor)
+-- For the owner: the README's go-live checklist (section 5e) has one query that checks 0010 to 0013 together and can
+-- be pasted as it is. The query below is the same test for this file alone, for someone reading the file: remove the
+-- two dashes and the spaces at the start of each line, then run it. Expect one row, every column true. Before this
+-- file is run every column says false (it never stops with an error); after 0012 it still says true.
+--   select to_regclass('public.restore_runs') is not null as restore_runs_table,
+--          to_regclass('deal_desk_private.restoring') is not null as restore_mark_table,
+--          exists (select 1 from pg_attribute where attrelid = to_regclass('public.history')
+--                  and attname = 'restored_from' and not attisdropped) as history_marks,
+--          (select count(*) from pg_proc where prosecdef and oid in (
+--             to_regprocedure('public.restore_begin(uuid,jsonb)'), to_regprocedure('public.restore_rows(uuid,text,jsonb)'),
+--             to_regprocedure('public.restore_history(uuid,text,jsonb)'), to_regprocedure('public.restore_finish(uuid,jsonb)'))) = 4 as four_restore_functions,
+--          coalesce(has_function_privilege('service_role', to_regprocedure('public.restore_rows(uuid,text,jsonb)'), 'execute'), false) as service_key_can_restore,
+--          not coalesce(has_function_privilege('authenticated', to_regprocedure('public.restore_rows(uuid,text,jsonb)'), 'execute'), true)
+--            and not coalesce(has_function_privilege('anon', to_regprocedure('public.restore_rows(uuid,text,jsonb)'), 'execute'), true) as logins_cannot_restore;
 -- Safe to run twice. Keeps every existing row; adds three empty columns to history.
 --
--- HOW TO ROLL IT BACK (SQL editor). Run the block between the ROLLBACK lines, without the leading "-- ", as one paste:
--- it is wrapped in begin and commit, so it applies whole or not at all. It
--- returns the functions and triggers to exactly what 0001 and 0003 made (tests/db/restore_provenance.test.mjs runs
--- it and compares). Only before 0012, or after rolling 0012 back first: its first check refuses while 0012's trash is
--- there, since 0012 builds on these functions. Restored records and restored history rows stay as they are, and so
--- do their marks (the three history columns and restore_runs), so you can still tell which rows came from a file;
--- with the guard gone, the service key could then write such marks directly, so keep the key safe. Removing the marks as well makes restored
--- history rows look like ones the trigger wrote: not recommended (the two lines after the block).
+-- HOW TO ROLL IT BACK (SQL editor)
+-- Only before 0012, or after rolling 0012 back first: the first check below refuses while 0012's trash is there,
+-- since 0012 builds on these functions. It returns the functions and triggers to exactly what 0001 and 0003 made
+-- (tests/db/restore_provenance.test.mjs runs it and compares). Nothing is lost: restored records and restored history
+-- rows stay as they are, and so do their marks (the three history columns and restore_runs), so you can still tell
+-- which rows came from a file; with the guard gone, the service key could then write such marks directly, so keep the
+-- key safe.
+-- AFTER THIS ROLLBACK `npm run restore` STOPS at its first step, for any backup, saying it could not find the function
+-- public.restore_begin: the restore script takes the restore_runs table, which stays, to mean this file is in place.
+-- Run this file again before restoring a backup.
+-- How: copy the lines from ROLLBACK BEGIN to ROLLBACK END below (those two lines included or not, and nothing above
+-- or below them: the short lines of symbols just outside turn the block into a note, and with them it runs without
+-- an error and changes nothing), paste them into an empty query in the SQL editor and run it. It is wrapped in begin
+-- and commit, so it applies whole or not at all.
+-- It worked when the editor shows no error and the check above says false for restore_mark_table and
+-- four_restore_functions (restore_runs_table and history_marks stay true: those are the marks).
+/*
 -- ROLLBACK BEGIN
--- begin;
--- do $guard$ begin if to_regclass('public.archives') is not null then
---   raise exception 'Roll back 0012_archive.sql first: it builds on the functions this would replace.'; end if; end $guard$;
--- drop function if exists public.restore_begin(uuid, jsonb), public.restore_finish(uuid, jsonb),
---   public.restore_rows(uuid, text, jsonb), public.restore_history(uuid, text, jsonb);
--- drop trigger if exists history_restored_guard on public.history;
--- drop function if exists public.history_restored_guard();
--- create or replace function public.stamp_update()
--- returns trigger
--- language plpgsql
--- as $$
--- begin
---   new.updated_at := now();
---   new.updated_by := auth.uid();
---   return new;
--- end $$;
--- create or replace function public.log_change()
--- returns trigger
--- language plpgsql security definer
--- set search_path = public
--- as $$
--- declare
---   d jsonb := '{}'::jsonb;
---   k text;
--- begin
---   if tg_op = 'INSERT' then
---     insert into public.history (tbl, record_id, op, changes, changed_by)
---     values (tg_table_name, new.id, 'insert', jsonb_build_object('doc', new.doc), auth.uid());
---   elsif tg_op = 'DELETE' then
---     insert into public.history (tbl, record_id, op, changes, changed_by)
---     values (tg_table_name, old.id, 'delete', jsonb_build_object('doc', old.doc), auth.uid());
---   else
---     for k in select jsonb_object_keys(coalesce(old.doc, '{}'::jsonb) || coalesce(new.doc, '{}'::jsonb)) loop
---       -- bookkeeping fields, not edits
---       continue when k in ('updatedAt', 'updatedBy', 'updatedByName', 'stageSince');
---       if (old.doc -> k) is distinct from (new.doc -> k) then
---         d := d || jsonb_build_object(k, jsonb_build_object('from', old.doc -> k, 'to', new.doc -> k));
---       end if;
---     end loop;
---     if d <> '{}'::jsonb then
---       insert into public.history (tbl, record_id, op, changes, changed_by)
---       values (tg_table_name, new.id, 'update', d, auth.uid());
---     end if;
---   end if;
---   return null;
--- end $$;
--- drop schema if exists deal_desk_private cascade;
--- commit;
+begin;
+do $guard$ begin if to_regclass('public.archives') is not null then
+  raise exception 'Roll back 0012_archive.sql first: it builds on the functions this would replace.'; end if; end $guard$;
+drop function if exists public.restore_begin(uuid, jsonb), public.restore_finish(uuid, jsonb),
+  public.restore_rows(uuid, text, jsonb), public.restore_history(uuid, text, jsonb);
+drop trigger if exists history_restored_guard on public.history;
+drop function if exists public.history_restored_guard();
+create or replace function public.stamp_update()
+returns trigger
+language plpgsql
+as $$
+begin
+  new.updated_at := now();
+  new.updated_by := auth.uid();
+  return new;
+end $$;
+create or replace function public.log_change()
+returns trigger
+language plpgsql security definer
+set search_path = public
+as $$
+declare
+  d jsonb := '{}'::jsonb;
+  k text;
+begin
+  if tg_op = 'INSERT' then
+    insert into public.history (tbl, record_id, op, changes, changed_by)
+    values (tg_table_name, new.id, 'insert', jsonb_build_object('doc', new.doc), auth.uid());
+  elsif tg_op = 'DELETE' then
+    insert into public.history (tbl, record_id, op, changes, changed_by)
+    values (tg_table_name, old.id, 'delete', jsonb_build_object('doc', old.doc), auth.uid());
+  else
+    for k in select jsonb_object_keys(coalesce(old.doc, '{}'::jsonb) || coalesce(new.doc, '{}'::jsonb)) loop
+      -- bookkeeping fields, not edits
+      continue when k in ('updatedAt', 'updatedBy', 'updatedByName', 'stageSince');
+      if (old.doc -> k) is distinct from (new.doc -> k) then
+        d := d || jsonb_build_object(k, jsonb_build_object('from', old.doc -> k, 'to', new.doc -> k));
+      end if;
+    end loop;
+    if d <> '{}'::jsonb then
+      insert into public.history (tbl, record_id, op, changes, changed_by)
+      values (tg_table_name, new.id, 'update', d, auth.uid());
+    end if;
+  end if;
+  return null;
+end $$;
+drop schema if exists deal_desk_private cascade;
+commit;
 -- ROLLBACK END
--- Not recommended (removes the marks): alter table public.history drop constraint history_restored_check,
---   drop column restored_from, drop column restored_source, drop column restored_id; drop table public.restore_runs;
+*/
+-- Not recommended (after the block above; removes the marks as well, so restored history rows look like ones the
+-- trigger wrote, and `npm run restore` works again as it did before this file): the two statements between NOT
+-- RECOMMENDED BEGIN and NOT RECOMMENDED END, copied and run the same way.
+/*
+-- NOT RECOMMENDED BEGIN
+alter table public.history drop constraint history_restored_check,
+  drop column restored_from, drop column restored_source, drop column restored_id;
+drop table public.restore_runs;
+-- NOT RECOMMENDED END
+*/
 -- ============================================================================================================
 
 -- One transaction: the whole file applies, or none of it does (with the commit at the end).

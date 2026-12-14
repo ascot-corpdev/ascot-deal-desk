@@ -52,16 +52,18 @@ export function behaviours(db, deal) {
 }
 
 /** Runs one of the repository's scripts against a bridge (or anything with childEnv()), as the owner would: from the
- *  repository folder, the passphrase from BACKUP_PASSPHRASE unless `typed` gives what to type at the prompts. With
- *  `npm`, through `npm run <script> --` exactly as the README writes it. */
+ *  repository folder, the passphrase from BACKUP_PASSPHRASE unless `typed` gives what to type at the prompts: a list
+ *  of [what the prompt says, what to type], each typed only once its prompt has been printed (so a slow machine can't
+ *  get ahead of, or behind, the script). With `npm`, through `npm run <script> --` exactly as the README writes it. */
 export const runScript = (target, script, args = [], { typed = null, env = {}, npm = false } = {}) => new Promise((res) => {
   const e = target.childEnv({ ...(typed == null ? { BACKUP_PASSPHRASE: PASSPHRASE } : {}), ...env });
   const p = npm ? spawn("npm", ["run", "--silent", script.replace(/\.mjs$/, ""), "--", ...args], { cwd: ROOT, env: e, stdio: ["pipe", "pipe", "pipe"] })
     : spawn(process.execPath, [join(ROOT, "scripts", script.endsWith(".mjs") ? script : script + ".mjs"), ...args], { cwd: ROOT, env: e, stdio: ["pipe", "pipe", "pipe"] });
-  let so = "", se = ""; p.stdout.on("data", (c) => (so += c)); p.stderr.on("data", (c) => (se += c));
+  let so = "", se = "", i = 0, seen = 0;
+  const feed = () => { while (typed && i < typed.length) { const at = so.indexOf(typed[i][0], seen); if (at < 0) return; seen = at + typed[i][0].length; p.stdin.write(typed[i][1] + "\n"); i++; } if (typed && i === typed.length) { i++; setTimeout(() => p.stdin.end(), 200); } };
+  p.stdout.on("data", (c) => { so += c; feed(); }); p.stderr.on("data", (c) => (se += c));
   if (typed == null) p.stdin.end();
-  else { let i = 0; const feed = () => { if (i < typed.length) { p.stdin.write(typed[i++] + "\n"); setTimeout(feed, 700); } else setTimeout(() => p.stdin.end(), 300); }; setTimeout(feed, npm ? 1500 : 900); }
-  p.on("close", (code) => res({ code, so, se }));
+  p.on("close", (code) => res({ code, so, se, typed: typed ? Math.min(i, typed.length) : 0 }));
 });
 
 /** `npm run backup` against a database: {code, so, se, file, counts: what it printed per table, requests, writes}. */

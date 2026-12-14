@@ -11,14 +11,16 @@ const { ok, done } = checker();
 
 const FILE = join(MIGRATIONS_DIR, "0011_permission_hardening.sql");
 const text = readFileSync(FILE, "utf8");
-// The header's indented comment blocks, as the owner would copy them into the SQL editor.
+// The header's verify query (an indented comment block: the dashes and spaces at the start of each line removed, as the
+// header says), and its roll back: the lines from ROLLBACK BEGIN to ROLLBACK END, as the owner copies them.
 const block = (from, to) => {
   const lines = text.split("\n"), i = lines.findIndex((l) => l.startsWith(from)), j = lines.findIndex((l, k) => k > i && (to ? l.startsWith(to) : !/^-- {3}/.test(l)));
   return lines.slice(i + 1, j).filter((l) => /^-- {3}/.test(l)).map((l) => l.slice(5)).join("\n");
 };
 const VERIFY = block("-- Verify (SQL editor)", null);
-const ROLLBACK = block("-- Roll back (SQL editor", "-- End of roll back.");
+const ROLLBACK = text.slice(text.indexOf("-- ROLLBACK BEGIN\n") + 18, text.indexOf("-- ROLLBACK END"));
 ok("header: has a verify query and roll back statements", /^select/.test(VERIFY) && /drop policy/.test(ROLLBACK) && /grant execute on function public.app_role\(\) to anon;/.test(ROLLBACK), { VERIFY, ROLLBACK });
+ok("header: the roll back sits in one block comment between its two marker lines (copied without the lines around it, it runs; with them, it is a note)", text.includes("/*\n-- ROLLBACK BEGIN\nbegin;\n") && text.includes("\ncommit;\n-- ROLLBACK END\n*/\n") && !/\/\*|\*\//.test(ROLLBACK));
 
 const policies = (db) => db.rows(`select tablename, policyname, cmd, roles::text, qual, with_check from pg_policies where schemaname = 'public' order by 1, 2`);
 const verify = (db) => db.rows(VERIFY.replace(/;\s*$/, ""))[0];

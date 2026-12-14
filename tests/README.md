@@ -101,6 +101,14 @@ npm test
 | `scripts/prop_backup_orphan.test.mjs` | A deal and its first note added while a backup reads: the file never holds the note without its deal (the backup reads notes before deals and bankers). |
 | `scripts/prop_kit.test.mjs` | The randomised suites' own kit (`prop/prop.cjs`): seeds reproduce, failures shrink, shrunk cases replay. |
 | `prop/` | The kit (`prop.cjs`), the cutter that takes the page's code out of `web/index.html` by its own text (`page.cjs`), the simulated table (`paging-sim.cjs`) and the Deno helper for the digest's copy (`activity_deno.ts`). Not suites. |
+| `db/golive.test.mjs` | The go-live of 0010 to 0013 as the owner does it (README, section 5e), on the project as it is live today (0001 to 0008, with and without 0009, from the copies the live project ran) filled through each login's own access with a production-like volume: a backup with the real script, the README's status check, each file pasted whole as the SQL editor sends it, every table's rows compared with before, what each login can do compared with before, each header's own check, a backup again; then 0012 first, 0011 skipped or first, 0013 first, a file twice. |
+| `db/golive_paste.test.mjs` | A file pasted half: each of the four cut off at the end of a line and in the middle of one, sent as one message and statement by statement; nothing may change. A seeded sample by default (`GOLIVE_SEED=<n>` repeats it, `GOLIVE_LONG=1` tries every line, about six minutes). Then the beginning missing, which can leave part of a file in place: what stops working, and that pasting the whole file puts it right. |
+| `db/golive_rollback.test.mjs` | Going back: each header's rollback copied from ROLLBACK BEGIN to ROLLBACK END on a project that has been used since go-live (snapshots, the trash), newest first, with what the text says is lost and kept checked row by row; the same block copied with the lines around it (nothing happens); forward again; the backup putting the snapshots back; one at a time out of order. |
+| `db/golive_drill.test.mjs` | The recovery drill of README section 10, step by step, after go-live: `npm run backup` (passphrase typed at the prompts, saved where the README says), every migration pasted into a second empty database, logins made by the real `npm run logins -- add` (new ids, through `db/auth-front.mjs`), the drafted and confirmed mapping, `npm run restore -- ... --apply` (typing "restore"), the counts, user ids, stamps, permissions, and a Restore from the drill project's trash. |
+| `db/golive_pages.test.mjs` | Needs `POSTGREST_BIN`. The page itself on the real database through a real PostgREST with the real supabase-js (`db/live-page.mjs`): the new page with no migration run (every screen, both logins, desktop and 390 wide; Delete is for good and says so), then with the four files pasted (the API knows the new functions within seconds; Move to trash and Undo), then the page as it is live before this release (read from git, skipped on a shallow clone) on the migrated database: what each action does. |
+| `scripts/golive_docs.test.mjs` | The written instructions against the files: the README's go-live checklist (the files that exist, in order, with git pull, both reloads and the status query), each migration header's rollback block and notes, the weekly backup's page against `.github/workflows/backup.yml`, the recovery drill. |
+| `db/production-like.mjs`, `db/golive-lib.mjs`, `db/live-page.mjs`, `db/auth-front.mjs` | Tools for those suites: the production-like project and its made-up records, pasting as the SQL editor does, comparing every row before and after, what the owner copies out of a header, the page on a real PostgREST, and the logins script on the harness. |
+| `*.pending.mjs`, `*.pending.cjs` | Reproductions of defects that are reported and not yet fixed. `npm test` doesn't run them (their names don't end in `.test.`); each says at its top what is wrong and the smallest fix, and is renamed to `.test.` when the fix lands. Today: `db/restore_gone_trash`, `db/restore_after_0010_rollback`, `db/migration_deadlock`, `db/question_clock` (needs `POSTGREST_BIN`), `web/trash_arrives`. |
 | `fixtures/` | Test data. **Every person, email and deal codename in it is made up**; firm names are real (the import tests check firm matching and logos). |
 | `out/` | Screenshots, board packs and calendar files from the last run. Not committed. |
 
@@ -282,6 +290,19 @@ pairs at once and lets them race: whichever the database takes first, the same c
 (`knownDefect()` in the trash suite, `KNOWN_DAMAGE` in the snapshots suite) and a `*.pending.mjs` file reproduces it on
 its own. `TRASH_RANDOM_KNOWN=1` stops steering (the run then fails on the first known defect it meets, which is how
 they were found); `TRASH_RANDOM_KNOWN=trash_restore_race` stops steering round one, to check a fix under random load.
+
+### Rehearsing a go-live
+
+`db/production-like.mjs` builds the project as it was before a release and fills it the way a live project is filled:
+`buildOldProject(db, { with0009 })` applies 0001 to 0008 (and 0009) from `db/before-0011/` and the unchanged files,
+`fillProductionLike(db, { scale, seed })` writes a few hundred deals and bankers and several thousand notes of every
+kind (questions, answers, alert records, old odd rows) as the logins that would have written them, so every stamp and
+history line is the database's own, then spreads their dates over the past months. `pasteAsEditor(db, text)` sends a
+paste as the SQL editor does (the whole text in one message; `psql -c`), `snapshotRows()` and `diffRows()` compare every
+row of every table before and after, `fingerprint()` is one string for the whole schema and data, and `rollbackBlock(n)`,
+`headerCheck(n)` and `statusQuery()` read what the owner copies out of a migration's header or the README. A new
+migration that the owner pastes by hand belongs in `db/golive.test.mjs` (and in the README's checklist, which
+`scripts/golive_docs.test.mjs` checks against the folder).
 
 ### The backup and restore scripts against the database
 
