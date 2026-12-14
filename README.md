@@ -361,7 +361,7 @@ Until 0012 is run, the new page keeps **Delete** (for good) and says so; nothing
 
 ### 5d. Weekly pipeline snapshots (optional)
 
-Take a backup first (section 10). Then, in the **SQL editor**, run `supabase/migrations/0013_snapshots.sql` once (it is safe to run again). It needs only 0001; it doesn't use the settings table. To check it worked, run the query under "HOW TO CHECK IT WORKED" at the top of the file: one row, every column `true`. The header also has the rollback; it removes every snapshot, withdrawal and weekly cutoff, so back up first.
+Take a backup first (section 10). Then, in the **SQL editor**, run `supabase/migrations/0013_snapshots.sql` once (it is safe to run again). It needs only 0001; it doesn't use the settings table. If the page is busy with one of its tables at the moment you paste it, the paste stops after 2 seconds with "canceling statement due to lock timeout" and changes nothing: run it again. To check it worked, run the query under "HOW TO CHECK IT WORKED" at the top of the file: one row, every column `true`. The header also has the rollback; it removes every snapshot, withdrawal and weekly cutoff, so back up first.
 
 Then a Corp Dev login opens the Insights tab and **confirms the weekly cutoff** (day, time and time zone). Nothing is captured before that. Each week's snapshot is then saved by whichever Corp Dev page is open after the cutoff. Until 0013 is run, the Insights tab tells Corp Dev that weekly snapshots need this step, the CEO sees nothing of it, and nothing else changes. Publish the page first or after: either order works.
 
