@@ -1,4 +1,5 @@
-// PENDING (a misleading message on the page, found by the go-live rehearsal; rename to .test.mjs once it is fixed).
+// A misleading message on the page found by the go-live rehearsal (this was question_clock.pending.mjs), fixed: the
+// page now says the question couldn't be saved and to check the computer's date and time. What used to happen:
 //
 // After 0011 a question must be dated within a day of the database's clock (0011's header says so: a phone a few hours
 // out still works). From a computer whose date is more than a day wrong the database refuses the question (42501),

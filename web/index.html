@@ -4679,7 +4679,7 @@ async function postQuestion(dealId, text, replyTo){
   const id="n"+uid();
   const {error}=await S.sb.from("notes").insert({id, doc});
   if(error){
-    toast(error.code==="42501" ? (corp?"Couldn't save it. Try again.":"Questions aren't switched on yet. Ask Corp Dev to run supabase/migrations/0005_ceo_questions.sql in Supabase.")
+    toast(error.code==="42501" ? (corp?"Couldn't save it. Try again.":"Your question couldn't be saved. Check that this computer's date and time are right, then try again. If they are, ask Corp Dev: questions need supabase/migrations/0005_ceo_questions.sql.")
       : "Couldn't send it: "+(error.message||"try again"));
     return false;
   }
