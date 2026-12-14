@@ -31,7 +31,7 @@ const EXPECT = {
   concurrency: { group: "tests-" + E("github.ref"), "cancel-in-progress": true },
   jobs: {
     test: {
-      settings: { "runs-on": "ubuntu-latest", "timeout-minutes": 45, container: { image: "mcr.microsoft.com/playwright:v1.63.0-noble" }, outputs: { sha: E("github.sha") } },
+      settings: { "runs-on": "ubuntu-latest", "timeout-minutes": 70, container: { image: "mcr.microsoft.com/playwright:v1.63.0-noble" }, outputs: { sha: E("github.sha") } },
       steps: [
         { uses: "actions/checkout@v5" },
         { name: "Install packages", env: { DEBIAN_FRONTEND: "noninteractive" }, runSha256: "c9839f8aebe474a3c6c2b680fc223da7041be682058ced354dbf1177d48e1577" },
@@ -114,7 +114,7 @@ const edit = (from, to) => { if (!text.includes(from)) throw new Error("edit anc
 const CASES = [
   ["A: the test step made to run only for pull requests", edit("      - name: Run the tests\n", "      - name: Run the tests\n        if: github.event_name == 'pull_request'\n")],
   ["B: a step after config.js that changes the page before upload", edit("        run: node scripts/pages-config.mjs\n", "        run: node scripts/pages-config.mjs\n\n      - name: Extra\n        run: echo '<h1>not what was tested</h1>' > web/index.html\n")],
-  ["C: the test job's default shell replaced by one that runs nothing", edit("    timeout-minutes: 45\n", "    timeout-minutes: 45\n    defaults:\n      run:\n        shell: \"true {0}\"\n")],
+  ["C: the test job's default shell replaced by one that runs nothing", edit("    timeout-minutes: 70\n", "    timeout-minutes: 70\n    defaults:\n      run:\n        shell: \"true {0}\"\n")],
   ["D: pushes to main filtered to web/ only", edit("    branches: [main]\n", "    branches: [main]\n    paths: [\"web/**\"]\n")],
   ["E: pull requests ignoring changes to web/", edit("  pull_request:\n", "  pull_request:\n    paths-ignore: [\"web/**\"]\n")],
   ["F: a second checkout of another branch before the tests", edit("      - uses: actions/checkout@v5\n\n", "      - uses: actions/checkout@v5\n\n      - uses: actions/checkout@v5\n        with:\n          ref: some-other-branch\n\n")],

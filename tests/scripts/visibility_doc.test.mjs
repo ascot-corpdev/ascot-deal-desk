@@ -13,7 +13,7 @@ const raw = readFileSync(join(ROOT, "docs/repository-visibility.md"), "utf8");
 const doc = raw.split(/\n\s*\n/).map((p) => p.replace(/\s+/g, " ")).join("\n\n");   // paragraphs, each on one line
 const para = (re) => doc.split(/\n\s*\n/).filter((p) => re.test(p));
 
-ok("smaller runners in private repositories (2 CPUs instead of 4), and what that means for the 45-minute limit", para(/2 CPUs/).some((p) => /4 CPUs/.test(p) && /45/.test(p) && /time limit|limit/.test(p) && /\[GitHub docs\]/.test(p)));
+ok("smaller runners in private repositories (2 CPUs instead of 4), and what that means for the 70-minute limit", para(/2 CPUs/).some((p) => /4 CPUs/.test(p) && /70/.test(p) && /time limit|limit/.test(p) && /\[GitHub docs\]/.test(p)));
 ok("a used-up allowance also stops the daily keepalive, and Supabase's free project then pauses", para(/keepalive/i).some((p) => /allowance/.test(p) && /paus/.test(p)));
 ok("on a free plan, every merge after the switch would end red at publish", para(/red/).some((p) => /free plan/i.test(p) && /publish/.test(p) && /every merge/.test(p)));
 ok("the way back: Actions history and logs become visible to everyone", /Actions history and logs will be visible to everyone/.test(doc));

@@ -30,7 +30,7 @@ const m2 = (golive.match(/^\d+\. .*Deploy site to GitHub Pages.*$/m) || [""])[0]
 ok("M2: old runs of the removed 'Deploy site to GitHub Pages' workflow: don't re-run them, how to delete them, as a precaution", /precaution/i.test(m2) && /Re-run/.test(m2) && /Delete workflow run/.test(m2), m2);
 
 // M6 (README part): the tests' full time
-ok("the tests' full time is given (about 20 to 25 minutes), not 'a few minutes longer'", /about 20 to 25 minutes/.test(s4) && !/a few minutes longer/.test(s4));
+ok("the tests' full time is given (about 40 minutes), not 'a few minutes longer'", /about 40 minutes/.test(s4) && !/a few minutes longer/.test(s4));
 
 // L2: the version line can lag a publish; how to check without signing in
 ok("L2: the version line can take up to ten minutes to show a new publish, and config.js shows it without signing in", /up to 10 minutes/.test(s4) && /config\.js/.test(s4) && /without signing in/.test(s4));
