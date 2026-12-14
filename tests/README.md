@@ -77,6 +77,7 @@ npm test
 | `db/restore_provenance.test.mjs` | Migration 0010 (`supabase/migrations/0010_restore_provenance.sql`): applied twice, its header's rollback block run as written and every function, trigger and grant compared with before; that Corp Dev, the CEO, a login with no profile and anon can't reach the restore functions directly or through PostgREST's RPC, can't use the restore mark, and get nothing from setting a setting or a crafted insert, and that even the service key gets the exception only through the functions; the drill with 0010 (original stamps, mapped people, the history back once and marked, `restore_runs`, ids, permissions, Realtime's change stream); what `loadChanges`, the digest, Insights and `loadHistory` read afterwards; compare-and-set against a page opened before a restore; in place (stamped now, as before); and a restore cut after every request. |
 | `db/bridge_vs_postgrest.test.mjs` | Needs `POSTGREST_BIN` (a PostgREST 12 binary; skipped with one line without it, nothing is downloaded). The same requests to a real PostgREST and to `db/rest-bridge.mjs`, each in front of its own database: status, body bytes, Content-Range, rows and history afterwards, the restore functions through RPC (and a Corp Dev or anon token refused by the real PostgREST); then the real backup and restore scripts through the real PostgREST (the bridge answering only Auth) and through the bridge, which must leave the same project. |
 | `db/fake_vs_db.test.mjs` | The same requests to `scripts/fake-supabase.mjs` and, through `db/rest-bridge.mjs`, to the database: status, body and side effects, every request shape the scripts make, and the differences that remain (listed below). |
+| `tools/mutate.mjs`, `tools/mutants.mjs` | Not a suite: the mutation pass (see [Do the tests notice a real bug?](#do-the-tests-notice-a-real-bug)). `npm test` doesn't run it. |
 | `fixtures/` | Test data. **Every person, email and deal codename in it is made up**; firm names are real (the import tests check firm matching and logos). |
 | `out/` | Screenshots, board packs and calendar files from the last run. Not committed. |
 
@@ -87,6 +88,33 @@ The repository is public. Never put real people, real email addresses, deal code
 ## Adding a test
 
 Copy the nearest suite in `web/`, keep its `ok(name, condition, detail)` checks, and end with `console.log(`${pass} passed, ${fail} failed`)` and a non-zero exit code on failure; `run.mjs` picks up any `*.test.cjs` file. When a change is meant to alter behaviour that a test checks, update the test in the same pull request.
+
+## Do the tests notice a real bug?
+
+`tests/tools/mutate.mjs` plants one deliberate bug at a time in the product code (a "mutant": a revoke dropped, a role
+check removed, a lock taken out, `gt` turned into `gte`, an `esc()` dropped), runs the suites that ought to catch it,
+puts the file back exactly as it was, and prints a table: **killed** (a suite failed) or **survived** (everything
+still passed). A survivor is either a gap in the tests, to close with a test that fails with the mutant and passes
+without it, or a change that makes no difference to what the product does, which the list then marks `equivalent`
+with the reason.
+
+```bash
+node tests/tools/mutate.mjs --check      # nothing is changed: every mutant's text is still in its file exactly once
+node tests/tools/mutate.mjs trash        # only the mutants whose id contains "trash"
+node tests/tools/mutate.mjs              # all of them: about two hours on four cores, one suite at a time
+```
+
+Set `DENO_BIN` and `POSTGREST_BIN` as for `npm test`; a suite that skips itself is reported as not run, never as a
+pass. The mutants are in `tests/tools/mutants.mjs` (the file, the exact text to find, its replacement, the suites to
+run): 122 today, most of them on the permissions in migrations 0005 and 0009 to 0013, the trash's and the restore's
+data safety, the page's paging, saving, trash and snapshot logic, the backup and restore scripts, and the release gate.
+It is not part of `npm test`: it takes too long, and a changed line under a mutant would fail a release for no fault
+of the change. Run it after changing one of those areas, and when you add a rule there, add a mutant for it. If the
+text under a mutant has changed, `--check` says which, and the list needs the new text.
+
+A file is changed only while its suites run. If a pass is stopped half way (Ctrl-C, or killed), the file is put back
+at once or, at the latest, by the next run before it does anything else; `git status` should show no product file
+changed afterwards. Run one pass at a time, and not while `npm test` or a deploy is reading the same checkout.
 
 ## Database tests
 
