@@ -29,16 +29,25 @@
 --          not has_table_privilege('anon', 'public.snapshots', 'select') as anon_nothing,
 --          (select relrowsecurity from pg_class where oid = 'public.snapshots'::regclass) as rls_on;
 --
--- HOW TO ROLL IT BACK (SQL editor, as one paste: it is wrapped in begin and commit, so it applies whole or not at all). This REMOVES EVERY SNAPSHOT: take a backup first (README section
--- 10, npm run backup; the backup holds them and a restore puts them back once this file is run again). The settings
--- row "snapshots" (the weekly cutoff) is left; it is harmless without the table.
+-- HOW TO ROLL IT BACK (SQL editor)
+-- What is lost: THIS REMOVES EVERY SNAPSHOT (each week's saved pipeline and every meeting baseline), and the reports
+-- built from them. Take a backup first (README section 10, npm run backup): the backup holds them, and a restore puts
+-- them back once this file has been run again. The settings row "snapshots" (the weekly cutoff) is left; it is
+-- harmless without the table. Nothing else changes.
+-- How: copy the lines from ROLLBACK BEGIN to ROLLBACK END below (those two lines included or not, and nothing above
+-- or below them: the short lines of symbols just outside turn the block into a note, and with them it runs without
+-- an error and changes nothing), paste them into an empty query in the SQL editor and run it. It is wrapped in begin
+-- and commit, so it applies whole or not at all. It worked when the editor shows no error; the check above then stops
+-- with the message relation "public.snapshots" does not exist.
 /*
+-- ROLLBACK BEGIN
 begin;
 drop function if exists public.snapshot_save(text, jsonb);
 drop table if exists public.snapshots;
 drop function if exists public.snapshots_immutable();
 notify pgrst, 'reload schema';
 commit;
+-- ROLLBACK END
 */
 --
 -- WHAT HAPPENS IF IT IS NOT RUN: nothing else changes. The Insights tab tells Corp Dev that weekly snapshots need
