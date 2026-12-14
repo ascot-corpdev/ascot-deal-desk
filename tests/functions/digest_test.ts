@@ -203,6 +203,11 @@ ok("empty tracker", empty.subject === "Deal desk weekly: 0 active deals, nothing
   ok("rule: the same threshold and quiet kinds", page.STALL_DAYS === 30 && page.DAY_MS === DAY && JSON.stringify(page.ACT_QUIET_KINDS) === JSON.stringify(core.ACT_QUIET_KINDS));
   const KINDS = ["Update", "Call", "Email", "Meeting", "Diligence", "Board / IC", "Decision", "Answer", "Question", "Alert", undefined, "", "Something else"];
   ok("rule: every note kind classified the same", KINDS.every((k) => page.noteIsActivity({ kind: k }) === core.noteIsActivity({ id: "n", kind: k })));
+  // stored rows can hold a kind that isn't a string (an old import, a hand edit): both copies read it as text
+  const ODD = [["Question"], ["Alert"], 0, 1, null, true, { k: "Question" }, ["Update"]];
+  ok("rule: a kind that isn't a string is classified the same by both copies (as its text)", ODD.every((k) => page.noteIsActivity({ kind: k }) === core.noteIsActivity({ id: "n", kind: k as any }))
+    && !page.noteIsActivity({ kind: ["Question"] }) && !page.noteIsActivity({ kind: ["Alert"] }), ODD.map((k) => [k, page.noteIsActivity({ kind: k }), core.noteIsActivity({ id: "n", kind: k as any })]));
+  ok("rule: the two copies of noteIsActivity are written the same", /ACT_QUIET_KINDS\.includes\(String\(n\.kind \?\? ""\)\)/.test(PAGE_SRC.slice(pb, pe)));
   ok("rule: activity kinds", ["Update", "Call", "Email", "Meeting", "Diligence", "Board / IC", "Decision", "Answer"].every((k) => core.noteIsActivity({ id: "n", kind: k })) && !core.noteIsActivity({ id: "n", kind: "Question" }) && !core.noteIsActivity({ id: "n", kind: "Alert" }));
   // a made-up tracker with every shape the stored rows take: old rows, odd values, notes on bankers, notes without a deal
   let sd = 5; const rnd = () => { sd = (sd * 1103515245 + 12345) % 2147483648; return sd / 2147483648; };

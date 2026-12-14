@@ -1120,7 +1120,7 @@ function stagePill(st){
 const DAY_MS=86400000, STALL_DAYS=30;
 const ACT_QUIET_KINDS=["Question","Alert"];
 const actNum = v => { const x=Number(v); return Number.isFinite(x) && x>0 ? x : 0; };
-const noteIsActivity = n => !!n && !ACT_QUIET_KINDS.includes(n.kind);
+const noteIsActivity = n => !!n && !ACT_QUIET_KINDS.includes(String(n.kind ?? ""));
 const actEditAt = d => actNum(d.activityAt) || actNum(d.updatedAt);
 function actNotesByDeal(notes){ const m=new Map();
   for(const n of notes||[]){ if(!n || n.dealId==null || n.dealId==="" || !noteIsActivity(n)) continue; const k=String(n.dealId); m.set(k, Math.max(m.get(k)||0, actNum(n.createdAt))); }
@@ -6437,12 +6437,19 @@ function wnSync(){
    in the tracker (the CEO), and offers Restore. The trash view (#trash; Corp Dev only, from a quiet link on the Deals
    tab) lists what is in the trash, newest first, with search and Restore. There is no deleting for good: that waits
    for the owner's retention decision (README). The CEO never sees the trash (0012's policy, not only the page).
-   Before 0012 is run (trashMissingErr on the trash read or a call), Delete stays permanent and the confirmation says
+   Before 0012 is run (trashMissingErr on the trash read, or on a call when the trash read says so too: trashNotSetUp), Delete stays permanent and the confirmation says
    so, but it checks the version first, finds the notes in the database, deletes them first and the record last
    (trashDeleteFallback). State: S.trash {rows, loaded, missing, err, q}, S.trashUndo; cleared by forgetSession(). */
 const TRASH_MIG="supabase/migrations/0012_archive.sql", TRASH_UNDO_MS=8000;
 const trashMissingErr = e => !!e && (/^(PGRST202|PGRST205|42P01|42883)$/.test(String(e.code||"")) || /could not find the (function|table) .*(archive|restore_archive)|relation "public\.archives" does not exist/i.test(String(e.message||"")));
 function trashS(){ return S.trash || (S.trash={rows:[], loaded:false, missing:false, err:null, q:""}); }
+/* A trash call answered "function not found" (PGRST202): 0012 not run, or run a moment ago with PostgREST's schema
+   cache not yet reloaded (it takes up to a minute or so). Only when the trash entries can't be read either is the trash
+   really not set up; otherwise it isn't ready yet, and nothing falls back to deleting for good. */
+async function trashNotSetUp(error){
+  if(String(error&&error.code||"")!=="PGRST202" && !/could not find the function/i.test(String(error&&error.message||""))) return true;
+  try{ const {error:e}=await S.sb.from("archives").select("id").limit(1); return !!e && trashMissingErr(e); }catch(e){ return trashMissingErr(e); }
+}
 const trashOk = () => !!S.session && S.session.role==="corpdev";   // the trash is Corp Dev's; 0012's policy shows the CEO nothing
 const trashEntry = (kind, id) => trashOk() && S.trash ? S.trash.rows.find(e=>e.kind===kind && e.record_id===id) || null : null;
 /* "A. Chen (in trash)" for Corp Dev, from the trash list; "" when the record isn't known to be in the trash. */
@@ -6561,7 +6568,10 @@ async function trashMove(kind){
   const {data, error}=await S.sb.rpc(kind==="deal"?"archive_deal":"archive_banker", {[kind+"_id"]:id, expected_updated_at:exp});
   if(S.drawer!==dr) return;
   if(error){
-    if(trashMissingErr(error)){ trashS().missing=true; dr.confirmDelete=true; rerenderDrawer(); toast(`The trash isn't set up yet, so this would delete the ${trashNoun(kind)} for good. Check the wording and confirm again.`); return; }
+    if(trashMissingErr(error)){
+      const notSetUp=await trashNotSetUp(error); if(S.drawer!==dr) return;
+      if(!notSetUp){ dr.confirmDelete=false; rerenderDrawer(); toast("The trash isn't ready yet. Nothing was moved or deleted. Try again in a minute."); return; }
+      trashS().missing=true; dr.confirmDelete=true; rerenderDrawer(); toast(`The trash isn't set up yet, so this would delete the ${trashNoun(kind)} for good. Check the wording and confirm again.`); return; }
     if(error.code==="DD001"){ let who="Someone"; try{ const d=JSON.parse(error.details||"{}"); if(d.updated_by) who=nameOf(d.updated_by); }catch{} dr.confirmDelete=false; dr.trashStale={who}; rerenderDrawer(); return; }
     if(error.code==="DD002"||error.code==="DD003"){ dr.confirmDelete=false; rerenderDrawer(); toast(error.message); await refetch(table,[id]); return; }   // trashWatch says the rest
     await guard(()=>{ throw error; }); return;
@@ -6610,7 +6620,9 @@ async function trashRestore(entryId){
   try{ res=await S.sb.rpc("restore_archive", {entry_id:entryId}); }finally{ T.restoring=null; }
   const {data, error}=res;
   if(error){
-    if(trashMissingErr(error)){ T.missing=true; render(); toast(`The trash isn't set up: run ${TRASH_MIG} in Supabase.`); return null; }
+    if(trashMissingErr(error)){
+      if(!(await trashNotSetUp(error))){ toast("The trash isn't ready yet. Nothing was restored. Try again in a minute."); return null; }
+      T.missing=true; render(); toast(`The trash isn't set up: run ${TRASH_MIG} in Supabase.`); return null; }
     toast(error.code==="DD004" ? error.message : "Couldn't restore: "+(error.message||"try again")); trashLoad(); if(S.view==="trash") render(); return null;
   }
   T.rows=T.rows.filter(e=>e.id!==entryId);

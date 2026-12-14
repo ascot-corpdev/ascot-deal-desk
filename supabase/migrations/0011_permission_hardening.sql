@@ -1,4 +1,4 @@
--- Permission hardening: four gaps the database tests found, closed. Nothing changes on screen for anyone.
+-- Permission hardening: five gaps the database tests and reviews found, closed. Nothing changes on screen for anyone.
 --   1. Profiles: only a login that has a profile may read the list of people and roles. Until now any signed-in
 --      login could, including one whose access had just been removed (until its token ran out, up to an hour).
 --   2. CEO questions (where 0005 has been run): a question or follow-up from a login that is not Corp Dev may hold
@@ -9,6 +9,10 @@
 --   3. Signed-in logins lose TRUNCATE on the tables (row-level security doesn't cover TRUNCATE; the page and the
 --      database API never use it).
 --   4. Anonymous visitors can no longer call app_role() (it only ever told them "no role").
+--   5. The trigger functions stamp_update() and log_change() (they stamp a save and write the change history) can't be
+--      called by anyone but the owner and the service key. They only run as triggers, and triggers run whatever the
+--      caller's privileges, so saves are stamped and logged exactly as before. Re-applied by each run of this file, so
+--      running an old copy of 0001 or 0003 and then this file again ends the same way.
 -- Run once, after the others (it needs only 0001); safe to run again. The functions and scripts use the service
 -- role and are unaffected. Both sign-in routes read the signed-in login's own profile, which it can still do.
 --
@@ -21,9 +25,13 @@
 --     not has_function_privilege('anon', 'public.app_role()', 'execute') as anon_cannot_call_app_role,
 --     not exists (select 1 from pg_tables where schemaname = 'public'
 --        and tablename in ('deals', 'bankers', 'notes', 'profiles', 'history', 'settings')
---        and has_table_privilege('authenticated', format('public.%I', tablename), 'truncate')) as no_truncate_for_logins;
+--        and has_table_privilege('authenticated', format('public.%I', tablename), 'truncate')) as no_truncate_for_logins,
+--     not exists (select 1 from pg_proc where oid in (to_regprocedure('public.stamp_update()'), to_regprocedure('public.log_change()'))
+--        and (has_function_privilege('authenticated', oid, 'execute') or has_function_privilege('anon', oid, 'execute'))) as trigger_functions_for_triggers_only;
 --
--- Roll back (SQL editor, all of it in one go; puts back exactly what 0001, 0005 and Supabase's defaults had):
+-- Roll back (SQL editor, all of it in one paste, as it is here between begin and commit, so it applies whole or not at
+-- all; puts back exactly what 0001, 0003, 0005 and Supabase's defaults had):
+--   begin;
 --   drop policy if exists "profiles: signed-in read" on public.profiles;
 --   create policy "profiles: signed-in read" on public.profiles for select to authenticated using (true);
 --   do $$ begin
@@ -43,10 +51,18 @@
 --     end loop;
 --   end $$;
 --   grant execute on function public.app_role() to anon;
+--   do $$ begin
+--     if to_regprocedure('public.stamp_update()') is not null then grant execute on function public.stamp_update() to public, anon, authenticated; end if;
+--     if to_regprocedure('public.log_change()') is not null then grant execute on function public.log_change() to anon, authenticated; end if;
+--   end $$;
+--   commit;
 -- End of roll back.
 --
 -- The policies keep the names 0001 and 0005 gave them, as 0009 did: 0001 and 0005 create those names only when they
 -- are missing, so running either again on its own leaves these narrower versions in place.
+
+-- One transaction: the whole file applies, or none of it does (with the commit at the end).
+begin;
 
 -- ---------- 1. profiles: readable only by a login that has one ----------
 -- app_role() reads profiles as its owner (security definer; the owner isn't subject to row-level security), so this
@@ -112,3 +128,18 @@ end $$;
 
 -- ---------- 4. app_role() is for signed-in logins only ----------
 revoke execute on function public.app_role() from anon;
+
+-- ---------- 5. the trigger functions run as triggers only ----------
+-- Checked by name each run (0003 may not have been run), and run again after any file that replaces them: create or
+-- replace keeps a function's grants, so this is the state whichever copy of 0001, 0003, 0010 or 0012 ran last.
+do $$
+begin
+  if to_regprocedure('public.stamp_update()') is not null then
+    revoke execute on function public.stamp_update() from public, anon, authenticated;
+  end if;
+  if to_regprocedure('public.log_change()') is not null then
+    revoke execute on function public.log_change() from public, anon, authenticated;
+  end if;
+end $$;
+
+commit;

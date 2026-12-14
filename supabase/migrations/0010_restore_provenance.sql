@@ -33,14 +33,16 @@
 --   select count(*) from public.restore_runs;      -> 0 (until a restore runs)
 -- Safe to run twice. Keeps every existing row; adds three empty columns to history.
 --
--- HOW TO ROLL IT BACK (SQL editor). Run the block between the ROLLBACK lines, without the leading "-- ". It
+-- HOW TO ROLL IT BACK (SQL editor). Run the block between the ROLLBACK lines, without the leading "-- ", as one paste:
+-- it is wrapped in begin and commit, so it applies whole or not at all. It
 -- returns the functions and triggers to exactly what 0001 and 0003 made (tests/db/restore_provenance.test.mjs runs
--- it and compares). Only before 0012, or after rolling 0012 back first: the first line refuses while 0012's trash is
+-- it and compares). Only before 0012, or after rolling 0012 back first: its first check refuses while 0012's trash is
 -- there, since 0012 builds on these functions. Restored records and restored history rows stay as they are, and so
 -- do their marks (the three history columns and restore_runs), so you can still tell which rows came from a file;
 -- with the guard gone, the service key could then write such marks directly, so keep the key safe. Removing the marks as well makes restored
 -- history rows look like ones the trigger wrote: not recommended (the two lines after the block).
 -- ROLLBACK BEGIN
+-- begin;
 -- do $guard$ begin if to_regclass('public.archives') is not null then
 --   raise exception 'Roll back 0012_archive.sql first: it builds on the functions this would replace.'; end if; end $guard$;
 -- drop function if exists public.restore_begin(uuid, jsonb), public.restore_finish(uuid, jsonb),
@@ -87,10 +89,14 @@
 --   return null;
 -- end $$;
 -- drop schema if exists deal_desk_private cascade;
+-- commit;
 -- ROLLBACK END
 -- Not recommended (removes the marks): alter table public.history drop constraint history_restored_check,
 --   drop column restored_from, drop column restored_source, drop column restored_id; drop table public.restore_runs;
 -- ============================================================================================================
+
+-- One transaction: the whole file applies, or none of it does (with the commit at the end).
+begin;
 
 -- ---------- the record of each restore ----------
 create table if not exists public.restore_runs (
@@ -306,3 +312,9 @@ revoke all on function public.restore_begin(uuid, jsonb), public.restore_finish(
   public.restore_rows(uuid, text, jsonb), public.restore_history(uuid, text, jsonb) from public, anon, authenticated;
 grant execute on function public.restore_begin(uuid, jsonb), public.restore_finish(uuid, jsonb),
   public.restore_rows(uuid, text, jsonb), public.restore_history(uuid, text, jsonb) to service_role;
+
+-- Ask the API to read the new functions and tables now (it keeps a list, refreshed on this signal as the commit lands),
+-- so a page open at this moment doesn't find them missing for a few seconds. Harmless where nothing is listening.
+notify pgrst, 'reload schema';
+
+commit;

@@ -129,7 +129,27 @@ await withPostgrest(false, async ({ db, client }) => {
   ok("restoring the banker while its deal is in the trash: the deal is named, in both", JSON.stringify(r.real.data?.flags?.dealsInTrash?.map((x) => [x.dealId, x.name])) === '[["harbor","Project Harbor"]]'
     && JSON.stringify(r.mock.data?.flags?.dealsInTrash?.map((x) => [x.dealId, x.name])) === '[["harbor","Project Harbor"]]', r);
   r = await both((c, side) => c.rpc("restore_archive", { entry_id: dEntry[side] }));
-  ok("then the deal: nothing in the trash to name", JSON.stringify(r.real.data?.flags) === '{"bankersInTrash":[]}' && JSON.stringify(r.mock.data?.flags) === '{"bankersInTrash":[]}', r);
+  ok("then the deal: nothing in the trash to name, no note kept back", JSON.stringify(r.real.data?.flags) === '{"bankersInTrash":[],"notesKeptInTrash":[]}' && JSON.stringify(r.mock.data?.flags) === '{"bankersInTrash":[],"notesKeptInTrash":[]}', r);
+
+  // a note on both the deal and the banker: restoring the banker while the deal is in the trash keeps the note in the
+  // trash with the deal (review finding F5), the same in both; and a note can't be moved onto the trashed deal
+  r = await both((c) => c.from("notes").insert([{ id: "jn1", doc: { kind: "Call", text: "Joint call", dealId: "harbor", bankerId: "b1" } }, { id: "fn1", doc: { kind: "Update", text: "A note on nothing yet" } }]));
+  ok("(a note on both the deal and the banker, in both)", !r.real.error && !r.mock.error, r);
+  r = await both(async (c) => c.rpc("archive_banker", { banker_id: "b1", expected_updated_at: await ver(c, "bankers", "b1") }));
+  const b2 = { real: r.real.data?.archive_id, mock: r.mock.data?.archive_id };
+  r = await both(async (c) => c.rpc("archive_deal", { deal_id: "harbor", expected_updated_at: await ver(c, "deals", "harbor") }));
+  const d2 = { real: r.real.data?.archive_id, mock: r.mock.data?.archive_id };
+  r = await both((c) => c.from("notes").update({ doc: { kind: "Update", text: "A note on nothing yet", dealId: "harbor" } }).eq("id", "fn1"));
+  ok("moving a note onto a deal in the trash: HTTP 400, DD005, the same message in both", sameError(r.real, r.mock) && r.real.error.code === "DD005" && /so nothing was saved\./.test(r.real.error.message), r);
+  r = await both((c, side) => c.rpc("restore_archive", { entry_id: b2[side] }));
+  const anon2 = (f, side) => JSON.stringify(f).split(d2[side]).join("<deal entry>");
+  ok("restoring the banker while the deal is in the trash: the joint note stays with the deal, and both say so in the same words", !r.real.error && anon2(r.real.data.flags, "real") === anon2(r.mock.data.flags, "mock")
+    && JSON.stringify(r.real.data.flags.notesKeptInTrash) === JSON.stringify([{ kind: "deal", count: 1, recordId: "harbor", archiveId: d2.real }]), r);
+  r = await both((c) => c.from("notes").select("id").eq("id", "jn1"));
+  ok("...and it isn't in the tracker in either", JSON.stringify(r.real.data) === "[]" && JSON.stringify(r.mock.data) === "[]", r);
+  r = await both((c, side) => c.rpc("restore_archive", { entry_id: d2[side] }));
+  r = await both((c) => c.from("notes").select("id").eq("id", "jn1"));
+  ok("...until the deal is restored, in both", r.real.data?.length === 1 && r.mock.data?.length === 1, r);
 });
 
 // ---------- before 0012 is run ----------

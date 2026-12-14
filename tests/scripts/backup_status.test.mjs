@@ -36,7 +36,7 @@ const n0 = proj.state.log.length;
 r = await run(["--out", out], { SUPABASE_URL: url, SUPABASE_SECRET_KEY: "sb_secret_test", BACKUP_PASSPHRASE: "too short" });
 ok("a short BACKUP_PASSPHRASE is refused before connecting", r.code === 1 && r.se.includes("shorter than 12 characters") && proj.state.log.length === n0 && readdirSync(out).length === 2, r.se);
 r = await run(["--out", out], { SUPABASE_URL: url, SUPABASE_SECRET_KEY: "sb_secret_wrong", BACKUP_PASSPHRASE: SECRET });
-ok("a failed backup says so, exits non-zero and leaves no file", r.code === 1 && /Couldn't read profiles/.test(r.se) && readdirSync(out).length === 2, r.se);
+ok("a failed backup says so (on its first read, now the trash's entries), exits non-zero and leaves no file", r.code === 1 && /Couldn't read [a-z_]+: Invalid API key/.test(r.se) && readdirSync(out).length === 2, r.se);
 await proj.close();
 
 // ---- writeBackup: whole or nothing
