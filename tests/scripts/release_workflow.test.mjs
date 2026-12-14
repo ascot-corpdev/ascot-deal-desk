@@ -62,7 +62,7 @@ ok("publish: exactly the permissions a Pages deployment needs", block("publish",
 ok("publish: one at a time; another publish waits rather than cutting it off", block("publish", "concurrency") === "      group: pages\n      cancel-in-progress: false\n", block("publish", "concurrency"));
 ok("publish: to the github-pages environment, with its address", block("publish", "environment") === "      name: github-pages\n      url: ${{ steps.deployment.outputs.page_url }}\n", block("publish", "environment"));
 ok("publish: config.js from the repository variables, with the tested commit for the version line", /BUILD_SHA: \$\{\{ needs\.test\.outputs\.sha \}\}\n\s+run: node scripts\/pages-config\.mjs\n/.test(p) && p.includes("SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY || vars.SUPABASE_ANON_KEY }}"));
-ok("publish: configure, upload web/, deploy", /actions\/configure-pages@v5\n\s+- uses: actions\/upload-pages-artifact@v3\n\s+with:\n\s+path: web\n\s+- id: deployment\n\s+uses: actions\/deploy-pages@v4\n?$/.test(p), p.slice(-300));
+ok("publish: configure, upload web/, deploy", /actions\/configure-pages@v5\n\s+- uses: actions\/upload-pages-artifact@v4\n\s+with:\n\s+path: web\n\s+- id: deployment\n\s+uses: actions\/deploy-pages@v4\n?$/.test(p), p.slice(-300));
 ok("no other job may write Pages or mint an id token", !/pages: write|id-token: write/.test(t + jobs["release-check"]));
 
 // ---- H1 to H3: no commit or rollback inputs; every job on the run's own commit; the publish job asks again itself

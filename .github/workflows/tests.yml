@@ -172,8 +172,10 @@ jobs:
           BUILD_SHA: ${{ needs.test.outputs.sha }}
         run: node scripts/pages-config.mjs
 
+      # The versions GitHub's "Using custom workflows with GitHub Pages" page shows together (configure-pages v5,
+      # upload-pages-artifact v4, deploy-pages v4). upload-pages-artifact v4 leaves dotfiles out (web/.assetsignore).
       - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v4
         with:
           path: web
       - id: deployment
