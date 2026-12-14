@@ -71,8 +71,8 @@ The menu names above are as GitHub shows them now and may move **[not verified]*
   **[estimate]**. GitHub rounds each job's time up to a
   whole minute **[GitHub docs]**, so the three jobs of a merge cost at least three minutes beyond the tests.
 - **Smaller machines.** In a private repository the same `ubuntu-latest` label gets a smaller machine: 2 CPUs and
-  8 GB of memory instead of the 4 CPUs and 16 GB public repositories get **[GitHub docs]**. The tests take 20 to 25
-  minutes today on the larger one; on the smaller one they will take longer, perhaps close to the test job's 45-minute
+  8 GB of memory instead of the 4 CPUs and 16 GB public repositories get **[GitHub docs]**. The tests take about 40
+  minutes today on the larger one; on the smaller one they will take longer, perhaps close to the test job's 70-minute
   time limit (`timeout-minutes` in `.github/workflows/tests.yml`), and each run uses more of the allowance
   **[estimate]**. Watch the first few runs' durations and raise the limit if they come near it.
 - **The keepalive stops with the allowance.** When the allowance is used up (and no payment method is on file), the

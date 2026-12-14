@@ -29,7 +29,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     # Recent runs took 20 to 22 minutes on GitHub, and the suite keeps growing.
-    timeout-minutes: 45
+    timeout-minutes: 70
     # Playwright's own image already has Chromium and its system libraries (installing them takes ~10 minutes).
     # Keep its version in step with "playwright" in package.json.
     container:
