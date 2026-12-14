@@ -10,13 +10,13 @@
 //        snapshot_id <> 'wk-' || to_char(cutoff at time zone tz, 'YYYY-MM-DD')
 //      compares with null (to_char of an infinite time is null), the whole "if" is null, and the document is saved:
 //      e.g. id "wk-2031-05-09" today. Snapshots can't be changed or removed by anyone, and a save for an id that
-//      exists answers "exists", so that week's real snapshot can then never be captured; the page shows the planted
-//      row for that week instead. 0013's header: "a weekly id that matches its cutoff in its time zone", for
-//      "a cutoff that has passed".
+//      exists answers "exists", so that week's real snapshot can then never be captured (the page looks a week's
+//      snapshot up by this id; read in web/index.html, not run here). 0013's header: "a weekly id that matches its
+//      cutoff in its time zone", for "a cutoff that has passed".
 //   2. "capturedAt": "infinity" (or "-infinity") is answered with a raw 22008 "cannot subtract infinite timestamps",
 //      not DD010 (the header: refusals are 42501, DD010, DD011). Nothing is stored.
 //   3. "capturedAt": "now", "today" or "tomorrow" is accepted and the word is stored as it was sent: the snapshot's
-//      capture time is then not a time at all (the page shows "n/d" for it, for good).
+//      capture time is then not a time at all, for good.
 //   4. A made-up time zone in POSIX form ("FOO-167", "XYZ5") is accepted as "tz"; with one, a weekly id up to a week
 //      ahead of its cutoff passes the id check.
 //

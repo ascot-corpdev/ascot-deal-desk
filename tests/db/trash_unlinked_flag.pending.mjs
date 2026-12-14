@@ -3,7 +3,8 @@
 // fixed, and let dealDoc() and dealPatch() there drop the field by default.
 //
 // Restoring a banker says which deals stopped linking to them while they were in the trash (flags.dealsUnlinked; the
-// page then says "N deals were unlinked from them while they were in the trash ... link them again from the deal").
+// page has a line for it: "N deals were unlinked from them while they were in the trash ... link them again from the
+// deal").
 // A deal whose list of bankers was emptied ([]) or set to null is reported; a deal whose bankerIds field was removed
 // altogether is not, although it no longer links to the banker either.
 //

@@ -11,8 +11,9 @@
 //      commits. A's restore never saw the note in its entry, so it doesn't bring it back; it marks the entry restored.
 //      B then finishes. Both answers say "restored"; B's says the note was "kept in the trash" with the deal. The deal
 //      and the banker are both back in the tracker, and the note is in public.archived_notes under an entry that is
-//      already restored: not in the tracker, not in the trash view (the page lists only entries not yet restored),
-//      and no restore will ever bring it back (restoring that entry again answers "already restored").
+//      already restored: not in the tracker, and no restore will ever bring it back (restoring that entry again
+//      answers "already restored"). The page's trash view drops entries that have restored_at set (read in
+//      web/index.html, the archives load in the trash view; not run here), so it would not show the note either.
 //      Either order one after the other brings the note back.
 //
 //   2. THE COUNTS ARE WRONG. Two bankers' restores each hand a note to the same deal's entry. The second's update of
