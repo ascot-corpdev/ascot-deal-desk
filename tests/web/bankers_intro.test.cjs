@@ -129,13 +129,16 @@ LEAGUE.errors={"ZZZ":"Kensho had no M&A list for this company"}; LEAGUE.dropped=
   const DUE=await p.$$eval("#bxDue .insfrom > div:first-child li",ls=>ls.map(l=>l.innerText.replace(/\s+/g," ").trim()));
   ok("due people: the reason for each, oldest contact first", JSON.stringify(DUE)===JSON.stringify([
     "Never Tess Four · Tarrow Partners No contact recorded · On 7 active deals with no contact recorded · Follow-up due 10 Jun",
-    "134 days Blake Two · Northwind Capital (FIG) No contact in 134 days (last 1 Feb) · On 2 active deals with no contact in 30 days",
+    "134 days Blake Two · Northwind Capital (FIG) No contact in 134 days (last 1 Feb) · On 2 active deals with no call, meeting or email in 30 days",
     "91 days Noel Five No contact in 91 days (last 16 Mar)",
-    "45 days Casey Three · Calloway Advisory On 3 active deals with no contact in 30 days"]), DUE);
+    "45 days Casey Three · Calloway Advisory On 3 active deals with no call, meeting or email in 30 days"]), DUE);
   const DUEF=await p.$$eval("#bxDue .insfrom > div:last-child li",ls=>ls.map(l=>l.innerText.replace(/\s+/g," ").trim()));
-  ok("due firms", JSON.stringify(DUEF)===JSON.stringify(["Never Tarrow Partners 1 person No contact recorded with anyone there · On 7 active deals with no contact recorded · Follow-up due 10 Jun","45 days Calloway Advisory 1 person On 3 active deals with no contact in 30 days"]), DUEF);
+  ok("due firms", JSON.stringify(DUEF)===JSON.stringify(["Never Tarrow Partners 1 person No contact recorded with anyone there · On 7 active deals with no contact recorded · Follow-up due 10 Jun","45 days Calloway Advisory 1 person On 3 active deals with no call, meeting or email in 30 days"]), DUEF);
   ok("due: a list, not a score; follow-ups named for Corp Dev", (await txt(p,"#bxDue .source")).startsWith("A list with the reason for each, not a score") && (await txt(p,"#bxDue .source")).includes("a follow-up due today or late"));
-  await p.click('#bxDue li[data-act="edit-banker"][data-id="c1"]'); await p.waitForTimeout(200);
+  await p.click('#bxDue [data-act="bx-drill"][data-k="due:p:c1"]'); await p.waitForTimeout(60);
+  ok("due: 'on 3 active deals' lists them (review L8)", JSON.stringify((await rows(p,"#bxDrill table")).map(r=>r.split("|")[0].split(" Target")[0]).sort())==='["Project Many","Project Reopened","Project Unknown"]', await rows(p,"#bxDrill table"));
+  await p.click('[data-act="bx-drill-clear"]'); await p.waitForTimeout(40);
+  await p.click('#bxDue li[data-act="edit-banker"][data-id="c1"] p b'); await p.waitForTimeout(200);
   ok("Corp Dev: a due banker opens in the editor", (await txt(p,"#drTitle")).includes("Casey Three"));
   await p.evaluate(()=>closeDrawer()); await p.waitForTimeout(80);
   ok("nothing written or stored by the view (but the mode)", (await store(p))===before, "");
@@ -278,6 +281,16 @@ LEAGUE.errors={"ZZZ":"Kensho had no M&A list for this company"}; LEAGUE.dropped=
   await p.click('[data-act="bx-drill"][data-k^="f:example partners:intro"]'); await p.waitForTimeout(60);
   ok("example: past deals can't be opened", (await txt(p,"#bxDrill")).includes("Example only: not in the tracker"));
   ok("example: nothing written", await p.evaluate(()=>window.__mock.log.filter(l=>l.op!=="select").length===0));
+  await p.context().close();
+
+  // ---- relationships due: calls on the deals, the Reconnect rule, a date ahead (review M5, L1, L7)
+  p=await pg({noHistory:true, seed:[["bankers","k1",{name:"Kai Called",firm:"Kfirm Example",relationship:"Active",lastContact:"2026-05-01"}],
+    ["bankers","s1",{name:"Sue Strong",firm:"Sfirm Example",relationship:"Strong",lastContact:"2026-04-06"}],
+    ["bankers","f1",{name:"Fay Future",firm:"Ffirm Example",relationship:"Active",lastContact:"2026-07-20"}],
+    D("kd",{stage:"LOI",bankerIds:["k1"]}), D("fd",{stage:"LOI",bankerIds:["f1"]}),
+    ["notes","nk",{dealId:"kd",kind:"Call",text:"Price call",createdAt:Date.parse("2026-06-12T12:00:00Z"),authorId:"u2",authorName:"Corp Dev 1"}]]});
+  const due2=await p.$$eval("#bxDue .insfrom > div:first-child li",ls=>ls.map(l=>l.innerText.replace(/\s+/g," ").trim()));
+  ok("due: a call logged on the banker's active deal counts; the Reconnect rule named; no negative days", JSON.stringify(due2)===JSON.stringify(["70 days Sue Strong · Sfirm Example Strong relationship, no contact in 70 days (the Reconnect rule on the Bankers list)"]), due2);
   await p.context().close();
 
   ok("no page errors", errs.length===0, errs);

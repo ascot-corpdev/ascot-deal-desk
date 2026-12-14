@@ -2932,7 +2932,7 @@ function renderBankers(){
   const rows = sortWith(base.filter(f), BANKER_SORTS, S.bsort, defaultBankerOrder);
   const firms = new Set(bankers.map(b=>b.firm).filter(Boolean)).size;
   const cold = bankers.filter(isColdB).length;
-  const reconnect = bankers.filter(b=>["Strong","Active"].includes(b.relationship) && (!b.lastContact || daysUntil(b.lastContact) < -60))
+  const reconnect = bankers.filter(b=>["Strong","Active"].includes(b.relationship) && (!b.lastContact || daysUntil(b.lastContact) < -BX_RECONNECT_DAYS))
     .sort((a,b)=>String(a.lastContact||"").localeCompare(String(b.lastContact||""))).slice(0,5);
   return bankerModeHTML()+`
   <section><h2 class="action-title">${bankers.length} banker${bankers.length===1?"":"s"} across ${firms} firm${firms===1?"":"s"}; ${cold} not contacted in 90 days</h2>
@@ -3016,7 +3016,8 @@ function allFirmsOpen(){ const ks=firmKeysShown(); return ks.length>0 && ks.ever
    brandOf(adviser name), norm(name, isCodename) -> Tidy up's normal form of a name. */
 const BX_MIN=5;                   // fewer introduced deals with a known furthest stage than this: counts only, no rate
 const BX_COLD_DAYS=90;            // no real contact for longer than this: due (the CRM's "not contacted in 90 days")
-const BX_LIVE_DAYS=30;            // on an active deal with no real contact for longer than this: due
+const BX_LIVE_DAYS=30;            // on an active deal with no real contact (on the banker or a call, meeting or email on the deal) for longer than this: due
+const BX_RECONNECT_DAYS=60;       // a Strong or Active relationship with no contact for longer than this: due (the Bankers list's Reconnect rule)
 const BX_MARKET_STALE_DAYS=30;    // market data older than this is stale: nothing is shown from it
 const BX_NONE="none";             // introducedBy: not introduced by a banker
 const BX_REACH=[["nda",1,"Reached NDA"],["loi",2,"Reached LOI"],["closed",4,"Closed"]];
@@ -3030,7 +3031,7 @@ function bxSource(d, byId){
   return byId.has(v) ? {kind:"banker", id:v} : {kind:"gone", id:v};
 }
 function bxDayNum(s){ const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s||"")); return m ? Math.round(Date.UTC(+m[1],+m[2]-1,+m[3])/86400000) : null; }
-function bxDaysAgo(day, today){ const a=bxDayNum(day), b=bxDayNum(today); return a==null || b==null ? null : b-a; }
+function bxDaysAgo(day, today){ const a=bxDayNum(day), b=bxDayNum(today); return a==null || b==null ? null : Math.max(0, b-a); }   // a date ahead is today
 /* Records of the same deal go together (each record once). A record joins a group only when it is the same deal as
    every record already in it, so a chain (A like B, B like C, A not like C) never merges. */
 function bxGroup(deals, same){
@@ -3098,29 +3099,36 @@ function bxModel(input, rules){
     gone:single("t:gone", "Introduced by a banker no longer in the CRM", of("gone")).length};
   return {people, firms, totals, lists, firmNames, quiet:bankers.length-people.length};
 }
-/* Relationships due for attention, each with its reasons (not a score): no real contact for BX_COLD_DAYS, a due
-   follow-up (rules.followUp gives "" where follow-ups aren't shown), or active deals with no contact for BX_LIVE_DAYS.
-   Firms: no one at the firm contacted, follow-ups due for someone there, the firm's active deals quiet. Oldest
-   contact first. */
+/* Relationships due for attention, each with its reasons (not a score): no real contact for BX_COLD_DAYS (the CRM's
+   "not contacted in 90 days"); a Strong or Active relationship with none for BX_RECONNECT_DAYS (the Reconnect rule);
+   a due follow-up (rules.followUp gives "" where follow-ups aren't shown); or active deals with no contact for
+   BX_LIVE_DAYS, where a call, meeting or email logged on one of those deals counts (input.contacts: deal id -> the
+   day of the latest). Firms: no one at the firm contacted, follow-ups due for someone there, the firm's active deals
+   quiet. Oldest contact first. */
 function bxDue(input, rules){
   const today=input.today, deals=bxList(input.deals).filter(d=>d && d.id!=null), bankers=bxList(input.bankers).filter(b=>b && b.id!=null);
+  const contacts=input.contacts instanceof Map ? input.contacts : new Map();
   const ids=new Set(bankers.map(b=>String(b.id)));
   const on=(d,id)=>bxList(d.bankerIds).includes(id) || d.introducedBy===id;
-  const reasons=(last, act, fus)=>{ const ago=bxDaysAgo(last, today), out=[];
+  const later=(a,b)=>String(a||"")>String(b||"") ? a : b;
+  const reasons=(last, act, fus, rel)=>{ const ago=bxDaysAgo(last, today), out=[];
     if(!last) out.push({k:"cold", last:"", days:null}); else if(ago>BX_COLD_DAYS) out.push({k:"cold", last, days:ago});
-    if(act.length && (!last || ago>BX_LIVE_DAYS)) out.push({k:"live", n:act.length, deals:act, last, days:ago});
+    else if(rel && ago>BX_RECONNECT_DAYS) out.push({k:"reconnect", last, days:ago, rel});
+    const liveLast=act.reduce((m,d)=>later(m, rules.day(contacts.get(String(d.id)))||""), last), liveAgo=bxDaysAgo(liveLast, today);
+    if(act.length && (!liveLast || liveAgo>BX_LIVE_DAYS)) out.push({k:"live", n:act.length, deals:act, last:liveLast, days:liveAgo});
     if(fus.length) out.push({k:"followup", dates:fus});
     return out; };
   const people=[];
   for(const b of bankers){ const id=String(b.id), last=rules.day(b.lastContact)||"", act=deals.filter(d=>rules.isActive(d) && on(d,id)), fu=rules.followUp(b)||"";
-    const why=reasons(last, act, fu?[fu]:[]); if(why.length) people.push({id, b, name:String(b.name||"").trim()||"Unnamed banker", firm:rules.firmOf(b), last, why}); }
+    const rel=["Strong","Active"].includes(String(b.relationship||"").trim()) ? String(b.relationship).trim() : "";
+    const why=reasons(last, act, fu?[fu]:[], rel); if(why.length) people.push({id, b, name:String(b.name||"").trim()||"Unnamed banker", firm:rules.firmOf(b), last, why}); }
   const groups=new Map();
   for(const b of bankers){ const k=rules.firmOf(b); if(k==="~") continue; if(!groups.has(k)) groups.set(k,[]); groups.get(k).push(b); }
   const firms=[];
   for(const [k,ppl] of groups){ const last=ppl.map(b=>rules.day(b.lastContact)||"").sort().pop()||"";
     const pIds=new Set(ppl.map(b=>String(b.id))), act=deals.filter(d=>rules.isActive(d) && [...pIds].some(i=>ids.has(i) && on(d,i)));
     const fus=ppl.map(b=>rules.followUp(b)||"").filter(Boolean).sort();
-    const why=reasons(last, act, fus); if(why.length) firms.push({k, name:String(ppl[0].firm||"").trim(), people:ppl, last, why}); }
+    const why=reasons(last, act, fus, ""); if(why.length) firms.push({k, name:String(ppl[0].firm||"").trim(), people:ppl, last, why}); }
   const order=(a,b)=>String(a.last).localeCompare(String(b.last)) || String(a.name).localeCompare(String(b.name));
   return {people:people.sort(order), firms:firms.sort(order)};
 }
@@ -3213,7 +3221,11 @@ function bxData(){
   const hs = ex ? "example" : (!I.hist || (I.hist.loading && !I.hist.rows)) ? "loading" : I.hist.err==="missing" ? "missing" : I.hist.err ? "error" : !(src.rows||[]).length ? "empty" : "ok";
   const rules=bxRules(insHistIndex(src.rows));
   const cover = hs==="ok" ? {all:src.deals.length, without:src.deals.filter(d=>rules.reach(d).basis!=="history").length, partial:!!(I.hist&&I.hist.partial)} : null;
-  return {ex, hs, err:I.hist&&I.hist.err, cover, rules, src, M:bxModel(src, rules), due:bxDue({...src, today:TODAY()}, rules)};
+  const contacts=new Map();   // the latest call, meeting or email logged on each deal, as a day in this time zone
+  for(const n of (ex ? [] : D().notes)){ if(!n || n.dealId==null || !isContactKind(n.kind) || !(+n.createdAt>0)) continue; const k=String(n.dealId), day=iso(new Date(+n.createdAt)); if(!contacts.has(k) || contacts.get(k)<day) contacts.set(k, day); }
+  const M=bxModel(src, rules), due=bxDue({...src, today:TODAY(), contacts}, rules);
+  for(const [kind,list] of [["p",due.people],["f",due.firms]]) for(const r of list){ const w=r.why.find(x=>x.k==="live"); if(w) M.lists[`due:${kind}:${kind==="p"?r.id:r.k}`]={label:`${r.name}: active deals`, items:w.deals.map(d=>({d, deals:[d], reach:null, note:`Active, at ${d.stage}${w.last?`; last contact ${fmtDate(w.last)}`:""}.`}))}; }
+  return {ex, hs, err:I.hist&&I.hist.err, cover, rules, src, M, due};
 }
 function bxHistLine(hs, err, cover){
   const only="so how far each deal got is from its current stage only; a deal dropped or on hold counts as not known, and rates can't be compared with those worked out from the history.";
@@ -3234,6 +3246,7 @@ function bxN(M, key, n, label){
   return `<button type="button" class="insn" data-act="bx-drill" data-k="${esc(key)}" aria-pressed="${bxS().drill===key}" aria-label="${esc(`${label||M.lists[key].label}: ${bxPl(n,"deal")}. Show the list`)}" title="Show these deals below">${n}</button>`;
 }
 function bxItemNote(x){
+  if(x.note) return x.note;
   const where = x.basis==="history" ? "from the change history" : "from its current stage";
   const st = x.reach==null ? "Furthest stage not known (dropped or on hold, and no record of how far it got)" : `Furthest stage: ${INS_FUNNEL[x.reach]} (${where})`;
   const more = x.deals.length>1 ? ` Counted once with ${x.deals.slice(1).map(d=>d.codename||"an untitled deal").join(", ")}: the same target.` : "";
@@ -3257,25 +3270,28 @@ function bxTableHTML(M, rows, who){
       <td class="num">${n(r,"unk",r.c.unknown)}</td><td class="num">${n(r,"adv",r.adv)}</td><td class="num">${n(r,"nosrc",r.nosrc)}</td></tr>`).join("")}
     </tbody></table></div>`;
 }
-function bxReasonText(w){
+/* A reason in words; html: the active deals as a count that lists them (key: its list) */
+function bxReasonText(w, M, key){
   if(w.k==="cold") return w.last ? `No contact in ${w.days} days (last ${fmtDate(w.last)})` : "No contact recorded";
-  if(w.k==="live") return `On ${bxPl(w.n,"active deal")} with ${w.last?`no contact in ${BX_LIVE_DAYS} days`:"no contact recorded"}`;
+  if(w.k==="reconnect") return `${w.rel} relationship, no contact in ${w.days} days (the Reconnect rule on the Bankers list)`;
+  if(w.k==="live") return `On ${M&&key&&M.lists[key] ? bxN(M, key, w.n, `${M.lists[key].label}`)+` active deal${w.n===1?"":"s"}` : bxPl(w.n,"active deal")} with ${w.last?`no call, meeting or email in ${BX_LIVE_DAYS} days`:"no contact recorded"}`;
   if(w.k==="followup") return w.dates.length===1 ? `Follow-up due ${fmtDate(w.dates[0])}` : `${w.dates.length} follow-ups due, the first ${fmtDate(w.dates[0])}`;
   return "";
 }
-function bxDueHTML(due, ex){
+function bxDueHTML(due, ex, M){
   const B=bxS(), edit=canEditNow()&&!ex, X=ex?`<span class="ex">Example</span>`:"";
   const ago=r=>{ const n=bxDaysAgo(r.last, TODAY()); return r.last ? `<span class="d over">${n} day${n===1?"":"s"}</span>` : `<span class="d over">Never</span>`; };
   const cap=xs=>B.dueAll ? xs : xs.slice(0,BX_DUE_SHOW);
-  const person=r=>`<li${edit?` class="click" data-act="edit-banker" data-id="${esc(r.id)}" tabindex="0"`:""}>${ago(r)}<div><p><b>${esc(r.name)}</b>${X}${String(r.b.firm||"").trim()?` · ${esc(r.b.firm)}`:""}</p><p class="meta">${r.why.map(w=>esc(bxReasonText(w))).join(" · ")}</p></div></li>`;
-  const firm=r=>`<li>${ago(r)}<div><p><b>${esc(r.name)}</b>${X} <span class="t2">${bxPl(r.people.length,"person","people")}</span></p><p class="meta">${r.why.map(w=>esc(w.k==="cold"?(w.last?`No one contacted in ${w.days} days (last ${fmtDate(w.last)})`:"No contact recorded with anyone there"):bxReasonText(w))).join(" · ")}</p></div></li>`;
+  const person=r=>`<li${edit?` class="click" data-act="edit-banker" data-id="${esc(r.id)}" tabindex="0"`:""}>${ago(r)}<div><p><b>${esc(r.name)}</b>${X}${String(r.b.firm||"").trim()?` · ${esc(r.b.firm)}`:""}</p><p class="meta">${r.why.map(w=>w.k==="live"?bxReasonText(w, M, "due:p:"+r.id):esc(bxReasonText(w))).join(" · ")}</p></div></li>`;
+  const firm=r=>`<li>${ago(r)}<div><p><b>${esc(r.name)}</b>${X} <span class="t2">${bxPl(r.people.length,"person","people")}</span></p><p class="meta">${r.why.map(w=>w.k==="cold"?esc(w.last?`No one contacted in ${w.days} days (last ${fmtDate(w.last)})`:"No contact recorded with anyone there"):w.k==="live"?bxReasonText(w, M, "due:f:"+r.k):esc(bxReasonText(w))).join(" · ")}</p></div></li>`;
   const many=due.people.length>BX_DUE_SHOW || due.firms.length>BX_DUE_SHOW;
   return `<section class="inssec bxsec" id="bxDue" aria-labelledby="bxDueH"><h3 class="sec" id="bxDueH">Relationships due for attention</h3>
     <p class="insread">${due.people.length||due.firms.length?`${bxPl(due.people.length,"person","people")} and ${bxPl(due.firms.length,"firm")} due for attention.`:"No one is due for attention."}</p>
     <div class="insfrom"><div><h4 class="insh">People (${due.people.length})</h4>${due.people.length?`<ul class="mlist">${cap(due.people).map(person).join("")}</ul>`:`<p class="t2">None.</p>`}</div>
     <div><h4 class="insh">Firms (${due.firms.length})</h4>${due.firms.length?`<ul class="mlist">${cap(due.firms).map(firm).join("")}</ul>`:`<p class="t2">None.</p>`}</div></div>
     ${many?`<p><button type="button" class="btn sm ghost" data-act="bx-due-all">${B.dueAll?"Show fewer":"Show all"}</button></p>`:""}
-    <p class="source">A list with the reason for each, not a score; oldest contact first. Due: no real contact (a call, meeting or email logged, or a date typed in Last contact) in ${BX_COLD_DAYS} days; ${fuShown()?"a follow-up due today or late; ":""}or on an active deal with no contact in ${BX_LIVE_DAYS} days. A firm is due when no one there has been contacted in those times${fuShown()?" or someone there has a follow-up due":""}.</p></section>`;
+    ${bxDrillHTML(M, ex, ["due:"])}
+    <p class="source">A list with the reason for each, not a score; oldest contact first. Due: no real contact (a call, meeting or email logged on the banker, or a date typed in Last contact) in ${BX_COLD_DAYS} days; a Strong or Active relationship with none in ${BX_RECONNECT_DAYS} days (the Bankers list's Reconnect rule); ${fuShown()?"a follow-up due today or late; ":""}or on an active deal with no contact in ${BX_LIVE_DAYS} days, where a call, meeting or email logged on that deal counts too. A firm is due when no one there has been contacted in those times${fuShown()?" or someone there has a follow-up due":""}.</p></section>`;
 }
 function renderBankerMeasures(){
   const B=bxS(); const {ex, hs, err, cover, M, due}=bxData();
@@ -3300,7 +3316,7 @@ function renderBankerMeasures(){
     ${M.people.length?bxTableHTML(M, M.people, "person"):`<p class="t2">No deal has a banker linked yet.</p>`}
     <p class="source">${esc(nosrcNote)} Advised, not introduced: deals the banker is linked to whose recorded source is someone else or not a banker. ${M.quiet?esc(`${bxPl(M.quiet,"banker")} with no deals linked ${M.quiet===1?"isn't":"aren't"} listed.`):""}</p>
     ${bxDrillHTML(M, ex, ["p:"])}</section>
-  ${bxDueHTML(due, ex)}
+  ${bxDueHTML(due, ex, M)}
   <p class="source">Source: Corp Dev deal tracker and banker CRM${ex?" (example rows)":""}. Reached NDA, LOI and closed use the furthest stage each deal is known to have reached (the Insights tab's rule). Counts are buttons: click one to list its deals.</p>`;
 }
 /* Possible coverage gaps, under the league table */

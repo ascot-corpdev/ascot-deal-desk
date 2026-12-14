@@ -13,7 +13,7 @@ ok("the pure block is marked in the page", a > 0 && b > a);
 const code = html.slice(a, b);
 ok("the pure block touches no DOM, page state or network", !/\b(document|window|S\.|fetch|localStorage|sessionStorage|render\(|esc\(|XMLHttpRequest)/.test(code), code.match(/\b(document|window|S\.|fetch|localStorage|render\(|esc\()/));
 const ctx = vm.createContext({ Date, Math, JSON, Number, String, Array, Object, Map, Set, isNaN, console });
-vm.runInContext(code + "\n;this.X={bxSameName, bxNameKey, bxSource, bxModel, bxDue, bxMarket, bxGaps, bxCounts, bxGroup, bxDaysAgo, BX_MIN, BX_NONE, BX_COLD_DAYS, BX_LIVE_DAYS, BX_MARKET_STALE_DAYS, BX_REACH};", ctx);
+vm.runInContext(code + "\n;this.X={BX_RECONNECT_DAYS, bxSameName, bxNameKey, bxSource, bxModel, bxDue, bxMarket, bxGaps, bxCounts, bxGroup, bxDaysAgo, BX_MIN, BX_NONE, BX_COLD_DAYS, BX_LIVE_DAYS, BX_MARKET_STALE_DAYS, BX_REACH};", ctx);
 const X = ctx.X;
 const J = (v) => JSON.stringify(v);
 
@@ -137,6 +137,21 @@ const fn = (k) => due.firms.find((f) => f.k === k);
 ok("firms: Northwind is fine (someone contacted on 1 Jun)", !fn("northwind"));
 ok("firms: Tarrow never contacted, a follow-up due; Calloway quiet on an active deal; no firm left out", why(fn("tarrow")) === "cold+followup" && why(fn("calloway")) === "live" && !fn("~"), due.firms.map((f) => f.k + ":" + why(f)));
 ok("days: across a month and a leap day", X.bxDaysAgo("2024-02-28", "2024-03-01") === 2 && X.bxDaysAgo("", today) === null);
+
+// ---- relationships due: calls on the deals, the Reconnect rule, dates ahead (review M5, L1, L7)
+const DB2 = [
+  { id: "c1", name: "Casey Three", firm: "Calloway", lastContact: "2026-05-01", relationship: "Active" },   // 45 days, on an active deal with a call last week
+  { id: "s1", name: "Sue Strong", firm: "Strongfirm", lastContact: "2026-04-06", relationship: "Strong" },   // 70 days, Strong: the Reconnect rule
+  { id: "d1", name: "Dee Dormant", firm: "Dormfirm", lastContact: "2026-04-06", relationship: "Dormant" },   // 70 days, Dormant: not due
+  { id: "f1", name: "Fay Future", firm: "Futfirm", lastContact: "2026-07-20", relationship: "Active" },   // a date ahead: not due, no negative days
+];
+const DD2 = [deal("l1", { stage: "LOI", bankerIds: ["c1"] }), deal("l2", { stage: "Screening", bankerIds: ["f1"] })];
+const due2 = X.bxDue({ deals: DD2, bankers: DB2, today, contacts: new Map([["l1", "2026-06-08"]]) }, rules);
+ok("a call, meeting or email logged on the banker's active deal counts as contact for the 30-day reason", !due2.people.some((r) => r.id === "c1"), due2.people.map((r) => r.id + ":" + why(r)));
+ok("without it, the same banker is due", X.bxDue({ deals: DD2, bankers: DB2, today }, rules).people.some((r) => r.id === "c1"));
+ok("the Reconnect rule: Strong or Active, no contact in 60 days; Dormant isn't", due2.people.some((r) => r.id === "s1" && why(r) === "reconnect" && r.why[0].days === 70) && !due2.people.some((r) => r.id === "d1"), due2.people.map((r) => r.id + ":" + why(r)));
+ok("a last contact ahead of today is never negative days and never due", !due2.people.some((r) => r.id === "f1") && X.bxDaysAgo("2026-07-20", today) === 0);
+ok("the active deals behind a reason are listed", (() => { const r = X.bxDue({ deals: DD2, bankers: DB2, today }, rules).people.find((x) => x.id === "c1"); return J(r.why.find((w) => w.k === "live").deals.map((d) => d.id)) === J(["l1"]); })());
 
 // ---- the market data's state
 const now = Date.parse("2026-06-15T12:00:00Z"), DAY = 86400000;
