@@ -62,7 +62,7 @@ const STALLED_NOW=["a1","a3","a7","a8"];
     return p; }
   const txt=(p,sel)=>p.textContent(sel).then(t=>(t||"").replace(/\s+/g," ").trim()).catch(()=>"");
   const doc=(p,t,id)=>p.evaluate(([t,id])=>window.__mock.doc(t,id),[t,id]);
-  const stalled=p=>p.evaluate(()=>D().deals.filter(isStalled).map(d=>d.id).sort());
+  const stalled=p=>p.evaluate(()=>D().deals.filter(isInactive).map(d=>d.id).sort());
   const docsOf=p=>p.evaluate(()=>Object.entries(window.__mock.store).filter(([t])=>["deals","bankers","notes","settings"].includes(t)).flatMap(([t,rows])=>Object.values(rows).map(r=>[t,r.id,r.doc])));
   // what each login shows of the clock: the stalled set, the CEO tile's count, Tidy up's stalled lines (worked out on the
   // page for both; only Corp Dev sees the panel), the tags in the tables and the Board
@@ -80,8 +80,8 @@ const STALLED_NOW=["a1","a3","a7","a8"];
     const f=path.join(OUTDIR,"activity-digest-input.json");
     fs.writeFileSync(f, JSON.stringify({deals:rows.filter(r=>r[0]==="deals").map(r=>({id:r[1],...r[2]})), bankers:[], notes:rows.filter(r=>r[0]==="notes").map(r=>({id:r[1],...r[2]})), now}));
     const core=new URL("file://"+path.join(__dirname,"../../supabase/functions/digest/core.ts")).href;
-    const code=`const {buildDigest,actNotesByDeal,dealActivityAt,stalledAt}=await import(${JSON.stringify(core)}); const x=JSON.parse(await Deno.readTextFile(${JSON.stringify(f)}));
-      const m=actNotesByDeal(x.notes); const ids=x.deals.filter(d=>["Screening","NDA signed","LOI","IOI","Diligence"].includes(d.stage) && stalledAt(dealActivityAt(d,m.get(d.id)??0),x.now)).map(d=>d.id).sort();
+    const code=`const {buildDigest,actNotesByDeal,dealActivityAt,inactiveAt}=await import(${JSON.stringify(core)}); const x=JSON.parse(await Deno.readTextFile(${JSON.stringify(f)}));
+      const m=actNotesByDeal(x.notes); const ids=x.deals.filter(d=>["Screening","NDA signed","LOI","IOI","Diligence"].includes(d.stage) && inactiveAt(d, dealActivityAt(d,m.get(d.id)??0),x.now)).map(d=>d.id).sort();
       console.log(JSON.stringify({ids, n:buildDigest({...x, history:[]}).counts.stalled}));`;
     const r=cp.spawnSync(DENO,["eval",code],{encoding:"utf8"}); if(r.status!==0) throw new Error(r.stderr);
     return JSON.parse(r.stdout.trim()); }
@@ -95,18 +95,18 @@ const STALLED_NOW=["a1","a3","a7","a8"];
   ok("a call after the alert clears it (Summit); a CEO question doesn't (Cedar); Corp Dev's answer does (Wren); a recent edit does (Heron)", !sp.includes("a2") && sp.includes("a3") && !sp.includes("a4") && !sp.includes("a5"), sp);
   ok("the same stalled set for both logins", JSON.stringify(sp)===JSON.stringify(STALLED_NOW) && JSON.stringify(sc)===JSON.stringify(STALLED_NOW), {sp,sc});
   ok("Needs attention: the same deals for both logins", JSON.stringify(await attention(p))===JSON.stringify(await attention(c)));
-  ok("the CEO's tile: 4 stalled (and 1 open question)", /4 stalled/.test(await txt(c,'[data-act="ceo-drill"][data-v="attention"]')), await txt(c,'[data-act="ceo-drill"][data-v="attention"]'));
+  ok("the CEO's tile: 4 inactive (and 1 open question)", /4 inactive/.test(await txt(c,'[data-act="ceo-drill"][data-v="attention"]')), await txt(c,'[data-act="ceo-drill"][data-v="attention"]'));
   const tp=await tidyQuiet(p), tc=await tidyQuiet(c);
   ok("Tidy up: the same stalled lines and fingerprints worked out on both logins' pages", JSON.stringify(tp)===JSON.stringify(tc) && tp.length===4, {tp,tc});
   ok("Tidy up's line says what the clock counts: \"no deal updates or team notes in 40 days\"", tp.some(i=>i.plain==="Project Lumen: no deal updates or team notes in 40 days"), tp);
   ok("Tidy up's fingerprint is the clock itself (tdQuietAt = lastActivity), which an Alert note can't move", await p.evaluate(()=>tdQuietAt(S.deals.find(d=>d.id==="a1"))===lastActivity(S.deals.find(d=>d.id==="a1")) && lastActivity(S.deals.find(d=>d.id==="a1"))===S.deals.find(d=>d.id==="a1").updatedAt));
   const tagP=await tags(p,"#deals","#view tr[data-id]"), tagC=await tags(c,"#ceo","#ceoDeals tr[data-id]");
-  ok("the Stalled tag: the same deals on the Deals table and the CEO's deal summaries", JSON.stringify(tagP)===JSON.stringify(STALLED_NOW) && JSON.stringify(tagC)===JSON.stringify(STALLED_NOW), {tagP,tagC});
+  ok("the Inactive tag: the same deals on the Deals table and the CEO's deal summaries", JSON.stringify(tagP)===JSON.stringify(STALLED_NOW) && JSON.stringify(tagC)===JSON.stringify(STALLED_NOW), {tagP,tagC});
   const boardP=await tags(p,"#deals/board","#view [data-id].bdcard, #view .bdcard[data-id]");
   ok("the Board: the same tags on the cards", JSON.stringify(boardP)===JSON.stringify(STALLED_NOW), boardP);
   ok("the tag's tooltip is true under the rule", await p.evaluate(()=>{ location.hash="#deals"; route(); render(); const t=document.querySelector('#view [data-id="a1"] .stall'); return t&&t.getAttribute("title"); })==="No deal updates or team notes in 40 days");
   const packP=await packSummary(p,"activity-pack-corpdev"), packC=await packSummary(c,"activity-pack-ceo");
-  ok("the board pack's summary slide: the same stalled line for both logins", packP.includes("4 stalled (no activity in 30 days)") && packP.includes("Project Lumen") && packP===packC, {packP,packC});
+  ok("the board pack's summary slide: the same inactive line for both logins", packP.includes("4 inactive (no real activity in 30 days, or set by hand)") && !/stalled/i.test(packP) && packP.includes("Project Lumen") && packP===packC, {packP,packC});
   if(hasDeno){ const rows=await docsOf(p), dg=digestStalled(rows, NOW), dgC=digestStalled(asCeo(rows), NOW);
     ok("the digest: the same stalled deals from the rows as stored, with and without Alert notes", JSON.stringify(dg.ids)===JSON.stringify(STALLED_NOW) && dg.n===4 && JSON.stringify(dgC.ids)===JSON.stringify(STALLED_NOW), {dg,dgC}); }
   else console.log("NOTE: Deno not found (set DENO_BIN); the digest comparison is covered by tests/functions/digest_test.ts only");
@@ -253,7 +253,7 @@ const STALLED_NOW=["a1","a3","a7","a8"];
   await p.evaluate(()=>{ S.drawer=null; renderDrawer(); goRecord("deal","a5","edit"); }); await p.waitForSelector("#dealForm"); await p.waitForTimeout(120);
   await p.selectOption("#n_kind","Call"); await p.fill("#n_text","Call with the seller."); await p.click('#dealForm button[data-act="add-note"]').catch(async()=>{ await p.click('button[data-act="add-note"]'); }); await p.waitForTimeout(300);
   ok("a call note on a deal: saved, no banker written", await p.evaluate(()=>S.notes.some(n=>n.dealId==="a5"&&n.kind==="Call")) && JSON.stringify(await doc(p,"bankers","b2"))===b9);
-  ok("What's new: entries for both logins, worded plainly", await p.evaluate(()=>WHATS_NEW.filter(e=>/Stalled means no real activity|Last contact follows real contact/.test(e.title)).map(e=>e.roles.join("+")).join())==="corpdev,ceo,corpdev" && await p.evaluate(()=>!wnCheck(WHATS_NEW).length));
+  ok("What's new: entries for both logins, worded plainly", await p.evaluate(()=>WHATS_NEW.filter(e=>/Inactive means no real activity|Last contact follows real contact/.test(e.title)).map(e=>e.roles.join("+")).join())==="corpdev,ceo,corpdev" && await p.evaluate(()=>!wnCheck(WHATS_NEW).length));
   const ph=await pg({vp:{width:390,height:800}, hash:"#bankers"}); await ph.evaluate(()=>goRecord("banker","b3","edit")); await ph.waitForSelector("#bankerForm");
   await ph.fill("#m_subject","Hello"); await ph.click('button[data-act="mail-send"]'); await ph.waitForTimeout(200);
   ok("phone: the Log as sent question fits, no sideways scroll", await ph.isVisible("#mailSent") && await ph.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));

@@ -31,7 +31,7 @@ const seed=[
   const tiles=await p.$$eval(".tiles .tile",t=>t.map(x=>x.textContent.replace(/\s+/g," ").trim()));
   ok("four tiles, all buttons", tiles.length===4 && (await p.$$(".tiles button.tile")).length===4, tiles);
   ok("EV tile carries total GWP", tiles[2].includes("$280M") && tiles[2].includes("Total GWP $330M"), tiles[2]);
-  ok("Bankers engaged tile replaced by Need attention", !tiles.join(" ").includes("Bankers engaged") && tiles[3].startsWith("3Need attention") && tiles[3].includes("1 overdue · 1 stalled · 1 open question"), tiles[3]);
+  ok("Bankers engaged tile replaced by Need attention", !tiles.join(" ").includes("Bankers engaged") && tiles[3].startsWith("3Need attention") && tiles[3].includes("1 overdue · 1 inactive · 1 open question"), tiles[3]);
 
   // summaries table: metrics and Vision 2030
   const heads=await p.$$eval("#ceoDeals thead th",h=>h.map(x=>x.textContent).join("|"));

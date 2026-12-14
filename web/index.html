@@ -555,7 +555,9 @@ table.lgsub{width:100%;border-collapse:collapse;font-size:13px}table.lgsub th,ta
 .mlist.hist li{grid-template-columns:118px minmax(0,1fr)}
 .mlist.hist .d{font-weight:normal;color:var(--muted)}
 .mlist.hist p{font-size:13px}
-.stall{display:inline-block;font-size:10px;font-weight:bold;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);border:1px dashed var(--muted);padding:0 5px;margin-left:6px;vertical-align:1px}
+.stall,.acttag{display:inline-block;font-size:10px;font-weight:bold;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);border:1px dashed var(--muted);padding:0 5px;margin-left:6px;vertical-align:1px}
+.acttag{font-weight:normal;border-style:solid;opacity:.75}
+.handmk{margin-left:3px;font-weight:normal}
 .age{margin-top:4px;white-space:nowrap}
 .hit{margin-top:3px;font-style:italic}
 .hit b{font-style:normal;background:var(--tile);color:var(--ink)}
@@ -1102,7 +1104,7 @@ const PRIORITIES = ["High","Medium","Low"];
 const ORIGINS = ["Banker-led","Proprietary","Inbound","Auction"];
 const RELS = ["Strong","Active","Developing","Dormant"];
 const NOTE_KINDS = ["Update","Call","Email","Meeting","Diligence","Board / IC","Decision"];
-const DEAL_FIELDS = ["codename","target","type","sector","stage","priority","origin","track","ownership","hq","keyStats","vision2030","sellsideAdvisor","ev","gwp","equity","netIncome","stake","lead","nextStep","nextStepDate","ceoSummary","keyRisks","bankerIds","introducedBy","links","workstreams","lookAgainDate","lookAgainWhy",...ALERT_FIELDS,"exclusivityDate","signingDate","regulatoryDate","closingDate","datesDone","otherDates"];
+const DEAL_FIELDS = ["codename","target","type","sector","stage","priority","origin","track","ownership","hq","keyStats","vision2030","sellsideAdvisor","ev","gwp","equity","netIncome","stake","lead","nextStep","nextStepDate","ceoSummary","keyRisks","bankerIds","introducedBy","activityStatus","links","workstreams","lookAgainDate","lookAgainWhy",...ALERT_FIELDS,"exclusivityDate","signingDate","regulatoryDate","closingDate","datesDone","otherDates"];
 const BANKER_FIELDS = ["name","firm","title","email","phone","coverage","relationship","lastContact","context","followUpDate","followUpNote"];
 /* Diligence workstreams on a deal (d.workstreams; section "diligence workstreams" below). Here because the example data uses them. */
 const WS_STATUSES = ["Not started","On track","At risk","Blocked","Done"];
@@ -1222,7 +1224,9 @@ function stagePill(st){
    - its latest note that counts. CEO questions and their follow-ups (kind "Question") and the record that an
      opportunity alert went out (kind "Alert", which the CEO login can't read at all) don't count; every other note
      does, Corp Dev's answers included. So the CEO's page, which has no Alert notes, gets the same answer.
-   Stalled: an active deal last active STALL_DAYS (30) whole days ago or more, in elapsed time (no time zone). */
+   Inactive: an active deal last active STALL_DAYS (30) whole days ago or more, in elapsed time (no time zone), unless
+   Corp Dev set its activity status by hand (activityStatus "active" or "inactive", which wins over the rule; any other
+   stored value, "" included, is automatic). Choosing the status is bookkeeping (ACT_ADMIN_FIELDS), never activity. */
 const DAY_MS=86400000, STALL_DAYS=30;
 const ACT_QUIET_KINDS=["Question","Alert"];
 const actNum = v => { const x=Number(v); return Number.isFinite(x) && x>0 ? x : 0; };
@@ -1233,6 +1237,9 @@ function actNotesByDeal(notes){ const m=new Map();
   return m; }
 function dealActivityAt(d, lastNote){ const c=actNum(d.createdAt); return Math.max(actEditAt(d), c>1e11?c:0, actNum(lastNote)); }
 const stalledAt = (at, now) => !!at && Math.floor((now-at)/DAY_MS)>=STALL_DAYS;
+const ACT_STATUSES=["active","inactive"];
+const actStatusOf = d => { const v=d ? d.activityStatus : ""; return typeof v==="string" && ACT_STATUSES.includes(v) ? v : ""; };
+const inactiveAt = (d, at, now) => { const s=actStatusOf(d); return s ? s==="inactive" : stalledAt(at, now); };
 // activity-rule-end
 const DEAD_REASONS=["Price / valuation","Lost to another buyer","Strategic fit","Diligence findings","Seller withdrew","Timing / capacity","Other"];
 function daysSince(ms){ return ms ? Math.floor((Date.now()-ms)/DAY_MS) : null; }
@@ -1247,8 +1254,23 @@ function lastNoteAt(id){
   return lastNoteAt.m.get(String(id))||0;
 }
 function lastActivity(d){ return dealActivityAt(d, lastNoteAt(d.id)); }
-function isStalled(d){ return isActive(d) && stalledAt(lastActivity(d), Date.now()); }
-function stallTag(d){ return isStalled(d) ? `<span class="stall" title="No deal updates or team notes in ${daysSince(lastActivity(d))} days">Stalled</span>` : ""; }
+/* Inactive: an active-pipeline deal with no real activity in STALL_DAYS days, or set Inactive by hand. Deals outside
+   the active pipeline (On hold, Closed, Dead) are neither. */
+function isInactive(d){ return isActive(d) && inactiveAt(d, lastActivity(d), Date.now()); }
+const actByHand = d => !!actStatusOf(d);
+const ACT_HAND_MARK=`<span class="handmk" aria-hidden="true">✎</span><span class="vh">, set by hand</span>`;
+/* The deal's tag: Inactive, or a quieter Active on active-pipeline deals that are not inactive; a hand-set status is marked. */
+function activityTag(d, inView){
+  if(!isActive(d)) return "";
+  const n=daysSince(lastActivity(d)), hand=actByHand(d), mark=hand && !inView ? ACT_HAND_MARK : "";
+  if(isInactive(d)) return `<span class="stall" title="${hand?"Set Inactive by hand by Corp Dev":`No deal updates or team notes in ${n} days`}">Inactive${mark}</span>`;
+  return `<span class="acttag" title="${hand?"Set Active by hand by Corp Dev":`Updated or noted in the last ${STALL_DAYS} days`}">Active${mark}</span>`;
+}
+/* The deal view (both logins): the tag, with "(set by hand)" written out when Corp Dev chose it */
+const activityViewHTML = d => isActive(d) ? `<span class="actview">${activityTag(d, true)}${actByHand(d)?` <span class="t2">(set by hand)</span>`:""}</span>` : "";
+/* The activity status as words, for the read-only view, history, the conflict panel and the export */
+const ACT_STATUS_WORDS={"":"Automatic", active:"Active", inactive:"Inactive"};
+const actStatusWords = v => ACT_STATUS_WORDS[actStatusOf({activityStatus:v})];
 function snippet(t,q){ t=String(t||""); const i=t.toLowerCase().indexOf(q); if(i<0) return esc(t.slice(0,90));
   const a=Math.max(0,i-40), b=Math.min(t.length,i+q.length+60);
   return (a?"…":"")+esc(t.slice(a,i))+"<b>"+esc(t.slice(i,i+q.length))+"</b>"+esc(t.slice(i+q.length,b))+(b<t.length?"…":""); }
@@ -1504,7 +1526,7 @@ const CEO_TRACK_KEY="dealdesk.ceoTrack";
 function ceoTrack(){ if(!S.ceoTrack){ let v=null; try{ v=localStorage.getItem(CEO_TRACK_KEY); }catch{} S.ceoTrack=["all","acquire","add"].includes(v)?v:"all"; } return S.ceoTrack; }
 function setCeoTrack(v){ if(!["all","acquire","add"].includes(v)) return; S.ceoTrack=v; try{ localStorage.setItem(CEO_TRACK_KEY,v); }catch{} }
 /* Dashboard drill-down: clicking a headline tile or a stage row lists those deals in the summaries table. Not remembered. */
-const needsAttention = d => isActive(d) && (isOverdue(d) || isStalled(d) || openQs(d)>0);
+const needsAttention = d => isActive(d) && (isOverdue(d) || isInactive(d) || openQs(d)>0);
 const CEO_DRILLS = {late:["At LOI or diligence", d=>LATE.includes(d.stage)], attention:["Needs attention", needsAttention]};
 function ceoDrill(){ const k=S.ceoDrill; if(!k) return null;
   if(CEO_DRILLS[k]) return {k, label:CEO_DRILLS[k][0], f:CEO_DRILLS[k][1]};
@@ -1550,9 +1572,9 @@ function renderCEO(){
   const deals = tfName ? allDeals.filter(d=>trackOf(d)===tfName) : allDeals;
   const active = deals.filter(isActive), late = active.filter(d=>LATE.includes(d.stage));
   const ev = active.reduce((s,d)=>s+(+d.ev||0),0), lateEv = late.reduce((s,d)=>s+(+d.ev||0),0);
-  const overdue = active.filter(isOverdue), stalled = active.filter(isStalled), asked = active.filter(d=>openQs(d)>0);
+  const overdue = active.filter(isOverdue), stalled = active.filter(isInactive), asked = active.filter(d=>openQs(d)>0);
   const nQs = asked.reduce((n,d)=>n+openQs(d),0), attention = active.filter(needsAttention);
-  const attnParts = [overdue.length&&`${overdue.length} overdue`, stalled.length&&`${stalled.length} stalled`, nQs&&`${nQs} open question${nQs===1?"":"s"}`].filter(Boolean);
+  const attnParts = [overdue.length&&`${overdue.length} overdue`, stalled.length&&`${stalled.length} inactive`, nQs&&`${nQs} open question${nQs===1?"":"s"}`].filter(Boolean);
   const withGwp = active.filter(d=>d.gwp!==""&&d.gwp!=null&&!isNaN(+d.gwp)), gwp = withGwp.reduce((s,d)=>s+(+d.gwp),0);
   const drill = ceoDrill(), shownDeals = drill ? active.filter(drill.f) : active;
   const tileBtn = (k,inner) => `<button type="button" class="tile" data-act="ceo-drill" data-v="${k}" aria-pressed="${!!drill&&drill.k===k}" title="Show these deals below">${inner}</button>`;
@@ -1579,14 +1601,14 @@ function renderCEO(){
     ${sorted.length ? `<div class="tbl-wrap cardwrap"><table class="cards${cmpIdle()}"><thead><tr><th>Deal</th><th>Stage</th><th>V2030 category</th><th class="num">Valuation ($M)</th><th class="num">GWP ($M)</th><th class="num" title="Valuation / equity">P/BV</th><th>Summary</th><th>Profile</th><th>Other docs</th></tr></thead><tbody>
     ${sorted.map(d=>{ const vis = d.vision2030 && d.vision2030!=="NA" ? `<div class="t2 vis mob">V2030 category: ${v2Tag(d.vision2030)}</div>` : "";
       const pb=multS(dealPB(d),2);
-      return `<tr class="click ${TRACK_CLASS[trackOf(d)]}" data-act="view-deal" data-id="${esc(d.id)}" tabindex="0"><td>${cmpTickHTML(d)}<div class="t1">${esc(d.codename)}${trackPill(d)}${X}${isOverdue(d)?`<span class="odue" title="Next step was due ${fmtDate(d.nextStepDate)}">Overdue</span>`:""}${stallTag(d)}${qTag(d)}</div><div class="t2">${esc(d.target||"")}</div>${vis}${wsLineHTML(d)}</td><td class="c-side">${stagePill(d.stage)}${ageHTML(d)}</td><td class="c-hide vis">${d.vision2030?v2Tag(d.vision2030):'<span class="t2">Not set</span>'}</td><td class="num c-hide">${metricCell(mnum(d.ev))}</td><td class="num c-hide">${metricCell(mnum(d.gwp))}</td><td class="num c-hide">${metricCell(pb)}</td><td class="summary c-full"><div class="mob t2">Valuation ${esc(money(d.ev))} · GWP ${esc(money(d.gwp))} · P/BV ${esc(pb)}</div>${d.ceoSummary?`<div class="clamp">${esc(d.ceoSummary)}</div>${d.ceoSummary.length>150?`<span class="more">More</span>`:""}`:'<span class="t2">No summary yet</span>'}</td><td class="c-full" data-label="Profile">${links(profileLinks(d.links),"No profile yet")}</td><td class="c-full" data-label="Other docs">${links(otherLinks(d.links),"None")}</td></tr>`; }).join("")}
+      return `<tr class="click ${TRACK_CLASS[trackOf(d)]}" data-act="view-deal" data-id="${esc(d.id)}" tabindex="0"><td>${cmpTickHTML(d)}<div class="t1">${esc(d.codename)}${trackPill(d)}${X}${isOverdue(d)?`<span class="odue" title="Next step was due ${fmtDate(d.nextStepDate)}">Overdue</span>`:""}${activityTag(d)}${qTag(d)}</div><div class="t2">${esc(d.target||"")}</div>${vis}${wsLineHTML(d)}</td><td class="c-side">${stagePill(d.stage)}${ageHTML(d)}</td><td class="c-hide vis">${d.vision2030?v2Tag(d.vision2030):'<span class="t2">Not set</span>'}</td><td class="num c-hide">${metricCell(mnum(d.ev))}</td><td class="num c-hide">${metricCell(mnum(d.gwp))}</td><td class="num c-hide">${metricCell(pb)}</td><td class="summary c-full"><div class="mob t2">Valuation ${esc(money(d.ev))} · GWP ${esc(money(d.gwp))} · P/BV ${esc(pb)}</div>${d.ceoSummary?`<div class="clamp">${esc(d.ceoSummary)}</div>${d.ceoSummary.length>150?`<span class="more">More</span>`:""}`:'<span class="t2">No summary yet</span>'}</td><td class="c-full" data-label="Profile">${links(profileLinks(d.links),"No profile yet")}</td><td class="c-full" data-label="Other docs">${links(otherLinks(d.links),"None")}</td></tr>`; }).join("")}
     </tbody></table></div>` : `<div class="empty"><p>${drill?"No deals in this group.":"No active deals."}</p></div>`}${cmpBarHTML()}`;
   return head+`
   <section class="tiles" aria-label="Headline numbers">
     ${tileBtn("active",`<b class="c-navy">${active.length}</b><span>Active deals</span><small>${nAcq} Acquire · ${nAdd} Add</small>`)}
     ${tileBtn("late",`<b class="c-mag">${late.length}</b><span>At LOI or diligence</span><small>${money(lateEv)} EV</small>`)}
     ${tileBtn("active",`<b class="c-blue">${money(ev)}</b><span>Active pipeline EV</span><small>Total GWP ${withGwp.length?money(gwp):"n/d"}</small><small>Acquire ${money(evAcq)} · Add ${money(evAdd)} (derived)</small>`)}
-    ${tileBtn("attention",`<b class="${attention.length?"c-mag":"c-teal"}">${attention.length}</b><span>Need${attention.length===1?"s":""} attention</span><small>${attnParts.length?attnParts.join(" · "):"Nothing overdue, stalled or awaiting an answer"}</small>`)}
+    ${tileBtn("attention",`<b class="${attention.length?"c-mag":"c-teal"}">${attention.length}</b><span>Need${attention.length===1?"s":""} attention</span><small>${attnParts.length?attnParts.join(" · "):"Nothing overdue, inactive or awaiting an answer"}</small>`)}
   </section>
   ${dcCeoSectionHTML()}
   <section class="cols">
@@ -1606,7 +1628,7 @@ function renderCEO(){
 }
 
 const PRIORITY_ORDER=["High","Medium","Low"];
-const DEAL_FILTERS = [["active","Active",isActive],["acquire","Acquire",d=>isActive(d)&&trackOf(d)==="Acquire"],["add","Add",d=>isActive(d)&&trackOf(d)==="Add"],["mine","Mine",d=>isActive(d)&&!!S.meId&&!!roleOn(d,S.meId)],["overdue","Overdue",isOverdue],["stalled","Stalled",isStalled],["questions","Open questions",d=>openQs(d)>0]].concat(STAGES.map(st=>[st,st,d=>d.stage===st])).concat([["all","All",()=>true]]);
+const DEAL_FILTERS = [["active","Active",isActive],["acquire","Acquire",d=>isActive(d)&&trackOf(d)==="Acquire"],["add","Add",d=>isActive(d)&&trackOf(d)==="Add"],["mine","Mine",d=>isActive(d)&&!!S.meId&&!!roleOn(d,S.meId)],["overdue","Overdue",isOverdue],["stalled","Inactive",isInactive],["questions","Open questions",d=>openQs(d)>0]].concat(STAGES.map(st=>[st,st,d=>d.stage===st])).concat([["all","All",()=>true]]);
 const DEAL_SORTS = {
   deal:{cmp:(a,b)=>String(a.codename||"").localeCompare(String(b.codename||"")), dir:1},
   stage:{cmp:(a,b)=>STAGES.indexOf(a.stage)-STAGES.indexOf(b.stage), dir:1},
@@ -1676,7 +1698,7 @@ function renderDeals(){
     ${rows.map(d=>{ const late=isOverdue(d); const bk=(d.bankerIds||[]).map(id=>bankers.find(b=>b.id===id)).filter(Boolean);
       const meta=[moneyM(d.ev)&&("EV "+moneyM(d.ev)), stakeNote(d), d.priority&&(d.priority+" priority"), SHOW_DEAL_LEAD&&d.lead].filter(Boolean).join(" · ");
       return `<tr class="click ${TRACK_CLASS[trackOf(d)]}${late?" late":""}" data-act="${ex||!edit?"view-deal":"edit-deal"}" data-id="${esc(d.id)}" tabindex="0">
-      <td>${cmpTickHTML(d)}<div class="t1">${esc(d.codename)}${trackPill(d)}${X}${stallTag(d)}${qTag(d)}</div><div class="t2">${esc(d.target||"")}</div><div class="t2">${esc([d.type,d.sector].filter(Boolean).join(" · "))}</div>${wsLineHTML(d)}${meta?`<div class="t2 mob">${esc(meta)}</div>`:""}${S.noteHits&&S.noteHits[d.id]?`<div class="t2 hit">In a note: ${S.noteHits[d.id]}</div>`:""}</td>
+      <td>${cmpTickHTML(d)}<div class="t1">${esc(d.codename)}${trackPill(d)}${X}${activityTag(d)}${qTag(d)}</div><div class="t2">${esc(d.target||"")}</div><div class="t2">${esc([d.type,d.sector].filter(Boolean).join(" · "))}</div>${wsLineHTML(d)}${meta?`<div class="t2 mob">${esc(meta)}</div>`:""}${S.noteHits&&S.noteHits[d.id]?`<div class="t2 hit">In a note: ${S.noteHits[d.id]}</div>`:""}</td>
       <td class="c-side">${stagePill(d.stage)}${ageHTML(d)}</td><td class="c-hide">${esc(d.priority||"")}</td>
       <td class="num c-hide">${esc(mnum(d.ev))}${stakeNote(d)?`<div class="t2">${esc(stakeNote(d))}</div>`:""}</td>
       <td class="c-full" data-label="Next step">${esc(d.nextStep||"")||'<span class="t2">None set</span>'}${d.nextStepDate?`<div class="t2${late?" over":""}">${late?"Overdue: ":""}${fmtDate(d.nextStepDate)}</div>`:""}</td>
@@ -2813,7 +2835,7 @@ function bdCardHTML(d, X, ex, edit, mv){
   const value=[`Valuation ${money(d.ev)}`, stakeNote(d), SHOW_DEAL_LEAD&&d.lead&&`Lead ${d.lead}`].filter(Boolean).join(" · ");
   const others=ACTIVE.filter(s=>s!==st), mid="bdm-"+esc(d.id);
   return `<li class="click bdcard ${TRACK_CLASS[trackOf(d)]}${late?" late":""}${p?" saving":""}${B.drag&&B.drag.id===d.id?" dragsrc":""}" data-act="${bdOpenAct(ex,edit)}" data-id="${esc(d.id)}" tabindex="0"${p?' aria-busy="true"':""}>
-    <div class="t1">${esc(d.codename)}${trackPill(d)}${X}${stallTag(d)}${qTag(d)}</div>
+    <div class="t1">${esc(d.codename)}${trackPill(d)}${X}${activityTag(d)}${qTag(d)}</div>
     ${d.target?`<div class="t2">${esc(d.target)}</div>`:""}<div class="t2">${esc(value)}</div>
     <div class="bdnext">${d.nextStep?esc(d.nextStep):'<span class="t2">No next step set</span>'}${d.nextStepDate?`<div class="t2${late?" over":""}">${late?"Overdue: ":""}${fmtDate(d.nextStepDate)}</div>`:""}</div>
     ${ageHTML(d)}${wsLineHTML(d)}${S.noteHits&&S.noteHits[d.id]?`<div class="t2 hit">In a note: ${S.noteHits[d.id]}</div>`:""}
@@ -2976,7 +2998,7 @@ function teamDealRows(list, roleFn, ex, edit){
   const order=(a,b)=>(isActive(b)-isActive(a)) || (ACTIVE.indexOf(b.stage)-ACTIVE.indexOf(a.stage)) || String(a.nextStepDate||"9").localeCompare(String(b.nextStepDate||"9"));
   return [...list].sort(order).map(d=>{ const late=isOverdue(d); const r=roleFn(d);
     return `<tr class="click${late?" late":""}" data-act="${ex||!edit?"view-deal":"edit-deal"}" data-id="${esc(d.id)}" tabindex="0">
-      <td><div class="t1">${esc(d.codename)}${stallTag(d)}</div><div class="t2">${esc(d.target||"")}</div>${r?`<div class="t2 mob">${esc(r)}${d.ev!==""&&d.ev!=null?` · EV ${esc(moneyM(d.ev))}`:""}</div>`:""}</td>
+      <td><div class="t1">${esc(d.codename)}${activityTag(d)}</div><div class="t2">${esc(d.target||"")}</div>${r?`<div class="t2 mob">${esc(r)}${d.ev!==""&&d.ev!=null?` · EV ${esc(moneyM(d.ev))}`:""}</div>`:""}</td>
       ${r!==undefined?`<td class="c-hide">${r?`<span class="pill ${r==="Lead"?"rel-Strong":"rel-Active"}">${esc(r)}</span>`:""}</td>`:""}
       <td class="c-side">${stagePill(d.stage)}${ageHTML(d)}</td>
       <td class="c-full" data-label="Next step">${esc(d.nextStep||"")||'<span class="t2">None set</span>'}${d.nextStepDate?`<div class="t2${late?" over":""}">${late?"Overdue: ":""}${fmtDate(d.nextStepDate)}</div>`:""}</td>
@@ -2989,12 +3011,12 @@ function renderTeam(){
   const head=(withRole)=>`<thead><tr><th>Deal</th>${withRole?"<th>Role</th>":""}<th>Stage</th><th>Next step</th><th class="num">EV ($M)</th></tr></thead>`;
   const cards=members.map(m=>{
     const mine=deals.filter(d=>roleOn(d,m.id)); const act=mine.filter(isActive); const shown=showClosed?mine:act;
-    const leads=act.filter(d=>roleOn(d,m.id)==="Lead").length, over=act.filter(isOverdue).length, stalled=act.filter(isStalled).length;
+    const leads=act.filter(d=>roleOn(d,m.id)==="Lead").length, over=act.filter(isOverdue).length, stalled=act.filter(isInactive).length;
     const ev=act.reduce((t,d)=>t+(+d.ev||0),0);
     const initials=m.name.trim().split(/\s+/).map(x=>x[0]).slice(0,2).join("").toUpperCase();
     return `<section class="tcard" aria-label="${esc(m.name)}">
       <div class="th"><span class="dot" aria-hidden="true">${esc(initials)}</span><div style="flex:1;min-width:0"><h3>${esc(m.name)}${m.id===S.meId?` <span class="t2">(you)</span>`:""}</h3>
-        <div class="t2">${act.length} active deal${act.length===1?"":"s"} · leads ${leads} · ${money(ev)} EV${over?` · <span class="over">${over} overdue</span>`:""}${stalled?` · ${stalled} stalled`:""}</div></div></div>
+        <div class="t2">${act.length} active deal${act.length===1?"":"s"} · leads ${leads} · ${money(ev)} EV${over?` · <span class="over">${over} overdue</span>`:""}${stalled?` · ${stalled} inactive`:""}</div></div></div>
       ${shown.length?`<div class="tbl-wrap cardwrap"><table class="cards">${head(true)}<tbody>${teamDealRows(shown, d=>roleOn(d,m.id), ex, edit)}</tbody></table></div>`
         :`<p class="t2" style="margin:0">${mine.length?"No active deals.":"Not on any deals yet."}${edit&&!ex?" Tick them under Deal team when editing a deal, or name them as the deal lead.":""}</p>`}
     </section>`; }).join("");
@@ -4481,7 +4503,7 @@ function snapTotals(doc){
     pipelineEvMissing:pipe.length-known.length, stalled:pipe.filter(r=>snapStalled(doc, r)).length,
     decisionsOutstanding: dec.length && dec.every(x=>Number.isInteger(x) && x>=0) ? dec.reduce((s,x)=>s+x,0) : null};   // no deals: not known (n/d), never 0
 }
-/* Stalled, by the rule stored with the snapshot: a pipeline deal whose last activity is stallDays whole days or more
+/* Inactive (the stored key is still "stalled"), by the rule stored with the snapshot: a pipeline deal whose last activity is stallDays whole days or more
    before the capture (the page's activity rule, block "activity-rule") */
 function snapStalled(doc, r){ const a=snapMs(r.lastActivityAt), at=Date.parse(doc.capturedAt), n=(doc.rules||{}).stallDays;
   return snapInPipe(doc, r) && a!=null && !isNaN(at) && Number.isInteger(n) && Math.floor((at-a)/SNAP_DAY_MS)>=n; }
@@ -4826,7 +4848,7 @@ function snapReportHTML(R, mA, mB){
     ${tile(ev(bo),"Opening pipeline EV",`${R.TA.pipelineDeals} deal${R.TA.pipelineDeals===1?"":"s"}${R.TA.pipelineEvMissing?`; ${R.TA.pipelineEvMissing} with no EV`:""}`)}
     ${tile(ev(bc),"Closing pipeline EV",`${R.TB.pipelineDeals} deal${R.TB.pipelineDeals===1?"":"s"}${R.TB.pipelineEvMissing?`; ${R.TB.pipelineEvMissing} with no EV`:""}`)}
     ${tile(R.newCount,"New opportunities")}${tile(L.advances.length,"Advances")}${tile(L.regressions.length,"Regressions")}
-    ${tile(R.stalled.length,"Stalled at close",R.stalled.filter(x=>x.isNew).length?`${R.stalled.filter(x=>x.isNew).length} newly stalled`:"")}
+    ${tile(R.stalled.length,"Inactive at close",R.stalled.filter(x=>x.isNew).length?`${R.stalled.filter(x=>x.isNew).length} newly inactive`:"")}
     ${tile(exits,"Exits")}${tile(dec(R.decisionsClose),"Outstanding decisions",R.decisionsClose==null?"not recorded":"")}</div>`;
   const bridge=`<div class="tbl-wrap"><table class="instbl snapbridge" aria-label="EV bridge"><thead><tr><th>EV bridge ($M)</th><th class="num">Deals</th><th class="num">EV</th></tr></thead><tbody>
     ${R.bridge.map(x=>`<tr class="${x.k==="open"||x.k==="close"?"instot":""}" data-k="${x.k}"><td>${esc(x.label)}${snapMissingNote(x.missing)}</td><td class="num">${x.n}</td><td class="num">${ev(x)}</td></tr>`).join("")}
@@ -4842,7 +4864,7 @@ function snapReportHTML(R, mA, mB){
     snapListHTML("Changes in valuation", [...L.revisions, ...L.filled, ...L.cleared], [{h:"Was", num:true, f:x=>esc(snapMoney(x.evOpen))},{h:"Now", num:true, f:x=>esc(snapMoney(x.evClose))},{h:"Change", num:true, f:x=>esc(x.evOpen==null?"entered "+snapSignedM(x.delta):x.evClose==null?"removed "+snapSignedM(x.delta):snapSignedM(x.delta))}]),
     R.exitsByReason.length ? `<div class="snaplist"><h4 class="insh">Exits by reason (${exits})</h4><div class="tbl-wrap"><table class="instbl"><thead><tr><th>Reason</th><th class="num">Deals</th><th class="num">EV at opening</th></tr></thead><tbody>
       ${R.exitsByReason.map(g=>`<tr><td>${esc(g.reason)}<div class="t2">${g.items.map(x=>esc(x.name)).join(", ")}</div></td><td class="num">${g.n}</td><td class="num">${g.n===g.missing?snapNd:esc(snapMoney(g.ev))}${snapMissingNote(g.missing)}</td></tr>`).join("")}</tbody></table></div></div>` : "",
-    snapListHTML("Stalled at close", R.stalled, [{h:"Stage", f:x=>esc(x.stage)},{h:"Quiet for", num:true, f:x=>`${x.days} days${x.isNew?` <span class="t2">(new)</span>`:""}`}]),
+    snapListHTML("Inactive at close", R.stalled, [{h:"Stage", f:x=>esc(x.stage)},{h:"Quiet for", num:true, f:x=>`${x.days} days${x.isNew?` <span class="t2">(new)</span>`:""}`}]),
     R.decisionsClose==null ? `<p class="t2">Outstanding decisions: n/d (not recorded in ${R.decisionsOpen==null?"either snapshot":"the closing snapshot"}).</p>` : snapListHTML("Outstanding decisions", R.decisions, [{h:"Open", num:true, f:x=>String(x.n)}])
   ].join("");
   return `${R.incomplete.length?`<div class="snapinc" role="note"><b>Incomplete period.</b><ul>${R.incomplete.map(x=>`<li>${esc(snapIncText(x, B.tz))}</li>`).join("")}</ul></div>`:""}
@@ -5385,7 +5407,7 @@ document.addEventListener("keydown", e=>{
 /* ---------- tidy up: things worth fixing in the tracker, and "looks like" on a new deal ----------
    Corp Dev only (tdOk(): canEditNow()); the CEO login never sees the button, the list or the note, and nothing here
    changes the CEO view, its tiles or "needs attention". The list (tdItems) is worked out in the browser from what is
-   loaded (D()), with the page's own definitions (isOverdue, isStalled / STALL_DAYS, LATE, isColdB, onActiveDeal,
+   loaded (D()), with the page's own definitions (isOverdue, isInactive / STALL_DAYS, LATE, isColdB, onActiveDeal,
    profileLinks); nothing about it is stored or sent. The only thing saved is which lines Corp Dev dismissed: settings
    row "tidy" = {dismissed: {"<check>:<record id>[|<record id>]": "<fingerprint>"}}. A fingerprint is a short hash of
    the values the check looks at, so a dismissed line comes back for everyone once those values change. The row is
@@ -5437,7 +5459,7 @@ function tdItems(){
       if(tdBlank(d.nextStep)) A("next/step","no next step","f_nextStep",[d.nextStep]);
       else if(tdBlank(d.nextStepDate)) A("next/stepdate","next step has no date","f_nextStepDate",[d.nextStepDate]);
       if(isOverdue(d)) A("next/overdue",`next step was due ${fmtDate(d.nextStepDate)}`,"f_nextStepDate",[d.nextStepDate]);
-      if(isStalled(d)){ const n=daysSince(lastActivity(d)); A("quiet/stalled",`no deal updates or team notes in ${n} days`,"n_text",[tdQuietAt(d)]); }
+      if(isInactive(d)){ const n=daysSince(lastActivity(d)), h=actStatusOf(d); A("quiet/stalled",h?`set Inactive by hand; last deal update or team note ${n} days ago`:`no deal updates or team notes in ${n} days`,h?"f_activityStatus":"n_text",h?[tdQuietAt(d),h]:[tdQuietAt(d)]); }
       if(LATE.includes(d.stage)){ const at=`at ${d.stage}`;
         if(tdNoNum(d.ev)) A("late/ev",`${at} with no valuation`,"f_ev",[d.ev]);
         const miss=[["gwp","GWP"],["equity","equity"],["netIncome","net income"]].filter(([k])=>tdNoNum(d[k]));
@@ -7003,7 +7025,7 @@ function viewDealHTML(id){
   const ns=notes.filter(n=>n.dealId===id && !isQA(n) && !(n.kind==="Alert" && !alertAllowed())).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).slice(0,8);
   return `<div class="drawer-h"><div style="flex:1;min-width:0"><div class="kicker">${esc([d.type||"Deal",d.sector].filter(Boolean).join(" · "))}</div><h2 id="drTitle">${esc(d.codename)}${d.target?`: ${esc(d.target)}`:""}</h2>${lookupDealBox(d)}</div>${linkBtn("deal",d.id)}<button class="btn ghost" data-act="close" aria-label="Close">Close</button></div>
   <div class="drawer-b">
-    <div class="stagerow">${trackPill(d)}${stagePill(d.stage)}${visionColour(d.vision2030)?v2Tag(d.vision2030):""}${ageHTML(d).replace('class="t2 age"','class="t2"')}</div>
+    <div class="stagerow">${trackPill(d)}${stagePill(d.stage)}${visionColour(d.vision2030)?v2Tag(d.vision2030):""}${activityViewHTML(d)}${ageHTML(d).replace('class="t2 age"','class="t2"')}</div>
     <div class="tiles dealtiles">${[[money(d.ev),"Valuation"+(stakeNote(d)?` <em>(100%; ${esc(stakeNote(d))})</em>`:"")],[money(d.gwp),"GWP"],[money(d.equity),"Equity"],[money(d.netIncome),"Net income <em>(LTM)</em>"],
       [multS(dealPB(d),2),"P/BV <em>(calculated)</em>"],[multS(dealPE(d),1),"P/E <em>(calculated)</em>"]].map(([v,l])=>`<div class="tile"><b style="font-size:22px">${esc(v)}</b><span>${l}</span></div>`).join("")}</div>
     ${pcDealSectionHTML()}
@@ -7052,6 +7074,15 @@ function noteHTML(n, editable){
   return `<div class="note"><div class="h"><span class="k">${esc(n.kind||"Update")}</span><span class="m">${n.createdAt?esc(fmtWhen(n.createdAt)):""}${n.authorId||n.authorName?" · "+esc(nameOf(n.authorId,n.authorName)):""}</span><span class="sp"></span>${editable?`<button class="btn sm ghost" data-act="del-note" data-id="${esc(n.id)}">${S.drawer&&S.drawer.confirmNote===n.id?"Confirm delete":"Delete"}</button>`:""}</div><p>${esc(n.text)}</p>${to}</div>`;
 }
 
+/* Activity status (Corp Dev's hand override of the Inactive rule). The options' values are the words a paste can use. */
+const ACT_STATUS_OPTS=[["Automatic","",`Automatic (no real activity in ${STALL_DAYS} days means inactive)`],["Active","active","Active"],["Inactive","inactive","Inactive"]];
+function actStatusSelectHTML(d){ const cur=actStatusOf(d);
+  return `<select id="f_activityStatus">${ACT_STATUS_OPTS.map(([v,k,t])=>`<option value="${v}"${k===cur?" selected":""}>${esc(t)}</option>`).join("")}</select>`; }
+const actStatusFromWord = w => (ACT_STATUS_OPTS.find(o=>o[0]===w)||ACT_STATUS_OPTS[0])[1];
+const actStatusToWord = v => (ACT_STATUS_OPTS.find(o=>o[1]===actStatusOf({activityStatus:v}))||ACT_STATUS_OPTS[0])[0];
+/* The form's value: "" (automatic) is left out of a deal that never had the field, so opening and saving changes nothing */
+function actStatusVal(){ const dr=S.drawer, el=document.getElementById("f_activityStatus"); if(!el) return dr && dr.orig ? dr.orig.activityStatus : undefined;
+  const v=actStatusFromWord(el.value); return v || (dr && dr.orig && "activityStatus" in dr.orig ? "" : undefined); }
 function sel(id,opts,val){ return `<select id="${id}">${opts.map(o=>`<option${o===val?" selected":""}>${esc(o)}</option>`).join("")}</select>`; }
 
 function dealFormHTML(dr){
@@ -7076,6 +7107,7 @@ function dealFormHTML(dr){
       <label class="f">Sell-side advisor<input type="text" id="f_sellsideAdvisor" value="${esc(d.sellsideAdvisor||"")}" placeholder="Firm running the process"></label>
       <label class="f">Stage${sel("f_stage",STAGES,d.stage||"Screening")}</label>
       <label class="f">Priority${sel("f_priority",PRIORITIES,d.priority||"Medium")}</label>
+      <label class="f">Activity status${actStatusSelectHTML(d)}</label>
       <label class="f">Origin${sel("f_origin",ORIGINS,d.origin||ORIGINS[0])}</label>
       <label class="f"${SHOW_DEAL_LEAD?"":" hidden"}>Deal lead<input type="text" id="f_lead" value="${esc(d.lead||"")}" list="leadList" autocomplete="off"><datalist id="leadList">${teamMembers().map(m=>`<option value="${esc(m.name)}">`).join("")}</datalist></label>
       ${teamMembers().length?`<div class="f full"><span>Deal team <em>(who is working on it)</em></span><div class="checks">${teamMembers().map(m=>`<label><input type="checkbox" name="tm" value="${esc(m.id)}"${(isNew ? m.id===S.meId : (d.teamIds||[]).includes(m.id))?" checked":""}><span>${esc(m.name)}${m.id===S.meId?` <span class="t2">(you)</span>`:""}</span></label>`).join("")}</div></div>`:""}
@@ -7704,6 +7736,8 @@ document.addEventListener("change", e=>{
    tests/web/whatsnew.test.cjs runs it; an entry it faults is left out of the panel. Nothing is stored: no unread
    marker, badge or "seen" flag. */
 const WHATS_NEW = [
+  {date:"2026-12-14", title:"Stalled is now Inactive", text:"Stalled is now Inactive, and Corp Dev can set a deal Active or Inactive by hand. Deals in the active pipeline with no real activity in 30 days show Inactive, the others a small Active tag; a pencil mark means it was set by hand.", where:"Deal tags on the Deals tab, Board and Team tab, Activity status in the deal editor, the Inactive filter, Needs attention and the weekly digest.", roles:["corpdev"]},
+  {date:"2026-12-14", title:"Stalled is now Inactive", text:"Stalled is now Inactive, and Corp Dev can set a deal Active or Inactive by hand. Deals in the active pipeline with no real activity in 30 days show Inactive, the others a small Active tag; a pencil mark, or (set by hand) on a deal, means Corp Dev chose it.", where:"Deal tags on your view, a deal's view and Needs attention.", roles:["ceo"]},
   {date:"2026-12-14", title:"V2030 category", text:"Vision 2030 type is now called V2030 category, with two new choices, Premium Franchise and White Elephant. Quick hit and Premium Franchise show in green, Careful consideration in orange and White Elephant in red, always with the name written on the tag.", where:"A deal's view, the deal summaries, Compare deals, the pipeline slide and meeting mode.", roles:["corpdev","ceo"]},
   {date:"2026-12-14", title:"Deal updates by email", text:"The opportunity alert now has two versions: New opportunity, and Deal update, with its own subject and a What's changed list filled in from the deal's history since its last alert (edit or clear it before you copy or download). Mark as sent records which version went out, and the deal says when each was sent.", where:"Opportunity alert, in a deal's drawer: Email, at the top.", roles:["corpdev"]},
   {date:"2026-12-14", title:"Alert email wording", text:"The opportunity alert now says Active Deals Forum, shows the stage Screening as Teaser / NDA, and has Business description and Strategic rationale rows, with several lines as bullet points. You can also show the combined ratio as TBD for one email, without changing the deal.", where:"Opportunity alert, in a deal's drawer: Combined ratio, at the top.", roles:["corpdev"]},
@@ -7714,13 +7748,13 @@ const WHATS_NEW = [
   {date:"2026-12-13", title:"Decision requests for the CEO", text:"Ask the CEO for a decision on a deal, with your recommendation, an owner, a deadline and supporting material, then record the decision (Approve or Decline: by whom, why, what next) or a discussion, which keeps it waiting. Each request keeps its whole timeline; reopening or replacing one keeps earlier outcomes.", where:"Decisions in a deal's drawer; open requests are listed above the Deals table.", roles:["corpdev"]},
   {date:"2026-12-13", title:"Banker introductions", text:"Record who introduced each deal (Introduced by, under the bankers on a deal). Introductions in the Banker CRM then shows, by person and by firm, the deals introduced and how many reached NDA, LOI and closing, the deals advised but not introduced, and relationships due for attention with the reason.", where:"Banker CRM, Introductions; the source is set in the deal editor.", roles:["corpdev"], show:"bankers-intro"},
   {date:"2026-12-13", title:"Possible coverage gaps", text:"Under the league table, deals involving the companies we track where a bank advised the seller and the tracker has no record. Each is a deal to ask about: no record here doesn't show the bank didn't approach us. Nothing shows when the market data is unavailable or out of date.", where:"Banker CRM, League table, at the foot.", roles:["corpdev"], show:"coverage-gaps"},
-  {date:"2026-12-13", title:"Weekly pipeline snapshots", text:"Once you confirm the weekly cutoff, the pipeline is saved each week while the tracker is open, and Capture baseline saves it for a meeting. The report shows opening and closing EV, new deals, stage moves, valuation changes, exits by reason and stalled deals, and stays the same after later edits.", where:"The Insights tab, under Weekly pipeline snapshots.", roles:["corpdev"], show:"snapshots"},
+  {date:"2026-12-13", title:"Weekly pipeline snapshots", text:"Once you confirm the weekly cutoff, the pipeline is saved each week while the tracker is open, and Capture baseline saves it for a meeting. The report shows opening and closing EV, new deals, stage moves, valuation changes, exits by reason and inactive deals, and stays the same after later edits.", where:"The Insights tab, under Weekly pipeline snapshots.", roles:["corpdev"], show:"snapshots"},
   {date:"2026-12-13", title:"Which version you're using", text:"The account menu now ends with the version of the tracker you're using, when it was published and which copy it is (GitHub Pages or Cloudflare), so it's easy to tell whether a copy is up to date.", where:"The account menu, behind your initials.", roles:["ceo","corpdev"]},
   {date:"2026-12-13", title:"Trash", text:"Deleting a deal or banker now moves it to the trash with everything that went with it: notes, questions and answers, alert records and history. Undo puts it straight back, and Restore in the trash returns it exactly as it was. Nothing in the trash counts or shows anywhere else.", where:"Move to trash at the foot of a deal or banker; the Trash link on the Deals tab.", roles:["corpdev"]},
-  {date:"2026-12-13", title:"Stalled means no real activity", text:"A deal now counts as active only when someone edits it, adds a team note or answers a question. Sending its opportunity alert, a CEO question and bookkeeping such as Later on Look again no longer reset the 30-day clock, so some quiet deals will newly show as stalled.", where:"Stalled tags on the Deals tab, Board and Team tab, Tidy up, the board pack and the weekly digest.", roles:["corpdev"]},
-  {date:"2026-12-13", title:"Stalled means no real activity", text:"A deal now counts as active only when Corp Dev edits it, adds a note or answers a question. A question you ask doesn't reset the 30-day clock, so some quiet deals may newly show as stalled.", where:"Needs attention and the stalled tags on your view.", roles:["ceo"]},
+  {date:"2026-12-13", title:"Inactive means no real activity", text:"A deal now counts as active only when someone edits it, adds a team note or answers a question. Sending its opportunity alert, a CEO question and bookkeeping such as Later on Look again no longer reset the 30-day clock, so some quiet deals will newly show as inactive.", where:"Inactive tags on the Deals tab, Board and Team tab, Tidy up, the board pack and the weekly digest.", roles:["corpdev"]},
+  {date:"2026-12-13", title:"Inactive means no real activity", text:"A deal now counts as active only when Corp Dev edits it, adds a note or answers a question. A question you ask doesn't reset the 30-day clock, so some quiet deals may newly show as inactive.", where:"Needs attention and the Inactive tags on your view.", roles:["ceo"]},
   {date:"2026-12-13", title:"Last contact follows real contact", text:"A banker's last contact now moves only for a call, a meeting or an email you sent, and never back to an earlier date. After Open in email app, press Log as sent once it's gone; other notes leave the date alone.", where:"Banker CRM: open a banker, then Log interaction or Email.", roles:["corpdev"]},
-  {date:"2026-12-13", title:"Every note counts", text:"Open questions, needs attention, stalled deals, searches and exports now use every note in the tracker, however many there are. If a refresh doesn't come through, the page keeps what it last loaded, says when that was and offers Try again.", where:"Everywhere deals and notes are counted or searched.", roles:["ceo","corpdev"]},
+  {date:"2026-12-13", title:"Every note counts", text:"Open questions, needs attention, inactive deals, searches and exports now use every note in the tracker, however many there are. If a refresh doesn't come through, the page keeps what it last loaded, says when that was and offers Try again.", where:"Everywhere deals and notes are counted or searched.", roles:["ceo","corpdev"]},
   {date:"2026-12-13", title:"Quick find", text:"One box finds deals, bankers and notes, best matches first, with your words highlighted. It searches only what's already on the page and shows only what you can already see.", where:"Find in the header, or press Ctrl+K (Cmd+K on a Mac), or / when you're not typing in a box.", roles:["ceo","corpdev"], show:"find"},
   {date:"2026-12-13", title:"Diligence workstreams", text:"Each deal can list its diligence workstreams, each with an owner, a status, a due date and a note on what's still open; Add the standard workstreams puts in the usual eleven. Where deals are listed, one line sums them up, such as \"Diligence 4 of 11 done, 1 at risk\".", where:"In a deal, under Diligence; the line shows on the Deals table and the CEO view's deal summaries.", roles:["corpdev"]},
   {date:"2026-12-13", title:"Diligence workstreams", text:"Deals can now list their diligence workstreams, each with an owner, a status and a due date, kept up to date by Corp Dev. Your deal summaries show one line for a deal that has them, such as \"Diligence 4 of 11 done, 1 at risk\".", where:"Deal summaries and documents; open a deal for the full list under Diligence.", roles:["ceo"], show:"ceo-deals"},
@@ -8782,7 +8816,7 @@ function trashRefusal(e){
 async function trashCopy(){
   const dr=S.drawer; if(!dr || !dr.base) return;
   const now=dr.kind==="deal" ? dealFormValues() : bankerFormValues();
-  const lines=Object.keys(now).filter(k=>!same(now[k], dr.base[k])).map(k=>`${labelOf(dr.kind,k)}: ${typeof now[k]==="object" || k==="introducedBy" ? showVal(k, now[k]) : now[k]}`);
+  const lines=Object.keys(now).filter(k=>!same(now[k], dr.base[k])).map(k=>`${labelOf(dr.kind,k)}: ${typeof now[k]==="object" || k==="introducedBy" || k==="activityStatus" ? showVal(k, now[k]) : now[k]}`);
   const typed=(document.getElementById("n_text")?.value||"").trim(); if(typed) lines.push(`Note: ${typed}`);
   const text=lines.join("\n") || "No changes typed.";
   try{ await navigator.clipboard.writeText(text); toast(lines.length ? "Your changes are copied." : "You hadn't changed anything."); }catch{ toast("Couldn't copy. Select the text in the form instead."); }
@@ -9010,7 +9044,7 @@ function dealFormValues(){
     website:(w=>w.error?val("f_website"):w.url)(cleanWebsite(val("f_website"))), business:val("f_business").slice(0,ALERT_TEXT_MAX), cor:numOrBlank(val("f_cor")), opportunity:val("f_opportunity").slice(0,ALERT_TEXT_MAX),
     process:PROCESSES.includes(val("f_process"))?val("f_process"):"", ndaDate:val("f_ndaDate"), ioiDate:val("f_ioiDate"), loiDate:val("f_loiDate"), bidDeadline:val("f_bidDeadline"),
     outcomeDate:val("f_outcomeDate"), deadReason:val("f_deadReason"), outcomeNote:val("f_outcomeNote"),
-    bankerIds:[...document.querySelectorAll('#drawerRoot input[name=bk]:checked')].map(e=>e.value), introducedBy:bxIntroVal(),
+    bankerIds:[...document.querySelectorAll('#drawerRoot input[name=bk]:checked')].map(e=>e.value), introducedBy:bxIntroVal(), activityStatus:actStatusVal(),
     teamIds:[...document.querySelectorAll('#drawerRoot input[name=tm]:checked')].map(e=>e.value),
     links:(S.drawer.links||[]).map(l=>({label:(l.label||"").trim(), url:(l.url||"").trim(), type:isProfile(l)?"profile":"other"})).filter(l=>l.url),
     lookAgainDate:fuVal("f_lookAgainDate","lookAgainDate"), lookAgainWhy:fuVal("f_lookAgainWhy","lookAgainWhy",true),
@@ -9065,11 +9099,12 @@ async function casWrite(table,id,build){
    still moves updatedAt and updated_at, so concurrent editing is untouched; this only decides activityAt. A write is
    activity when it changes the deal's substance (actFields(): every editable deal field, the deal team and the outcome,
    less the look-again bookkeeping) and stamps the deal as updated (its updatedAt moves). Anything else keeps the deal's
-   last activity where it was: Later on Look again, recording who introduced the deal (Introduced by), a deleted banker taken off its deals, bankers linked by an import
+   last activity where it was: Later on Look again, recording who introduced the deal (Introduced by), setting its
+   Activity status by hand, a deleted banker taken off its deals, bankers linked by an import
    (build returns quiet), and any field added for other bookkeeping. build may also give the time itself (act: Undo
    on the board puts the old one back). activityAt is stored only while it differs from updatedAt. Every deal write
    goes through casWrite(); a new deal has its createdAt. */
-const ACT_ADMIN_FIELDS=["lookAgainDate","lookAgainWhy","introducedBy"];   // bookkeeping: Look again, and who introduced the deal (supabase/functions/digest/core.ts mirrors this list)
+const ACT_ADMIN_FIELDS=["lookAgainDate","lookAgainWhy","introducedBy","activityStatus"];   // bookkeeping: Look again, who introduced the deal, and the hand-set activity status (supabase/functions/digest/core.ts mirrors this list)
 const actFields = () => DEAL_FIELDS.concat(["teamIds","outcomeDate","deadReason","outcomeNote"]).filter(k=>!ACT_ADMIN_FIELDS.includes(k));
 function actStampWrite(before, r){
   const doc=r&&r.doc; if(!doc) return;
@@ -9081,7 +9116,7 @@ function actStampWrite(before, r){
 }
 function whoChanged(row){ const d=row.doc||{}; return (row.updated_by && d.updatedBy && d.updatedBy!==row.updated_by) ? nameOf(row.updated_by) : nameOf(row.updated_by, d.updatedByName); }
 const FIELD_LABELS={codename:"Codename",target:"Target",type:"Deal type",sector:"Sector",stage:"Stage",priority:"Priority",track:"Add / Acquire",ownership:"Ownership",hq:"HQ",keyStats:"Key stats",vision2030:"V2030 category",sellsideAdvisor:"Sell-side advisor",ev:"Valuation",gwp:"Target GWP",equity:"Equity",netIncome:"Net income",stake:"Stake",
-  origin:"Origin",lead:"Deal lead",nextStep:"Next step",nextStepDate:"Next step date",ceoSummary:"CEO summary",keyRisks:"Key risks",bankerIds:"Bankers",introducedBy:"Introduced by",teamIds:"Deal team",links:"Profile and other docs",workstreams:"Diligence workstreams",
+  origin:"Origin",lead:"Deal lead",nextStep:"Next step",nextStepDate:"Next step date",ceoSummary:"CEO summary",keyRisks:"Key risks",bankerIds:"Bankers",introducedBy:"Introduced by",activityStatus:"Activity status",teamIds:"Deal team",links:"Profile and other docs",workstreams:"Diligence workstreams",
   name:"Name",firm:"Firm",website:"Firm website",title:"Title",coverage:"Coverage",email:"Email",phone:"Phone",relationship:"Relationship",lastContact:"Last contact",context:"Relationship context",outcomeDate:"Outcome date",deadReason:"Reason dropped",outcomeNote:"Outcome note",
   followUpDate:"Follow up on",followUpNote:"Follow-up about",lookAgainDate:"Look again on",lookAgainWhy:"Why look again",
   business:"Business description",cor:"Combined ratio (COR)",opportunity:"Strategic rationale",process:"Process",ndaDate:"NDA date",ioiDate:"IOI date",loiDate:"LOI date",bidDeadline:"Bid deadline",
@@ -9180,6 +9215,7 @@ function showVal(k,v){
   if(k==="bankerIds"){ const a=Array.isArray(v)?v:[]; return a.map(i=>(S.bankers.find(b=>b.id===i)||{}).name||trashName("banker",i)||"a removed banker").join(", ")||"none"; }
   if(k==="teamIds"){ const a=Array.isArray(v)?v:[]; return a.map(i=>nameOf(i)).join(", ")||"none"; }
   if(k==="introducedBy" && bxOk()) return bxIntroName(v);   // the CEO's history words it as any field
+  if(k==="activityStatus") return actStatusWords(v);
   if(k==="links"){ const a=Array.isArray(v)?v:[]; return a.map(l=>l.label||l.url).join(", ")||"none"; }
   if(k==="workstreams"){ const a=wsList({workstreams:v}); return a.length ? `${a.length} workstream${a.length===1?"":"s"}, ${wsSummary(a)}` : "none"; }
   if(k==="datesDone"||k==="otherDates") return kdShowVal(k,v);
@@ -9196,6 +9232,7 @@ function setFormField(k,v){
   if(k==="bankerIds"){ const a=Array.isArray(v)?v:[]; document.querySelectorAll('#drawerRoot input[name=bk]').forEach(e=>e.checked=a.includes(e.value)); return; }
   if(k==="teamIds"){ const a=Array.isArray(v)?v:[]; document.querySelectorAll('#drawerRoot input[name=tm]').forEach(e=>e.checked=a.includes(e.value)); return; }
   if(k==="introducedBy"){ bxIntroSync(normV(v)); return; }
+  if(k==="activityStatus"){ const e=document.getElementById("f_activityStatus"); if(e) e.value=actStatusToWord(v); return; }
   const e=document.getElementById((dr.kind==="deal"?"f_":"b_")+k); if(e) e.value=normV(v);
 }
 function openEditor(kind,id){
@@ -9326,7 +9363,7 @@ async function exportBoardPack(){
   const {deals,bankers}=D(); const active=deals.filter(isActive), late=active.filter(d=>LATE.includes(d.stage));
   const ev=active.reduce((t,d)=>t+(+d.ev||0),0), lateEv=late.reduce((t,d)=>t+(+d.ev||0),0);
   const engaged=bankers.filter(b=>b.lastContact && daysUntil(b.lastContact)>=-90).length;
-  const overdue=active.filter(isOverdue), stalled=active.filter(isStalled);
+  const overdue=active.filter(isOverdue), stalled=active.filter(isInactive);
   const upcoming=active.filter(d=>d.nextStepDate && daysUntil(d.nextStepDate)>=0 && daysUntil(d.nextStepDate)<=30).sort((a,b)=>a.nextStepDate.localeCompare(b.nextStepDate));
   const yr=new Date().getFullYear(); const outYear=d=>d.outcomeDate?+String(d.outcomeDate).slice(0,4):new Date(d.stageSince||d.updatedAt||0).getFullYear();
   const closedY=deals.filter(d=>d.stage==="Closed"&&outYear(d)===yr), deadY=deals.filter(d=>d.stage==="Dead"&&outYear(d)===yr);
@@ -9359,9 +9396,9 @@ async function exportBoardPack(){
   sec(sl,"Needs attention",8.42,2.7,4.38);
   const att=[];
   if(overdue.length) att.push({lead:`${overdue.length} overdue next step${overdue.length===1?"":"s"}`,text:clip(overdue.map(d=>d.codename).join(", "),80)});
-  if(stalled.length) att.push({lead:`${stalled.length} stalled (no activity in ${STALL_DAYS} days)`,text:clip(stalled.map(d=>d.codename).join(", "),80)});
+  if(stalled.length) att.push({lead:`${stalled.length} inactive (no real activity in ${STALL_DAYS} days, or set by hand)`,text:clip(stalled.map(d=>d.codename).join(", "),80)});
   upcoming.slice(0,4).forEach(d=>att.push({lead:`${d.codename}, ${fmtDate(d.nextStepDate)}`,text:clip(d.nextStep||"Next step not set",70)}));
-  if(!att.length) att.push({lead:"On track",text:"no overdue next steps, stalled deals or milestones in the next 30 days."});
+  if(!att.length) att.push({lead:"On track",text:"no overdue next steps, inactive deals or milestones in the next 30 days."});
   sl.addText(bullets(att.slice(0,6)),{x:8.42,y:3.1,w:4.38,h:3.4,fontFace:F,fontSize:13,color:C.navy,valign:"top",paraSpaceAfter:6,margin:0});
   source(sl, `${src} EV in $M as entered by deal teams; pipeline totals (derived).`);
 
@@ -9900,9 +9937,9 @@ async function importSave(){
 /* ---------- CSV export ---------- */
 async function exportCSV(){
   const {bankers}=D(); const rows=filteredDeals();
-  const cols=["Codename","Target","Type","Add / Acquire","Ownership","HQ","Key stats","V2030 category","Sell-side advisor","Sector","Stage","Priority","Valuation ($M)","GWP ($M)","Equity ($M)","Net income ($M)","P/BV (calculated)","P/E (calculated)","Stake (%)","Origin","Lead","Deal team","Next step","Next step date","Bankers","CEO summary","Key risks","Links","Website","Business","COR (%)","Opportunity","Process","NDA date","IOI date","LOI date","Bid deadline","Introduced by"];
+  const cols=["Codename","Target","Type","Add / Acquire","Ownership","HQ","Key stats","V2030 category","Sell-side advisor","Sector","Stage","Priority","Valuation ($M)","GWP ($M)","Equity ($M)","Net income ($M)","P/BV (calculated)","P/E (calculated)","Stake (%)","Origin","Lead","Deal team","Next step","Next step date","Bankers","CEO summary","Key risks","Links","Website","Business","COR (%)","Opportunity","Process","NDA date","IOI date","LOI date","Bid deadline","Introduced by","Activity status"];
   const q=v=>`"${String(v??"").replace(/"/g,'""')}"`;
-  const lines=[cols.map(q).join(",")].concat(rows.map(d=>[d.codename,d.target,d.type,trackOf(d),d.ownership,d.hq,d.keyStats,d.vision2030,d.sellsideAdvisor,d.sector,d.stage,d.priority,d.ev,d.gwp,d.equity,d.netIncome,dealPB(d)==null?"":dealPB(d).toFixed(2),dealPE(d)==null?"":dealPE(d).toFixed(1),d.stake,d.origin,d.lead,(d.teamIds||[]).map(i=>nameOf(i)).join("; "),d.nextStep,d.nextStepDate,(d.bankerIds||[]).map(i=>bankers.find(b=>b.id===i)).filter(Boolean).map(b=>`${b.name} (${b.firm})`).join("; "),d.ceoSummary,d.keyRisks,(d.links||[]).map(l=>l.url).join(" "),safeUrl(d.website||"")||"",d.business,d.cor,d.opportunity,d.process,d.ndaDate,d.ioiDate,d.loiDate,d.bidDeadline,d.introducedBy?bxIntroName(d.introducedBy):""].map(q).join(",")));
+  const lines=[cols.map(q).join(",")].concat(rows.map(d=>[d.codename,d.target,d.type,trackOf(d),d.ownership,d.hq,d.keyStats,d.vision2030,d.sellsideAdvisor,d.sector,d.stage,d.priority,d.ev,d.gwp,d.equity,d.netIncome,dealPB(d)==null?"":dealPB(d).toFixed(2),dealPE(d)==null?"":dealPE(d).toFixed(1),d.stake,d.origin,d.lead,(d.teamIds||[]).map(i=>nameOf(i)).join("; "),d.nextStep,d.nextStepDate,(d.bankerIds||[]).map(i=>bankers.find(b=>b.id===i)).filter(Boolean).map(b=>`${b.name} (${b.firm})`).join("; "),d.ceoSummary,d.keyRisks,(d.links||[]).map(l=>l.url).join(" "),safeUrl(d.website||"")||"",d.business,d.cor,d.opportunity,d.process,d.ndaDate,d.ioiDate,d.loiDate,d.bidDeadline,d.introducedBy?bxIntroName(d.introducedBy):"",actStatusWords(d.activityStatus)].map(q).join(",")));
   const url=URL.createObjectURL(new Blob(["\ufeff"+lines.join("\r\n")],{type:"text/csv;charset=utf-8"}));
   const a=document.createElement("a"); a.href=url; a.download=`deal-tracker-${TODAY()}.csv`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),2000);
 }
@@ -9921,7 +9958,7 @@ function plainNote(n){ return String(n.text||n.html||"").replace(/<[^>]*>/g," ")
 function copilotBrief(withHead=true){
   const {deals,bankers,notes}=D(), d10=t=>t?new Date(t).toISOString().slice(0,10):"";
   const act=deals.filter(isActive), other=deals.filter(d=>!isActive(d));
-  const dealLine=d=>`- ${d.codename}${d.target?` (${d.target})`:""}: ${trackOf(d)}, ${d.stage}${d.type?`, ${d.type}`:""}${d.sector?`, ${d.sector}`:""}${moneyM(d.ev)?`, valuation $${mnum(d.ev)}M`:""}${moneyM(d.gwp)?`, GWP $${mnum(d.gwp)}M`:""}${moneyM(d.equity)?`, equity $${mnum(d.equity)}M`:""}${moneyM(d.netIncome)?`, net income $${mnum(d.netIncome)}M`:""}${dealPB(d)!=null?`, P/BV ${dealPB(d).toFixed(2)}x`:""}${dealPE(d)!=null?`, P/E ${dealPE(d).toFixed(1)}x`:""}${d.priority?`, ${d.priority} priority`:""}${SHOW_DEAL_LEAD&&d.lead?`, lead ${d.lead}`:""}${d.nextStep?`. Next step: ${d.nextStep}${d.nextStepDate?` by ${d.nextStepDate}`:""}`:""}${isOverdue(d)?" (overdue)":""}${isStalled(d)?" (stalled)":""}${d.ceoSummary?`. Summary: ${clip(d.ceoSummary,300)}`:""}${d.keyRisks?`. Risks: ${clip(d.keyRisks,200)}`:""}${!isActive(d)&&(d.deadReason||d.outcomeNote)?`. Outcome: ${clip([d.deadReason,d.outcomeNote].filter(Boolean).join("; "),150)}`:""}`;
+  const dealLine=d=>`- ${d.codename}${d.target?` (${d.target})`:""}: ${trackOf(d)}, ${d.stage}${d.type?`, ${d.type}`:""}${d.sector?`, ${d.sector}`:""}${moneyM(d.ev)?`, valuation $${mnum(d.ev)}M`:""}${moneyM(d.gwp)?`, GWP $${mnum(d.gwp)}M`:""}${moneyM(d.equity)?`, equity $${mnum(d.equity)}M`:""}${moneyM(d.netIncome)?`, net income $${mnum(d.netIncome)}M`:""}${dealPB(d)!=null?`, P/BV ${dealPB(d).toFixed(2)}x`:""}${dealPE(d)!=null?`, P/E ${dealPE(d).toFixed(1)}x`:""}${d.priority?`, ${d.priority} priority`:""}${SHOW_DEAL_LEAD&&d.lead?`, lead ${d.lead}`:""}${d.nextStep?`. Next step: ${d.nextStep}${d.nextStepDate?` by ${d.nextStepDate}`:""}`:""}${isOverdue(d)?" (overdue)":""}${isInactive(d)?" (inactive)":""}${d.ceoSummary?`. Summary: ${clip(d.ceoSummary,300)}`:""}${d.keyRisks?`. Risks: ${clip(d.keyRisks,200)}`:""}${!isActive(d)&&(d.deadReason||d.outcomeNote)?`. Outcome: ${clip([d.deadReason,d.outcomeNote].filter(Boolean).join("; "),150)}`:""}`;
   const bLine=b=>`- ${b.name}${b.firm?`, ${b.firm}`:""}${b.coverage?` (${clip(b.coverage,60)})`:""}: ${b.relationship||"no relationship set"}, last contact ${b.lastContact||"never"}`;
   const head=!withHead ? "" : `You're helping Ascot's Corporate Development team. Below is our M&A deal tracker as of ${TODAY()}. Use only this information; say so if something isn't in it. Confidential: internal use only.\n\nMy question: \n\n`;
   const parts=[`ACTIVE DEALS (${act.length})\n${act.map(dealLine).join("\n")||"- none"}`];

@@ -294,7 +294,7 @@ function seed(){
   // ---------- the activity clock and banker last contact (the main line's rules) ----------
   for(const role of ["corpdev","ceo"]){
     const p=await pg({ceo:role==="ceo", hash:role==="ceo"?"#ceo":"#deals"});
-    const act=()=>p.evaluate(()=>{ const m=actNotesByDeal(D().notes); return D().deals.filter(d=>["d1","d2"].includes(d.id)).map(d=>[d.id, dealActivityAt(d, m.get(d.id)), isStalled(d)]); });
+    const act=()=>p.evaluate(()=>{ const m=actNotesByDeal(D().notes); return D().deals.filter(d=>["d1","d2"].includes(d.id)).map(d=>[d.id, dealActivityAt(d, m.get(d.id)), isInactive(d)]); });
     const before=await act();
     await p.evaluate(()=>{ const ce=window.__mock.store.profiles.u1.role; window.__mock.store.profiles.u1.role="corpdev"; window.__tid=window.__mock.otherArchive("deal","d1"); window.__mock.otherRestore(window.__tid); window.__mock.store.profiles.u1.role=ce; });
     await p.waitForTimeout(1200);
