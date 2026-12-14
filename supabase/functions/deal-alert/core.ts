@@ -24,6 +24,13 @@ const STAGE_ALIAS: Record<string, string> = { IOI: "LOI", Signed: "Closed" };
 /** The email's wording for a tracker stage, where it differs (the tracker itself keeps its names). */
 export const STAGE_LABELS: Record<string, string> = { Screening: "Teaser / NDA" };
 export const stageLabel = (s: string) => STAGE_LABELS[s] ?? s;
+/** The V2030 category choices (deal field vision2030), in the editor's order, with the colour of their tag (white
+    bold text on it passes WCAG AA). TBC and NA have no colour; nor has any other stored value, which shows as text. */
+export const V2030: { label: string; colour: string }[] = [
+  { label: "Quick hit", colour: "#00857C" }, { label: "Premium Franchise", colour: "#00857C" },
+  { label: "Careful consideration", colour: "#B4531A" }, { label: "White Elephant", colour: "#B3261E" },
+  { label: "TBC", colour: "" }, { label: "NA", colour: "" }];
+export const v2030Colour = (v: unknown) => V2030.find((x) => x.label === v)?.colour ?? "";
 export const CLOSING = "For the latest deal information, materials, status, and next steps, view the Active Deals Portal.";
 const PORTAL = "Active Deals Portal";
 
@@ -163,10 +170,12 @@ export function buildAlert(input: AlertInput): Alert | { error: string } {
     { label: "Process", value: process, missing: [] },
     { label: "Advisor / Bank", value: oneLine(d.sellsideAdvisor, 200), missing: [] },
     { label: "Stage", value: stage, missing: [] },
+    { label: "V2030 category", value: oneLine(d.vision2030, 60), missing: [] },
     { label: "Key Dates", value: kd.text, html: esc(kd.text).split(" | ").join("<br>"), missing: kd.empty },
   ];
   const FIELD: Record<string, [string, string]> = { "Seller / Ownership": ["ownership", "Seller / Ownership"],
-    Process: ["process", "Process"], "Advisor / Bank": ["sellsideAdvisor", "Advisor / Bank (sell-side advisor)"], Stage: ["stage", "Stage"] };
+    Process: ["process", "Process"], "Advisor / Bank": ["sellsideAdvisor", "Advisor / Bank (sell-side advisor)"], Stage: ["stage", "Stage"],
+    "V2030 category": ["vision2030", "V2030 category"] };
   for (const l of lines) if (FIELD[l.label]) l.missing = one(FIELD[l.label][0], FIELD[l.label][1], l.value);
   const empty = lines.flatMap((l) => l.missing);
   const shown = lines.filter((l) => l.value);
@@ -196,7 +205,12 @@ ${tiles.map((t, i) => `${i ? `<td class="tgap" width="2%" style="width:2%;font-s
   const rows = shown.filter((l) => l.label !== "Key Financials").map((l, i) => `<tr>
 <td class="lab" width="150" valign="top" style="${td(`width:150px;padding:11px 14px 10px 0;${i ? `border-top:1px solid ${C.grid};` : ""}font-size:13px;line-height:20px;color:${C.muted};font-weight:bold`)}">${esc(l.label)}</td>
 <td class="val" valign="top" style="${td(`padding:10px 0;${i ? `border-top:1px solid ${C.grid};` : ""}font-size:15px;line-height:22px;color:${C.ink};word-wrap:break-word;overflow-wrap:anywhere`)}">${l.html ?? esc(l.value)}</td></tr>`).join("\n");
-  const pill = stage ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:10px"><tr><td style="${td(`border:1px solid ${C.ink};padding:3px 10px;font-size:12px;line-height:16px;font-weight:bold;color:${C.ink}`)}">Stage: ${esc(stage)}</td></tr></table>` : "";
+  // The stage pill, and beside it the V2030 category as a coloured tag (its label written on it); a value without a
+  // colour (TBC, NA, anything else) has no tag and reads in its row only
+  const v2 = oneLine(d.vision2030, 60), v2c = v2030Colour(v2);
+  const pillCell = stage ? `<td style="${td(`border:1px solid ${C.ink};padding:3px 10px;font-size:12px;line-height:16px;font-weight:bold;color:${C.ink}`)}">Stage: ${esc(stage)}</td>` : "";
+  const tagCell = v2c ? `<td bgcolor="${v2c}" style="${td(`background-color:${v2c};border:1px solid ${v2c};padding:3px 10px;font-size:12px;line-height:16px;font-weight:bold;color:${C.white}`)}">${esc(v2)}</td>` : "";
+  const pill = pillCell || tagCell ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:10px"><tr>${pillCell}${pillCell && tagCell ? `<td width="8" style="width:8px;font-size:0;line-height:0">&nbsp;</td>` : ""}${tagCell}</tr></table>` : "";
   const subName = oneLine(d.codename, 200) && target ? `<div style="${td(`font-size:16px;line-height:22px;color:${C.ink};padding-top:4px`)}">${esc(target)}</div>` : "";
   const button = link ? `
 <tr><td class="pad" style="padding:24px 32px 4px">

@@ -18,13 +18,13 @@ const FULL={codename:"Project Lumen",target:"Northwind Mutual Insurance Company"
   business:"Specialty E&S casualty carrier writing contractors and small habitational risks in 14 US states, sold through wholesale brokers.",
   gwp:1250,equity:430,cor:94.5,netIncome:48.2,ownership:"Owned by Example Capital Partners, a made-up private equity fund",
   opportunity:"The owner wants a strategic buyer before year end; fits our E&S casualty growth plan.",process:"Bank-led auction",
-  sellsideAdvisor:"Example Advisory LLC",stage:"LOI",ndaDate:"2026-11-05",ioiDate:"2026-11-20",loiDate:"2026-12-09",bidDeadline:"2027-01-15",
+  sellsideAdvisor:"Example Advisory LLC",stage:"LOI",vision2030:"Quick hit",ndaDate:"2026-11-05",ioiDate:"2026-11-20",loiDate:"2026-12-09",bidDeadline:"2027-01-15",
   ev:900,lead:"A. Example",ceoSummary:"Not part of the email.",keyRisks:"Not part of the email either.",updatedAt:NOW};
 // The fixture as this page builds it: the link is the page's own address, the time is the reader's (London, GMT)
 const DAY=86400e3;
 const PAGE_HTML=FULL_HTML.split("https://tracker.example.test/").join(BASE).replace("on 11 Dec 2026 at 10:00 UTC.","on 11 Dec 2026 at 10:00 GMT.");
-// A made-up deal for the screenshots: several lines in both texts, Screening (Teaser / NDA in the email)
-const SHOT={codename:"Project Heron",target:"Heron Specialty Mutual (made up)",website:"https://heron.example.test/",stage:"Screening",
+// A made-up deal for the screenshots: several lines in both texts, Screening (Teaser / NDA in the email), a V2030 tag
+const SHOT={codename:"Project Heron",target:"Heron Specialty Mutual (made up)",website:"https://heron.example.test/",stage:"Screening",vision2030:"Premium Franchise",
   business:"Made-up specialty casualty carrier.\nWrites contractors and small habitational risks.\nSold through wholesale brokers in 12 states.",
   opportunity:"Scale in E&S casualty.\nThe owner wants a buyer before year end.",gwp:640,equity:210,cor:96.2,netIncome:21.5,ownership:"A made-up family office",
   process:"Bilateral",sellsideAdvisor:"Example Partners LLC",ndaDate:"2026-12-02",bidDeadline:"2027-01-29",updatedAt:NOW};
@@ -38,6 +38,7 @@ Strategic rationale: The owner wants a strategic buyer before year end; fits our
 Process: Bank-led auction
 Advisor / Bank: Example Advisory LLC
 Stage: LOI
+V2030 category: Quick hit
 Key Dates: NDA 5 Nov | IOI 20 Nov | LOI 9 Dec | Bid deadline 15 Jan 2027
 For the latest deal information, materials, status, and next steps, view the Active Deals Portal.
 http://localhost:8123/#deal/d1
@@ -355,7 +356,7 @@ const calls=[];
   // the email as recipients see it, built in the page (desktop): Teaser / NDA and bullets
   await p.evaluate(()=>{ S.drawer=null; renderDrawer(); }); await openPanel(p,"dS");
   const shotNew=(await mail(p));
-  ok("screenshot deal: Teaser / NDA, both texts as bullets (HTML) and '- ' lines (text)", shotNew.html.includes(">Stage: Teaser / NDA</td>") && (shotNew.html.match(/<ul /g)||[]).length===2 && shotNew.text.includes("Business description:\n- Made-up specialty casualty carrier.\n- Writes contractors") && shotNew.text.includes("Strategic rationale:\n- Scale in E&S casualty.\n- The owner wants"));
+  ok("screenshot deal: Teaser / NDA, the V2030 tag, both texts as bullets (HTML) and '- ' lines (text)", shotNew.html.includes(">Stage: Teaser / NDA</td>") && /bgcolor="#00857C"[^>]*>Premium Franchise<\/td>/.test(shotNew.html) && (shotNew.html.match(/<ul /g)||[]).length===2 && shotNew.text.includes("Business description:\n- Made-up specialty casualty carrier.\n- Writes contractors") && shotNew.text.includes("Strategic rationale:\n- Scale in E&S casualty.\n- The owner wants"));
   { const q=await b.newPage({viewport:{width:760,height:900}}); await q.route("**/*",r=>r.abort()); await q.setContent(shotNew.html);
     ok("the new email at desktop width: no sideways scroll", (await q.evaluate(()=>document.documentElement.scrollWidth))<=760); await q.screenshot({path:OUTDIR+"/dealalert-email-new-desk.png",fullPage:true}); await q.close(); }
   await p.close();
@@ -438,7 +439,7 @@ const calls=[];
   await p.evaluate(()=>{ S.drawer=null; renderDrawer(); }); await openPanel(p,"dS");
   await kind(p,"update"); await p.fill("#alChanges","Stage: Teaser / NDA from 2 Dec\nManagement meeting booked for 7 Jan\nBid deadline set: 29 Jan 2027"); await p.waitForTimeout(400);
   const shotUpd=await mail(p);
-  ok("screenshot deal, update: Teaser / NDA, bullets, the list", shotUpd.html.includes(">Stage: Teaser / NDA</td>") && (shotUpd.html.match(/<ul /g)||[]).length===3 && shotUpd.subject==="Deal update: Project Heron");
+  ok("screenshot deal, update: Teaser / NDA, bullets, the list, the V2030 tag", shotUpd.html.includes(">Stage: Teaser / NDA</td>") && /bgcolor="#00857C"[^>]*>Premium Franchise<\/td>/.test(shotUpd.html) && (shotUpd.html.match(/<ul /g)||[]).length===3 && shotUpd.subject==="Deal update: Project Heron");
   { const q=await b.newPage({viewport:{width:760,height:900}}); await q.route("**/*",r=>r.abort()); await q.setContent(shotUpd.html);
     ok("the update email at desktop width: no sideways scroll", (await q.evaluate(()=>document.documentElement.scrollWidth))<=760); await q.screenshot({path:OUTDIR+"/dealalert-email-update-desk.png",fullPage:true}); await q.close(); }
   await p.close();

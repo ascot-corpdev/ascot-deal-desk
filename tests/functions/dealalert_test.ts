@@ -15,7 +15,7 @@ const FULL = {
   business: "Specialty E&S casualty carrier writing contractors and small habitational risks in 14 US states, sold through wholesale brokers.",
   gwp: 1250, equity: 430, cor: 94.5, netIncome: 48.2, ownership: "Owned by Example Capital Partners, a made-up private equity fund",
   opportunity: "The owner wants a strategic buyer before year end; fits our E&S casualty growth plan.", process: "Bank-led auction",
-  sellsideAdvisor: "Example Advisory LLC", stage: "LOI", ndaDate: "2026-11-05", ioiDate: "2026-11-20", loiDate: "2026-12-09", bidDeadline: "2027-01-15",
+  sellsideAdvisor: "Example Advisory LLC", stage: "LOI", vision2030: "Quick hit", ndaDate: "2026-11-05", ioiDate: "2026-11-20", loiDate: "2026-12-09", bidDeadline: "2027-01-15",
   ev: 900, lead: "A. Example", ceoSummary: "Not part of the email.", keyRisks: "Not part of the email either.",
 };
 const FULL_TEXT = `New Acquisition Opportunity Alert: Project Lumen
@@ -28,6 +28,7 @@ Strategic rationale: The owner wants a strategic buyer before year end; fits our
 Process: Bank-led auction
 Advisor / Bank: Example Advisory LLC
 Stage: LOI
+V2030 category: Quick hit
 Key Dates: NDA 5 Nov | IOI 20 Nov | LOI 9 Dec | Bid deadline 15 Jan 2027
 For the latest deal information, materials, status, and next steps, view the Active Deals Portal.
 https://tracker.example.test/#deal/d1
@@ -58,8 +59,8 @@ ok("full deal: no other web address anywhere in the HTML", [...full.html.matchAl
 ok("full deal: bulletproof button (a table cell with a background and a padded link)", /<td bgcolor="#262166" style="background-color:#262166">\s*<a href="https:\/\/tracker\.example\.test\/#deal\/d1" target="_blank" style="[^"]*padding:13px 24px[^"]*">Open the Active Deals Portal<\/a>/.test(full.html));
 ok("full deal: sentence links Active Deals Portal too", full.html.includes('view the <a href="https://tracker.example.test/#deal/d1" target="_blank" style="color:#00539E;text-decoration:underline">Active Deals Portal</a>.'));
 ok("full deal: four tiles in order, ROE marked derived", [...full.html.matchAll(/class="tile"[\s\S]*?<div[^>]*>([^<]*)<\/div>\s*<div[^>]*>([^<]*)<\/div>/g)].map((m) => m[1] + " " + m[2]).join("|") === "$1,250M GWP|$430M Book value|94.5% COR|11.2% ROE (derived)", [...full.html.matchAll(/class="tile"/g)].length);
-ok("full deal: rows in the owner's order, Key Financials as tiles", [...full.html.matchAll(/class="lab"[^>]*>([^<]*)</g)].map((m) => m[1]).join("|") === "Target|Website|Business description|Seller / Ownership|Strategic rationale|Process|Advisor / Bank|Stage|Key Dates");
-ok("full deal: kicker, headline, name, target under it, stage pill", /Active Deals Forum<\/div>\s*<div[^>]*>New acquisition opportunity<\/div>\s*<div class="name"[^>]*>Project Lumen<\/div>\s*<div[^>]*>Northwind Mutual Insurance Company<\/div><table[^>]*><tr><td[^>]*>Stage: LOI<\/td>/.test(full.html));
+ok("full deal: rows in the owner's order, Key Financials as tiles", [...full.html.matchAll(/class="lab"[^>]*>([^<]*)</g)].map((m) => m[1]).join("|") === "Target|Website|Business description|Seller / Ownership|Strategic rationale|Process|Advisor / Bank|Stage|V2030 category|Key Dates");
+ok("full deal: kicker, headline, name, target under it, stage pill, V2030 tag beside it", /Active Deals Forum<\/div>\s*<div[^>]*>New acquisition opportunity<\/div>\s*<div class="name"[^>]*>Project Lumen<\/div>\s*<div[^>]*>Northwind Mutual Insurance Company<\/div><table[^>]*><tr><td[^>]*>Stage: LOI<\/td><td width="8"[^>]*>&nbsp;<\/td><td bgcolor="#00857C" style="[^"]*color:#FFFFFF">Quick hit<\/td><\/tr><\/table>/.test(full.html));
 ok("full deal: the old wording is gone (header, footer, row names)", !/Corporate development|Corp Dev deal desk|>Business<|>Opportunity</.test(full.html) && !/^(Business|Opportunity):/m.test(full.text));
 ok("full deal: each key date on its own line", full.html.includes(">NDA 5 Nov<br>IOI 20 Nov<br>LOI 9 Dec<br>Bid deadline 15 Jan 2027</td>"));
 ok("full deal: footer says who and when, and confidential", full.html.includes("Sent by Corp Dev 2 from the Active Deals Forum on 11 Dec 2026 at 10:00 UTC.<br>Confidential: for the named recipients only."));
@@ -79,7 +80,7 @@ await Deno.writeTextFile(new URL("../out/dealalert_nolink.html", import.meta.url
 // ---- 2. Every combination of lines left out
 const GROUPS: [string, string[]][] = [
   ["Website", ["website"]], ["Business description", ["business"]], ["Key Financials", ["gwp", "equity", "cor", "netIncome"]], ["Seller / Ownership", ["ownership"]],
-  ["Strategic rationale", ["opportunity"]], ["Process", ["process"]], ["Advisor / Bank", ["sellsideAdvisor"]], ["Stage", ["stage"]],
+  ["Strategic rationale", ["opportunity"]], ["Process", ["process"]], ["Advisor / Bank", ["sellsideAdvisor"]], ["Stage", ["stage"]], ["V2030 category", ["vision2030"]],
   ["Key Dates", ["ndaDate", "ioiDate", "loiDate", "bidDeadline"]],
 ];
 const ORDER = ["Target", ...GROUPS.map((g) => g[0])];
@@ -99,10 +100,10 @@ for (let mask = 0; mask < 1 << GROUPS.length; mask++) {
     && linesOf(a.text)[0] === a.subject && linesOf(a.text).at(-2) === core.CLOSING;
   if (!fine && comboFails.length < 3) comboFails.push({ mask, got, want, htmlLabels });
 }
-ok(`all ${combos} combinations: only the filled lines, in the owner's order, never blank or n/d`, comboFails.length === 0 && combos === 512, comboFails);
+ok(`all ${combos} combinations: only the filled lines, in the owner's order, never blank or n/d`, comboFails.length === 0 && combos === 1024, comboFails);
 { const a = build({ codename: "Project Quill" });
   ok("codename only: Target falls back to the codename; just Target, closing and link", a.text === "New Acquisition Opportunity Alert: Project Quill\nTarget: Project Quill\n" + core.CLOSING + "\nhttps://tracker.example.test/#deal/d1\n", a.text);
-  ok("codename only: empty list names every field, in email order", a.empty.map((e: any) => e.field).join(",") === "target,website,business,gwp,equity,cor,netIncome,ownership,opportunity,process,sellsideAdvisor,stage,ndaDate,ioiDate,loiDate,bidDeadline", a.empty.map((e: any) => e.field)); }
+  ok("codename only: empty list names every field, in email order", a.empty.map((e: any) => e.field).join(",") === "target,website,business,gwp,equity,cor,netIncome,ownership,opportunity,process,sellsideAdvisor,stage,vision2030,ndaDate,ioiDate,loiDate,bidDeadline", a.empty.map((e: any) => e.field)); }
 ok("empty list labels are plain", build({ codename: "X", target: "Y" }).empty.map((e: any) => e.label).slice(0, 3).join("|") === "Website|Business description|GWP", build({ codename: "X", target: "Y" }).empty);
 
 // ---- 3. Key Financials and Key Dates: some and none; ROE derived and withheld
@@ -173,6 +174,21 @@ const tbdOf = (deal: Record<string, unknown>, cor: unknown) => buildAlert({ deal
   ok("an unknown COR choice: the figure", tbdOf(FULL, "<b>TBD</b>").html === full.html && tbdOf(FULL, "show").html === full.html && tbdOf(FULL, undefined).html === full.html); }
 { const lists = build({ ...FULL, stage: "Screening", business: "Specialty E&S casualty carrier.\nWrites contractors and small habitational risks.\nSold through wholesale brokers in 14 states.", opportunity: "Scale in E&S casualty.\nOwner wants a buyer before year end." });
   await Deno.writeTextFile(new URL("../out/dealalert_lists.html", import.meta.url), lists.html); }
+
+// ---- 5d. The V2030 category: a coloured tag beside the stage pill, and its row
+{ const tagOf = (v: unknown) => { const a = build({ codename: "K", stage: "LOI", vision2030: v }); return { m: a.html.match(/<td bgcolor="(#[0-9A-F]{6})" style="[^"]*">([^<]*)<\/td><\/tr><\/table>/), row: (a.text.match(/^V2030 category: (.*)$/m) || [])[1] ?? null, a }; };
+  for (const [v, c] of [["Quick hit", "#00857C"], ["Premium Franchise", "#00857C"], ["Careful consideration", "#B4531A"], ["White Elephant", "#B3261E"]]) {
+    const r = tagOf(v); ok(`V2030 ${v}: a ${c} tag with its label written on it, and its row`, !!r.m && r.m[1] === c && r.m[2] === v && r.row === v && /class="lab"[^>]*>V2030 category<\/td>/.test(r.a.html), r.m?.[0]); }
+  for (const v of ["TBC", "NA"]) { const r = tagOf(v); ok(`V2030 ${v}: its row, no tag`, !r.m && r.row === v && !/<td bgcolor="#[0-9A-F]{6}" style="[^"]*border:1px solid/.test(r.a.html)); }
+  const h = tagOf(`<b style="x">White Elephant</b>`);
+  ok("V2030 outside the six: escaped text in its row, no tag or colour", !h.m && h.a.html.includes("&lt;b style=&quot;x&quot;&gt;White Elephant&lt;/b&gt;") && !h.a.html.includes("<b style") && !/#B3261E/.test(h.a.html) && h.row === `<b style="x">White Elephant</b>`);
+  const u = tagOf(""), lower = tagOf("quick hit");
+  ok("V2030 not set: nothing in the email, listed as empty; a different case is not a choice", !u.m && u.row === null && u.a.empty.some((e: any) => e.field === "vision2030" && e.label === "V2030 category") && !lower.m && lower.row === "quick hit");
+  const noStage = build({ codename: "K", vision2030: "White Elephant" });
+  ok("V2030 tag without a stage: the tag alone", /<table role="presentation"[^>]*style="margin-top:10px"><tr><td bgcolor="#B3261E"[^>]*>White Elephant<\/td><\/tr><\/table>/.test(noStage.html) && !noStage.html.includes("Stage:"));
+  ok("the V2030 table: six choices in order, colours only on four", core.V2030.map((x: any) => x.label).join("|") === "Quick hit|Premium Franchise|Careful consideration|White Elephant|TBC|NA" && core.V2030.filter((x: any) => x.colour).length === 4);
+  const up = buildAlert({ deal: { ...FULL, vision2030: "White Elephant" }, id: "d1", siteUrl: SITE, now: NOW, kind: "update", changes: ["x"] }) as any;
+  ok("V2030 in the update version too", /bgcolor="#B3261E"[^>]*>White Elephant<\/td>/.test(up.html) && /^V2030 category: White Elephant$/m.test(up.text)); }
 
 // ---- 5c. The update version
 const CHANGES = ["Stage: Teaser / NDA → LOI", "Valuation: $850M → $900M", "Next step: Management meeting"];
@@ -515,6 +531,9 @@ for (const w of ["data:text/html,hi", "ftp://x.example.test/", "https://user:pw@
     for (const cor of ["show", "tbd"]) { const [f, p] = both2(deal, { kind: "update", cor, changes: [...CHANGES, HOST, "<script>x</script>\r\nBcc: y@example.test"] });
       ok(`page builder = function builder: ${name}, update, COR ${cor}`, f === p, f === p ? "" : { f: f.slice(0, 200), p: p.slice(0, 200) }); } }
   for (const ch of [undefined, [], "text", [1, 2], Array.from({ length: 40 }, (_, i) => "line " + i)]) { const [f, p] = both2(FULL, { kind: "update", changes: ch }); ok("page builder = function builder: update, changes " + JSON.stringify(ch)?.slice(0, 30), f === p); }
+  for (const v of ["Quick hit", "Premium Franchise", "Careful consideration", "White Elephant", "TBC", "NA", HOST, ""]) for (const kind of ["new", "update"]) {
+    const [f, p] = both2({ ...FULL, vision2030: v }, { kind, changes: ["x"] }); ok("page builder = function builder: V2030 " + JSON.stringify(v) + ", " + kind, f === p); }
+  ok("page exports the same V2030 table", JSON.stringify(PAGE.V2030) === JSON.stringify(core.V2030));
   ok("page exports the same limits", PAGE.CHANGES_MAX === core.CHANGES_MAX && PAGE.CHANGE_LEN === core.CHANGE_LEN);
   ok("page exports the same stage wording", PAGE.stageLabel("Screening") === "Teaser / NDA" && PAGE.stageLabel("LOI") === "LOI" && PAGE.hasCor({ cor: 94 }) && !PAGE.hasCor({ cor: "" })); }
 { let bad = 0, first: unknown = null;
@@ -523,7 +542,7 @@ for (const w of ["data:text/html,hi", "ftp://x.example.test/", "https://user:pw@
     for (const [, ks] of GROUPS.filter((_, i) => mask & (1 << i))) for (const k of ks) d[k] = mask % 3 === 0 ? "" : mask % 3 === 1 ? undefined : null;
     const [f, p] = both(d); if (f !== p) { bad++; first ??= mask; }
   }
-  ok("page builder = function builder: all 512 combinations of empty lines", bad === 0, { bad, first }); }
+  ok("page builder = function builder: all 1024 combinations of empty lines", bad === 0, { bad, first }); }
 { const doc = { recipients: [{ name: "Ann Example", email: "ann@example.test" }, { name: "Bo <Test>", email: "BO@Example.test" }, { name: "Dup", email: "ann@example.test" }, { name: "Bad", email: "not-an-email" },
     { name: "Inj", email: "evil@example.test\r\nBcc: x@example.test" }, { email: "dee@example.test" }, ...Array.from({ length: 60 }, (_, i) => ({ email: `p${i}@example.test` }))] };
   ok("page recipients cleaned exactly as the function cleans them", JSON.stringify(PAGE.cleanRecipients(doc)) === JSON.stringify(cleanRecipients(doc)) && PAGE.cleanRecipients(doc).length === 50 && JSON.stringify(PAGE.cleanRecipients(null)) === "[]"); }

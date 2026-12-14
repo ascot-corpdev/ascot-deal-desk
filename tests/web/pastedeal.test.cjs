@@ -143,7 +143,7 @@ const HOSTILE=`<img src=x onerror="window.__xss=1">`;
   ok("report: 22 fields marked", (await p.$$eval("#dealForm .pdf",x=>x.length))===22);
   ok("report: needs your choice (5), remarks not placed (11), nothing unrecognised", await count(p,"pdNeed")===5 && await count(p,"pdRem")===11 && !(await p.$("#pdUnk")), [await count(p,"pdNeed"),await count(p,"pdRem")]);
   const need=await p.$$eval("#pdNeed .pditem",x=>x.map(e=>e.textContent.replace(/\s+/g," ").trim()));
-  ok("needs your choice: each with the pasted wording, every choice as a button and a link to the field", need[0].startsWith("Vision 2030 type: the paste says “Your call; the thesis is scale in specialty casualty”") && need[0].includes("Quick hitCareful considerationTBCNA") && need[0].includes("Go to Vision 2030 type"), need);
+  ok("needs your choice: each with the pasted wording, every choice as a button and a link to the field", need[0].startsWith("V2030 category: the paste says “Your call; the thesis is scale in specialty casualty”") && need[0].includes("Quick hitPremium FranchiseCareful considerationWhite ElephantTBCNA") && need[0].includes("Go to V2030 category"), need);
   const sug=await p.$$eval('#pdNeed button.sug[data-act="pd-pick"]',x=>x.map(e=>e.dataset.v+"|"+e.textContent));
   ok("suggested: Screening for the stage, Banker-led for the origin, Bank-led auction for the process; none for vision or priority", JSON.stringify(sug)===JSON.stringify(["Screening|Screening (suggested)","Banker-led|Banker-led (suggested)","Bank-led auction|Bank-led auction (suggested)"]), sug);
   ok("a suggestion isn't applied until clicked", (await v(p,"f_process"))==="");
@@ -288,6 +288,20 @@ const HOSTILE=`<img src=x onerror="window.__xss=1">`;
   for(const [hb,ho] of [["Business description","Strategic rationale"],["Business","Opportunity"]]){ await p.evaluate(()=>{ S.drawer=null; renderDrawer(); }); await openNew(p);
     await paste(p,`Codename\tProject H\n${hb}\tMade-up carrier.\n${ho}\tMade-up fit.`);
     ok(`paste: "${hb}" and "${ho}" fill the two alert boxes`, (await v(p,"f_business"))==="Made-up carrier." && (await v(p,"f_opportunity"))==="Made-up fit." && !(await p.$("#pdUnk")), await txt(p,"#pdReport")); }
+  await p.close();
+  // ---- V2030 category: the old and new headings, each choice in any case, anything else left unset and listed
+  p=await pg();
+  const v2heads=["Vision 2030","Vision 2030 type","V2030","V2030 category","v2030 CATEGORY"], vals=["quick HIT","Premium franchise","CAREFUL CONSIDERATION","white elephant","tbc","Na"];
+  const v2want=["Quick hit","Premium Franchise","Careful consideration","White Elephant","TBC","NA"];
+  for(let i=0;i<vals.length;i++){ await p.evaluate(()=>{ S.drawer=null; renderDrawer(); }); await openNew(p);
+    await paste(p,`Codename\tProject V${i}\n${v2heads[i%v2heads.length]}\t${vals[i]}`);
+    ok(`paste V2030: "${v2heads[i%v2heads.length]}" with "${vals[i]}" sets ${v2want[i]}`, (await v(p,"f_vision2030"))===v2want[i] && await count(p,"pdNeed")===0, [await v(p,"f_vision2030"), await txt(p,"#pdReport")]); }
+  await p.evaluate(()=>{ S.drawer=null; renderDrawer(); }); await openNew(p);
+  await paste(p,"Codename\tProject Vx\nV2030 category\tSilver bullet <b>x</b>");
+  ok("paste V2030: a value outside the six is left unset and listed with the choices", (await v(p,"f_vision2030"))==="" && await count(p,"pdNeed")===1 && (await txt(p,"#pdNeed")).includes("V2030 category: the paste says “Silver bullet <b>x</b>”") && !(await p.$eval("#pdNeed",e=>e.innerHTML)).includes("<b>x</b>"), await txt(p,"#pdNeed"));
+  await p.evaluate(()=>{ S.drawer=null; renderDrawer(); }); await openNew(p);
+  await paste(p,"Codename\tProject Vy\nV2030\tThe white elephant in the room");
+  ok("paste V2030: wording that names a choice is suggested, never applied", (await v(p,"f_vision2030"))==="" && (await p.$$eval('#pdNeed button.sug[data-act="pd-pick"]',x=>x.map(e=>e.dataset.v))).join()==="White Elephant");
   await p.close();
   ok("no page errors", errs.length===0, errs);
   console.log(`${pass} passed, ${fail} failed`); await b.close(); process.exit(fail?1:0);
