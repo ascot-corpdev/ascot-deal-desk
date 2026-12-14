@@ -364,7 +364,7 @@ Until 0012 is run, the new page keeps **Delete** (for good) and says so; nothing
 
 ### 5d. Weekly pipeline snapshots (optional)
 
-Take a backup first (section 10). Then, in the **SQL editor**, run `supabase/migrations/0013_snapshots.sql` once (it is safe to run again; it needs only 0001). To check it worked, run the query under "HOW TO CHECK IT WORKED" at the top of the file: one row, every column `true`. The header also has the rollback; it removes every snapshot, so back up first.
+Take a backup first (section 10). Then, in the **SQL editor**, run `supabase/migrations/0013_snapshots.sql` once (it is safe to run again; it needs only 0001). To check it worked, run the status check in section 5e: the row for 0013 says `true`. (The query under "HOW TO CHECK IT WORKED" at the top of the file is the same test for this file alone, written as a note: remove the two dashes at the start of each line before running it.) The header also has the rollback (section 5e, "How to go back", says which lines to copy); it removes every snapshot, so back up first.
 
 From then on, the first Corp Dev login to open the tracker sets the weekly cutoff (Friday 17:00 in that browser's time zone; settings row `snapshots`), and each week's snapshot is saved by whichever Corp Dev page is open after the cutoff. Until it's run, the Insights tab tells Corp Dev that weekly snapshots need this step, the CEO sees nothing of it, and nothing else changes. Publish the page first or after: either order works.
 
