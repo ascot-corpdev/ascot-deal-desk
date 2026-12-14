@@ -91,10 +91,13 @@ LEAGUE.errors={"ZZZ":"Kensho had no M&A list for this company"}; LEAGUE.dropped=
   ok("the view asks nothing of the league function", p.calls.length===0, p.calls.length);
   ok("headline", (await txt(p,"#bxH"))==="15 deals in the tracker; 13 with a banker recorded as the source", await txt(p,"#bxH"));
   ok("status: the change history where it has the deal, the current stage otherwise", (await txt(p,".insstat")).startsWith("How far each deal got uses the change history"), await txt(p,".insstat"));
+  ok("status: how many deals the history doesn't cover, and that rates then can't be compared (review H2)", (await txt(p,".insstat")).includes("11 of the 15 deals have no change history, so their furthest stage is their current stage and rates between rows can't be compared fairly."), await txt(p,".insstat"));
+  ok("the furthest-stage rule in one line on screen (review L14)", (await txt(p,"#bxRule"))==="A deal counts as reaching a stage if it is there now, is further on, or the change history shows it was there. A dropped or on-hold deal with no record of how far it got is counted as stage not known.");
+  ok("a history read cut short is said (review L12)", await p.evaluate(()=>{ S.ins.hist.partial=true; render(); const t=document.querySelector(".insstat").textContent; S.ins.hist.partial=false; render(); return /Only the first [\d,]+ changes of the history were read/.test(t); }));
   ok("source line: by a banker, not by a banker, no recorded source", (await txt(p,".bxsrc"))==="Source: 13 introduced by a banker, 1 not introduced by a banker, 1 with no recorded source.", await txt(p,".bxsrc"));
-  const FIRMS=["Calloway Advisory Too few to show a rate|3|2|2|1|1|1|1","Northwind Capital Too few to show a rate|2|2|1|0|0|0|1","Tarrow Partners|7|5 (83%)|5 (83%)|1 (17%)|1|2|0"];
+  const FIRMS=["Calloway Advisory No rate: 1 introduced deal has no known furthest stage|3|2 of 2 known|2 of 2 known|1 of 2 known|1|1|1","Northwind Capital Too few to show a rate|2|2 of 2 known|1 of 2 known|0 of 2 known|0|0|1","Tarrow Partners No rate: 1 introduced deal has no known furthest stage|7|5 of 6 known|5 of 6 known|1 of 6 known|1|2|0"];
   ok("by firm: listed by name; the same deal from two people at one firm once; rates only from 5 known deals", JSON.stringify(await rows(p,"#bxFirms table.bxtbl"))===JSON.stringify(FIRMS), await rows(p,"#bxFirms table.bxtbl"));
-  const PEOPLE=["Casey Three Calloway Advisory Too few to show a rate|3|2|2|1|1|1|1","Avery One Northwind Capital Too few to show a rate|2|2|1|0|0|0|1","Blake Two Northwind Capital Too few to show a rate|1|1|0|0|0|1|0","Tess Four Tarrow Partners|7|5 (83%)|5 (83%)|1 (17%)|1|2|0"];
+  const PEOPLE=["Casey Three Calloway Advisory No rate: 1 introduced deal has no known furthest stage|3|2 of 2 known|2 of 2 known|1 of 2 known|1|1|1","Avery One Northwind Capital Too few to show a rate|2|2 of 2 known|1 of 2 known|0 of 2 known|0|0|1","Blake Two Northwind Capital Too few to show a rate|1|1 of 1 known|0 of 1 known|0 of 1 known|0|1|0","Tess Four Tarrow Partners No rate: 1 introduced deal has no known furthest stage|7|5 of 6 known|5 of 6 known|1 of 6 known|1|2|0"];
   ok("by person: multiple advisers on one deal with one source; no source counted for no one; firm then name", JSON.stringify(await rows(p,"#bxPeople table.bxtbl"))===JSON.stringify(PEOPLE), await rows(p,"#bxPeople table.bxtbl"));
   ok("the count with no recorded source is said beside the figures", (await txt(p,"#bxFirms .source")).startsWith("1 deal in the tracker has no recorded source and counts for no one as introduced") && (await txt(p,"#bxPeople .source")).startsWith("1 deal in the tracker has no recorded source"));
   ok("a banker with no deals isn't listed, and it says so", (await txt(p,"#bxPeople .source")).includes("1 banker with no deals linked isn't listed."));
@@ -173,7 +176,7 @@ LEAGUE.errors={"ZZZ":"Kensho had no M&A list for this company"}; LEAGUE.dropped=
   await p.evaluate(async()=>{ const b=S.bankers.find(x=>x.id==="c1"); const r=await S.sb.rpc("archive_banker",{banker_id:"c1", expected_updated_at:b._v}); if(r.error) throw new Error(r.error.message); }); await p.waitForTimeout(500);
   ok("banker in the trash: their introductions count for no one, under no longer in the CRM", (await txt(p,".bxsrc")).includes("3 introduced by a banker no longer in the CRM") && !(await txt(p,"#bxFirms")).includes("Calloway Advisory") && !(await txt(p,"#bxPeople")).includes("Casey Three") && !(await txt(p,"#bxDue")).includes("Casey Three"), await txt(p,".bxsrc"));
   await p.evaluate(async()=>{ const d=S.deals.find(x=>x.id==="q6"); const r=await S.sb.rpc("archive_deal",{deal_id:"q6", expected_updated_at:d._v}); if(r.error) throw new Error(r.error.message); }); await p.waitForTimeout(500);
-  ok("deal in the trash: gone from every count", (await txt(p,"#bxH")).startsWith("14 deals in the tracker") && JSON.stringify((await rows(p,"#bxFirms table.bxtbl")).find(r=>r.startsWith("Tarrow Partners")))==='"Tarrow Partners|6|5 (83%)|5 (83%)|1 (17%)|0|3|0"', (await rows(p,"#bxFirms table.bxtbl")));
+  ok("deal in the trash: gone from every count", (await txt(p,"#bxH")).startsWith("14 deals in the tracker") && JSON.stringify((await rows(p,"#bxFirms table.bxtbl")).find(r=>r.startsWith("Tarrow Partners")))==='"Tarrow Partners|6|5 of 6 known (83%)|5 of 6 known (83%)|1 of 6 known (17%)|0|3|0"', (await rows(p,"#bxFirms table.bxtbl")));
   D1=await drillAll(p,"#view");
   ok("after the trash, every list still equals its count", !D1.bad.length, D1.bad);
 
@@ -236,9 +239,9 @@ LEAGUE.errors={"ZZZ":"Kensho had no M&A list for this company"}; LEAGUE.dropped=
 
   // ---- no change history
   p=await pg({noHistory:true});
-  ok("no history: said plainly", (await txt(p,".insstat")).startsWith("The change history isn't switched on"));
+  ok("no history: said plainly, and that rates can't be compared (review H2)", (await txt(p,".insstat")).startsWith("The change history isn't switched on") && (await txt(p,".insstat")).includes("rates can't be compared"), await txt(p,".insstat"));
   const NH=await rows(p,"#bxPeople table.bxtbl");
-  ok("no history: the current stage only; the reopened deal at Screening; dropped and on hold not known", NH[0]==="Casey Three Calloway Advisory Too few to show a rate|3|1|1|1|1|1|1" && NH[1]==="Avery One Northwind Capital Too few to show a rate|2|1|1|0|1|0|1", NH);
+  ok("no history: the current stage only; the reopened deal at Screening; dropped and on hold not known", NH[0]==="Casey Three Calloway Advisory No rate: 1 introduced deal has no known furthest stage|3|1 of 2 known|1 of 2 known|1 of 2 known|1|1|1" && NH[1]==="Avery One Northwind Capital No rate: 1 introduced deal has no known furthest stage|2|1 of 1 known|1 of 1 known|0 of 1 known|1|0|1", NH);
   await p.click('[data-act="bx-drill"][data-k="p:a1:unk"]'); await p.waitForTimeout(60);
   ok("no history: why it isn't known", (await txt(p,"#bxDrill tbody")).includes("Furthest stage not known (dropped or on hold"));
   D1=await drillAll(p,"#view"); ok("no history: every list equals its count", !D1.bad.length, D1.bad);

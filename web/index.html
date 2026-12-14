@@ -3045,9 +3045,12 @@ function bxItem(g, facts){
   const fs=g.map(d=>facts.get(d.id)||{reach:null, basis:"current"}), known=fs.filter(f=>f.reach!=null).map(f=>f.reach);
   return {d:g[0], deals:g, reach:known.length ? Math.max(...known) : null, basis:fs.some(f=>f.basis==="history") ? "history" : "current"};
 }
-/* Counts for a list of introduced deals; a rate only with BX_MIN or more of them whose furthest stage is known */
+/* Counts for a list of introduced deals. A rate only when every one has a known furthest stage (a base that leaves
+   out the deals not known would leave out exactly the dropped ones) and there are BX_MIN or more; why: "unknown",
+   "few" or "" (a rate). */
 function bxCounts(items){
-  const known=items.filter(x=>x.reach!=null), out={n:items.length, known:known.length, unknown:items.length-known.length, rateOk:known.length>=BX_MIN};
+  const known=items.filter(x=>x.reach!=null), unknown=items.length-known.length, rateOk=!unknown && known.length>=BX_MIN;
+  const out={n:items.length, known:known.length, unknown, rateOk, why:rateOk ? "" : unknown ? "unknown" : "few"};
   for(const [k,i] of BX_REACH){ const n=known.filter(x=>x.reach>=i).length; out[k]={n, pct:out.rateOk ? Math.round(n/known.length*100) : null}; }
   return out;
 }
@@ -3197,16 +3200,19 @@ function bxData(){
   const src = ex ? bxExample() : {deals:D().deals, bankers:D().bankers, rows:(I.hist&&I.hist.rows)||null};
   const hs = ex ? "example" : (!I.hist || (I.hist.loading && !I.hist.rows)) ? "loading" : I.hist.err==="missing" ? "missing" : I.hist.err ? "error" : !(src.rows||[]).length ? "empty" : "ok";
   const rules=bxRules(insHistIndex(src.rows));
-  return {ex, hs, err:I.hist&&I.hist.err, rules, src, M:bxModel(src, rules), due:bxDue({...src, today:TODAY()}, rules)};
+  const cover = hs==="ok" ? {all:src.deals.length, without:src.deals.filter(d=>rules.reach(d).basis!=="history").length, partial:!!(I.hist&&I.hist.partial)} : null;
+  return {ex, hs, err:I.hist&&I.hist.err, cover, rules, src, M:bxModel(src, rules), due:bxDue({...src, today:TODAY()}, rules)};
 }
-function bxHistLine(hs, err){
-  const only="so how far each deal got is from its current stage only; a deal dropped or on hold counts as not known.";
+function bxHistLine(hs, err, cover){
+  const only="so how far each deal got is from its current stage only; a deal dropped or on hold counts as not known, and rates can't be compared with those worked out from the history.";
   if(hs==="example") return "Example deals with made-up sources and a made-up change history, so you can see how the view reads. Nothing here is saved.";
   if(hs==="loading") return "Loading the change history… Until it arrives, how far each deal got is from its current stage.";
   if(hs==="missing") return `The change history isn't switched on (supabase/migrations/0003_history.sql), ${only}`;
   if(hs==="error") return `Couldn't load the change history (${err}), ${only}`;
   if(hs==="empty") return `The change history has no records yet, ${only}`;
-  return "How far each deal got uses the change history where it has the deal, and its current stage otherwise; each deal in a list says which.";
+  const c = cover && cover.without ? ` ${cover.without} of the ${bxPl(cover.all,"deal")} ${cover.without===1?"has":"have"} no change history, so their furthest stage is their current stage and rates between rows can't be compared fairly.` : "";
+  const cut = cover && cover.partial ? ` Only the first ${(DATA_PAGE*INS_PAGES).toLocaleString("en-US")} changes of the history were read, so later stage moves may be missing.` : "";
+  return "How far each deal got uses the change history where it has the deal, and its current stage otherwise; each deal in a list says which."+c+cut;
 }
 const bxPl = (n,one,many) => `${n} ${n===1?one:(many||one+"s")}`;
 function bxN(M, key, n, label){
@@ -3228,9 +3234,10 @@ function bxDrillHTML(M, ex, prefix){
     </tbody></table></div></div>`;
 }
 function bxTableHTML(M, rows, who){
-  const cell=(r,k)=>{ const c=r.c[k]; return `${bxN(M, r.key+":"+k, c.n)}${c.pct!=null?` <span class="t2">(${c.pct}%)</span>`:""}`; };
+  const cell=(r,k)=>{ const c=r.c[k]; return `${bxN(M, r.key+":"+k, c.n)}${r.c.known?` <span class="t2">of ${r.c.known} known${c.pct!=null?` (${c.pct}%)`:""}</span>`:""}`; };
+  const why=r=>!r.c.n ? "" : r.c.why==="unknown" ? `No rate: ${bxPl(r.c.unknown,"introduced deal")} ${r.c.unknown===1?"has":"have"} no known furthest stage` : r.c.why==="few" ? "Too few to show a rate" : "";
   return `<div class="tbl-wrap"><table class="instbl bxtbl"><thead><tr><th>${who==="firm"?"Firm":"Banker"}</th><th class="num">Introduced</th>${BX_REACH.map(([,,l])=>`<th class="num">${esc(l)}</th>`).join("")}<th class="num">Stage not known</th><th class="num">Advised, not introduced</th><th class="num">Linked, source not recorded</th></tr></thead><tbody>
-    ${rows.map(r=>`<tr><td><b>${esc(r.name)}</b>${who==="person"?`<div class="t2">${esc(M.firmNames.get(r.firm)||"No firm recorded")}</div>`:""}${r.c.n && !r.c.rateOk?`<div class="t2 bxfew">Too few to show a rate</div>`:""}</td>
+    ${rows.map(r=>`<tr><td><b>${esc(r.name)}</b>${who==="person"?`<div class="t2">${esc(M.firmNames.get(r.firm)||"No firm recorded")}</div>`:""}${why(r)?`<div class="t2 bxfew">${esc(why(r))}</div>`:""}</td>
       <td class="num">${bxN(M, r.key+":intro", r.c.n)}</td>${BX_REACH.map(([k])=>`<td class="num">${cell(r,k)}</td>`).join("")}
       <td class="num">${bxN(M, r.key+":unk", r.c.unknown)}</td><td class="num">${bxN(M, r.key+":adv", r.adv)}</td><td class="num">${bxN(M, r.key+":nosrc", r.nosrc)}</td></tr>`).join("")}
     </tbody></table></div>`;
@@ -3256,17 +3263,18 @@ function bxDueHTML(due, ex){
     <p class="source">A list with the reason for each, not a score; oldest contact first. Due: no real contact (a call, meeting or email logged, or a date typed in Last contact) in ${BX_COLD_DAYS} days; ${fuShown()?"a follow-up due today or late; ":""}or on an active deal with no contact in ${BX_LIVE_DAYS} days. A firm is due when no one there has been contacted in those times${fuShown()?" or someone there has a follow-up due":""}.</p></section>`;
 }
 function renderBankerMeasures(){
-  const B=bxS(); const {ex, hs, err, M, due}=bxData();
+  const B=bxS(); const {ex, hs, err, cover, M, due}=bxData();
   if(!ex) insLoadHist(false);
   const T=M.totals, X=ex?`<span class="ex">Example</span>`:"";
   const src=`${bxN(M,"t:banker",T.banker)} introduced by a banker, ${bxN(M,"t:none",T.none)} not introduced by a banker, ${bxN(M,"t:unknown",T.unknown)} with no recorded source${T.gone?`, ${bxN(M,"t:gone",T.gone)} introduced by a banker no longer in the CRM`:""}.`;
-  const rateNote=`Rates are shares of a row's introduced deals whose furthest stage is known, shown only when there are ${BX_MIN} or more; under that, the counts show with "too few to show a rate". Rows are listed by name, not ranked.`;
+  const rateNote=`Each count says how many of the row's introduced deals have a known furthest stage. A rate shows only when all of them do and there are ${BX_MIN} or more; otherwise the counts show with the reason. Rows are listed by name, not ranked.`;
   const nosrcNote=`${bxPl(T.unknown,"deal")} in the tracker ${T.unknown===1?"has":"have"} no recorded source and count${T.unknown===1?"s":""} for no one as introduced; the last column shows each row's share of them.`;
   const dupNote="A deal counts once for a person or firm: a reopened deal is the same deal, and two records with the same target (Tidy up's rule) count once.";
   return `
   <section><h2 class="action-title" id="bxH">${T.all?`${bxPl(T.all,"deal")} in the tracker; ${T.banker} with a banker recorded as the source`:"No deals in the tracker yet"}</h2>
     <p class="sub">Introductions by person and firm, how far those deals got, the deals each banker advised on but didn't introduce, and relationships due for attention. The source is recorded on each deal by Corp Dev (Introduced by, in the deal editor); it is never worked out from who was linked first.</p></section>
-  <p class="insstat" role="status">${esc(bxHistLine(hs, err))}</p>
+  <p class="insstat" role="status">${esc(bxHistLine(hs, err, cover))}</p>
+  <p class="t2" id="bxRule">A deal counts as reaching a stage if it is there now, is further on, or the change history shows it was there. A dropped or on-hold deal with no record of how far it got is counted as stage not known.</p>
   <p class="insread bxsrc">${X}Source: ${src}</p>
   ${bxDrillHTML(M, ex, ["t:"])}
   <section class="inssec bxsec" id="bxFirms" aria-labelledby="bxFirmsH"><h3 class="sec" id="bxFirmsH">By firm</h3>

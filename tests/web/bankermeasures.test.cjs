@@ -103,9 +103,13 @@ ok("drill-down lists equal their counts (" + lists + " lists)", eq && lists === 
 // ---- rates once there are enough
 const many = Array.from({ length: 6 }, (_, i) => deal("q" + i, { reach: i < 4 ? 2 : i === 4 ? 4 : null, stage: i === 5 ? "Dead" : "LOI", bankerIds: ["t1"], introducedBy: "t1" }));
 const M2 = X.bxModel({ deals: many, bankers: BK }, rules), t1 = M2.people.find((r) => r.id === "t1");
-ok("5 known of 6: rates shown, out of the known deals", t1.c.rateOk && t1.c.known === 5 && t1.c.nda.pct === 100 && t1.c.loi.pct === 100 && t1.c.closed.pct === 20 && t1.c.unknown === 1, t1.c);
+ok("5 known of 6: no rate while any introduced deal's furthest stage isn't known (review H2: the base would leave out exactly the dropped deals)", !t1.c.rateOk && t1.c.known === 5 && t1.c.unknown === 1 && t1.c.nda.pct === null && t1.c.why === "unknown", t1.c);
+const all5 = X.bxModel({ deals: many.slice(0, 5), bankers: BK }, rules).people[0];
+ok("5 known of 5: rates shown, with their base", all5.c.rateOk && all5.c.known === 5 && all5.c.nda.pct === 100 && all5.c.loi.pct === 100 && all5.c.closed.pct === 20 && all5.c.why === "");
+const surv = X.bxModel({ deals: [...Array.from({ length: 5 }, (_, i) => deal("k" + i, { stage: "Closed", introducedBy: "t1" })), ...Array.from({ length: 20 }, (_, i) => deal("x" + i, { stage: "Dead", reach: null, introducedBy: "t1" }))], bankers: BK }, rules).people[0];
+ok("5 closed and 20 dropped with no known stage: never '100% closed'", !surv.c.rateOk && surv.c.closed.pct === null && surv.c.unknown === 20);
 const four = X.bxModel({ deals: many.slice(0, 4), bankers: BK }, rules).people[0];
-ok("4 known: counts only", !four.c.rateOk && four.c.loi.n === 4 && four.c.loi.pct === null);
+ok("4 known: counts only, the reason said", !four.c.rateOk && four.c.loi.n === 4 && four.c.loi.pct === null && four.c.why === "few");
 ok("a rate is never used to order rows", (() => { const two = X.bxModel({ deals: [...many, deal("z1", { stage: "Closed", bankerIds: ["a1"], introducedBy: "a1" })], bankers: BK }, rules); return J(two.people.map((r) => r.id)) === J(["a1", "t1"]); })());
 ok("an empty tracker", (() => { const e = X.bxModel({ deals: [], bankers: BK }, rules); return e.people.length === 0 && e.firms.length === 0 && e.totals.all === 0 && e.quiet === 5; })());
 ok("odd stored values: bankerIds not a list, ids not text", (() => { const e = X.bxModel({ deals: [deal("o1", { bankerIds: "a1" }), deal("o2", { bankerIds: [7, null, "a1"] })], bankers: BK }, rules); return e.people.length === 1 && e.people[0].nosrc === 1; })());
