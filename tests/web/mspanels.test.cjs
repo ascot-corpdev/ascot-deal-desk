@@ -20,7 +20,7 @@ const MS={copilotClientId:"00000000-0000-4000-8000-00000000000a", copilotTenantI
       if(/microsoft|office|graph\.|teams\./i.test(new URL(u).hostname)){ asked.push(u); return r.fulfill({status:404,body:""}); }
       if(/supabase\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:MOCK});
       if(/config\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:"window.DEALDESK_CONFIG="+JSON.stringify({supabaseUrl:"https://a.supabase.co",supabaseAnonKey:"sb_publishable_k",...MS})+";"});
-      if(u.startsWith(BASE)) return r.fulfill({contentType:"text/html",body:fs.readFileSync(WEB+"/index.html","utf8")}); return r.fulfill({status:404,body:""});});
+      if(u.startsWith(BASE)) return r.fulfill({contentType:"text/html",body:fs.readFileSync(WEB+"/index.html","utf8").replace("const SHOW_TEAM_TAB=false","const SHOW_TEAM_TAB=true")}); return r.fulfill({status:404,body:""});});
     await p.addInitScript(s=>{ window.__seed=s; window.__opened=[]; window.__copied=null;
       Object.defineProperty(navigator,"clipboard",{value:{writeText:async t=>{ window.__copied=t; }}});
       window.open=(u,n,f)=>{ window.__opened.push(u); return null; }; },seed);
@@ -28,7 +28,7 @@ const MS={copilotClientId:"00000000-0000-4000-8000-00000000000a", copilotTenantI
   const seen=p=>p.evaluate(()=>document.body.innerText);
   const none=async p=>{ const t=await seen(p); return !/copilot/i.test(t) && !/team chat/i.test(t) && !/\bTeams\b/.test(t); };
 
-  ok("the page as published has the switch off", /const MS_PANELS=false;/.test(fs.readFileSync(WEB+"/index.html","utf8")));
+  ok("the page as published has the switch off", /const MS_PANELS=false;/.test(fs.readFileSync(WEB+"/index.html","utf8").replace("const SHOW_TEAM_TAB=false","const SHOW_TEAM_TAB=true")));
 
   // Corp Dev, Deals tab
   let p=await pg("#deals");

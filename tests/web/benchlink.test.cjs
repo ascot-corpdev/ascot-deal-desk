@@ -34,7 +34,7 @@ const exReqs=[];
         return r.fulfill({status:404,contentType:"application/json",body:'{"code":"NOT_FOUND","message":"Requested function was not found"}'}); }
       if(/supabase\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:MOCK});
       if(/config\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:'window.DEALDESK_CONFIG={supabaseUrl:"https://a.supabase.co",supabaseAnonKey:"sb_publishable_k"};'});
-      if(u.startsWith(BASE)) return r.fulfill({contentType:"text/html",body:fs.readFileSync(WEB+"/index.html","utf8")});
+      if(u.startsWith(BASE)) return r.fulfill({contentType:"text/html",body:fs.readFileSync(WEB+"/index.html","utf8").replace("const SHOW_TEAM_TAB=false","const SHOW_TEAM_TAB=true")});
       return r.fulfill({status:404,body:""});});
     const p=await ctx.newPage(); p.on("pageerror",e=>errs.push(String(e))); p.fn=fn;
     const seed=[...(opts.seed||DEALS), ...(opts.settings||[]).map(([id,doc])=>["settings",id,doc]), ...(opts.store||[])];

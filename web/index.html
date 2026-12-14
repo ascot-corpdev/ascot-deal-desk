@@ -999,7 +999,7 @@ table.cs-t{font-size:12px}.cs-t th{white-space:normal}.cs-t td{padding:5px 8px}.
       <a href="#deals" data-view="deals" id="tabDeals">Deals<span class="tag" id="tagDeals">production</span></a>
       <a href="#insights" data-view="insights" id="tabInsights">Insights</a>
       <a href="#bankers" data-view="bankers">Banker<span class="tx"> CRM</span><span class="tp">s</span></a>
-      <a href="#team" data-view="team">Team</a>
+      <a href="#team" data-view="team" id="tabTeam" hidden>Team</a>
       <a class="tabout" id="benchTab" target="_blank" rel="noopener noreferrer" hidden title="Opens Performance Benchmarking, a separate site, in a new tab">Benchmarking<span aria-hidden="true"> ↗</span><span class="sr"> (opens another site in a new tab)</span></a>
       <a href="#valuation" data-view="valuation">Valuation</a>
     </nav>
@@ -1245,6 +1245,7 @@ function route(){
   if(r.view==="trash"){ S.compsMoved=false; trashRoute(); return; }   // section "the trash"
   if(r.view==="comps"){ S.compsMoved=true; r.view="valuation"; history.replaceState(null,"","#valuation"); }
   let v = ["ceo","deals","bankers","team","valuation","insights"].includes(r.view) ? r.view : "ceo";
+  if(v==="team" && !SHOW_TEAM_TAB) v = isCEO() ? "ceo" : "deals";   // the Team tab is hidden: old #team links land on the usual first view
   if(v!=="valuation") S.compsMoved=false;
   if((v==="deals"||(v==="insights" && !snapCeoOk())) && isCEO()) v="ceo"; S.view=v; S.routed=true; render(); focusBack();
 }
@@ -1318,6 +1319,7 @@ function versionDetail(){
 function render(){
   const v0=document.getElementById("view");
   document.getElementById("tabs").hidden = !S.session;
+  document.getElementById("tabTeam").hidden = !SHOW_TEAM_TAB;   // the Team tab is hidden at the owner's request
   document.getElementById("signoutBtn").hidden = !S.session;
   document.getElementById("pwBtn").hidden = !S.session || CF_SIGNON;
   if(CF_SIGNON) document.querySelectorAll('#whoMenu [data-act="change-pw"]').forEach(b=>{ b.hidden=true; });   // Cloudflare signs people in: no password here
@@ -3048,6 +3050,8 @@ const BX_COLD_DAYS=90;            // no real contact for longer than this: due (
 const BX_LIVE_DAYS=30;            // on an active deal with no real contact (on the banker or a call, meeting or email on the deal) for longer than this: due
 /* The Reconnect list on the Bankers view (Strong or Active relationships with no contact in BX_RECONNECT_DAYS) is hidden
    at the owner's request; its rule still feeds "Relationships due" in Introductions. true shows the list again. */
+/* The Team tab is hidden at the owner's request; its code stays. true shows the tab and opens #team again. */
+const SHOW_TEAM_TAB=false;
 let SHOW_RECONNECT=false;
 /* The Bankers list's heading line (counts of bankers, firms and those not contacted in 90 days) is hidden from view at the
    owner's request, kept for screen readers (class vh) so the page still has a heading. true shows it again. */

@@ -44,7 +44,7 @@ const many=()=>{ const st=["Screening","NDA signed","LOI","Diligence","On hold",
       if(u.includes("/functions/v1/")){ fnCalls.push(u); return r.fulfill({status:404,body:"{}"}); }
       if(/supabase\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:opts.ceo?MOCK_CEO:MOCK});
       if(/config\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:'window.DEALDESK_CONFIG={supabaseUrl:"https://a.supabase.co",supabaseAnonKey:"sb_publishable_k"};'});
-      if(u.startsWith(BASE)) return r.fulfill({contentType:"text/html",body:fs.readFileSync(WEB+"/index.html","utf8")});
+      if(u.startsWith(BASE)) return r.fulfill({contentType:"text/html",body:fs.readFileSync(WEB+"/index.html","utf8").replace("const SHOW_TEAM_TAB=false","const SHOW_TEAM_TAB=true")});
       if(/google\.com\/s2\/favicons/.test(u)) return r.fulfill({status:404,body:""});
       stray.push(u); return r.fulfill({status:404,body:""}); });
     await p.addInitScript(s=>{ window.__seed=s; },opts.seed||SEED);

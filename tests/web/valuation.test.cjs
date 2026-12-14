@@ -35,7 +35,7 @@ const SECRETS=["2,900","3,100","456","77.123","3,115","44.10","4060","4,060"];
       if(u==="https://cdn.jsdelivr.net/npm/pptxgenjs@4.0.1/dist/pptxgen.bundle.js") return r.fulfill({contentType:"application/javascript",body:PPTX});
       if(/supabase\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:MOCK});
       if(/config\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:'window.DEALDESK_CONFIG={supabaseUrl:"https://a.supabase.co",supabaseAnonKey:"sb_publishable_k"};'});
-      if(u.startsWith(BASE)) return r.fulfill({contentType:"text/html",body:fs.readFileSync(WEB+"/index.html","utf8")});
+      if(u.startsWith(BASE)) return r.fulfill({contentType:"text/html",body:fs.readFileSync(WEB+"/index.html","utf8").replace("const SHOW_TEAM_TAB=false","const SHOW_TEAM_TAB=true")});
       return r.fulfill({status:404,body:""}); });
     p.mode=mode; await p.addInitScript(s=>{ window.__seed=s; },[["deals","d1",{codename:"Harbor",stage:"LOI",ev:100,updatedAt:Date.now()}]]);
     await p.goto(BASE+(opts.hash||"#valuation")); await p.waitForTimeout(600); return p; }
