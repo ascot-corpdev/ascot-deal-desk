@@ -5,8 +5,7 @@
 // the same deal introduced by two people at one firm, a reopened deal, small samples (no rate) and one big enough, the
 // history installed and not, a banker and a deal in the trash, the drill-down lists equal to every count, market data
 // unavailable, not configured and stale, the CEO login, example data, phone width, and nothing written, stored or
-// requested by the view. Firm names are real banks (public advisers, as in the league suite); every person, company and
-// deal is made up.
+// requested by the view. Every person, firm, company and deal is made up.
 const OUTDIR=require("path").join(__dirname,"../out"); require("fs").mkdirSync(OUTDIR,{recursive:true});
 const { chromium } = require("playwright"); const fs=require("fs"); const path=require("path");
 const WEB=path.join(__dirname,"../../web"); const BASE="http://localhost:8123/";
@@ -17,10 +16,10 @@ const NOW="2026-06-15T12:00:00Z";
 const U=s=>Date.parse(s+"T12:00:00Z"), H=s=>s+"T12:00:00.000Z";
 
 const BANKERS=[
-  ["bankers","a1",{name:"Avery One",firm:"Goldman Sachs",relationship:"Strong",lastContact:"2026-06-01"}],
-  ["bankers","a2",{name:"Blake Two",firm:"Goldman Sachs (FIG)",relationship:"Active",lastContact:"2026-02-01"}],
-  ["bankers","c1",{name:"Casey Three",firm:"Evercore",relationship:"Active",lastContact:"2026-05-01"}],
-  ["bankers","t1",{name:"Tess Four",firm:"KBW",relationship:"Developing",lastContact:"",followUpDate:"2026-06-10",followUpNote:"Lunch"}],
+  ["bankers","a1",{name:"Avery One",firm:"Northwind Capital",relationship:"Strong",lastContact:"2026-06-01"}],
+  ["bankers","a2",{name:"Blake Two",firm:"Northwind Capital (FIG)",relationship:"Active",lastContact:"2026-02-01"}],
+  ["bankers","c1",{name:"Casey Three",firm:"Calloway Advisory",relationship:"Active",lastContact:"2026-05-01"}],
+  ["bankers","t1",{name:"Tess Four",firm:"Tarrow Partners",relationship:"Developing",lastContact:"",followUpDate:"2026-06-10",followUpNote:"Lunch"}],
   ["bankers","n1",{name:"Noel Five",firm:"",relationship:"Dormant",lastContact:"2026-03-16"}]];
 const D=(id,o)=>["deals",id,{codename:"Project "+id,target:"Target "+id,type:"Acquisition",stage:"Screening",bankerIds:[],createdAt:U("2026-01-01"),updatedAt:U("2026-05-20"),...o}];
 const DEALS=[
@@ -45,11 +44,11 @@ const HIST=[ins("m1","Screening","2026-01-01"),mv("m1","Screening","NDA signed",
 const A=(name,type,side,client)=>({name,type,side,client});
 const LG=(id,announced,target,advisors)=>({id,announced,closed:null,status:"Closed",target,buyers:["Alpha Example Corp"],sellers:[],valueM:null,currency:null,via:["WRB"],advisors});
 const LEAGUE={asOf:NOW,since:"2023-06-15",years:3,source:"S&P Global Capital IQ via Kensho",dropped:0,companies:[{ticker:"WRB",name:"Alpha Example Corp",deals:5}],errors:{},
-  deals:[LG("1","2026-01-10","Shared Target Inc",[A("Goldman Sachs & Co. LLC","Financial Advisor","sell","Shared Target Inc")]),
-    LG("2","2026-03-01","Lone Example Co",[A("Goldman Sachs International","Financial Advisor","sell","Lone Example Co"),A("Big Law LLP","Legal Advisor","sell","Lone Example Co")]),
+  deals:[LG("1","2026-01-10","Shared Target Inc",[A("Northwind Capital LLC","Financial Advisor","sell","Shared Target Inc")]),
+    LG("2","2026-03-01","Lone Example Co",[A("Northwind Capital International","Financial Advisor","sell","Lone Example Co"),A("Big Law LLP","Legal Advisor","sell","Lone Example Co")]),
     LG("3","2025-05-01","Stranger Example Ltd",[A("Example Boutique Partners LLC","Financial Advisor","sell","Stranger Example Ltd")]),
-    LG("4","2026-02-01","Buy Example Inc",[A("Evercore Group L.L.C.","Financial Advisor","buy","Alpha Example Corp")]),
-    LG("5","2025-11-01","Trash Target Co",[A("Keefe, Bruyette & Woods, Inc.","Financial Advisor","sell","Trash Target Co")])]};
+    LG("4","2026-02-01","Buy Example Inc",[A("Calloway Advisory Group L.L.C.","Financial Advisor","buy","Alpha Example Corp")]),
+    LG("5","2025-11-01","Trash Target Co",[A("Tarrow Partners, Inc.","Financial Advisor","sell","Trash Target Co")])]};
 
 (async()=>{
   const b=await chromium.launch(); const errs=[];
@@ -91,9 +90,9 @@ const LEAGUE={asOf:NOW,since:"2023-06-15",years:3,source:"S&P Global Capital IQ 
   ok("headline", (await txt(p,"#bxH"))==="15 deals in the tracker; 13 with a banker recorded as the source", await txt(p,"#bxH"));
   ok("status: the change history where it has the deal, the current stage otherwise", (await txt(p,".insstat")).startsWith("How far each deal got uses the change history"), await txt(p,".insstat"));
   ok("source line: by a banker, not by a banker, no recorded source", (await txt(p,".bxsrc"))==="Source: 13 introduced by a banker, 1 not introduced by a banker, 1 with no recorded source.", await txt(p,".bxsrc"));
-  const FIRMS=["Evercore Too few to show a rate|3|2|2|1|1|1|1","Goldman Sachs Too few to show a rate|2|2|1|0|0|0|1","KBW|7|5 (83%)|5 (83%)|1 (17%)|1|2|0"];
+  const FIRMS=["Calloway Advisory Too few to show a rate|3|2|2|1|1|1|1","Northwind Capital Too few to show a rate|2|2|1|0|0|0|1","Tarrow Partners|7|5 (83%)|5 (83%)|1 (17%)|1|2|0"];
   ok("by firm: listed by name; the same deal from two people at one firm once; rates only from 5 known deals", JSON.stringify(await rows(p,"#bxFirms table.bxtbl"))===JSON.stringify(FIRMS), await rows(p,"#bxFirms table.bxtbl"));
-  const PEOPLE=["Casey Three Evercore Too few to show a rate|3|2|2|1|1|1|1","Avery One Goldman Sachs Too few to show a rate|2|2|1|0|0|0|1","Blake Two Goldman Sachs Too few to show a rate|1|1|0|0|0|1|0","Tess Four KBW|7|5 (83%)|5 (83%)|1 (17%)|1|2|0"];
+  const PEOPLE=["Casey Three Calloway Advisory Too few to show a rate|3|2|2|1|1|1|1","Avery One Northwind Capital Too few to show a rate|2|2|1|0|0|0|1","Blake Two Northwind Capital Too few to show a rate|1|1|0|0|0|1|0","Tess Four Tarrow Partners|7|5 (83%)|5 (83%)|1 (17%)|1|2|0"];
   ok("by person: multiple advisers on one deal with one source; no source counted for no one; firm then name", JSON.stringify(await rows(p,"#bxPeople table.bxtbl"))===JSON.stringify(PEOPLE), await rows(p,"#bxPeople table.bxtbl"));
   ok("the count with no recorded source is said beside the figures", (await txt(p,"#bxFirms .source")).startsWith("1 deal in the tracker has no recorded source and counts for no one as introduced") && (await txt(p,"#bxPeople .source")).startsWith("1 deal in the tracker has no recorded source"));
   ok("a banker with no deals isn't listed, and it says so", (await txt(p,"#bxPeople .source")).includes("1 banker with no deals linked isn't listed."));
@@ -103,7 +102,7 @@ const LEAGUE={asOf:NOW,since:"2023-06-15",years:3,source:"S&P Global Capital IQ 
   await p.click('[data-act="bx-drill"][data-k="p:c1:loi"]'); await p.waitForTimeout(60);
   const reo=await rows(p,"#bxDrill table");
   ok("reopened deal: once, at LOI from the change history; closed one from its current stage", reo.length===2 && reo.some(r=>r.startsWith("Project Reopened")&&r.includes("Furthest stage: LOI (from the change history)")) && reo.some(r=>r.startsWith("Project Closed")&&r.includes("Furthest stage: Closed (from its current stage)")), reo);
-  await p.click('[data-act="bx-drill"][data-k="f:goldman sachs:intro"]'); await p.waitForTimeout(60);
+  await p.click('[data-act="bx-drill"][data-k="f:northwind capital:intro"]'); await p.waitForTimeout(60);
   const dup=await rows(p,"#bxDrill table");
   ok("duplicate introductions: Same A and Same B are one deal for the firm, said so", dup.length===2 && dup.some(r=>r.startsWith("Project Same A")&&r.includes("Counted once with Project Same B: the same target")), dup);
   await p.click('[data-act="bx-drill"][data-k="t:unknown"]'); await p.waitForTimeout(60);
@@ -114,12 +113,12 @@ const LEAGUE={asOf:NOW,since:"2023-06-15",years:3,source:"S&P Global Capital IQ 
   await p.click('[data-act="bx-drill-clear"]'); await p.waitForTimeout(40);
   const DUE=await p.$$eval("#bxDue .insfrom > div:first-child li",ls=>ls.map(l=>l.innerText.replace(/\s+/g," ").trim()));
   ok("due people: the reason for each, oldest contact first", JSON.stringify(DUE)===JSON.stringify([
-    "Never Tess Four · KBW No contact recorded · On 7 active deals with no contact recorded · Follow-up due 10 Jun",
-    "134 days Blake Two · Goldman Sachs (FIG) No contact in 134 days (last 1 Feb) · On 2 active deals with no contact in 30 days",
+    "Never Tess Four · Tarrow Partners No contact recorded · On 7 active deals with no contact recorded · Follow-up due 10 Jun",
+    "134 days Blake Two · Northwind Capital (FIG) No contact in 134 days (last 1 Feb) · On 2 active deals with no contact in 30 days",
     "91 days Noel Five No contact in 91 days (last 16 Mar)",
-    "45 days Casey Three · Evercore On 3 active deals with no contact in 30 days"]), DUE);
+    "45 days Casey Three · Calloway Advisory On 3 active deals with no contact in 30 days"]), DUE);
   const DUEF=await p.$$eval("#bxDue .insfrom > div:last-child li",ls=>ls.map(l=>l.innerText.replace(/\s+/g," ").trim()));
-  ok("due firms", JSON.stringify(DUEF)===JSON.stringify(["Never KBW 1 person No contact recorded with anyone there · On 7 active deals with no contact recorded · Follow-up due 10 Jun","45 days Evercore 1 person On 3 active deals with no contact in 30 days"]), DUEF);
+  ok("due firms", JSON.stringify(DUEF)===JSON.stringify(["Never Tarrow Partners 1 person No contact recorded with anyone there · On 7 active deals with no contact recorded · Follow-up due 10 Jun","45 days Calloway Advisory 1 person On 3 active deals with no contact in 30 days"]), DUEF);
   ok("due: a list, not a score; follow-ups named for Corp Dev", (await txt(p,"#bxDue .source")).startsWith("A list with the reason for each, not a score") && (await txt(p,"#bxDue .source")).includes("a follow-up due today or late"));
   await p.click('#bxDue li[data-act="edit-banker"][data-id="c1"]'); await p.waitForTimeout(200);
   ok("Corp Dev: a due banker opens in the editor", (await txt(p,"#drTitle")).includes("Casey Three"));
@@ -130,19 +129,19 @@ const LEAGUE={asOf:NOW,since:"2023-06-15",years:3,source:"S&P Global Capital IQ 
   // ---- Introduced by in the deal editor
   await p.evaluate(()=>goRecord("deal","u1")); await p.waitForTimeout(300);
   const opts=async()=>p.$$eval("#f_introducedBy option",os=>os.map(o=>o.value+"="+o.textContent));
-  ok("editor: Not recorded, Not introduced by a banker, then the bankers ticked", JSON.stringify(await opts())===JSON.stringify(["=Not recorded","none=Not introduced by a banker","c1=Casey Three (Evercore)","a1=Avery One (Goldman Sachs)"]) && (await p.inputValue("#f_introducedBy"))==="", await opts());
+  ok("editor: Not recorded, Not introduced by a banker, then the bankers ticked", JSON.stringify(await opts())===JSON.stringify(["=Not recorded","none=Not introduced by a banker","c1=Casey Three (Calloway Advisory)","a1=Avery One (Northwind Capital)"]) && (await p.inputValue("#f_introducedBy"))==="", await opts());
   await p.fill("#f_nextStep","Call the seller"); await p.click('button[data-act="save-deal"]'); await p.waitForTimeout(300);
   ok("an old deal saved without touching it: no introducedBy written", await p.evaluate(()=>!("introducedBy" in window.__mock.store.deals.u1.doc) && window.__mock.store.deals.u1.doc.nextStep==="Call the seller"));
   await p.evaluate(()=>goRecord("deal","u1")); await p.waitForTimeout(300);
   await p.check('#drawerRoot input[name=bk][value="t1"]'); await p.waitForTimeout(40);
-  ok("ticking a banker adds them to the choices", (await opts()).includes("t1=Tess Four (KBW)"));
+  ok("ticking a banker adds them to the choices", (await opts()).includes("t1=Tess Four (Tarrow Partners)"));
   await p.selectOption("#f_introducedBy","t1"); await p.uncheck('#drawerRoot input[name=bk][value="t1"]'); await p.waitForTimeout(40);
-  ok("unticking the chosen banker keeps the choice, marked", (await p.inputValue("#f_introducedBy"))==="t1" && (await opts()).includes("t1=Tess Four (KBW) (not ticked above)"), await opts());
+  ok("unticking the chosen banker keeps the choice, marked", (await p.inputValue("#f_introducedBy"))==="t1" && (await opts()).includes("t1=Tess Four (Tarrow Partners) (not ticked above)"), await opts());
   await p.check('#drawerRoot input[name=bk][value="t1"]'); await p.selectOption("#f_introducedBy","a1");
   await p.click('button[data-act="save-deal"]'); await p.waitForTimeout(300);
   ok("saved: the source and the bankers", await p.evaluate(()=>{ const d=window.__mock.store.deals.u1.doc; return d.introducedBy==="a1" && [...d.bankerIds].sort().join()==="a1,c1,t1"; }));
   await p.evaluate(()=>goRecord("deal","u1")); await p.waitForTimeout(400);
-  ok("history in words", (await txt(p,"#histList")).includes("Introduced by: Not recorded → Avery One (Goldman Sachs)"), await txt(p,"#histList"));
+  ok("history in words", (await txt(p,"#histList")).includes("Introduced by: Not recorded → Avery One (Northwind Capital)"), await txt(p,"#histList"));
   ok("history and conflicts word each value", await p.evaluate(()=>showVal("introducedBy","none")==="Not introduced by a banker" && showVal("introducedBy","")==="Not recorded" && showVal("introducedBy","zz")==="A banker no longer in the CRM" && labelOf("deal","introducedBy")==="Introduced by" && DEAL_FIELDS.includes("introducedBy")));
   await p.evaluate(()=>{ setFormField("introducedBy","none"); });
   ok("a conflict's Keep theirs sets the box", (await p.inputValue("#f_introducedBy"))==="none");
@@ -153,7 +152,7 @@ const LEAGUE={asOf:NOW,since:"2023-06-15",years:3,source:"S&P Global Capital IQ 
   const [dl]=await Promise.all([p.waitForEvent("download"), p.click('button[data-act="export"]')]);
   const csvF=OUTDIR+"/bankers-intro.csv"; await dl.saveAs(csvF); const csv=fs.readFileSync(csvF,"utf8").replace(/^﻿/,"");
   const line=k=>csv.split("\r\n").find(l=>l.startsWith(`"${k}"`))||"";
-  ok("CSV: Introduced by, last", csv.split("\r\n")[0].endsWith('"Bid deadline","Introduced by"') && line("Project Many").endsWith('"Avery One (Goldman Sachs)"') && line("Project Ours").endsWith('"Not introduced by a banker"') && line("Project x1").endsWith('"Tess Four (KBW)"'), [csv.split("\r\n")[0].slice(-40), line("Project Many").slice(-40)]);
+  ok("CSV: Introduced by, last", csv.split("\r\n")[0].endsWith('"Bid deadline","Introduced by"') && line("Project Many").endsWith('"Avery One (Northwind Capital)"') && line("Project Ours").endsWith('"Not introduced by a banker"') && line("Project x1").endsWith('"Tess Four (Tarrow Partners)"'), [csv.split("\r\n")[0].slice(-40), line("Project Many").slice(-40)]);
   // Paste a deal
   const paste=async text=>{ await p.click('button[data-act="new-deal"]'); await p.waitForTimeout(200); await p.click('[data-act="pd-open"]'); await p.fill("#pd_text",text); await p.click('[data-act="pd-fill"]'); await p.waitForTimeout(150); };
   await paste("Codename: Project Paste\nBankers: Avery One\nIntroduced by: Blake Two");
@@ -170,9 +169,9 @@ const LEAGUE={asOf:NOW,since:"2023-06-15",years:3,source:"S&P Global Capital IQ 
   // ---- the trash: a banker and a deal count nowhere
   await p.goto(BASE+"#bankers"); await p.waitForTimeout(400);
   await p.evaluate(async()=>{ const b=S.bankers.find(x=>x.id==="c1"); const r=await S.sb.rpc("archive_banker",{banker_id:"c1", expected_updated_at:b._v}); if(r.error) throw new Error(r.error.message); }); await p.waitForTimeout(500);
-  ok("banker in the trash: their introductions count for no one, under no longer in the CRM", (await txt(p,".bxsrc")).includes("3 introduced by a banker no longer in the CRM") && !(await txt(p,"#bxFirms")).includes("Evercore") && !(await txt(p,"#bxPeople")).includes("Casey Three") && !(await txt(p,"#bxDue")).includes("Casey Three"), await txt(p,".bxsrc"));
+  ok("banker in the trash: their introductions count for no one, under no longer in the CRM", (await txt(p,".bxsrc")).includes("3 introduced by a banker no longer in the CRM") && !(await txt(p,"#bxFirms")).includes("Calloway Advisory") && !(await txt(p,"#bxPeople")).includes("Casey Three") && !(await txt(p,"#bxDue")).includes("Casey Three"), await txt(p,".bxsrc"));
   await p.evaluate(async()=>{ const d=S.deals.find(x=>x.id==="q6"); const r=await S.sb.rpc("archive_deal",{deal_id:"q6", expected_updated_at:d._v}); if(r.error) throw new Error(r.error.message); }); await p.waitForTimeout(500);
-  ok("deal in the trash: gone from every count", (await txt(p,"#bxH")).startsWith("14 deals in the tracker") && JSON.stringify((await rows(p,"#bxFirms table.bxtbl")).find(r=>r.startsWith("KBW")))==='"KBW|6|5 (83%)|5 (83%)|1 (17%)|0|3|0"', (await rows(p,"#bxFirms table.bxtbl")));
+  ok("deal in the trash: gone from every count", (await txt(p,"#bxH")).startsWith("14 deals in the tracker") && JSON.stringify((await rows(p,"#bxFirms table.bxtbl")).find(r=>r.startsWith("Tarrow Partners")))==='"Tarrow Partners|6|5 (83%)|5 (83%)|1 (17%)|0|3|0"', (await rows(p,"#bxFirms table.bxtbl")));
   D1=await drillAll(p,"#view");
   ok("after the trash, every list still equals its count", !D1.bad.length, D1.bad);
 
@@ -181,7 +180,7 @@ const LEAGUE={asOf:NOW,since:"2023-06-15",years:3,source:"S&P Global Capital IQ 
   ok("league table loads as before (one request)", p.calls.length===1);
   ok("gaps: the plain warning", (await txt(p,"#bxGaps .bxwarn"))==="The tracker not having a record of a deal does not show that the bank didn't approach us. Each line is a deal to ask about, not a miss.");
   const G=await rows(p,"#bxGaps table");
-  ok("gaps: banks in our CRM; matched, buy-side and lawyers left out; each labelled", JSON.stringify(G)===JSON.stringify(["Mar 2026|Lone Example Co (Alpha Example Corp) Possible coverage gap|Goldman Sachs|Avery One, Blake Two","Nov 2025|Trash Target Co (Alpha Example Corp) Possible coverage gap|KBW|Tess Four"]), G);
+  ok("gaps: banks in our CRM; matched, buy-side and lawyers left out; each labelled", JSON.stringify(G)===JSON.stringify(["Mar 2026|Lone Example Co (Alpha Example Corp) Possible coverage gap|Northwind Capital|Avery One, Blake Two","Nov 2025|Trash Target Co (Alpha Example Corp) Possible coverage gap|Tarrow Partners|Tess Four"]), G);
   ok("gaps: the count and what matched", (await txt(p,"#bxGapsRead"))==="2 possible coverage gaps: deals with a sell-side bank we know and no record in the tracker. 1 deal matched one in the tracker.", await txt(p,"#bxGapsRead"));
   await p.click('[data-act="bx-gaps"][data-v="any"]'); await p.waitForTimeout(80);
   ok("gaps: any bank adds the boutique's deal", (await rows(p,"#bxGaps table")).length===3 && (await txt(p,"#bxGaps table")).includes("Example Boutique Partners") && (await p.getAttribute('[data-act="bx-gaps"][data-v="any"]',"aria-pressed"))==="true");
@@ -205,7 +204,7 @@ const LEAGUE={asOf:NOW,since:"2023-06-15",years:3,source:"S&P Global Capital IQ 
   await p.screenshot({path:OUTDIR+"/bankers-gaps-phone.png",fullPage:true});
   await p.click('[data-act="bmode"][data-v="intro"]'); await p.waitForTimeout(200);
   ok("phone: Introductions, no sideways scroll; the switch on one line", await noScroll(p) && await p.$eval(".bmode .seg",e=>e.scrollWidth<=e.clientWidth+1));
-  await p.click('[data-act="bx-drill"][data-k="f:kbw:intro"]'); await p.waitForTimeout(60);
+  await p.click('[data-act="bx-drill"][data-k="f:tarrow partners:intro"]'); await p.waitForTimeout(60);
   ok("phone: a list open, no sideways scroll", await noScroll(p));
   await p.screenshot({path:OUTDIR+"/bankers-intro-phone.png",fullPage:true});
   await p.evaluate(()=>signOut()); await p.waitForTimeout(200);
@@ -216,7 +215,7 @@ const LEAGUE={asOf:NOW,since:"2023-06-15",years:3,source:"S&P Global Capital IQ 
   p=await pg({noHistory:true});
   ok("no history: said plainly", (await txt(p,".insstat")).startsWith("The change history isn't switched on"));
   const NH=await rows(p,"#bxPeople table.bxtbl");
-  ok("no history: the current stage only; the reopened deal at Screening; dropped and on hold not known", NH[0]==="Casey Three Evercore Too few to show a rate|3|1|1|1|1|1|1" && NH[1]==="Avery One Goldman Sachs Too few to show a rate|2|1|1|0|1|0|1", NH);
+  ok("no history: the current stage only; the reopened deal at Screening; dropped and on hold not known", NH[0]==="Casey Three Calloway Advisory Too few to show a rate|3|1|1|1|1|1|1" && NH[1]==="Avery One Northwind Capital Too few to show a rate|2|1|1|0|1|0|1", NH);
   await p.click('[data-act="bx-drill"][data-k="p:a1:unk"]'); await p.waitForTimeout(60);
   ok("no history: why it isn't known", (await txt(p,"#bxDrill tbody")).includes("Furthest stage not known (dropped or on hold"));
   D1=await drillAll(p,"#view"); ok("no history: every list equals its count", !D1.bad.length, D1.bad);
