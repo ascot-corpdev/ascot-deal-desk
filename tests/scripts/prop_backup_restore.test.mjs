@@ -221,15 +221,13 @@ const roundTripProp = (lib) => async (t) => {
   const B = await backupOf(sim);
   // the project to restore into: the same logins (in place), or new ids for the same usernames with some logins not made again
   const ids = new Map(); for (const p of people.filter((x) => x.kind === "login")) if (!replacement) ids.set(p.id, p.id); else if (p.role === "ceo" || p.username === "corpdev1" || t.chance(3, 4)) ids.set(p.id, uidB(+p.id.slice(-4)));
-  // (whoever moved things to the trash keeps a login here: see restore_stops.pending.mjs for the other case)
+  // (whoever moved things to the trash may have no login here: their id is emptied, restore_stops.test.mjs)
   const dst = simProject({ users: [...ids.values()].map((id) => ({ id })), tables: emptyLike(people, ids), start: T0 + 60 * DAY });
   const dest = await readDestination(dst.sb, dump);
   const draft = lib.draftMap(B, dest, { file: "x.enc", destHost: "b.example.test" }), map = replacement ? { ...draft, status: "confirmed", users: draft.users.map((u) => (u.new ? u : { ...u, new: GONE })) } : null;
   const p = lib.plan(B, dest, { map, file: "x.enc", destHost: "b.example.test" });
   t.note("mode", p.mode.mode); t.note("plan errors", p.errors); t.note("backup", Object.fromEntries(Object.entries(B.tables).map(([k, r]) => [k, r.length])));
   t.assert(p.errors.length === 0, "a backup with every user id mapped wasn't ready to restore into an empty project", () => p.errors);
-  const movedByGone = B.tables.archives.some((e) => [e.archived_by, e.restored_by].some((id) => id && !ids.has(id)));
-  t.assume(!movedByGone);
   await lib.apply(dst.sb, p, { operator: "Drill operator", now: () => new Date(dst.P.ms) });
   const B2 = await backupOf(dst, "b.example.test");
   // who each id in the first backup is here
@@ -243,7 +241,7 @@ const roundTripProp = (lib) => async (t) => {
     t.assert(B2.tables[tb].every((r) => r.updated_by === null), `${tb}: a restored row is stamped as saved by someone`);
   }
   // the trash: as it was, stamps and all (people mapped); its history stays in the file; snapshots as they were
-  for (const tb of TRASH_TABLES) t.assert(canon(want(tb).map((r) => (tb === "archives" ? r : { ...r, updated_by: r.updated_by || null })).sort((x, y) => (x.id < y.id ? -1 : 1))) === canon(B2.tables[tb].slice().sort((x, y) => (x.id < y.id ? -1 : 1))), `${tb}: the trash differs in the second backup`, () => ({ first: want(tb), second: B2.tables[tb] }));
+  for (const tb of TRASH_TABLES) t.assert(canon(want(tb).map((r) => (tb === "archives" ? { ...r, archived_by: r.archived_by || null, restored_by: r.restored_by || null } : { ...r, updated_by: r.updated_by || null })).sort((x, y) => (x.id < y.id ? -1 : 1))) === canon(B2.tables[tb].slice().sort((x, y) => (x.id < y.id ? -1 : 1))), `${tb}: the trash differs in the second backup`, () => ({ first: want(tb), second: B2.tables[tb] }));
   t.assert(canon(want("snapshots").map((r) => ({ ...r, created_by: r.created_by || null })).sort((x, y) => (x.id < y.id ? -1 : 1))) === canon(B2.tables.snapshots.slice().sort((x, y) => (x.id < y.id ? -1 : 1))), "snapshots differ in the second backup", () => ({ first: want("snapshots"), second: B2.tables.snapshots }));
   t.assert(B2.tables.archived_history.length === 0 && B2.tables.history.every((h) => h.changed_by === null && h.op === "insert") && canon(B2.tables.profiles) === canon(dest.profiles), "the history or the logins: not as the README says (the file's history is kept in the file; logins are never written)");
   const logRow = B2.tables.settings.find((r) => r.id === LOG_ID);

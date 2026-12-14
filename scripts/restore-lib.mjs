@@ -210,11 +210,19 @@ export function remap(backup, resolve) {
       if (to === GONE) return place.endsWith("teamIds") || place.endsWith(".fol") ? DROP : place === "history.changed_by" ? "" : { id: "", name: people.get(id)?.display_name || "" };
       return to;
     }));
-    if (t === "history") for (const h of out[t]) if (h.changed_by === "") h.changed_by = null;
-    if (t === "snapshots") for (const h of out[t]) if (h.created_by === "") h.created_by = null;
+    // A person mapped to gone leaves an empty id; in a uuid column the database refuses "", so it becomes null (empty).
+    for (const c of UUID_COLUMNS[t] || []) for (const r of out[t]) if (r && r[c] === "") r[c] = null;
   }
   return out;
 }
+/** Every uuid column holding a person that a restore writes, per table (updated_by is also nulled by eachUserRef()).
+    tests/scripts/restore_uuid_columns.test.mjs checks this list against the migrations. */
+export const UUID_COLUMNS = {
+  deals: ["updated_by"], bankers: ["updated_by"], notes: ["updated_by"], settings: ["updated_by"],
+  history: ["changed_by"], archived_history: ["changed_by"],
+  archives: ["archived_by", "restored_by"], archived_deals: ["updated_by"], archived_bankers: ["updated_by"], archived_notes: ["updated_by"],
+  snapshots: ["created_by"],
+};
 
 const newer = (a, b) => { const x = Date.parse(a || ""), y = Date.parse(b || ""); return Number.isFinite(x) && Number.isFinite(y) && x > y; };
 const norm = (s) => String(s || "").trim().toLowerCase();
@@ -277,6 +285,9 @@ export function plan(backup, dest, { map = null, file = "", destHost = "" } = {}
     return { old: id, username: p.username, role: p.role, to: to ?? null, proposed, toUsername: n?.username || "", toRole: n?.role || "", nameDiffers: !!n && n.display_name !== p.display_name, roleDiffers: !!n && n.role !== p.role };
   });
   for (const u of users) if (u.roleDiffers) warnings.push(`${u.username} is ${u.role} in the backup and ${u.toRole} here; the restore leaves roles as they are here.`);
+  // What a person mapped to gone leaves empty, per place (their names stored on records are kept)
+  const emptied = {};
+  for (const [id, places] of refs) if (resolve(id) === GONE) for (const [pl, n] of Object.entries(places)) if (pl !== "profiles.id") emptied[pl] = (emptied[pl] || 0) + n;
   const unresolved = [...refs.entries()].filter(([id]) => !people.has(id) || people.get(id).source !== "login")
     .map(([id, places]) => ({ id, places, removed: people.get(id)?.username || "", to: res ? res.get(id) ?? null : null }));
 
@@ -302,7 +313,7 @@ export function plan(backup, dest, { map = null, file = "", destHost = "" } = {}
   const trashHist = prov.keep ? trashHistoryAdd(tables, dest.tables, trash, source) : [];
 
   return { mode: m, source: { file, takenAt: backup.createdAt || "", contents: backup.contents || 1, host: backup.projectHost || hostOf(backup.project) }, provenance: { ...prov, source }, historyAdd, trashHist,
-    destHost, rows, conflicts, hereAt, users, unresolved, unknown, leftovers, leadsLost, errors, warnings, tables, resolve, trash, snapshots, heldBack, trashedThen,
+    destHost, rows, conflicts, hereAt, emptied, users, unresolved, unknown, leftovers, leadsLost, errors, warnings, tables, resolve, trash, snapshots, heldBack, trashedThen,
     profiles: { inFile: (backup.tables.profiles || []).length, here: dest.profiles.length },
     history: { inFile: (backup.tables.history || []).length, here: dest.tables.history ? dest.tables.history.length : null } };
 }
@@ -347,6 +358,7 @@ export function preview(p) {
   L.push(noMatch.length ? `  ${noMatch.length} login${noMatch.length === 1 ? " has" : "s have"} no match here.` : p.users.some((u) => u.proposed) ? "  Every login has a proposed match: confirm them in a mapping." : "  Every login has a match.");
   L.push("", p.unresolved.length ? `User ids that aren't a login in the backup (removed before it was taken): ${p.unresolved.length}` : "User ids that aren't a login in the backup: none");
   for (const u of p.unresolved) L.push(`  ${short(u.id)}${u.removed ? ` (was ${u.removed})` : ""}: ${placeWords(u.places)}${u.to ? ` -> ${u.to === GONE ? "gone" : short(u.to)}` : ""}`);
+  if (p.emptied && Object.keys(p.emptied).length) L.push("", `Emptied for people mapped to gone (no login here; the names stored on records are kept): ${placeWords(p.emptied)}.`);
   if (p.unknown.length) { L.push("", `Id-like values in fields the restore doesn't treat as people: ${p.unknown.length} (left as they are)`); for (const u of p.unknown.slice(0, 10)) L.push(`  ${u.table} ${u.row} ${u.path}`); }
   if (p.leadsLost) L.push("", `Deal leads: ${p.leadsLost} deal${p.leadsLost === 1 ? "'s lead names" : "s' leads name"} a login by a name no login here has; the Team page lists ${p.leadsLost === 1 ? "it" : "them"} under other people until the logins' names match.`);
   for (const w of p.warnings) L.push(`Note: ${w}`);
@@ -526,7 +538,10 @@ function trashIds(t) {
 }
 /** Replacement project with 0010: the history of the trash entries written back, as rows for restore_trash_history. */
 function trashHistoryAdd(tables, here, trash, source) {
-  const ids = new Set(trash.add.filter((e) => !e.restored_at).map((e) => e.id));
+  // the entries this run writes, and open entries already here from an earlier run that stopped before their history
+  // was written (rows already brought back are recognised by their marks and skipped)
+  const openHere = new Set((here.archives || []).filter((e) => !e.restored_at).map((e) => e.id));
+  const ids = new Set([...trash.add.filter((e) => !e.restored_at).map((e) => e.id), ...trash.same.filter((e) => !e.restored_at && openHere.has(e.id)).map((e) => e.id)]);
   const seen = new Set([...(here.history || []), ...(here.archived_history || [])].filter((h) => h.restored_source).map((h) => `${h.restored_source} ${h.restored_id}`));
   return (tables.archived_history || []).filter((h) => ids.has(h.archive_id)).map((h) => ({ archive_id: h.archive_id, tbl: h.tbl, record_id: h.record_id, op: h.op, changes: h.changes, changed_at: h.changed_at,
     changed_by: h.changed_by ?? null, restored_source: h.restored_source || "", source_id: h.restored_id ?? h.id })).filter((h) => !seen.has(`${h.restored_source || source} ${h.source_id}`));
