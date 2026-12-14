@@ -306,6 +306,14 @@ const QUEUE_WAITING=QUEUE_ORDER.slice(0,2);   // with the third decided (opts.de
   ok("the CEO, 0013 and 0014 not installed: nothing said about either", s.k==="coming" && !(await p.$("#mtBody .mtnote")) && !/0013|0014|migration/.test(await txt(p,"#mtRoot")), s);
   await p.close();
 
+  // hostile text in every field the meeting draws is shown as text
+  const HOSTILE='<img src=x onerror="window.__xss=1">Price & "terms"';
+  p=await pg({seed:SEED.map(r=>r[1]==="d1" ? ["deals","d1",{...r[2], codename:HOSTILE, target:HOSTILE, nextStep:HOSTILE, ceoSummary:HOSTILE, keyRisks:HOSTILE, ownership:HOSTILE, lead:HOSTILE, workstreams:[{id:"w1",due:day(-3),name:HOSTILE,note:"",owner:HOSTILE,status:"Blocked"}]}] : r[1]==="n1" ? ["notes","n1",{...r[2], text:HOSTILE}] : r), reqs:[["d1", {...R(HOSTILE, day(2)), owner:HOSTILE}]]});
+  await p.click("#mtStart"); await p.waitForTimeout(300);
+  const hw=await walk(p);
+  ok("hostile text in every drawn field stays text", await p.evaluate(()=>window.__xss===undefined) && hw.filter(x=>x.text.includes('<img src=x onerror="window.__xss=1">Price & "terms"')).length>=4 && !hw.some(x=>/<img src=x/.test(x.html)), hw.map(x=>x.k));
+  await key(p,"Escape"); await p.close();
+
   // ---- 6. MEETING_MODE off; What's new
   p=await pg({page:PAGE.replace("const MEETING_MODE=true;","const MEETING_MODE=false;")});
   ok("MEETING_MODE off: no Start meeting on the CEO view or the Deals tab", !(await p.$("#mtStart")) && await p.evaluate(()=>{ location.hash="#deals"; return new Promise(r=>setTimeout(()=>r(!document.getElementById("mtStartDeals")),200)); }));
