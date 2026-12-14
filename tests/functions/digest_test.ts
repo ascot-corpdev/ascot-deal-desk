@@ -162,6 +162,7 @@ ok("empty tracker", empty.subject === "Deal desk weekly: 0 active deals, nothing
     { id: "a5", codename: "Ibis", stage: "LOI", updatedAt: now - 1 * DAY, activityAt: D40 },       // Later on Look again, say
     { id: "a6", codename: "Heron", stage: "LOI", updatedAt: now - 2 * DAY },                       // edited two days ago
     { id: "a7", codename: "Osprey", stage: "Screening", updatedAt: D40, activityAt: now - 3 * DAY }, // odd but possible: activityAt wins
+    { id: "a8", codename: "Kite", stage: "LOI", updatedAt: now - 1 * DAY, activityAt: D40, introducedBy: "b1" }, // only Introduced by recorded yesterday
   ];
   const notes = [
     { id: "x1", dealId: "a1", kind: "Alert", text: "New opportunity alert sent to 3 people", to: ["a@example.test"], count: 3, createdAt: now - 1 * DAY },
@@ -180,7 +181,8 @@ ok("empty tracker", empty.subject === "Deal desk weekly: 0 active deals, nothing
   ok("activity: Corp Dev's answer is (Wren not stalled; the CEO's follow-up after it changes nothing)", !quiet("Wren"));
   ok("activity: an administrative write doesn't clear it (Ibis stalled by its activityAt)", quiet("Ibis") && g.text.includes("- Ibis (LOI): quiet for 40 days"));
   ok("activity: a genuine edit does (Heron); a stored activityAt newer than updatedAt counts (Osprey)", !quiet("Heron") && !quiet("Osprey"));
-  ok("activity: counts and section title", g.counts.stalled === 3 && g.text.includes("Stalled: no deal update or team note in 30 days"), g.counts);
+  ok("activity: recording who introduced the deal is bookkeeping (Kite stalled by its activityAt)", quiet("Kite"));
+  ok("activity: counts and section title", g.counts.stalled === 4 && g.text.includes("Stalled: no deal update or team note in 30 days"), g.counts);
   const noAlerts = buildDigest({ deals, bankers: [], notes: notes.filter((n) => n.kind !== "Alert"), history: [], now });
   ok("activity: the same digest without the Alert notes (what the CEO login can read)", noAlerts.text === g.text && JSON.stringify(noAlerts.counts) === JSON.stringify(g.counts));
   ok("activity: nothing about the alert's recipients reaches the digest", !g.text.includes("a@example.test") && !g.html.includes("a@example.test") && !/alert/i.test(g.text));
@@ -200,6 +202,8 @@ ok("empty tracker", empty.subject === "Deal desk weekly: 0 active deals, nothing
   const pb = PAGE_SRC.indexOf("// activity-rule-begin"), pe = PAGE_SRC.indexOf("// activity-rule-end");
   ok("rule: the page marks its block", pb > 0 && pe > pb);
   const page: any = new Function(PAGE_SRC.slice(pb, pe) + "\nreturn {noteIsActivity, actNotesByDeal, dealActivityAt, stalledAt, STALL_DAYS, DAY_MS, ACT_QUIET_KINDS};")();
+  const adm = /const ACT_ADMIN_FIELDS=(\[[^\]]*\]);/.exec(PAGE_SRC);
+  ok("rule: the page's bookkeeping fields (not activity) are the digest's mirror, Introduced by included", !!adm && JSON.stringify(JSON.parse(adm[1])) === JSON.stringify(core.ACT_ADMIN_FIELDS) && core.ACT_ADMIN_FIELDS.includes("introducedBy"), [adm && adm[1], core.ACT_ADMIN_FIELDS]);
   ok("rule: the same threshold and quiet kinds", page.STALL_DAYS === 30 && page.DAY_MS === DAY && JSON.stringify(page.ACT_QUIET_KINDS) === JSON.stringify(core.ACT_QUIET_KINDS));
   const KINDS = ["Update", "Call", "Email", "Meeting", "Diligence", "Board / IC", "Decision", "Answer", "Question", "Alert", undefined, "", "Something else"];
   ok("rule: every note kind classified the same", KINDS.every((k) => page.noteIsActivity({ kind: k }) === core.noteIsActivity({ id: "n", kind: k })));
