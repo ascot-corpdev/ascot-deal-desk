@@ -50,7 +50,8 @@ const lines=p=>p.evaluate(()=>Object.fromEntries([...document.querySelectorAll("
       if(u.includes("/functions/v1/")) return r.fulfill({status:404,contentType:"application/json",body:'{"code":"NOT_FOUND"}'});
       if(/supabase\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:MOCK});
       if(/config\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:'window.DEALDESK_CONFIG={supabaseUrl:"https://a.supabase.co",supabaseAnonKey:"sb_publishable_k"};'});
-      if(u.startsWith(BASE)) return r.fulfill({contentType:"text/html",body:fs.readFileSync(WEB+"/index.html","utf8")});
+      // the lead checks need the deal lead shown: served with SHOW_DEAL_LEAD on, except opts.published (the page as it is)
+      if(u.startsWith(BASE)){ const page=fs.readFileSync(WEB+"/index.html","utf8"); return r.fulfill({contentType:"text/html",body:opts.published?page:page.replace("let SHOW_DEAL_LEAD=false;","let SHOW_DEAL_LEAD=true;")}); }
       if(/google\.com\/s2\/favicons/.test(u)) return r.fulfill({status:404,body:""});
       stray.push(u); return r.fulfill({status:404,body:""}); });
     await ctx.addInitScript(s=>{ window.__seed=s; },opts.seed||SEED);
@@ -67,8 +68,18 @@ const lines=p=>p.evaluate(()=>Object.fromEntries([...document.querySelectorAll("
   const item=(p,re)=>p.evaluate(r=>{ const x=tdItems().find(i=>new RegExp(r).test(i.plain)); return x?{key:x.key,fp:x.fp}:null; }, re.source);
   const goBtn=key=>`#tdPanel [data-act="td-go"][data-k="${key}"]:not([data-n])`;
 
+  // ---- 0. The page as published (SHOW_DEAL_LEAD off): no "no deal lead" lines, the group named for the next step only
+  let p=await pg({published:true});
+  ok("published: the deal lead is switched off", /let SHOW_DEAL_LEAD=false;/.test(fs.readFileSync(WEB+"/index.html","utf8")) && await p.evaluate(()=>SHOW_DEAL_LEAD===false));
+  const nOff=+(await txt(p,"#tdBtn .tdn")).replace(/\D/g,"");
+  await openTidy(p);
+  const L0=await lines(p);
+  ok("published: no line flags a missing deal lead, and no group mentions a lead", !Object.values(L0).flat().some(t=>/deal lead/i.test(t)) && !Object.keys(L0).some(g=>/lead/i.test(g)) && Array.isArray(L0["Next step"]), L0);
+  ok("published: the button counts the lines shown", nOff===Object.values(L0).flat().length, nOff);
+  await p.context().close();
+
   // ---- 1. The button and the list (Corp Dev)
-  let p=await pg();
+  p=await pg();
   const r0=reqs.length;
   ok("Deals: a Tidy up button with a count", await p.isVisible("#tdBtn") && /^Tidy up\s*:?\s*\d+$/.test(await txt(p,"#tdBtn")) && (await p.getAttribute("#tdBtn","aria-expanded"))==="false", await txt(p,"#tdBtn"));
   const n0=+(await txt(p,"#tdBtn .tdn")).replace(/\D/g,"");
@@ -79,6 +90,7 @@ const lines=p=>p.evaluate(()=>Object.fromEntries([...document.querySelectorAll("
   ok("count on the button = lines shown", n0===Object.values(L).flat().length && (await txt(p,"#tdPanel .tdh .t2"))===`${n0} things worth fixing`, {n0,L});
   ok("groups in order, each with its count", JSON.stringify(Object.keys(L))===JSON.stringify(["Lead and next step","No recent activity","At LOI or later","Basics and the CEO view","Closed and dead deals","Bankers","Possible duplicates"]) &&
     await p.evaluate(()=>[...document.querySelectorAll("#tdPanel .tdg")].every(g=>+g.querySelector(".tdgh b").textContent===g.querySelectorAll("li").length)), Object.keys(L));
+  ok("published (lead off) = these lines without the lead ones, the group renamed Next step", JSON.stringify(L0)===JSON.stringify(Object.fromEntries(Object.entries(L).map(([g,l])=>[g==="Lead and next step"?"Next step":g, l.filter(t=>!/: no deal lead$/.test(t))]).filter(([,l])=>l.length))) && Object.values(L).flat().some(t=>/: no deal lead$/.test(t)), {L0, L});
   ok("no lead (active deal; old rows too)", has("Lead and next step","Project Lumen: no deal lead") && has("Lead and next step","Old row: no deal lead") && !(L["Lead and next step"]||[]).some(t=>/Harbor|Kestrel/.test(t)));
   ok("no next step; next step with no date; overdue", has("Lead and next step","Old row: no next step") && has("Lead and next step","Project Summit: next step has no date") && (L["Lead and next step"]||[]).some(t=>/^Project Cedar: next step was due \d{1,2} \w{3}/.test(t)) && !(L["Lead and next step"]||[]).some(t=>t.startsWith("Old row: next step has")), L["Lead and next step"]);
   ok("no activity for the stall period (30 days)", (L["No recent activity"]||[]).length===1 && /^Project Quill: no deal updates or team notes in 40 days$/.test(L["No recent activity"][0]), L["No recent activity"]);

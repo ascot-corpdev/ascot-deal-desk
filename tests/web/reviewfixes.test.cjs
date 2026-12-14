@@ -227,6 +227,7 @@ const base={type:"Acquisition",priority:"Medium",origin:"Proprietary",vision2030
     await p.evaluate(fp=>{ const m=window.__mock; m.seed("settings","tidy",{dismissed:{"overdue:d1":fp, "lead:dGone":"abc", "summary:d1":"stale"}});
       m.seed("deals","d9",{codename:"Project Nine",target:"Nine Co",stage:"Screening",bankerIds:[],links:[]}); m.store.settings.tidy.doc.dismissed["lead:d9"]="abc9"; }, fpOver);
     ok("D3: this page has no overdue line for d1 (it's due today here) and hasn't loaded d9", await p.evaluate(()=>!tdItems().some(i=>i.key==="overdue:d1") && !S.deals.some(d=>d.id==="d9")));
+    await p.evaluate(()=>{ SHOW_DEAL_LEAD=true; render(); });   // the "no deal lead" line is the one dismissed here: shown with the lead switched on
     await p.click("#tdBtn"); await p.waitForTimeout(300);
     await p.click('[data-act="td-dismiss"][data-k="lead:d1"]'); await p.waitForTimeout(600);
     let dis=(await doc(p,"settings","tidy")).dismissed;
