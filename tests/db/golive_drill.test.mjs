@@ -45,7 +45,8 @@ try {
   // ---------- steps 2 and 3: a new project; every file in number order
   const pasted = dbB.migrationFiles().map((f) => ({ f: f.split("/").pop(), r: pasteAsEditor(dbB, readText(f)) }));
   ok("step 3: every file in supabase/migrations/ pasted whole, in number order, into the empty project: no error, no warning; the last is 0013, not 0010", pasted.every((x) => x.r.ok && !x.r.warnings.length) && pasted.length >= 13 && /^0010_/.test(pasted[9].f) && !/^0010_/.test(pasted[pasted.length - 1].f), pasted.filter((x) => !x.r.ok || x.r.warnings.length).map((x) => [x.f, x.r.error, x.r.warnings]));
-  ok("step 3: the status check on the drill project says every file is in place (0010 to 0013, and 0017)", Object.values(goLiveStatus(dbB).rows || {}).join() === "true,true,true,true,true", goLiveStatus(dbB));
+  { const st = goLiveStatus(dbB).rows || {}, has17 = pasted.some((x) => /^0017_/.test(x.f));   // 0017 left out under DB_SKIP_MIGRATIONS=0017
+    ok("step 3: the status check on the drill project says every file pasted is in place (0010 to 0013, and 0017)", Object.keys(st).length === 5 && Object.entries(st).every(([k, v]) => v === (k !== "0017" || has17)), st); }
 
   // ---------- steps 4 and 5: point at the drill project; the logins, with the live project's usernames, roles and names
   const bridgeB = await startBridge(dbB), frontB = await startAuthFront(dbB, bridgeB); closers.push(frontB, bridgeB);
