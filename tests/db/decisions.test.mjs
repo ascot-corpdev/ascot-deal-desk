@@ -63,7 +63,7 @@ try {
   const PUBLIC_FNS = {
     decision_request: `'harbor', ${fields(ASK)}`,
     decision_edit: `'x', now(), '{"owner":"B"}'`,
-    decision_record: `'x', now(), '{"outcome":"approve","decisionMaker":"CEO"}'`,
+    decision_record: `'x', now(), '{"rationale":"Agreed","outcome":"approve","decisionMaker":"CEO"}'`,
     decision_reopen: `'x', now(), 'why'`,
     decision_supersede: `'x', now(), ${fields(ASK)}, 'why'`,
     decision_withdraw: `'x', now(), 'why'`,
@@ -80,11 +80,11 @@ try {
     ok(`role matrix: ${fn} as ${who} -> ${corp && fn !== "decision_respond" ? "allowed" : "refused"}`, want, r.error);
   }
   const HELPERS = ["decision_str(null, 'a', 1, 'x')", "decision_day('2026-01-01', 'x')", "decision_fields('{}', false)", "decision_who('corpdev')", "decision_state('open', 'x')",
-    "decision_lock('x', now())", "decision_event('x', 'edited', '{}', now())", "decision_answer(array['x'])", "restore_decisions('decisions', '[]')"];
+    "decision_lock('x', now())", "decision_event('x', 'edited', '{}', now())", "decision_answer(array['x'])", "restore_decisions(null, 'decisions', '[]')"];
   for (const h of HELPERS) for (const who of WHO) {
     const r = db.q(who, { rollback: true }).rows(`select public.${h} as r`);
     const svcOk = who === "service" && h.startsWith("restore_decisions");
-    ok(`role matrix: helper ${h.split("(")[0]} as ${who} -> ${svcOk ? "allowed (the restore)" : "refused"}`, svcOk ? !r.error : r.error?.code === "42501", r.error);
+    ok(`role matrix: helper ${h.split("(")[0]} as ${who} -> ${svcOk ? "allowed (the restore; it then asks for a started restore run)" : "refused"}`, svcOk ? r.error?.code === "P0002" : r.error?.code === "42501", r.error);
   }
   for (const t of ["decisions_keep", "decisions_trash_in", "decisions_trash_out"]) ok(`trigger function ${t}: no login can call it`, WHO.every((w) => db.q(w, { rollback: true }).rows(`select public.${t}()`).error?.code === "42501"));
   ok("the owner's switches: no login, anon or the service key can read or change them", WHO.every((w) => db.q(w, { rollback: true }).rows(`select * from deal_desk_private.decision_switches`).error?.code === "42501"
@@ -128,7 +128,7 @@ try {
 
   // ---------- status rules ----------
   let D = decision(db, D1.id);
-  for (const [fn, args, re] of [["decision_edit", `'{"owner":"X"}'`, /has been decided/], ["decision_withdraw", `'x'`, /has been decided/], ["decision_record", `'{"outcome":"approve","decisionMaker":"CEO"}'`, /has been decided/]]) {
+  for (const [fn, args, re] of [["decision_edit", `'{"owner":"X"}'`, /has been decided/], ["decision_withdraw", `'x'`, /has been decided/], ["decision_record", `'{"rationale":"Agreed","outcome":"approve","decisionMaker":"CEO"}'`, /has been decided/]]) {
     const r = call(cd, fn, `${lit(D.id)}, ${lit(D.updated_at)}, ${args}`);
     ok(`${fn} on a decided request: DD011`, r.error?.code === "DD011" && re.test(r.error.message), r.error);
   }
@@ -137,16 +137,16 @@ try {
   ok("reopen: back in the queue; the earlier outcome stays on the timeline and is named in the reopened event", !ro.error && ro.data.decisions[0].status === "reopened" && !("outcome" in ro.data.decisions[0].doc)
     && ro.data.events.length === 4 && ro.data.events[2].kind === "decided" && ro.data.events[2].doc.outcome === "decline" && ro.data.events[3].doc.previousOutcome.outcome === "decline" && ro.data.events[3].doc.reason === "Seller came back with a lower price", ro);
   D = ro.data.decisions[0];
-  const rec2 = call(cd2, "decision_record", `${lit(D.id)}, ${lit(D.updated_at)}, '{"outcome":"approve","decisionMaker":"Board of directors","decidedOn":"2026-12-12","nextAction":"Send the LOI"}'`);
+  const rec2 = call(cd2, "decision_record", `${lit(D.id)}, ${lit(D.updated_at)}, '{"rationale":"Agreed","outcome":"approve","decisionMaker":"Board of directors","decidedOn":"2026-12-12","nextAction":"Send the LOI"}'`);
   ok("a decision maker with no login (a typed name), and the day decided, are recorded", !rec2.error && rec2.data.decisions[0].doc.outcome.decisionMaker === "Board of directors" && rec2.data.decisions[0].doc.outcome.decidedOn === "2026-12-12" && rec2.data.events[4].doc.nextAction === "Send the LOI", rec2.error);
-  ok("the day decided can't be in the future", call(cd, "decision_record", `${lit(D.id)}, ${lit(D.updated_at)}, '{"outcome":"approve","decisionMaker":"X","decidedOn":"2099-01-01"}'`).error?.code === "22023");
+  ok("the day decided can't be in the future", call(cd, "decision_record", `${lit(D.id)}, ${lit(D.updated_at)}, '{"rationale":"Agreed","outcome":"approve","decisionMaker":"X","decidedOn":"2099-01-01"}'`).error?.code === "22023");
   D = rec2.data.decisions[0];
   const sup = call(cd, "decision_supersede", `${lit(D.id)}, ${lit(D.updated_at)}, ${fields({ ...ASK, ask: "Approve a binding offer at the revised price" })}, 'Price moved'`);
   const [OLD, NEW] = [sup.data?.decisions.find((x) => x.id === D.id), sup.data?.decisions.find((x) => x.id !== D.id)];
   ok("supersede: the old request is superseded and points to the new; the new is open, points back, on the same deal", !sup.error && OLD.status === "superseded" && OLD.doc.supersededBy === NEW.id && NEW.status === "open" && NEW.doc.supersedes === OLD.id && NEW.deal_id === "harbor", sup);
   ok("supersede: every earlier outcome (decline, then approve) is still on the old request's timeline, and the old one keeps its last outcome", j(events(db, OLD.id).map((x) => x.kind)) === j(["requested", "edited", "decided", "reopened", "decided", "superseded"])
     && events(db, OLD.id).filter((x) => x.kind === "decided").map((x) => x.doc.outcome).join() === "decline,approve" && OLD.doc.outcome.outcome === "approve");
-  ok("a superseded request can't be changed, decided, reopened or replaced again: DD011", ["decision_edit|'{\"owner\":\"X\"}'", "decision_record|'{\"outcome\":\"approve\",\"decisionMaker\":\"X\"}'", "decision_reopen|'x'", `decision_supersede|${fields(ASK)}, 'x'`].every((s) => { const [fn, args] = s.split("|"); return call(cd, fn, `${lit(OLD.id)}, ${lit(OLD.updated_at)}, ${args}`).error?.code === "DD011"; }));
+  ok("a superseded request can't be changed, decided, reopened or replaced again: DD011", ["decision_edit|'{\"owner\":\"X\"}'", "decision_record|'{\"outcome\":\"approve\",\"decisionMaker\":\"X\",\"rationale\":\"Y\"}'", "decision_reopen|'x'", `decision_supersede|${fields(ASK)}, 'x'`].every((s) => { const [fn, args] = s.split("|"); return call(cd, fn, `${lit(OLD.id)}, ${lit(OLD.updated_at)}, ${args}`).error?.code === "DD011"; }));
   const wd = call(cd, "decision_withdraw", `${lit(NEW.id)}, ${lit(NEW.updated_at)}, 'No longer needed'`);
   ok("withdraw: an open request leaves the queue, with the reason", !wd.error && wd.data.decisions[0].status === "withdrawn" && wd.data.events[1].kind === "withdrawn" && wd.data.events[1].doc.reason === "No longer needed");
   const wr = call(cd, "decision_reopen", `${lit(NEW.id)}, ${lit(wd.data.decisions[0].updated_at)}, 'Back on'`);
@@ -188,14 +188,16 @@ try {
   ok("switched on: a stale response gets DD010", call(ceo, "decision_respond", `${lit(L.id)}, ${lit(L.updated_at)}, 'decline', ''`).error?.code === "DD010");
   ok("switched on: an outcome other than Approve, Decline or Discuss is refused", call(ceo, "decision_respond", `${lit(L.id)}, ${lit(on.data.decisions[0].updated_at)}, 'veto', ''`).error?.code === "22023");
   db.sql(`update deal_desk_private.decision_switches set ceo_response_binding = true;`);
-  const bind = call(ceo, "decision_respond", `${lit(L.id)}, ${lit(on.data.decisions[0].updated_at)}, 'discuss', 'Let us talk Monday'`);
+  const talk = call(ceo, "decision_respond", `${lit(L.id)}, ${lit(on.data.decisions[0].updated_at)}, 'discuss', 'Let us talk Monday'`);
+  ok("switched on and binding: a Discuss response never decides (it stays waiting)", !talk.error && talk.data.decisions[0].status === "open" && talk.data.events.at(-1).kind === "response", talk);
+  const bind = call(ceo, "decision_respond", `${lit(L.id)}, ${lit(talk.data.decisions[0].updated_at)}, 'decline', 'Not at this price'`);
   ok("switched on and binding: the response also records the decision, with the CEO as decision maker, after the response on the timeline", !bind.error && bind.data.decisions[0].status === "decided" && bind.data.decisions[0].doc.outcome.decisionMaker === "CEO"
-    && j(bind.data.events.map((x) => x.kind)) === j(["requested", "response", "response", "decided"]) && bind.data.events[3].doc.via === "ceo-response" && bind.data.events[3].created_by === LOGINS.ceo.id, bind);
+    && j(bind.data.events.map((x) => x.kind)) === j(["requested", "response", "response", "response", "decided"]) && bind.data.events[4].doc.via === "ceo-response" && bind.data.events[4].created_by === LOGINS.ceo.id, bind);
   // every kind of outcome and change, by Corp Dev and the CEO: nothing outside the two tables moves
   const F = call(cd, "decision_request", `'fjord', ${fields({ ask: "Pass on Fjord" })}`).data.decisions[0];
   let v = F;
-  for (const step of [["decision_edit", `'{"recommendation":"Pass"}'`], ["decision_record", `'{"outcome":"approve","decisionMaker":"CEO"}'`], ["decision_reopen", `'again'`], ["decision_record", `'{"outcome":"decline","decisionMaker":"CEO"}'`],
-    ["decision_reopen", `'again'`], ["decision_record", `'{"outcome":"discuss","decisionMaker":"CEO"}'`], ["decision_reopen", `'again'`], ["decision_withdraw", `'not needed'`], ["decision_reopen", `'again'`]]) {
+  for (const step of [["decision_edit", `'{"recommendation":"Pass"}'`], ["decision_record", `'{"rationale":"Agreed","outcome":"approve","decisionMaker":"CEO"}'`], ["decision_reopen", `'again'`], ["decision_record", `'{"rationale":"Agreed","outcome":"decline","decisionMaker":"CEO"}'`],
+    ["decision_reopen", `'again'`], ["decision_record", `'{"rationale":"Talked it through","outcome":"discuss","decisionMaker":"CEO"}'`], ["decision_withdraw", `'not needed'`], ["decision_reopen", `'again'`]]) {
     const r = call(cd, step[0], `${lit(v.id)}, ${lit(v.updated_at)}, ${step[1]}`); if (r.error) { ok(`step ${step[0]}`, false, r.error); break; } v = r.data.decisions[0]; }
   const sp = call(cd, "decision_supersede", `${lit(v.id)}, ${lit(v.updated_at)}, ${fields({ ask: "Pass on Fjord for now" })}, ''`).data.decisions.find((x) => x.id !== v.id);
   call(ceo, "decision_respond", `${lit(sp.id)}, ${lit(sp.updated_at)}, 'decline', ''`);
@@ -226,7 +228,7 @@ try {
   }
   // a recording racing a move to the trash: the move waits; the decision goes to the trash with its event
   { const Q = call(cd, "decision_request", `'lumen', ${fields({ ask: "Raced" })}`).data.decisions[0];
-    const bgr2 = background(db, "corpdev2", `select public.decision_record(${lit(Q.id)}, ${lit(Q.updated_at)}, '{"outcome":"approve","decisionMaker":"CEO"}')`, 1.5);
+    const bgr2 = background(db, "corpdev2", `select public.decision_record(${lit(Q.id)}, ${lit(Q.updated_at)}, '{"rationale":"Agreed","outcome":"approve","decisionMaker":"CEO"}')`, 1.5);
     await sleep(400);
     const mv = call(cd, "archive_deal", `'lumen', (select updated_at from public.deals where id = 'lumen')`);
     const r2 = await bgr2;
@@ -255,16 +257,19 @@ try {
   const hm = call(cd, "archive_deal", `'harbor', (select updated_at from public.deals where id = 'harbor')`).data.archive_id;   // Harbor's requests in the trash; Lumen's and Fjord's live
   const b = await backup(db);
   ok("the backup holds both tables and the trash's copies", b.tables.decisions.length === T(`select count(*)::int n from public.decisions`)[0].n && b.tables.decision_events.length > 0 && b.tables.archived_decisions.length === 2 && b.tables.archived_decision_events.length === H0.e.length);
-  const cols = (src, t) => src.rows(`select * from public.${t} order by id`);
+  // as they were, except restored_from: a restore stamps each row it adds with its run (checked below)
+  const cols = (src, t) => src.rows(`select * from public.${t} order by id`).map(({ restored_from, ...r }) => r);
   { const B = project(); dbs.push(B);
     const sb = restClient(B, "service"), p = plan(b, await readDestination(sb, dump), { file: "t.enc" });
     ok("into an empty project (same logins): the plan adds every request, event and trashed copy", p.errors.length === 0 && p.decisions.add.decisions.length === b.tables.decisions.length && p.decisions.add.archived_decisions.length === 2, p.errors);
     await apply(sb, p);
     ok("...every live request and event exactly as it was (ids, times, authors, documents)", j(cols(B, "decisions")) === j(cols(db, "decisions")) && j(cols(B, "decision_events")) === j(cols(db, "decision_events")));
+    ok("...each row the restore added is stamped with its restore run (restored_from), and the run is recorded", B.rows(`select count(*)::int n from public.decisions where restored_from is null`)[0].n === 0 && B.rows(`select count(distinct restored_from)::int n from public.decision_events`)[0].n === 1
+      && B.rows(`select count(*)::int n from public.restore_runs r join public.decisions d on d.restored_from = r.id`)[0].n > 0);
     ok("...Harbor's are in the trash with Harbor, the CEO sees none of them", j(cols(B, "archived_decisions")) === j(cols(db, "archived_decisions")) && j(cols(B, "archived_decision_events")) === j(cols(db, "archived_decision_events")) && B.q("ceo").rows(`select id from public.decisions where deal_id = 'harbor'`).rows.length === 0);
     const again = plan(b, await readDestination(sb, dump), { file: "t.enc" });
     ok("...run again: nothing left to add", again.errors.length === 0 && Object.values(again.decisions.add).every((x) => x.length === 0));
-    ok("...restoring Harbor from that trash brings its requests back live", !call(B.q("corpdev"), "restore_archive", lit(hm)).error && j(B.rows(`select * from public.decisions where deal_id = 'harbor' order by id`)) === j(H0.d));
+    ok("...restoring Harbor from that trash brings its requests back live", !call(B.q("corpdev"), "restore_archive", lit(hm)).error && j(B.rows(`select * from public.decisions where deal_id = 'harbor' order by id`).map(({ restored_from, ...r }) => r)) === j(H0.d.map(({ restored_from, ...r }) => r)));
     // in place: a request changed here since the backup is left as it is (said), a missing event is never invented
     const W = B.rows(`select * from public.decisions where status = 'decided' and id in (${b.tables.decisions.map((x) => lit(x.id)).join(", ")}) order by id limit 1`)[0];
     call(B.q("corpdev"), "decision_reopen", `${lit(W.id)}, ${lit(W.updated_at)}, 'Changed here'`);
@@ -291,8 +296,9 @@ try {
   { const N = project({ skip: ["0014_"] }); dbs.push(N);
     const p = plan(b, await readDestination(restClient(N, "service"), dump), { file: "t.enc" });
     ok("into a project without 0014: refused before anything is written, saying to run it", p.errors.some((x) => /0014_decisions\.sql/.test(x))); }
-  ok("restore_decisions refuses a request whose deal isn't in the tracker, and a person who isn't a login here", db.q("service").rows(`select public.restore_decisions('decisions', ${lit(j([{ id: "zz", deal_id: "nosuch", status: "open", doc: {}, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z" }]))})`).error?.code === "23503"
-    && db.q("service").rows(`select public.restore_decisions('decision_events', ${lit(j([{ id: "zz", decision_id: L.id, kind: "edited", doc: {}, created_at: "2026-01-01T00:00:00Z", created_by: "20000000-0000-4000-8000-000000000001" }]))})`).error?.code === "23503");
+  db.q("service")(`select public.restore_begin('00000000-0000-4000-8000-0000000000b1', '{"mode":"in-place","operator":"Drill"}')`);
+  ok("restore_decisions refuses a request whose deal isn't in the tracker, and a person who isn't a login here", db.q("service").rows(`select public.restore_decisions('00000000-0000-4000-8000-0000000000b1', 'decisions', ${lit(j([{ id: "zz", deal_id: "nosuch", status: "open", doc: {}, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z" }]))})`).error?.code === "23503"
+    && db.q("service").rows(`select public.restore_decisions('00000000-0000-4000-8000-0000000000b1', 'decision_events', ${lit(j([{ id: "zz", decision_id: L.id, kind: "edited", doc: {}, created_at: "2026-01-01T00:00:00Z", created_by: "20000000-0000-4000-8000-000000000001" }]))})`).error?.code === "23503");
 } finally { /* closed below */ }
 
 // ---------- the header's rollback: 0012 exactly as it was ----------
@@ -315,13 +321,13 @@ try {
   ok("...and the trash still works: restore Lumen, move it again", !call(cdR, "restore_archive", lit(lumen)).error && !call(cdR, "archive_deal", `'lumen', (select updated_at from public.deals where id = 'lumen')`).error);
   ok("0014 again after its rollback: applies cleanly", R.applyFile(MIG).ok);
 }
-// ---------- 0014 on a project without 0012, then 0012, then 0014 again ----------
+// ---------- 0014 on a project without 0012: refused, nothing changed; then 0012, then 0014 ----------
 {
   const P = project({ skip: ["0012_", "0014_"] }); dbs.push(P); seed(P);
-  const r1 = P.applyFile(MIG);
-  ok("0014 without 0012: applies; requests work; no trash triggers yet", r1.ok && !call(P.q("corpdev"), "decision_request", `'harbor', ${fields(ASK)}`).error && P.rows(`select count(*)::int n from pg_trigger where tgname like 'decisions_%trash'`)[0].n === 0, r1.error);
+  const s0 = P.schemaDump(), r1 = P.applyFile(MIG);
+  ok("0014 without 0012: refused (P0001, naming 0012), and nothing changed", !r1.ok && r1.error.code === "P0001" && /0012_archive\.sql/.test(r1.error.message) && P.schemaDump() === s0, r1.error);
   const r2 = P.applyFile(join(ROOT, "supabase", "migrations", "0012_archive.sql")), r3 = P.applyFile(MIG);
-  ok("then 0012, then 0014 again (the README's order): the triggers are in place and a moved deal takes its request", r2.ok && r3.ok && !call(P.q("corpdev"), "archive_deal", `'harbor', (select updated_at from public.deals where id = 'harbor')`).error
+  ok("then 0012, then 0014 (the README's order): the triggers are in place and a moved deal takes its request", r2.ok && r3.ok && !call(P.q("corpdev"), "decision_request", `'harbor', ${fields(ASK)}`).error && !call(P.q("corpdev"), "archive_deal", `'harbor', (select updated_at from public.deals where id = 'harbor')`).error
     && P.rows(`select count(*)::int n from public.archived_decisions`)[0].n === 1 && P.rows(`select count(*)::int n from public.decisions`)[0].n === 0);
 }
 // ---------- with the weekly snapshots (0013) ----------
@@ -367,7 +373,7 @@ try {
   const sb = restClient(V, "service"), p = plan(b, await readDestination(sb, dump), { file: "t.enc" });
   ok("a backup with snapshots and decisions: one plan adds both, with no error", p.errors.length === 0 && p.snapshots.add.length === 1 && p.decisions.add.decisions.length === 2, p.errors);
   await apply(sb, p);
-  const rows = (db, t) => JSON.stringify(db.rows(`select * from public.${t} order by id`));
+  const rows = (db, t) => JSON.stringify(db.rows(`select * from public.${t} order by id`).map(({ restored_from, ...r }) => r));
   ok("...one run restores both exactly: the snapshot, the requests and their timelines (Lumen's request back in the trash with Lumen)", ["snapshots", "decisions", "decision_events", "archived_decisions"].every((t) => rows(V, t) === rows(W, t)), ["snapshots", "decisions", "decision_events", "archived_decisions"].filter((t) => rows(V, t) !== rows(W, t)));
   const p2 = plan(b, await readDestination(sb, dump), { file: "t.enc" });
   ok("...run again: nothing left to add for either", p2.errors.length === 0 && p2.snapshots.add.length === 0 && Object.values(p2.decisions.add).every((x) => x.length === 0));

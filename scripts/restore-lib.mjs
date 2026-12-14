@@ -229,7 +229,7 @@ const norm = (s) => String(s || "").trim().toLowerCase();
  * Read only. What a restore of this backup into this project would do. `dest` is {profiles, tables} as read from the
  * project. `map` is the parsed mapping file, or null. Nothing here writes.
  */
-export function plan(backup, dest, { map = null, file = "", destHost = "" } = {}) {
+export function plan(backup, dest, { map = null, file = "", destHost = "", acceptDecisionMismatch = false } = {}) {
   const m = modeOf(backup, dest), errors = [], warnings = [];
   const { people, refs, unknown } = userRefs(backup);
   let res = null;
@@ -296,7 +296,7 @@ export function plan(backup, dest, { map = null, file = "", destHost = "" } = {}
   if (trashedThen.length) warnings.push(`${trashedThen.length} record${trashedThen.length === 1 ? " was" : "s were"} in the trash in the backup and ${trashedThen.length === 1 ? "is" : "are"} in the tracker here (restored since): left as ${trashedThen.length === 1 ? "it is" : "they are"}, and never removed by --remove-extra: ${trashedThen.slice(0, 10).map((h) => `${h.table} ${h.id}`).join(", ")}${trashedThen.length > 10 ? " and more" : ""}.`);
   const trash = trashPlan(tables, dest.tables, rows, errors, warnings);
   const snapshots = snapshotPlan(tables, dest.tables, errors, warnings);
-  const decisions = decisionPlan(tables, dest.tables, rows, trash, errors, warnings);
+  const decisions = decisionPlan(tables, dest.tables, rows, trash, errors, warnings, { acceptDecisionMismatch });
 
   // History to bring back (replacement project with 0010 only): each row once, by the project it was first recorded in.
   const source = backup.projectHost || hostOf(backup.project) || "unknown project";
@@ -449,7 +449,7 @@ export async function apply(sb, p, { keepNewer = false, overwriteNewer = false, 
     const todo = p.decisions.add[t] || [];
     for (let i = 0; i < todo.length; i += BATCH) {
       const part = todo.slice(i, i + BATCH);
-      await step(`writing ${t} ${i + 1} to ${i + part.length} of ${todo.length}`, () => sb.rpc("restore_decisions", { p_table: t, p_rows: part }));
+      await step(`writing ${t} ${i + 1} to ${i + part.length} of ${todo.length}`, () => run ? sb.rpc("restore_decisions", { p_run: run, p_table: t, p_rows: part }) : Promise.resolve({ error: { message: "decision requests are written inside a restore run, which needs migration 0010" } }));
       done[t] = (done[t] || 0) + part.length;
       say(`  ${t}: ${done[t]} of ${todo.length}`);
     }
@@ -590,12 +590,34 @@ function trashPlan(tables, here, rows, errors, warnings) {
    after this restore (never one whose deal is in the trash here); a trashed deal's requests go back into the trash with
    the trash entries this restore writes. A project without 0014 can't take a backup that holds any: that stops the
    restore rather than lose them. */
-function decisionPlan(tables, here, rows, trash, errors, warnings) {
+/* What a request's status should be after its own timeline: the last event that sets a status. null: none does. */
+export function decisionStatusOf(events) {
+  const SET = { requested: "open", decided: "decided", reopened: "reopened", superseded: "superseded", withdrawn: "withdrawn" };
+  const es = [...events].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)) || String(a.id).localeCompare(String(b.id)));
+  let st = null; for (const e of es) if (SET[e.kind]) st = SET[e.kind];
+  return st;
+}
+function decisionPlan(tables, here, rows, trash, errors, warnings, { acceptDecisionMismatch = false } = {}) {
   const add = Object.fromEntries(DECISION_TABLES.map((t) => [t, []]));
-  const out = { inFile: (tables.decisions || []).length + (tables.archived_decisions || []).length, here: null, add, same: 0, differ: [], skipped: [] };
+  const out = { inFile: (tables.decisions || []).length + (tables.archived_decisions || []).length, here: null, add, same: 0, differ: [], skipped: [], mismatch: [] };
+  // Only rows here: --remove-extra deletes a deal for good (the service key), and its requests stay in the database,
+  // hidden (no login reads a request whose deal isn't in the tracker); a later backup still holds them. Said either way.
+  const extraDeals = new Set((rows.deals?.onlyHere || []).map((r) => r.id));
+  const extraReqs = (here.decisions || []).filter((r) => extraDeals.has(r.deal_id));
+  if (extraReqs.length) warnings.push(`${extraReqs.length} decision request${extraReqs.length === 1 ? " is" : "s are"} on ${extraReqs.length === 1 ? "a deal" : "deals"} only here: with --remove-extra the deal${extraReqs.length === 1 ? " goes" : "s go"} for good and ${extraReqs.length === 1 ? "its request stays" : "their requests stay"} in the database, hidden (decision requests are never deleted): ${extraReqs.slice(0, 5).map((r) => r.id).join(", ")}${extraReqs.length > 5 ? " and more" : ""}.`);
   if (!out.inFile) return out;
   if (!("decisions" in here)) { errors.push("The backup has decision requests, and this project has no decision queue yet: run supabase/migrations/0014_decisions.sql first (README, recovery drill)."); return out; }
   out.here = (here.decisions || []).length;
+  // A request whose status disagrees with its own timeline: a backup taken across a change, or a file edited by hand.
+  for (const [t, et] of [["decisions", "decision_events"], ["archived_decisions", "archived_decision_events"]]) {
+    const by = new Map(); for (const e of tables[et] || []) { if (!by.has(e.decision_id)) by.set(e.decision_id, []); by.get(e.decision_id).push(e); }
+    for (const d of tables[t] || []) { const st = decisionStatusOf(by.get(d.id) || []); if (st && st !== d.status) out.mismatch.push({ id: d.id, status: d.status, timeline: st }); }
+  }
+  if (out.mismatch.length) {
+    const say = `${out.mismatch.length} decision request${out.mismatch.length === 1 ? "'s status disagrees" : "s' statuses disagree"} with ${out.mismatch.length === 1 ? "its" : "their"} own timeline in the backup (it may have been taken while someone recorded a decision): ${out.mismatch.slice(0, 5).map((m) => `${m.id} (${m.status}, the timeline says ${m.timeline})`).join(", ")}${out.mismatch.length > 5 ? " and more" : ""}.`;
+    if (acceptDecisionMismatch) warnings.push(say + " Restored as the backup holds them (--accept-decision-mismatch).");
+    else errors.push(say + " Take a new backup, or run again with --accept-decision-mismatch to restore them as they are.");
+  }
   const hereD = new Map((here.decisions || []).map((r) => [r.id, r])), hereE = new Set((here.decision_events || []).map((r) => r.id));
   const hereAD = new Set((here.archived_decisions || []).map((r) => r.id)), hereAE = new Set((here.archived_decision_events || []).map((r) => r.id));
   const dealsAfter = new Set([...(here.deals || []).map((r) => r.id), ...(rows.deals?.add || []).map((r) => r.id)]);
@@ -608,9 +630,18 @@ function decisionPlan(tables, here, rows, trash, errors, warnings) {
     add.decisions.push(d); live.add(d.id);
   }
   add.decision_events = (tables.decision_events || []).filter((e) => !hereE.has(e.id) && live.has(e.decision_id));
-  const entries = new Set((trash.add || []).filter((e) => !e.restored_at && e.kind === "deal").map((e) => e.id));
+  // The trash: every deal entry still open in the backup that is open here too after this restore, whether this restore
+  // writes the entry or it is here already (written by an earlier run that stopped, say).
+  const openHere = new Map((here.archives || []).filter((e) => !e.restored_at).map((e) => [e.id, e]));
+  const entries = new Set([...(trash.add || []).filter((e) => !e.restored_at && e.kind === "deal").map((e) => e.id),
+    ...(tables.archives || []).filter((e) => !e.restored_at && e.kind === "deal" && openHere.has(e.id) && openHere.get(e.id).record_id === e.record_id).map((e) => e.id)]);
   if ("archived_decisions" in here) {
-    add.archived_decisions = (tables.archived_decisions || []).filter((r) => entries.has(r.archive_id) && !hereAD.has(r.id) && !hereD.has(r.id));
+    for (const r of tables.archived_decisions || []) {
+      if (hereAD.has(r.id)) continue;
+      if (hereD.has(r.id)) { out.skipped.push({ id: r.id, why: "it is in the tracker here (restored since)" }); continue; }
+      if (!entries.has(r.archive_id)) { out.skipped.push({ id: r.id, why: `its deal's trash entry (${r.archive_id}) isn't open here` }); continue; }
+      add.archived_decisions.push(r);
+    }
     const ids = new Set([...add.archived_decisions.map((r) => r.id), ...hereAD]);
     add.archived_decision_events = (tables.archived_decision_events || []).filter((r) => entries.has(r.archive_id) && !hereAE.has(r.id) && ids.has(r.decision_id));
   }

@@ -274,7 +274,6 @@
     const lnk = kind==="banker" ? {deals:Object.values(store.deals).filter(x=>Array.isArray(x.doc.bankerIds) && x.doc.bankerIds.includes(id)).map(x=>x.id).sort()} : {};
     store.archives[aid] = {id:aid, kind, record_id:id, name:nm.slice(0,200), subtitle:sub.slice(0,200), archived_at:at, archived_by:actor, via, counts:{}, links:lnk, restored_at:null, restored_by:null, restore_note:null};
     store["archived_"+tbl][id] = {...clone(r), archive_id:aid}; delete store[tbl][id];
-    if(kind==="deal") decToTrash(id, aid);   // 0014: the deal's decisions go with it
     const mine = kind==="deal" ? (n=>n.doc.dealId===id) : (n=>n.doc.bankerId===id);
     const roots = new Set(Object.values(store.notes).filter(mine).map(n=>n.id));
     const moved = Object.values(store.notes).filter(n=>mine(n) || (n.doc.replyTo!=null && roots.has(n.doc.replyTo)));
@@ -286,6 +285,7 @@
     const counts = {[kind+"s"]:1, notes:ns.filter(n=>!["Question","Answer","Alert"].includes(k(n))).length, questions:ns.filter(n=>k(n)==="Question" && !("replyTo" in n)).length,
       qa:ns.filter(n=>["Question","Answer"].includes(k(n))).length, alerts:ns.filter(n=>k(n)==="Alert").length, allNotes:ns.length, history:hs.length, linkedDeals:(lnk.deals||[]).length};
     store.archives[aid].counts = counts;
+    if(kind==="deal") decToTrash(id, aid);   // 0014: the deal's decisions go with it, counted in the entry (as the database's trigger does after the move)
     log.push({op:"archive", kind, id, archive:aid, notes:ns.length});
     M.change("archives", "INSERT", aid); M.change(tbl, "DELETE", id); moved.forEach(n=>M.change("notes", "DELETE", n.id));
     return {data:{archive_id:aid, kind, record_id:id, name:nm, archived_at:at, counts:clone(counts), links:clone(lnk)}};
@@ -473,30 +473,35 @@
     }
     return r;
   }
-  function dEvent(id, kind, doc, at, who){ const e={id:dHex("de"), doc:clone(doc), kind, created_at:at, created_by:who, decision_id:id}; store.decision_events[e.id]=e; }
+  function dEvent(id, kind, doc, at, who){ const e={id:dHex("de"), doc:clone(doc), kind, created_at:at, created_by:who, decision_id:id, restored_from:null}; store.decision_events[e.id]=e; }
   const dAnswer = ids => ({decisions:Object.values(store.decisions).filter(x=>ids.includes(x.id)).sort((a,b)=>tsKey(a.created_at)<tsKey(b.created_at)?-1:1).map(clone), events:Object.values(store.decision_events).filter(e=>ids.includes(e.decision_id)).sort((a,b)=>tsKey(a.created_at)<tsKey(b.created_at)?-1:tsKey(a.created_at)>tsKey(b.created_at)?1:a.id<b.id?-1:1).map(clone)});
   function dSave(r, patch, at, who){ Object.assign(r, patch, {updated_at:at, updated_by:who}); }
   const dReason = (v, need, what) => { const t=String(v??"").trim(); if(need && !t) bad(`Say why it is being ${what}.`); if([...t].length>500) bad(`The reason is ${[...t].length} characters; keep it to 500.`); return t; };
   const DEC_RUN = {
     decision_request(a, who){ const n=dWho(who,"corpdev"), f=dFields(a.p_fields, true);
       if(!store.deals[a.p_deal]) throw new DecErr("DD012", "This deal is no longer in the tracker, so nothing was added.");
-      const id=dHex("dc"), at=pgNow(); store.decisions[id]={id, doc:{...f, createdByName:n}, status:"open", deal_id:a.p_deal, created_at:at, created_by:who, updated_at:at, updated_by:who};
-      dEvent(id, "requested", {...f, byName:n}, at, who); return dAnswer([id]); },
+      const id=dHex("dc"), at=pgNow(), cn=String(store.deals[a.p_deal].doc.codename??"").slice(0,200); store.decisions[id]={id, doc:{...f, createdByName:n}, status:"open", deal_id:a.p_deal, created_at:at, created_by:who, updated_at:at, updated_by:who, restored_from:null};
+      dEvent(id, "requested", {...f, byName:n, dealCodename:cn}, at, who); return dAnswer([id]); },
     decision_edit(a, who){ const n=dWho(who,"corpdev"), f=dFields(a.p_fields, false), r=dLock(a.p_id, a.p_expected);
       if(!["open","reopened"].includes(r.status)) throw new DecErr("DD011", dState(r.status, "changed"));
       const ch={}; for(const k of Object.keys(f)) if(JSON.stringify(r.doc[k])!==JSON.stringify(f[k])) ch[k]={from:r.doc[k]===undefined?null:clone(r.doc[k]), to:clone(f[k])};
       if(!Object.keys(ch).length) return dAnswer([r.id]);
-      const at=pgNow(); dSave(r, {doc:{...r.doc, ...f}}, at, who); dEvent(r.id, "edited", {changes:ch, byName:n}, at, who); return dAnswer([r.id]); },
+      const at=pgNow(), was=r.doc.lastResponse, doc={...r.doc, ...f}; delete doc.lastResponse;   // a CEO response answered the earlier wording
+      dSave(r, {doc}, at, who); dEvent(r.id, "edited", {changes:ch, byName:n, ...(was!==undefined?{clearedResponse:clone(was)}:{})}, at, who); return dAnswer([r.id]); },
     decision_record(a, who){ const n=dWho(who,"corpdev"), p=a.p_outcome;
       if(!isObj(p)) bad("Choose Approve, Decline or Discuss.");
       for(const k of Object.keys(p)) if(!["outcome","decisionMaker","decidedOn","rationale","nextAction"].includes(k)) bad(`A decision has no field "${k.slice(0,40)}".`);
       const oc=(dStr(p,"outcome",10,"The outcome")||"").toLowerCase(); if(!["approve","decline","discuss"].includes(oc)) bad("Choose Approve, Decline or Discuss.");
-      const mk=dStr(p,"decisionMaker",120,"Who decided")||""; if(!mk) bad("Say who made the decision.");
+      const mk=dStr(p,"decisionMaker",120,"Who decided")||""; if(!/[\p{L}\p{N}]/u.test(mk)) bad(oc==="discuss" ? "Say who discussed it." : "Say who made the decision.");
+      const ra=dStr(p,"rationale",2000,"The rationale")||""; if(!/[\p{L}\p{N}]/u.test(ra)) bad(oc==="discuss" ? "Say what was discussed." : "Say why it was decided.");
       let dn=dDay(dStr(p,"decidedOn",10,"The day decided"),"The day decided")||""; const today=new Date().toISOString().slice(0,10); if(!dn) dn=today;
       if(dn > new Date(Date.now()+86400000).toISOString().slice(0,10)) bad("The day decided can't be in the future.");
-      const ra=dStr(p,"rationale",2000,"The rationale")||"", na=dStr(p,"nextAction",500,"The next action")||"";
+      const na=dStr(p,"nextAction",500,"The next action")||"";
       const r=dLock(a.p_id, a.p_expected); if(!["open","reopened"].includes(r.status)) throw new DecErr("DD011", dState(r.status, "decided again"));
-      const o={outcome:oc, decisionMaker:mk, decidedOn:dn, rationale:ra, nextAction:na}, at=pgNow();
+      const at=pgNow();
+      if(oc==="discuss"){ const o={discussedWith:mk, discussedOn:dn, note:ra, nextAction:na};   // Discuss isn't a decision: the request stays waiting
+        dSave(r, {doc:{...r.doc, lastDiscussed:{...o, on:dn, at, byName:n}}}, at, who); dEvent(r.id, "discussed", {...o, byName:n}, at, who); return dAnswer([r.id]); }
+      const o={outcome:oc, decisionMaker:mk, decidedOn:dn, rationale:ra, nextAction:na};
       dSave(r, {status:"decided", doc:{...r.doc, outcome:{...o, at, byName:n}}}, at, who); dEvent(r.id, "decided", {...o, byName:n}, at, who); return dAnswer([r.id]); },
     decision_reopen(a, who){ const n=dWho(who,"corpdev"), why=dReason(a.p_reason, true, "reopened"), r=dLock(a.p_id, a.p_expected);
       if(!["decided","withdrawn"].includes(r.status)) throw new DecErr("DD011", dState(r.status, "reopened"));
@@ -505,8 +510,8 @@
     decision_supersede(a, who){ const n=dWho(who,"corpdev"), f=dFields(a.p_fields, true), why=dReason(a.p_reason, false), r=dLock(a.p_id, a.p_expected);
       if(!["open","reopened","decided"].includes(r.status)) throw new DecErr("DD011", dState(r.status, "replaced"));
       const id=dHex("dc"), at=pgNow(); dSave(r, {status:"superseded", doc:{...r.doc, supersededBy:id}}, at, who); dEvent(r.id, "superseded", {by:id, reason:why, byName:n}, at, who);
-      store.decisions[id]={id, doc:{...f, supersedes:r.id, createdByName:n}, status:"open", deal_id:r.deal_id, created_at:at, created_by:who, updated_at:at, updated_by:who};
-      dEvent(id, "requested", {...f, supersedes:r.id, reason:why, byName:n}, at, who); return dAnswer([r.id, id]); },
+      store.decisions[id]={id, doc:{...f, supersedes:r.id, createdByName:n}, status:"open", deal_id:r.deal_id, created_at:at, created_by:who, updated_at:at, updated_by:who, restored_from:null};
+      dEvent(id, "requested", {...f, supersedes:r.id, reason:why, byName:n, dealCodename:String((store.deals[r.deal_id]||{doc:{}}).doc.codename??"").slice(0,200)}, at, who); return dAnswer([r.id, id]); },
     decision_withdraw(a, who){ const n=dWho(who,"corpdev"), why=dReason(a.p_reason, true, "withdrawn"), r=dLock(a.p_id, a.p_expected);
       if(!["open","reopened"].includes(r.status)) throw new DecErr("DD011", dState(r.status, "withdrawn"));
       const at=pgNow(); dSave(r, {status:"withdrawn"}, at, who); dEvent(r.id, "withdrawn", {reason:why, byName:n}, at, who); return dAnswer([r.id]); },
@@ -516,8 +521,8 @@
       if(!["approve","decline","discuss"].includes(oc)) bad("Choose Approve, Decline or Discuss.");
       if([...cm].length>2000) bad(`The comment is ${[...cm].length} characters; keep it to 2000.`);
       const r=dLock(a.p_id, a.p_expected); if(!["open","reopened"].includes(r.status)) throw new DecErr("DD011", dState(r.status, "responded to"));
-      const at=pgNow(), resp={outcome:oc, comment:cm, byName:n};
-      if(sw.binding){ const o={outcome:oc, decisionMaker:n, decidedOn:new Date().toISOString().slice(0,10), rationale:cm, nextAction:"", via:"ceo-response"};
+      const at=pgNow(), resp={outcome:oc, comment:cm, byName:n, answered:{ask:r.doc.ask??null, recommendation:r.doc.recommendation??null, deadline:r.doc.deadline??null}};
+      if(sw.binding && oc!=="discuss"){ const o={outcome:oc, decisionMaker:n, decidedOn:new Date().toISOString().slice(0,10), rationale:cm, nextAction:"", via:"ceo-response"};
         dSave(r, {status:"decided", doc:{...r.doc, lastResponse:{...resp, at}, outcome:{...o, at, byName:n}}}, at, who); dEvent(r.id, "response", resp, at, who); dEvent(r.id, "decided", {...o, byName:n}, pgNow(), who); }
       else { dSave(r, {doc:{...r.doc, lastResponse:{...resp, at}}}, at, who); dEvent(r.id, "response", resp, at, who); }
       return dAnswer([r.id]); }
@@ -535,6 +540,8 @@
     for(const d of Object.values(store.decisions).filter(x=>x.deal_id===dealId)){
       for(const e of Object.values(store.decision_events).filter(x=>x.decision_id===d.id)){ store.archived_decision_events[e.id]={...clone(e), archive_id:aid}; delete store.decision_events[e.id]; }
       store.archived_decisions[d.id]={...clone(d), archive_id:aid}; delete store.decisions[d.id]; }
+    const n=Object.values(store.archived_decisions).filter(x=>x.archive_id===aid && x.deal_id===dealId).length;
+    if(n && store.archives[aid]) store.archives[aid].counts={...store.archives[aid].counts, decisions:n};   // the trash entry counts them
   }
   function decTrashClash(aid){ const c=[...Object.values(store.archived_decisions).filter(a=>a.archive_id===aid && store.decisions[a.id]).map(a=>"decision "+a.id),
     ...Object.values(store.archived_decision_events).filter(a=>a.archive_id===aid && store.decision_events[a.id]).map(a=>"decision event "+a.id)]; return c.length ? c.slice(0,20).join(", ") : null; }

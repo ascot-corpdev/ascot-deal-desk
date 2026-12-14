@@ -69,7 +69,7 @@ await withRest(false, async ({ db, client }) => {
   const v0 = { ...cur };
   for (const [name, call, code] of [
     ["the CEO making a request", (c) => c.rpc("decision_request", { p_deal: "harbor", p_fields: ASK }), "ceo"],
-    ["the CEO recording an outcome", (c, s) => c.rpc("decision_record", args(s, { p_outcome: { outcome: "approve", decisionMaker: "CEO" } })), "ceo"],
+    ["the CEO recording an outcome", (c, s) => c.rpc("decision_record", args(s, { p_outcome: { outcome: "approve", decisionMaker: "CEO", rationale: "Agreed" } })), "ceo"],
     ["the CEO responding while switched off", (c, s) => c.rpc("decision_respond", args(s, { p_outcome: "approve", p_comment: "" })), "ceo"],
     ["Corp Dev using the CEO's response", (c, s) => c.rpc("decision_respond", args(s, { p_outcome: "approve", p_comment: "" })), "corpdev2"]]) {
     r = await both(call, code);
@@ -90,9 +90,9 @@ await withRest(false, async ({ db, client }) => {
   ok("edit: the same shape in both, the edited event listing from and to", JSON.stringify(shape(r.real.data)) === JSON.stringify(shape(r.mock.data)) && same(r.real.data.events[1].doc.changes, r.mock.data.events[1].doc.changes), r);
   keep(r);
   // someone else (Corp Dev 1) records first: the page's stale version gets DD010, worded the same
-  const other = { real: ans(await client("corpdev").rpc("decision_record", args("real", { p_outcome: { outcome: "decline", decisionMaker: "CEO" } }))), mock: ans(mock.M.decisionAs("u2", "decision_record", args("mock", { p_outcome: { outcome: "decline", decisionMaker: "CEO" } }))) };
+  const other = { real: ans(await client("corpdev").rpc("decision_record", args("real", { p_outcome: { outcome: "decline", decisionMaker: "CEO", rationale: "Agreed" } }))), mock: ans(mock.M.decisionAs("u2", "decision_record", args("mock", { p_outcome: { outcome: "decline", decisionMaker: "CEO", rationale: "Agreed" } }))) };
   ok("(Corp Dev 1 records the outcome in both)", !other.real.error && !other.mock.error, other);
-  r = await both((c, s) => c.rpc("decision_record", args(s, { p_outcome: { outcome: "approve", decisionMaker: "CEO" } })));
+  r = await both((c, s) => c.rpc("decision_record", args(s, { p_outcome: { outcome: "approve", decisionMaker: "CEO", rationale: "Agreed" } })));
   ok("a stale version: HTTP 400, DD010, the same message in both, naming who did what; details carry the status and what they did (JSON)", sameError(r.real, r.mock) && r.real.error.code === "DD010"
     && r.real.error.message === "Corp Dev 1 recorded the decision (Decline) after you opened it, so nothing was saved."
     && ["status", "kind", "byName", "outcome"].every((k) => JSON.parse(r.real.error.details)[k] === JSON.parse(r.mock.error.details)[k]), r);
@@ -111,10 +111,21 @@ await withRest(false, async ({ db, client }) => {
   r = await both((c, s) => c.rpc("decision_withdraw", args(s, { p_reason: " " })));
   ok("withdraw with no reason: 22023, the same in both", sameError(r.real, r.mock) && r.real.error.code === "22023", r);
 
+  // the review's rules (D2, D3, M9), the same in both: Discuss keeps it waiting; who, why and when are required
+  r = await both((c) => c.rpc("decision_request", { p_deal: "lumen", p_fields: { ask: "Extend exclusivity" } }));
+  ok("M9: the requested event carries the deal's codename at the time, in both", r.real.data?.events[0].doc.dealCodename === "Project Lumen" && r.mock.data?.events[0].doc.dealCodename === "Project Lumen", r);
+  const lum = { real: r.real.data.decisions[0], mock: r.mock.data.decisions[0] };
+  for (const [label, o] of [["a decision maker that is only punctuation", { outcome: "approve", decisionMaker: "--", rationale: "x" }], ["no rationale", { outcome: "decline", decisionMaker: "CEO", rationale: "  " }], ["a day in the future", { outcome: "approve", decisionMaker: "CEO", rationale: "x", decidedOn: "2099-01-01" }], ["no one named for a discussion", { outcome: "discuss", decisionMaker: "", rationale: "x" }]]) {
+    r = await both((c, s) => c.rpc("decision_record", { p_id: lum[s].id, p_expected: lum[s].updated_at, p_outcome: o }));
+    ok(`D3: recording with ${label}: HTTP 400, 22023, the same message in both`, sameError(r.real, r.mock) && r.real.error.code === "22023", r);
+  }
+  r = await both((c, s) => c.rpc("decision_record", { p_id: lum[s].id, p_expected: lum[s].updated_at, p_outcome: { outcome: "discuss", decisionMaker: "Dana Whitcombe", rationale: "Talked it through", nextAction: "Bring the model" } }));
+  ok("D2: Discuss in both: still open, a discussed event, the day marked, the same shape", !r.real.error && r.real.data.decisions[0].status === "open" && r.mock.data.decisions[0].status === "open" && JSON.stringify(shape(r.real.data)) === JSON.stringify(shape(r.mock.data)) && !!r.real.data.decisions[0].doc.lastDiscussed?.on, r);
+
   // reads, as the page reads them
   for (const who of ["corpdev2", "ceo"]) {
     r = await both((c) => c.from("decisions").select("id,deal_id,status,doc,created_at,created_by,updated_at,updated_by").order("updated_at", { ascending: true }).order("id", { ascending: true }).limit(1000), who);
-    ok(`${who} reads the queue over REST: the same number of rows and statuses in both`, r.real.data?.length === 2 && JSON.stringify(r.real.data.map((x) => x.status).sort()) === JSON.stringify(r.mock.data.map((x) => x.status).sort()), r);
+    ok(`${who} reads the queue over REST: the same number of rows and statuses in both`, r.real.data?.length === 3 && JSON.stringify(r.real.data.map((x) => x.status).sort()) === JSON.stringify(r.mock.data.map((x) => x.status).sort()), r);
     r = await both((c) => c.from("decision_events").select("*").order("created_at", { ascending: true }).order("id", { ascending: true }), who);
     ok(`${who} reads the timeline over REST: the same kinds in both`, r.real.data?.length > 5 && JSON.stringify(r.real.data.map((x) => x.kind).sort()) === JSON.stringify(r.mock.data.map((x) => x.kind).sort()), r);
   }
@@ -138,13 +149,15 @@ await withRest(false, async ({ db, client }) => {
   const ver = async (c) => (await c.from("deals").select("updated_at").eq("id", "harbor").maybeSingle()).data?.updated_at;
   r = await both(async (c) => c.rpc("archive_deal", { deal_id: "harbor", expected_updated_at: await ver(c) }));
   const entry = { real: r.real.data?.archive_id, mock: r.mock.data?.archive_id };
+  r = await both((c) => c.from("decisions").select("id").eq("deal_id", "harbor"), "ceo");
+  ok("a deal in the trash: none of Harbor's are read, in both", JSON.stringify(r.real.data) === "[]" && JSON.stringify(r.mock.data) === "[]", r);
   r = await both((c) => c.from("decisions").select("id"), "ceo");
-  ok("a deal in the trash: its decisions leave the queue for the CEO, in both", JSON.stringify(r.real.data) === "[]" && JSON.stringify(r.mock.data) === "[]", r);
+  ok("a deal in the trash: its decisions leave the queue for the CEO, in both (Lumen's stays)", r.real.data?.length === 1 && r.mock.data?.length === 1, r);
   r = await both((c, s) => c.rpc("decision_reopen", { p_id: cur[s].id, p_expected: cur[s].updated_at, p_reason: "x" }));
   ok("acting on one: HTTP 400, DD012, the same in both", sameError(r.real, r.mock) && r.real.error.code === "DD012", r);
   r = await both((c, s) => c.rpc("restore_archive", { entry_id: entry[s] }));
   r = await both((c) => c.from("decisions").select("id,status").order("id"), "ceo");
-  ok("restored: both requests are back, in both", r.real.data?.length === 2 && r.mock.data?.length === 2, r);
+  ok("restored: the requests are back, in both", r.real.data?.length === 3 && r.mock.data?.length === 3, r);
 });
 
 // ---------- before 0014 is run ----------

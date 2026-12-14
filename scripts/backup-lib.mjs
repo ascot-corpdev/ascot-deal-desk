@@ -161,11 +161,16 @@ async function readTable(sb, t, cols = "*") {
   }
 }
 
-/** The trash's entries as a fingerprint: each entry's id, whether it is open or restored, and its times. A move to the
-    trash or a restore changes it. null when the project has no trash (0012 not run). */
+/** The trash's entries and the decision queue as a fingerprint: each trash entry's id, whether it is open or restored,
+    and its times; each decision request's version and every event's id. A move to the trash, a restore or a decision
+    recorded changes it. null when the project has neither (0012 and 0014 not run). */
 async function trashFingerprint(sb) {
   const rows = await readTable(sb, "archives", "id,archived_at,restored_at");
-  return rows ? JSON.stringify(rows.map((r) => [r.id, r.archived_at, r.restored_at])) : null;
+  // The decision queue (0014) too: a decision recorded while the tables are read would leave a request and its
+  // timeline disagreeing in the file (a decided request restored as open). Each request's version, and every event.
+  const dec = await readTable(sb, "decisions", "id,status,updated_at"), ev = await readTable(sb, "decision_events", "id");
+  const parts = [rows && rows.map((r) => [r.id, r.archived_at, r.restored_at]), dec && dec.map((r) => [r.id, r.status, r.updated_at]), ev && ev.map((r) => r.id)];
+  return parts.some(Boolean) ? JSON.stringify(parts) : null;
 }
 
 /** Read every row of each table. Tables that don't exist yet (history, settings, restore_runs, the trash) are skipped.
