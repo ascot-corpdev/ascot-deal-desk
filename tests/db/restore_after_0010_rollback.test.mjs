@@ -38,9 +38,9 @@ try {
   // after the backup: a bad edit and a deleted note, the things a restore is for
   db.q("corpdev2").count(`update public.deals set doc = doc || '{"codename":"Oops"}' where id = 'd1'`);
   db.q("corpdev2").count(`delete from public.notes where id = 'n1'`);
-  // going back: 0012 first (0010 refuses otherwise), then 0010, each as its header says
-  for (const n of [13, 12, 11, 10]) { const x = pasteAsEditor(db, rollbackBlock(n)); if (!x.ok) throw new Error(`rollback 00${n}: ${x.error.message}`); }
-  ok("0010 to 0013 rolled back as their headers say; restore_runs stays, as 0010's header says, and restore_begin is gone", Object.values(goLiveStatus(db).rows).every((v) => v === false) && db.rows(`select to_regclass('public.restore_runs') is not null as t, to_regprocedure('public.restore_begin(uuid,jsonb)') is null as f`)[0].t);
+  // going back, newest first as each header says: 0017 and 0014 before 0012 (they need it), 0012 before 0010
+  for (const n of [17, 14, 13, 12, 11, 10]) { const x = pasteAsEditor(db, rollbackBlock(n)); if (!x.ok) throw new Error(`rollback 00${n}: ${x.error.message}`); }
+  ok("0010 to 0014 and 0017 rolled back as their headers say; restore_runs stays, as 0010's header says, and restore_begin is gone", Object.values(goLiveStatus(db).rows).every((v) => v === false) && db.rows(`select to_regclass('public.restore_runs') is not null as t, to_regprocedure('public.restore_begin(uuid,jsonb)') is null as f`)[0].t);
   bridge = await startBridge(db);
   r = await runScript(bridge, "restore.mjs", [file]);
   ok("the preview of the backup, in place: ready to restore", r.code === 0 && /This looks like an in-place restore/.test(r.so) && /Ready to restore\./.test(r.so), [r.so.slice(-400), r.se]);
