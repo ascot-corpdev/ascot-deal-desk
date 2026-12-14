@@ -1,6 +1,6 @@
-// PENDING: fails today. Found by tests/db/snapshots_random.test.mjs (SNAPSHOTS_RANDOM_KNOWN=1 runs into it at once);
-// promote to snapshots_times.test.mjs once supabase/migrations/0013_snapshots.sql is fixed, and take the four entries
-// of KNOWN_DAMAGE out of snapshots_random.test.mjs.
+// Was pending; now fixed in 0013 (snapshot_check: ISO instants only, a zone the database lists, and the weekly id
+// worked out by the database itself from the confirmed schedule) and part of the suites. Found by
+// tests/db/snapshots_random.test.mjs. What follows describes the defect as it was.
 //
 // snapshot_save() reads a document's times and time zone with PostgreSQL's own casts, which accept much more than
 // the page ever writes (the page writes toISOString() instants and an IANA zone name). Four consequences, all for a
@@ -32,15 +32,21 @@
 // table is the one place where a wrong row can never be corrected, and (1) lets one call spoil any future week.
 import { startDb, skipWithoutPostgres, checker, lit } from "./harness.mjs";
 
-skipWithoutPostgres("db/snapshots_times (pending)");
+skipWithoutPostgres("db/snapshots_times");
 const { ok, done } = checker();
 const db = startDb();
 try {
   db.applyMigrations(); db.seedLogins();
   const cd = db.q("corpdev");
   const NOW = Date.now(), DAY = 86400000, iso = (ms) => new Date(ms).toISOString(), day = (ms) => iso(ms).slice(0, 10);
-  const doc = (over = {}) => ({ v: 1, kind: "weekly", label: "", reportDate: day(NOW - 2 * DAY), tz: "UTC", cutoff: iso(NOW - 2 * DAY), capturedAt: iso(NOW), capturedByName: "A. Chen", currency: "USD", unit: "$M",
-    rules: { pipelineStages: ["Screening", "LOI"], stallDays: 30, lateAfterMinutes: 15 }, deals: [{ id: "harbor", name: "Project Harbor", stage: "LOI", ev: 310 }], totals: { deals: 1 }, ...over });
+  // since the review, a snapshot is the full shape the page writes, and a weekly one needs a confirmed schedule: one
+  // that started 30 days ago with its cutoff two days back (written as a restore would, by the service key)
+  db.q("service").count(`insert into public.snapshot_schedules (weekday, at_time, tz, effective_from, set_at) values (${(new Date().getUTCDay() + 5) % 7}, '12:00', 'UTC', now() - interval '30 days', now() - interval '30 days')`);
+  const due = cd.rows(`select public.snapshot_due(null) as r`).rows[0].r;
+  const doc = (over = {}) => ({ v: 1, kind: "weekly", label: "", reportDate: due.week, tz: "UTC", cutoff: iso(Date.parse(due.cutoff)), capturedAt: iso(NOW), capturedByName: "A. Chen", currency: "USD", unit: "$M",
+    rules: { pipelineStages: ["Screening", "LOI"], stageOrder: ["Screening", "LOI"], missingEv: "x", stallDays: 30, stallRule: "x", exits: "x", lateAfterMinutes: 15 },
+    deals: [{ id: "harbor", name: "Project Harbor", stage: "LOI", track: "Acquire", ev: 310, stageSince: null, createdAt: null, lastActivityAt: null, decisions: null }],
+    totals: { deals: 1, pipelineDeals: 1, pipelineEv: 310, pipelineEvKnown: 1, pipelineEvMissing: 0, stalled: 0, decisionsOutstanding: null }, ...over });
   const baseline = (over = {}) => doc({ kind: "manual", label: "Board meeting", cutoff: iso(NOW), reportDate: day(NOW), ...over });
   const save = (id, d) => { const r = cd.rows(`select public.snapshot_save(${lit(id)}, ${lit(JSON.stringify(d))}::jsonb) as r`); return r.error ? { error: r.error } : r.rows[0].r; };
   const stored = (id) => db.rows(`select count(*)::int as n from public.snapshots where id = ${lit(id)}`)[0].n;
@@ -61,7 +67,7 @@ try {
   const t = NOW - 60000;   // a cutoff a minute ago: with "FOO-167" (167 hours ahead of UTC) its date is a week on
   refused("a weekly id a week ahead of its cutoff, by way of that zone", "wk-" + day(t + 167 * 3600000), doc({ tz: "FOO-167", cutoff: iso(t), capturedAt: iso(NOW) }));
   // and what the page writes still saves
-  ok("a weekly snapshot as the page builds it still saves", save("wk-" + day(NOW - 2 * DAY), doc()).status === "saved");
+  ok("a weekly snapshot as the page builds it, for the week due, still saves", due.status === "due" && save(due.id, doc()).status === "saved", due);
   ok("and a baseline in a real zone", save("bl-realzone00001", baseline({ tz: "America/New_York" })).status === "saved");
 } finally { db.close(); }
 done();

@@ -215,7 +215,7 @@ try {
   for (const [what, id, d, code] of [["a key the page doesn't write", "bl-extrakey00001", man({ secret: 1 }), "DD010"], ["a deal with an odd key", "bl-extrakey00002", man({ deals: [{ ...DEALS[0], notes: "x" }] }), "DD010"],
     ["rules missing a key", "bl-rules0000001", man({ rules: { ...RULES, exits: undefined } }), "DD010"], ["a deal twice", "bl-twice0000001", man({ deals: [DEALS[0], DEALS[0]] }), "DD010"],
     ["a baseline with no label", "bl-nolabel000001", man({ label: " " }), "DD010"], ["a weekly id that isn't the week due", "wk-2000-01-07", sdoc(), "DD012"], ["an id the page doesn't make", "x", sdoc(), "DD010"],
-    ["a capture time 10 minutes off", "bl-badclock00001", man({ capturedAt: new Date(NOW - 10 * 60000).toISOString() }), "DD010"], ["a zone the database doesn't know", "bl-badzone000001", man({ tz: "Mars/Base" }), "DD014"],
+    ["a capture time 10 minutes off", "bl-badclock00001", man({ capturedAt: new Date(NOW - 10 * 60000).toISOString() }), "DD010"], ["a zone the database doesn't know", "bl-badzone000001", man({ tz: "Mars/Base" }), "DD010"], ["a POSIX zone nobody lives in", "bl-badzone000002", man({ tz: "FOO-167" }), "DD010"],
     ["too big", "bl-toobig0000001", man({ deals: [{ ...DEALS[0], name: "x".repeat(120) }].concat(Array.from({ length: 4000 }, (_, i) => ({ ...DEALS[0], id: "d" + i, name: "n".repeat(120) }))) }), "DD011"]]) {
     r = await both((c) => c.rpc("snapshot_save", { snapshot_id: id, snapshot_doc: d }));
     ok(`agrees: snapshot_save refuses ${what}: ${code}, same message`, sameErr(r, code), show(r));

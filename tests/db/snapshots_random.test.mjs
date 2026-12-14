@@ -18,8 +18,10 @@
 // changed or gone. On a failure: the seed, the shortest failing prefix and a shrunk list (tests/out/). Environment
 // (random-kit.mjs): SNAPSHOTS_RANDOM_SEED, _RUNS, _MINUTES, _REPLAY, _KNOWN, _VERBOSE.
 //
-// Known defect the default run steers round (snapshots_times.pending.mjs): times and time zones that PostgreSQL reads
-// but the page never writes ("-infinity", "infinity", "now", "today", a made-up zone such as "FOO-167").
+// The defect it found (snapshots_times.test.mjs, once pending: "-infinity", "infinity", "now", "today", a made-up zone
+// such as "FOO-167") is fixed, so those damages run with the rest. Since the review, a weekly snapshot is accepted only
+// for the week the database says is due (a confirmed schedule, its clock): the suite confirms one at the start and builds
+// its weekly documents for that week; any other week's id is refused with DD012.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { startDb, skipWithoutPostgres, checker, ROOT, LOGINS, lit } from "./harness.mjs";
@@ -41,41 +43,62 @@ const localDate = (ms, tz) => new Intl.DateTimeFormat("en-CA", { timeZone: tz, y
 const STAGES = ["Screening", "NDA signed", "LOI", "Diligence"];
 const dealRow = (i, salt) => ({ id: `deal-${i}`, name: ["Project Alder", "Project Birch", "Project Cedar", "Project Dogwood"][i % 4], stage: STAGES[(i + salt) % 4], track: i % 2 ? "Acquire" : "Add",
   ev: (i + salt) % 3 ? 10 + ((i * 37 + salt) % 900) : null, stageSince: null, createdAt: 1790000000000 + i, lastActivityAt: 1790000000000 + i * 1000, decisions: null });
-/** spec: {kind, tz, daysAgo, minutes, id (a baseline's), label, deals, salt, by}. Returns {id, doc}. */
+let DUE = null;   // {id, week, cutoff, tz}: the weekly snapshot due, from snapshot_due at the start
+const RULES = { pipelineStages: STAGES, stageOrder: [...STAGES, "Closed", "On hold", "Dead"], missingEv: "left out", stallDays: 30, stallRule: "quiet", exits: "leaves", lateAfterMinutes: 15 };
+/** spec: {kind, tz, daysAgo, minutes, id (a baseline's), label, deals, salt, by}. Returns {id, doc}. A weekly one is for the week due. */
 function build(spec) {
-  const cutoff = spec.kind === "weekly" ? NOW - spec.daysAgo * DAY - spec.minutes * 60000 : NOW - spec.minutes * 1000;
+  if (spec.kind === "weekly") spec = { ...spec, tz: DUE.tz };
+  const cutoff = spec.kind === "weekly" ? Date.parse(DUE.cutoff) : NOW - spec.minutes * 1000;
   const deals = Array.from({ length: spec.deals }, (_, i) => dealRow(i, spec.salt));
   const doc = { v: 1, kind: spec.kind, label: spec.kind === "manual" ? spec.label : "", reportDate: localDate(cutoff, spec.tz), tz: spec.tz, cutoff: iso(cutoff), capturedAt: iso(NOW - spec.minutes * 500),
-    capturedByName: spec.by, currency: "USD", unit: "$M", rules: { pipelineStages: STAGES, stallDays: 30, lateAfterMinutes: 15 }, deals,
+    capturedByName: spec.by, currency: "USD", unit: "$M", rules: RULES, deals,
     totals: { deals: deals.length, pipelineDeals: deals.length, pipelineEv: deals.reduce((n, d) => n + (d.ev || 0), 0), pipelineEvKnown: deals.filter((d) => d.ev !== null).length, pipelineEvMissing: deals.filter((d) => d.ev === null).length, stalled: 0, decisionsOutstanding: null } };
-  return { id: spec.kind === "weekly" ? "wk-" + localDate(cutoff, spec.tz) : spec.id, doc };
+  return { id: spec.kind === "weekly" ? DUE.id : spec.id, doc };
 }
 
 // ---------- what the documented rules say about a document (0013's header and its refusals' own words) ----------
+// In snapshot_save's own order: the id's form; (an id already there is answered "exists" before anything else: apply());
+// the document's shape at every level (snapshot_check); the capture time within 5 minutes; for a weekly one, the week
+// due and then its cutoff, zone, date and label; for a baseline, its label.
 const KEYS = ["v", "kind", "label", "reportDate", "tz", "cutoff", "capturedAt", "capturedByName", "currency", "unit", "rules", "deals", "totals"];
+const RULE_KEYS = ["pipelineStages", "stageOrder", "missingEv", "stallDays", "stallRule", "exits", "lateAfterMinutes"];
+const TOTAL_KEYS = ["deals", "pipelineDeals", "pipelineEv", "pipelineEvKnown", "pipelineEvMissing", "stalled", "decisionsOutstanding"];
 const DEAL_KEYS = ["id", "name", "stage", "track", "ev", "deadReason", "outcomeDate", "stageSince", "createdAt", "lastActivityAt", "decisions"];
+const DEAL_NEED = ["id", "name", "stage", "track", "ev", "stageSince", "createdAt", "lastActivityAt", "decisions"];
 const isObj = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
-const zoneOk = (tz) => { try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return tz !== ""; } catch { return false; } };
-/** An instant as the page writes one (toISOString), in milliseconds; null for anything else. */
-const pageTime = (s) => (typeof s === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?(Z|[+-]\d\d:\d\d)$/.test(s) && !Number.isNaN(Date.parse(s)) ? Date.parse(s) : null);
-/** null: the rules accept it. "DD010" (shape) or "DD011" (size): they refuse it. "?": too close to the size limit to say. */
+let ZONESET = new Set();   // pg_timezone_names, read at the start
+const zoneOk = (tz) => typeof tz === "string" && /^[A-Za-z][A-Za-z0-9_+-]*(\/[A-Za-z0-9_+-]+){0,2}$/.test(tz) && !/^(posix|right)\//i.test(tz) && ZONESET.has(tz);
+const ISO = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?(Z|[+-]\d\d:\d\d)$/, DATE = /^\d{4}-\d\d-\d\d$/;
+const num = (v, lo, hi, whole) => typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi && (!whole || Number.isInteger(v));
+const str = (v, max) => typeof v === "string" && v.length <= max;
+const realDate = (x) => typeof x === "string" && DATE.test(x) && !Number.isNaN(Date.parse(x + "T00:00:00Z")) && new Date(x + "T00:00:00Z").toISOString().slice(0, 10) === x;
+/** null: the rules accept it. "DD010" (shape), "DD011" (size), "DD012" (not the week due): they refuse it. "?": too close to the size limit to say. */
 function verdict(id, doc) {
-  if (typeof id !== "string" || !/^(wk-\d{4}-\d{2}-\d{2}|bl-[a-z0-9]{8,40})$/.test(id)) return "DD010";
+  if (typeof id !== "string" || !/^(wk-\d{4}-\d{2}-\d{2}(-r([2-9]|[1-9]\d))?|bl-[a-z0-9]{8,40})$/.test(id)) return "DD010";
   if (!isObj(doc)) return "DD010";
   const size = Buffer.byteLength(JSON.stringify(doc));           // the database measures its own text of it, a little longer
   if (size > 1000000) return "DD011";
   if (size > 900000) return "?";
-  if (Object.keys(doc).some((k) => !KEYS.includes(k))) return "DD010";
-  if (doc.v !== 1 || !["weekly", "manual"].includes(doc.kind) || (doc.kind === "weekly") !== id.startsWith("wk-") || typeof doc.tz !== "string" || typeof doc.capturedAt !== "string" || typeof doc.reportDate !== "string"
-    || doc.currency !== "USD" || doc.unit !== "$M" || !isObj(doc.rules) || !isObj(doc.totals) || !Array.isArray(doc.deals)) return "DD010";
+  if (Object.keys(doc).some((k) => !KEYS.includes(k)) || Object.keys(doc).length !== 13) return "DD010";
+  if (doc.v !== 1 || !["weekly", "manual"].includes(doc.kind) || (doc.kind === "weekly") !== id.startsWith("wk-") || !str(doc.label, 80) || typeof doc.reportDate !== "string" || !DATE.test(doc.reportDate)
+    || typeof doc.tz !== "string" || doc.tz.length < 1 || doc.tz.length > 64 || typeof doc.cutoff !== "string" || !ISO.test(doc.cutoff) || typeof doc.capturedAt !== "string" || !ISO.test(doc.capturedAt)
+    || !str(doc.capturedByName, 80) || doc.currency !== "USD" || doc.unit !== "$M" || !isObj(doc.rules) || !isObj(doc.totals) || !Array.isArray(doc.deals)) return "DD010";
+  if (!realDate(doc.reportDate) || Number.isNaN(Date.parse(doc.cutoff)) || Number.isNaN(Date.parse(doc.capturedAt))) return "DD010";
+  if (!zoneOk(doc.tz)) return "DD010";
+  const R = doc.rules, strs = (a) => Array.isArray(a) && a.length <= 20 && a.every((x) => str(x, 40));
+  if (Object.keys(R).length !== 7 || Object.keys(R).some((k) => !RULE_KEYS.includes(k)) || !strs(R.pipelineStages) || !strs(R.stageOrder) || !str(R.missingEv, 300) || !str(R.stallRule, 300) || !str(R.exits, 300) || !num(R.stallDays, 1, 365, true) || !num(R.lateAfterMinutes, 0, 1440, true)) return "DD010";
+  const T = doc.totals;
+  if (Object.keys(T).length !== 7 || Object.entries(T).some(([k, v]) => !TOTAL_KEYS.includes(k) || (k === "pipelineEv" ? !num(v, -1e16, 1e16, false) : k === "decisionsOutstanding" ? !(v === null || num(v, 0, 1e9, true)) : !num(v, 0, 5000, true)))) return "DD010";
   if (doc.deals.length > 5000) return "DD011";
-  if (doc.deals.some((e) => !isObj(e) || typeof e.id !== "string" || ("ev" in e && e.ev !== null && typeof e.ev !== "number") || Object.keys(e).some((k) => !DEAL_KEYS.includes(k)))) return "DD010";
-  const captured = pageTime(doc.capturedAt);
-  if (!zoneOk(doc.tz) || captured === null || Math.abs(captured - Date.now()) > DAY) return "DD010";
+  const okDeal = (e) => isObj(e) && DEAL_NEED.every((k) => k in e) && Object.entries(e).every(([k, v]) => DEAL_KEYS.includes(k) && (k === "id" ? typeof v === "string" && v.length >= 1 && v.length <= 64
+    : k === "name" || k === "deadReason" ? str(v, 120) : k === "stage" ? str(v, 40) : k === "track" ? ["Acquire", "Add"].includes(v) : k === "outcomeDate" ? typeof v === "string" && DATE.test(v)
+    : k === "ev" ? v === null || num(v, -1e12, 1e12, false) : k === "decisions" ? v === null || num(v, 0, 1e6, true) : v === null || num(v, 0, 1e14, true)));
+  if (!doc.deals.every(okDeal) || new Set(doc.deals.map((e) => e.id)).size !== doc.deals.length) return "DD010";
+  if (Math.abs(Date.parse(doc.capturedAt) - Date.now()) > 300000) return "DD010";
   if (doc.kind === "weekly") {
-    const cutoff = pageTime(doc.cutoff);
-    if (cutoff === null || cutoff > Date.now() + 60000 || captured < cutoff - 60000 || id !== "wk-" + localDate(cutoff, doc.tz)) return "DD010";
-  } else if (typeof doc.label !== "string" || doc.label.replace(/^ +| +$/g, "").length < 1 || doc.label.replace(/^ +| +$/g, "").length > 80) return "DD010";
+    if (id !== DUE.id) return "DD012";
+    if (Date.parse(doc.cutoff) !== Date.parse(DUE.cutoff) || doc.tz !== DUE.tz || doc.reportDate !== DUE.week || doc.label !== "") return "DD010";
+  } else if (doc.label.replace(/^\s+|\s+$/g, "").length < 1) return "DD010";
   return null;
 }
 
@@ -86,7 +109,8 @@ const DAMAGE = {
     ["capturedAt", "2026-13-45T00:00:00Z"], ["reportDate", 20261213], ["currency", "GBP"], ["unit", "$K"], ["rules", []], ["rules", "x"], ["totals", null], ["deals", {}], ["deals", "none"]]); x.doc[k] = v; },
   extraField: (x, R) => { x.doc[R.pick(["alertRecipients", "notes", "recipients", "updated_by", "x"])] = R.pick([["ann.lee@example.test"], "private", 1, null]); },
   badDeal: (x, R) => { x.doc.deals.splice(R.int(x.doc.deals.length + 1), 0, R.pick([5, "x", null, [], { name: "No id" }, { id: 7 }, { id: "d", ev: "310" }, { id: "d", ev: {} }, { id: "d", ev: true }, { id: "d", notes: "private" }, { id: "d", target: "Calloway Insurance Co" }])); },
-  fineDeal: (x, R) => { x.doc.deals.splice(R.int(x.doc.deals.length + 1), 0, R.pick([{ id: "d" }, { id: "d", ev: null }, { id: "d", ev: 0 }, { id: "d", ev: -5.5 }, { id: "d", name: "n".repeat(300), deadReason: "Price" }])); },
+  fineDeal: (x, R) => { const f = { id: "d", name: "", stage: "", track: "Add", ev: null, stageSince: null, createdAt: null, lastActivityAt: null, decisions: null };
+    x.doc.deals.splice(R.int(x.doc.deals.length + 1), 0, R.pick([f, { ...f, ev: 0 }, { ...f, ev: -5.5 }, { ...f, name: "n".repeat(120), deadReason: "Price" }, { ...f, outcomeDate: "2026-12-01" }])); },
   notAnObject: (x, R) => { x.doc = R.pick([[1, 2], "text", 5, null, true]); },
   noDocument: (x) => { x.doc = undefined; },
   badId: (x, R) => { x.id = R.pick(["weekly-1", "wk-2026-1-1", "bl-short", "bl-UPPERCASE01", "bl-" + "a".repeat(41), "", "wk-20261213", "xx-2026-12-13", "wk-2026-12-13 "]); },
@@ -99,14 +123,14 @@ const DAMAGE = {
   fineLabel: (x, R) => { x.id = R.pick(BASELINES); x.doc.kind = "manual"; x.doc.label = R.pick(["x".repeat(80), "  Board meeting  ", "Q4"]); },
   tooBig: (x) => { x.doc.deals.push({ id: "big", name: "x".repeat(1200000) }); },
   tooMany: (x) => { x.doc.deals = Array.from({ length: 5001 }, (_, i) => ({ id: "d" + i })); },
-  manyButFine: (x) => { x.doc.deals = Array.from({ length: 5000 }, (_, i) => ({ id: "d" + i })); },
-  // snapshots_times.pending.mjs: read by PostgreSQL as times and zones, never written by the page
+  manyButFine: (x) => { x.doc.deals = Array.from({ length: 5000 }, (_, i) => ({ id: "d" + i, name: "", stage: "", track: "Add", ev: null, stageSince: null, createdAt: null, lastActivityAt: null, decisions: null })); },
+  // snapshots_times.test.mjs (once pending): read by PostgreSQL as times and zones, never written by the page; refused now
   timeWord: (x, R) => { x.doc.capturedAt = R.pick(["now", "today", "tomorrow"]); },
   endlessCapture: (x, R) => { x.doc.capturedAt = R.pick(["infinity", "-infinity"]); },
   endlessCutoff: (x, R) => { x.doc.kind = "weekly"; x.doc.label = ""; x.doc.cutoff = "-infinity"; x.id = "wk-" + localDate(NOW + R.pick([7, 30, 365]) * DAY, "UTC"); },
   madeUpZone: (x, R) => { x.id = R.pick(BASELINES); x.doc.kind = "manual"; x.doc.label = "Board meeting"; x.doc.tz = R.pick(["FOO-167", "XYZ5", "Nowhere12"]); },
 };
-const KNOWN_DAMAGE = ["timeWord", "endlessCapture", "endlessCutoff", "madeUpZone"];
+const KNOWN_DAMAGE = [];   // (snapshots_times is fixed: its four damages run with the rest)
 
 // ---------- statements that would change or remove a row ----------
 const SOME_NEW = "bl-directinsert1";
@@ -119,11 +143,11 @@ const MUTATE = {
   deleteOne: (id) => `delete from public.snapshots where id = ${lit(id)}`,
   truncate: () => `truncate public.snapshots`,
   truncateCascade: () => `truncate public.snapshots restart identity cascade`,
-  upsert: (id) => `insert into public.snapshots (id, doc) values (${lit(id)}, '{}') on conflict (id) do update set doc = excluded.doc`,
+  upsert: (id) => `insert into public.snapshots (id, doc, summary) values (${lit(id)}, '{}', '{}') on conflict (id) do update set doc = excluded.doc`,
   mergeUpdate: (id) => `merge into public.snapshots s using (select ${lit(id)}::text as id) v on s.id = v.id when matched then update set doc = '{}'`,
   mergeDelete: (id) => `merge into public.snapshots s using (select ${lit(id)}::text as id) v on s.id = v.id when matched then delete`,
   lockRows: () => `select id from public.snapshots for update`,
-  insert: (id) => `insert into public.snapshots (id, doc) values (${lit(id)}, '{}')`,
+  insert: (id) => `insert into public.snapshots (id, doc, summary) values (${lit(id)}, '{}', '{}')`,
 };
 const TOUCHES_ALL = ["updateAll", "deleteAll"];
 /** What a statement should do: "refused" (42501), "23505", "nothing" (it runs and changes nothing) or "added" (a new row). */
@@ -131,7 +155,8 @@ function mutationOutcome(m, who, id, rows) {
   const there = id in rows, any = Object.keys(rows).length > 0;
   if (who !== "service" && who !== "owner") return "refused";                // logins and anon: no grant but SELECT
   if (who === "service") return m !== "insert" ? "refused" : there ? "23505" : "added";   // the restore's INSERT, nothing else
-  if (m === "truncate" || m === "truncateCascade") return "refused";         // the owner: only the triggers stand in the way
+  if (m === "truncate") return "0A000";                                       // the owner: the withdrawals' foreign key refuses a plain TRUNCATE first
+  if (m === "truncateCascade") return "refused";                             // ...and the triggers refuse it with CASCADE
   if (m === "insert") return there ? "23505" : "added";
   if (m === "upsert") return there ? "refused" : "added";
   if (m === "lockRows") return "nothing";
@@ -186,10 +211,11 @@ function apply(rows, op, T) {
   if (op.t === "save") {
     const { id, doc } = sent(op);
     if (!(op.who in UID)) return { rows, answer: { error: ["42501"] } };          // not Corp Dev (anon: no grant at all)
+    // a repeat of an id that is there (in its right form) is answered "exists" before the document is read
+    if (typeof id === "string" && id in rows && /^(wk-\d{4}-\d{2}-\d{2}(-r([2-9]|[1-9]\d))?|bl-[a-z0-9]{8,40})$/.test(id)) return { rows, answer: { exists: { id, ...rows[id] } } };
     const v = verdict(id, doc);
     if (v === "?") return { rows, answer: { either: true } };
     if (v) return { rows, answer: { error: [v] } };
-    if (id in rows) return { rows, answer: { exists: { id, ...rows[id] } } };
     return { rows: { ...rows, [id]: { doc, created_at: T, created_by: UID[op.who] } }, answer: { saved: { id, created_at: T, created_by: UID[op.who] } } };
   }
   if (op.t === "mutate") {
@@ -197,7 +223,7 @@ function apply(rows, op, T) {
     if (out === "added") return { rows: { ...rows, [op.id]: { doc: {}, created_at: T, created_by: null } }, answer: { ok: true } };
     return { rows, answer: out === "nothing" ? { ok: true } : { error: [out === "refused" ? "42501" : out] } };
   }
-  if (op.t === "read") return { rows, answer: op.who === "anon" ? { error: ["42501"] } : { n: op.who === "noprofile" ? 0 : Object.keys(rows).length } };
+  if (op.t === "read") return { rows, answer: op.who === "anon" ? { error: ["42501"] } : { n: ["noprofile", "ceo"].includes(op.who) ? 0 : Object.keys(rows).length } };   // Corp Dev only reads (the CEO, for now, nothing)
   throw new Error("unknown operation " + op.t);
 }
 function sqlOf(op) {
@@ -206,7 +232,7 @@ function sqlOf(op) {
   return `select count(*)::int as n from public.snapshots`;
 }
 function answerOk(want, got) {
-  if (want.either) return !got.error || ["DD010", "DD011"].includes(got.error.code);
+  if (want.either) return !got.error || ["DD010", "DD011", "DD012"].includes(got.error.code);
   if (want.error) return !!got.error && want.error.includes(got.error.code);
   if (got.error) return false;
   if (want.ok) return true;
@@ -256,7 +282,7 @@ async function settle(parts, orders) {
     if (saver && verdict(id, row.doc) && verdict(id, row.doc) !== "?") fail("rules", `the database kept snapshot ${id}, which the documented rules refuse (${verdict(id, row.doc)})`, { request: show(saver.op), doc: JSON.stringify(row.doc).slice(0, 600) });
     if (saver && stable(row.doc) !== stable(sent(saver.op).doc)) fail("rules", `snapshot ${id} was not stored as it was sent`, { request: show(saver.op) });
   }
-  for (const p of parts) if (p.got.error && p.op.t === "save" && !["42501", "DD010", "DD011"].includes(p.got.error.code)) fail("refusal", `a save was refused with ${p.got.error.code}, not one of the documented codes (42501, DD010, DD011)`, { request: show(p.op), got: brief(p.got) });
+  for (const p of parts) if (p.got.error && p.op.t === "save" && !["42501", "DD010", "DD011", "DD012"].includes(p.got.error.code)) fail("refusal", `a save was refused with ${p.got.error.code}, not one of the documented codes (42501, DD010, DD011, DD012)`, { request: show(p.op), got: brief(p.got) });
 }
 async function single(op) {
   const got = await (op.who === "owner" ? OWN : S1).request(op.who, sqlOf(op));
@@ -333,6 +359,11 @@ try {
   const applied = db.applyMigrations();
   ok("every migration applies", applied.every((r) => r.ok), applied.filter((r) => !r.ok));
   db.seedLogins();
+  // the weekly cutoff, confirmed 30 days ago (as a restore writes it), its cutoff two days back; and the zones the database lists
+  db.q("service").count(`insert into public.snapshot_schedules (weekday, at_time, tz, effective_from, set_at) values (${(new Date().getUTCDay() + 5) % 7}, '12:00', 'UTC', now() - interval '30 days', now() - interval '30 days')`);
+  DUE = db.q("corpdev").rows(`select public.snapshot_due(null) as r`).rows[0].r;
+  ok("a weekly snapshot is due for the suite to build", DUE.status === "due", DUE);
+  ZONESET = new Set(db.rows(`select name from pg_timezone_names`).map((r) => r.name));
   await open();
   stats = { sequences: 0, requests: 0, pairs: 0, waited: 0, free: 0, out: {} };
   if (PLAN.replay) {

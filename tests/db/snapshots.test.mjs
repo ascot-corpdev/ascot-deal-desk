@@ -131,7 +131,7 @@ try {
   // ---------- baselines ----------
   r = save(cd, blid(), base());
   ok("a baseline saves; its summary is the database's (never late)", r.status === "saved" && r.summary.kind === "manual" && r.summary.late === false && r.summary.label === "Board meeting", r);
-  ok("a baseline in a zone the database doesn't know: DD014", save(cd, blid(), base({ tz: "Mars/Base" })).error?.code === "DD014");
+  ok("a baseline in a zone the database doesn't know: DD010 (the document's shape), as is a POSIX zone nobody lives in", save(cd, blid(), base({ tz: "Mars/Base" })).error?.code === "DD010" && save(cd, blid(), base({ tz: "FOO-167" })).error?.code === "DD010");
   ok("a baseline with no label: DD010", save(cd, blid(), base({ label: " " })).error?.code === "DD010");
   for (let i = 0; i < 19; i++) save(cd, blid(), base());
   r = save(cd, blid(), base());
