@@ -115,10 +115,10 @@ const seed=[
   await p.keyboard.press("Escape"); await p.waitForTimeout(150);
 
   // ---- 9. optional columns when docked / narrow
-  ok("Lead column shown normally", await p.isVisible('th:has(button[data-k="lead"])'));
+  ok("Updated column (optional) shown normally; no Lead column while SHOW_DEAL_LEAD is off", await p.isVisible('th:has(button[data-k="updated"])') && !(await p.$('th:has(button[data-k="lead"])')));
   ok("No Ask Copilot button (switched off for now), no Claude panel button", !(await p.isVisible("#copilotBtn")) && !(await p.$("#aiBtn")));
   await p.setViewportSize({width:1000,height:800}); await p.waitForTimeout(150);
-  ok("hidden on a 1000px window", !(await p.isVisible('th:has(button[data-k="lead"])')) && (await p.evaluate(()=>document.documentElement.scrollWidth))<=1000);
+  ok("hidden on a 1000px window", !(await p.isVisible('th:has(button[data-k="updated"])')) && (await p.evaluate(()=>document.documentElement.scrollWidth))<=1000);
   await p.close();
 
   // ---- 8. banker CRM

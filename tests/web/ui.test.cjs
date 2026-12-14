@@ -50,7 +50,7 @@ const dIn=n=>{ const x=new Date(); x.setDate(x.getDate()+n); return new Date(x.g
  await p.click('.fchip[data-v="all"]'); await p.click('button[data-k="deal"]'); await p.click('button[data-k="deal"]'); await p.click('button[data-k="deal"]');
  await p.click('.fchip[data-v="active"]');
  // keyboard: sort button focusable, Enter sorts
- await p.focus('button[data-k="lead"]'); await p.keyboard.press("Enter"); ok("keyboard sort", await p.getAttribute('th:has(button[data-k="lead"])',"aria-sort")==="ascending");
+ await p.focus('button[data-k="stage"]'); await p.keyboard.press("Enter"); ok("keyboard sort", await p.getAttribute('th:has(button[data-k="stage"])',"aria-sort")==="ascending" && !(await p.$('button[data-k="lead"]')));   // no Lead column while SHOW_DEAL_LEAD is off
  // phone
  for(const w of [320,390]){ const m=await pg({width:w,height:800});
   for(const v of ["ceo","deals","bankers"]){ await m.goto(BASE+"#"+v); await m.waitForTimeout(300);

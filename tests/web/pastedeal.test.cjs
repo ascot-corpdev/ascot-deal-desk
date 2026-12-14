@@ -27,7 +27,8 @@ const HOSTILE=`<img src=x onerror="window.__xss=1">`;
       if(u.includes("/functions/v1/")) return r.fulfill({status:404,contentType:"application/json",body:'{"code":"NOT_FOUND"}'});
       if(/supabase\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:MOCK});
       if(/config\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:'window.DEALDESK_CONFIG={supabaseUrl:"https://a.supabase.co",supabaseAnonKey:"sb_publishable_k"};'});
-      if(u.startsWith(BASE)) return r.fulfill({contentType:"text/html",body:fs.readFileSync(WEB+"/index.html","utf8")});
+      // every field, the deal lead included: served with SHOW_DEAL_LEAD on, except opts.published (the page as it is; section 0)
+      if(u.startsWith(BASE)){ const page=fs.readFileSync(WEB+"/index.html","utf8"); return r.fulfill({contentType:"text/html",body:opts.published?page:page.replace("let SHOW_DEAL_LEAD=false;","let SHOW_DEAL_LEAD=true;")}); }
       stray.push(u); return r.fulfill({status:404,body:""}); });
     await p.addInitScript(s=>{ window.__seed=s; },opts.seed||SEED);
     await p.goto(BASE+(opts.hash||"#deals")); await p.waitForTimeout(500);
@@ -41,8 +42,20 @@ const HOSTILE=`<img src=x onerror="window.__xss=1">`;
   const noScroll=p=>p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth && [...document.querySelectorAll("#drawerRoot .drawer-b")].every(x=>x.scrollWidth<=x.clientWidth+1));
   const shot=async(p,name,sel)=>{ if(sel) await p.evaluate(s=>document.querySelector(s)?.scrollIntoView({block:"start"}),sel); await p.waitForTimeout(120); await p.screenshot({path:OUTDIR+"/"+name}); };
 
+  // ---- 0. The page as published (SHOW_DEAL_LEAD off): the example's "Deal lead" row is stored without a word
+  let p=await pg({published:true});
+  await openNew(p); await paste(p,EXAMPLE);
+  const head0=await txt(p,"#pdReport .pdtop p"), rem0=await p.$$eval("#pdRem .pditem",x=>x.map(e=>e.textContent.replace(/\s+/g," ").trim()));
+  ok("published: the lead is stored in the hidden field, its bracketed note dropped", (await v(p,"f_lead"))==="Corp Dev 1" && await p.evaluate(()=>document.getElementById("f_lead").closest("label").hidden===true));
+  ok("published: Filled 21 fields (the hidden lead not counted), 21 shaded where a reader can see them", head0.startsWith("Filled 21 fields.") && (await p.$$eval("#dealForm .pdf",x=>x.filter(e=>!e.closest("[hidden]")).length))===21, head0);
+  ok("published: needs your choice (5), remarks not placed (10), none about the lead", await count(p,"pdNeed")===5 && await count(p,"pdRem")===10 && !rem0.some(r=>/^Deal lead|Corp Dev 1|\(confirm\)/.test(r)) && !/lead/i.test(await txt(p,"#pdReport")), rem0);
+  await p.evaluate(()=>{ const s=document.getElementById("f_stage"); s.value="Screening"; s.dispatchEvent(new Event("change",{bubbles:true})); });
+  await p.click('.drawer-f button[data-act="save-deal"]'); await p.waitForTimeout(300);
+  ok("published: the new deal is saved with the pasted lead", await p.evaluate(()=>Object.values(window.__mock.store.deals).some(r=>r.doc.codename==="Lumen" && r.doc.lead==="Corp Dev 1")));
+  await p.context().close();
+
   // ---- 1. Where the control is
-  let p=await pg();
+  p=await pg();
   await openNew(p);
   ok("new deal: Paste a deal at the top of the form", (await txt(p,"#pdOpen"))==="Paste a deal" && await p.evaluate(()=>document.querySelector("#dealForm").firstElementChild.id==="pdWrap"));
   ok("new deal: no paste box until opened; the codename has the focus", !(await p.$("#pd_text")) && await p.evaluate(()=>document.activeElement.id==="f_codename"));

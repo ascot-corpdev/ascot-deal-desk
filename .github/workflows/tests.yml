@@ -1,11 +1,13 @@
 name: Tests
 
 # Runs every test suite on each pull request, on each merge to main and when run by hand. A run on main whose tests
-# all pass then publishes that exact commit to GitHub Pages (jobs "release-check" and "publish" below), so a change that
-# breaks the site or a Supabase function shows a red check and is never published. The Cloudflare Worker copy is
+# all pass then publishes that exact commit to GitHub Pages (jobs "release-check", "site" and "publish" below: decide,
+# upload the site, deploy it), so a change that breaks the site or a Supabase function shows a red check and is never
+# published. The Cloudflare Worker copy is
 # never deployed from here: the owner deploys it from their own computer (README, section 4a).
 #
 # Manual release: Actions > Tests > Run workflow, on main. It tests main's newest commit and publishes it, nothing else.
+# It is also the way to retry a publish that failed: Re-run reuses the run, whose site upload already exists.
 # To go back to an older version, revert the change on GitHub (the Revert button on its merged pull request) and merge
 # the revert: it is tested like any merge (README, section 4). scripts/release-gate.mjs decides, and says why.
 on:
@@ -19,7 +21,7 @@ permissions:
 
 # One run per branch at a time: a newer push (or a manual run) on the same branch cancels the whole older run, its
 # tests and publishing included, even a publish already under way. That is safe: the site keeps whatever was live, and
-# the newer run publishes its own, newer commit once its tests pass. release-check and the publish job also refuse an
+# the newer run publishes its own, newer commit once its tests pass. release-check, site and publish also refuse an
 # older commit.
 concurrency:
   group: tests-${{ github.ref }}
@@ -34,7 +36,7 @@ jobs:
     # Keep its version in step with "playwright" in package.json.
     container:
       image: mcr.microsoft.com/playwright:v1.63.0-noble
-    # The commit tested, for release-check and publish: always the run's own commit, and every job checks out that one.
+    # The commit tested, for release-check, site and publish: always the run's own commit, and every job checks out that one.
     outputs:
       sha: ${{ github.sha }}
     steps:
@@ -121,31 +123,25 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/release-gate.mjs
 
-  # Publishes the tested commit to GitHub Pages. The only job with Pages permissions. One publish at a time
-  # (group "pages"): another publish waits for this one rather than cutting it off. A newer run on main still cancels
-  # this whole run, this job included (the run-wide group above); the newer run then publishes its own commit.
-  publish:
+  # Builds the site from the tested commit and uploads it for publish (GitHub's own Pages starter workflow does the
+  # same: one job uploads, the next deploys, so the deploy never asks for an artifact that GitHub hasn't finished
+  # registering, which is what failed when both ran in one job). Read-only: it can read the Pages settings, not change
+  # them, and it can't deploy.
+  site:
     needs: [test, release-check]
     if: needs.release-check.outputs.publish == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
-      pages: write
-      id-token: write
-    concurrency:
-      group: pages
-      cancel-in-progress: false
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      pages: read
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
 
-      # Asked again here, not taken from release-check: if this job alone is re-run later, after a newer merge, the
-      # old yes no longer holds, and this stops the job (red) before anything is uploaded.
+      # Asked again here, not taken from release-check: if this job is re-run later, after a newer merge, the old yes
+      # no longer holds, and this stops the job (red) before anything is uploaded.
       - name: Check again that this is still the commit to publish
         env:
           GATE_STAGE: publish
@@ -174,9 +170,45 @@ jobs:
 
       # The versions GitHub's "Using custom workflows with GitHub Pages" page shows together (configure-pages v5,
       # upload-pages-artifact v4, deploy-pages v4). upload-pages-artifact v4 leaves dotfiles out (web/.assetsignore).
+      # The artifact is named github-pages, once per run: a re-run of this run can't upload it again ("Multiple
+      # artifacts named github-pages"), so a failed publish is retried with Run workflow on main (README, section 4).
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:
           path: web
+
+  # Publishes the site job's upload to GitHub Pages. The only job with Pages write permission and an id token. One
+  # publish at a time (group "pages"): another publish waits for this one rather than cutting it off. A newer run on
+  # main still cancels this whole run, this job included (the run-wide group above); the newer run then publishes its
+  # own commit. It asks the gate once more before deploying, so this job re-run on its own after a newer merge can't
+  # put the older upload over the newer site.
+  publish:
+    needs: [test, release-check, site]
+    if: needs.release-check.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Check again that this is still the commit to publish
+        env:
+          GATE_STAGE: publish
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          TESTED_SHA: ${{ needs.test.outputs.sha }}
+          TESTS_RESULT: ${{ needs.test.result }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/release-gate.mjs
       - id: deployment
         uses: actions/deploy-pages@v4

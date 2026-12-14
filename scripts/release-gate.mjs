@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Decides whether a run of the Tests workflow (.github/workflows/tests.yml) may publish the site to GitHub Pages.
-// The workflow runs it twice: in the "release-check" job, after the test job has passed, and again inside the
-// "publish" job (GATE_STAGE=publish) after its checkout and before anything is uploaded, so a publish job re-run on
-// its own later can't reuse an old yes and put an older commit over a newer one.
+// The workflow runs it three times: in the "release-check" job, after the test job has passed; again inside the
+// "site" job (GATE_STAGE=publish) after its checkout and before anything is uploaded; and once more in the "publish"
+// job (GATE_STAGE=publish) before it deploys. So a site or publish job re-run on its own later can't reuse an old yes
+// and put an older commit over a newer one.
 //
 // The rule, in plain words:
 //   - Pull requests are tested and never published.
@@ -16,8 +17,8 @@
 //
 // Everything that matters is decide(), a plain function the tests call with every case (tests/scripts/release_gate.test.mjs).
 // Run as a script it asks GitHub (with the run's own read-only token) for main's newest commit; prints the reason;
-// writes publish=true|false to $GITHUB_OUTPUT; and exits 1 when a person should look. In the publish job it exits 1
-// whenever the answer isn't yes, which stops the job before it uploads anything.
+// writes publish=true|false to $GITHUB_OUTPUT; and exits 1 when a person should look. With GATE_STAGE=publish (the
+// site and publish jobs) it exits 1 whenever the answer isn't yes, which stops the job before it uploads or deploys.
 import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
@@ -63,7 +64,7 @@ export async function main(env = process.env, fetchFn = fetch, log = console.log
     mainSha = await ask({ api: env.GITHUB_API_URL || "https://api.github.com", repo: env.GITHUB_REPOSITORY, token: env.GITHUB_TOKEN }, fetchFn);
   }
   const d = decide({ ...a, mainSha });
-  // In the publish job, anything but yes stops the job (red) before it uploads anything.
+  // In the site and publish jobs, anything but yes stops the job (red) before it uploads or deploys anything.
   const level = inPublish && !d.publish ? "error" : d.level;
   const reason = inPublish && d.movedOn ? MOVED_ON : d.reason;
   log(`::${level}::${reason}`);

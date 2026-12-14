@@ -101,7 +101,10 @@ const many=()=>{ const st=["Screening","NDA signed","LOI","Diligence","On hold",
   ok("column total n/d when no valuation", (await txt(p,'[data-bdcol="Screening"] .bdhead .bdev'))==="$60M" && (await p.getAttribute('[data-bdcol="Screening"]',"aria-label")).startsWith("Screening: 4 deals"));
   ok("cards in the page's default order (stage, then next step date)", JSON.stringify(await col(p,"Screening"))==='["d1","t1","t2","d9"]', await col(p,"Screening"));
   const c3=await txt(p,'li.bdcard[data-id="d3"]');
-  ok("card: codename, target, valuation, lead, next step", c3.includes("Project Summit") && c3.includes("Northwind Holdings") && c3.includes("Valuation $200M") && c3.includes("Lead A. Chen") && c3.includes("LOI comments back"), c3);
+  ok("card: codename, target, valuation, next step; no lead while SHOW_DEAL_LEAD is off", c3.includes("Project Summit") && c3.includes("Northwind Holdings") && c3.includes("Valuation $200M") && !c3.includes("A. Chen") && !c3.includes("Lead") && c3.includes("LOI comments back"), c3);
+  await p.evaluate(()=>{ SHOW_DEAL_LEAD=true; render(); }); await p.waitForTimeout(100);
+  ok("card: the lead comes back when SHOW_DEAL_LEAD is on", (await txt(p,'li.bdcard[data-id="d3"]')).includes("Valuation $200M · Lead A. Chen"), await txt(p,'li.bdcard[data-id="d3"]'));
+  await p.evaluate(()=>{ SHOW_DEAL_LEAD=false; render(); }); await p.waitForTimeout(100);
   ok("card: late next step marked as the table marks it", c3.includes("Overdue: ") && !!(await p.$('li.bdcard[data-id="d3"].late .t2.over')));
   ok("card: stage age", c3.includes("40 days in stage"));
   ok("card: Add / Acquire tag and stake", (await txt(p,'li.bdcard[data-id="d2"] .trk'))==="Add" && (await txt(p,'li.bdcard[data-id="d2"]')).includes("25% stake") && (await txt(p,'li.bdcard[data-id="d1"] .trk'))==="Acquire");
@@ -252,10 +255,10 @@ const many=()=>{ const st=["Screening","NDA signed","LOI","Diligence","On hold",
 
   // ---- 11. Live updates keep focus, an open menu and column scroll
   await p.evaluate(()=>document.querySelector('li.bdcard[data-id="d1"]').focus());
-  await p.evaluate(()=>window.__mock.otherSave("deals","d3",{lead:"Ann Lee"})); await p.waitForTimeout(450);
-  ok("live update: shown, focus still on the same card", (await txt(p,'li.bdcard[data-id="d3"]')).includes("Lead Ann Lee") && await p.evaluate(()=>document.activeElement.matches('li.bdcard[data-id="d1"]')));
+  await p.evaluate(()=>window.__mock.otherSave("deals","d3",{nextStep:"LOI comments sent"})); await p.waitForTimeout(450);
+  ok("live update: shown, focus still on the same card", (await txt(p,'li.bdcard[data-id="d3"]')).includes("LOI comments sent") && await p.evaluate(()=>document.activeElement.matches('li.bdcard[data-id="d1"]')));
   await p.click('[data-act="bd-menu"][data-id="d1"]'); await p.keyboard.press("ArrowDown"); await p.waitForTimeout(40);
-  await p.evaluate(()=>window.__mock.otherSave("deals","d3",{lead:"A. Chen"})); await p.waitForTimeout(450);
+  await p.evaluate(()=>window.__mock.otherSave("deals","d3",{nextStep:"LOI comments back"})); await p.waitForTimeout(450);
   ok("live update: an open menu stays open with focus on the same stage", !!(await p.$('.bdmenu')) && await p.evaluate(()=>document.activeElement.dataset.act==="bd-move" && document.activeElement.dataset.v==="LOI"));
   await p.keyboard.press("Escape"); await p.waitForTimeout(40);
   await p.click("h2.action-title"); await p.waitForTimeout(40);

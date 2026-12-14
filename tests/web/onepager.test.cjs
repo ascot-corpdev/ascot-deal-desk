@@ -126,7 +126,7 @@ const NEVER_ON_SLIDE=["jamie@example.test","555 0100","Jamie Example","Bid lette
   ok("toast says downloaded", (await txt(p,"#toastRoot"))==="One-pager downloaded", await txt(p,"#toastRoot"));
   let T=s1.t.join("|");
   ok("title: codename, stage and next step with its date, in sentence case", s1.t[0]==="Project Lumen: At LOI; next, bid letter to the seller by 21 Dec", s1.t[0]);
-  ok("facts: Add or Acquire, target, type, sector, stage and time in stage, lead", s1.t.includes("Acquire | Calloway Insurance Co | Acquisition | Specialty casualty | LOI, 12 days in stage | Lead: A. Chen"), s1.t.slice(0,4));
+  ok("facts: Add or Acquire, target, type, sector, stage and time in stage (no lead: SHOW_DEAL_LEAD is off)", s1.t.includes("Acquire | Calloway Insurance Co | Acquisition | Specialty casualty | LOI, 12 days in stage") && !T.includes("Lead:"), s1.t.slice(0,4));
   ok("facts: ownership, HQ, priority, V2030 category, sell-side advisor", s1.t.includes("Ownership: PE-backed | HQ: Example City | Priority: High | V2030 category: Quick hit | Sell-side advisor: Example Advisory LLC"), s1.t.slice(0,4));
   ok("economics: valuation, GWP, equity, net income, stake and the derived multiples", hasAll(T,["Valuation ($M)|120","GWP ($M)|80","Equity ($M)|60","Net income ($M, LTM)|10","P/BV (derived)|2.00x","P/E (derived)|12.0x","Stake|100%"]).length===0, T);
   ok("summary and key risks", T.includes("Summary for the CEO|"+LONG) && T.includes("Key risks and open diligence|Reserve adequacy on older years."), T);
@@ -162,7 +162,7 @@ const NEVER_ON_SLIDE=["jamie@example.test","555 0100","Jamie Example","Bid lette
   ok("long: one slide", s2.n===1);
   ok("long: the title keeps that the next step is overdue", s2.t[0]==="Project Summit: In diligence; reserve review with the actuaries, then a ful… overdue since 29 Nov", s2.t[0]);
   ok("long: summary and risks clipped, saying continued in the tracker", (T.match(/… \(continued in the tracker\)/g)||[]).length===2, T.slice(0,400));
-  ok("long: the fact lines are shortened, the stage and lead kept", s2.t.some(x=>/^Acquire \| Tarrow Mutual.*… \| Acquisition \| Property.* \| Diligence, 40 days in stage \| Lead: Ann Lee$/.test(x)) && s2.t.some(x=>x.startsWith("Ownership: Mutual") && x.length<=170), s2.t.slice(0,4));
+  ok("long: the fact lines are shortened, the stage kept (and no lead)", s2.t.some(x=>/^Acquire \| Tarrow Mutual.*… \| Acquisition \| Property.* \| Diligence, 40 days in stage$/.test(x) && x.length<=148) && !T.includes("Lead:") && s2.t.some(x=>x.startsWith("Ownership: Mutual") && x.length<=170), s2.t.slice(0,4));
   ok("long: overdue next step, the next key date and a late one", T.includes("Overdue: due 29 Nov") && T.includes("Management presentation, 11 Dec (in 10 days)") && T.includes("Late: Site visit, 26 Nov (5 days ago)"), T);
   ok("long: too many workstreams for a table, so one line", T.includes("Diligence: |3 of 14 done, 3 at risk, 2 blocked; 1 late"), T);
   ok("long: figures with commas and a negative net income", T.includes("Valuation ($M)|3,400") && T.includes("Net income ($M, LTM)|-5.0") && T.includes("P/E (derived)|n/d"), T);

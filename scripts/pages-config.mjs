@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Writes web/config.js for the GitHub Pages copy, from the repository variables the Tests workflow passes in
-// (.github/workflows/tests.yml, publish job), plus which commit is published and when, so the page can show
+// (.github/workflows/tests.yml, site job), plus which commit is published and when, so the page can show
 // "Version abc1234, built 13 Dec 2026" in the account menu. The Cloudflare Worker writes the same keys itself
 // (worker/index.js, pageSettings), so the two copies stay alike; tests/worker/signon.test.mjs checks they do.
 //

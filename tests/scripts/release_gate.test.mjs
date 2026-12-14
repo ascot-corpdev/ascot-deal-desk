@@ -1,6 +1,7 @@
 // scripts/release-gate.mjs: the decision whether a run of the Tests workflow may publish the site to GitHub Pages.
-// Every case GitHub can hand it, decided by the plain function, then the script as the workflow runs it twice (in
-// release-check, and again in the publish job just before anything is uploaded: GATE_STAGE=publish), with its
+// Every case GitHub can hand it, decided by the plain function, then the script as the workflow runs it (in
+// release-check, and again in the site job just before anything is uploaded and the publish job before it deploys:
+// GATE_STAGE=publish), with its
 // $GITHUB_OUTPUT, messages and exit code, against a stand-in for GitHub's API. Nothing is sent to GitHub.
 import { readFileSync, mkdtempSync } from "node:fs";
 import { join } from "node:path";
@@ -97,7 +98,7 @@ r = await runMain({ EVENT_NAME: "workflow_dispatch", TESTED_SHA: SIDE, TESTS_RES
 ok("release-check: Run workflow on a branch: publish=false, green (tests only)", r.code === 0 && r.out === "publish=false\n" && r.text.startsWith("::notice::"), r);
 ok("the token never appears in what it prints", ![r.text, r.sum].join("").includes("t0k"));
 
-// ---- the same script again inside the publish job (GATE_STAGE=publish): it must say yes again, or stop the job
+// ---- the same script again inside the site and publish jobs (GATE_STAGE=publish): it must say yes again, or stop the job
 r = await runMain({ GATE_STAGE: "publish", EVENT_NAME: "push", TESTED_SHA: NEW, TESTS_RESULT: "success" }, MAIN_IS(NEW));
 ok("publish job: still main's newest: carries on (exit 0)", r.code === 0 && r.out === "publish=true\n", r);
 r = await runMain({ GATE_STAGE: "publish", EVENT_NAME: "push", TESTED_SHA: OLD, TESTS_RESULT: "success" }, MAIN_IS(NEW));

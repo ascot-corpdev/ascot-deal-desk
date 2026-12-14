@@ -355,9 +355,9 @@ const NAMES=/Calloway Insurance|Tarrow Mutual|Northwind Holdings|Founder nearing
   ok("notes without text are skipped; an undated note reads n/d", /n\/d\s*Someone\s*Kept|n\/d.*Kept/.test(await txt(p,"#wlNotes")), await txt(p,"#wlNotes"));
   await p.keyboard.press("Escape");
   await p.evaluate(()=>{ location.hash="#deals"; }); await p.waitForTimeout(200);
-  await p.click('#view tr[data-id="d2"]'); await p.waitForTimeout(250); await p.fill("#f_lead","A. Chen"); await p.click('[data-act="save-deal"]'); await p.waitForTimeout(500);
+  await p.click('#view tr[data-id="d2"]'); await p.waitForTimeout(250); await p.fill("#f_nextStep","Call the seller"); await p.click('[data-act="save-deal"]'); await p.waitForTimeout(500);
   const d2=await p.evaluate(()=>window.__mock.doc("deals","d2"));
-  ok("old deals are untouched by the feature (no new field on a deal)", d2.lead==="A. Chen" && !Object.keys(d2).some(k=>/watch|wl/i.test(k)), Object.keys(d2));
+  ok("old deals are untouched by the feature (no new field on a deal)", d2.nextStep==="Call the seller" && !Object.keys(d2).some(k=>/watch|wl/i.test(k)), Object.keys(d2));
   await p.close();
   p=await pg({seed:[...SEED.filter(s=>s[1]!=="watchlist"), ["settings","watchlist",{items:"not a list"}]]});
   ok("a row with no list at all: the examples show, nothing breaks", (await p.$$("#wlList .ex")).length===4);

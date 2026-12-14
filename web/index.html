@@ -916,6 +916,7 @@ body.mt-on{overflow:hidden}
 .mttiles .tile b{font-size:36px;overflow-wrap:anywhere}
 .mttiles .tile span{font-size:15px}.mttiles .tile small{font-size:13px}
 .mtdt .tile b{font-size:30px}
+.mtnext.mtwide{grid-column:span 2}   /* no Deal lead tile (SHOW_DEAL_LEAD off): the next step takes its place */
 .mtnext .mtnx{font-size:18px;font-weight:bold;margin-top:6px}.mtnext .mtnx .t2{font-weight:normal;font-size:15px}
 .mtcols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 36px}
 .mtcol{display:flex;flex-direction:column;gap:18px;min-width:0}
@@ -1622,7 +1623,7 @@ function searchedDeals(){ const {deals,notes}=D(); const q=S.q.trim().toLowerCas
     const n=notes.find(n=>n.dealId===d.id && String(n.text||"").toLowerCase().includes(q)); if(n){ S.noteHits[d.id]=snippet(n.text,q); return true; } return false; }); }
 function filteredDeals(){
   const f=(DEAL_FILTERS.find(x=>x[0]===S.stageFilter)||DEAL_FILTERS[0])[2];
-  return sortWith(searchedDeals().filter(f), DEAL_SORTS, S.dsort, defaultDealOrder);
+  return sortWith(searchedDeals().filter(f), DEAL_SORTS, !SHOW_DEAL_LEAD && S.dsort && S.dsort.k==="lead" ? null : S.dsort, defaultDealOrder);   // no Lead column: no lead sort
 }
 function setSort(which,k){
   const so=({b:BANKER_SORTS}[which]||DEAL_SORTS)[k]; if(!so) return; const key=which+"sort"; const cur=S[key];
@@ -1671,9 +1672,9 @@ function renderDeals(){
   ${dcStripHTML()}
   ${fuDealsHTML()}
   ${bdSwitchHTML()}${bdOn() ? bdBoardHTML(rows)+cmpBarHTML() : `<section>
-    ${rows.length ? `<div class="tbl-wrap cardwrap"><table class="cards${cmpIdle()}"><thead><tr>${sortTh("Deal","deal")}${sortTh("Stage","stage")}${sortTh("Priority","priority")}${sortTh("EV ($M)","ev","num")}${sortTh("Next step","next")}${sortTh("Next date","nextdate","opt")}<th>Bankers</th>${sortTh("Lead","lead","opt")}${sortTh("Updated","updated","opt")}<th><span class="sr">Actions</span></th></tr></thead><tbody>
+    ${rows.length ? `<div class="tbl-wrap cardwrap"><table class="cards${cmpIdle()}"><thead><tr>${sortTh("Deal","deal")}${sortTh("Stage","stage")}${sortTh("Priority","priority")}${sortTh("EV ($M)","ev","num")}${sortTh("Next step","next")}${sortTh("Next date","nextdate","opt")}<th>Bankers</th>${SHOW_DEAL_LEAD?sortTh("Lead","lead","opt"):""}${sortTh("Updated","updated","opt")}<th><span class="sr">Actions</span></th></tr></thead><tbody>
     ${rows.map(d=>{ const late=isOverdue(d); const bk=(d.bankerIds||[]).map(id=>bankers.find(b=>b.id===id)).filter(Boolean);
-      const meta=[moneyM(d.ev)&&("EV "+moneyM(d.ev)), stakeNote(d), d.priority&&(d.priority+" priority"), d.lead].filter(Boolean).join(" · ");
+      const meta=[moneyM(d.ev)&&("EV "+moneyM(d.ev)), stakeNote(d), d.priority&&(d.priority+" priority"), SHOW_DEAL_LEAD&&d.lead].filter(Boolean).join(" · ");
       return `<tr class="click ${TRACK_CLASS[trackOf(d)]}${late?" late":""}" data-act="${ex||!edit?"view-deal":"edit-deal"}" data-id="${esc(d.id)}" tabindex="0">
       <td>${cmpTickHTML(d)}<div class="t1">${esc(d.codename)}${trackPill(d)}${X}${stallTag(d)}${qTag(d)}</div><div class="t2">${esc(d.target||"")}</div><div class="t2">${esc([d.type,d.sector].filter(Boolean).join(" · "))}</div>${wsLineHTML(d)}${meta?`<div class="t2 mob">${esc(meta)}</div>`:""}${S.noteHits&&S.noteHits[d.id]?`<div class="t2 hit">In a note: ${S.noteHits[d.id]}</div>`:""}</td>
       <td class="c-side">${stagePill(d.stage)}${ageHTML(d)}</td><td class="c-hide">${esc(d.priority||"")}</td>
@@ -1681,7 +1682,7 @@ function renderDeals(){
       <td class="c-full" data-label="Next step">${esc(d.nextStep||"")||'<span class="t2">None set</span>'}${d.nextStepDate?`<div class="t2${late?" over":""}">${late?"Overdue: ":""}${fmtDate(d.nextStepDate)}</div>`:""}</td>
       <td class="c-hide opt">${kdNextCellHTML(d)}</td>
       <td class="c-full" data-label="Bankers">${bk.length?`<div class="firmchips">${bk.map(b=>`<span>${firmLogo(b,20)}${esc(b.firm||b.name)}</span>`).join("")}</div>`:'<span class="t2">None</span>'}</td>
-      <td class="c-hide opt" style="white-space:nowrap">${esc(d.lead||"")}</td>
+      ${SHOW_DEAL_LEAD?`<td class="c-hide opt" style="white-space:nowrap">${esc(d.lead||"")}</td>`:""}
       <td class="t2 c-hide opt" style="white-space:nowrap">${d.updatedAt?`${esc(new Date(d.updatedAt).toLocaleDateString("en-GB",{day:"numeric",month:"short"}))}<br>${esc(nameOf(d.updatedBy,d.updatedByName))}`:""}</td>
       <td class="c-hide"><div class="rowacts">${edit&&!ex?`<button class="btn sm" data-act="edit-deal" data-id="${esc(d.id)}">Edit</button>`:""}</div></td></tr>`; }).join("")}
     </tbody></table></div>` : `<div class="empty"><p>No deals match this filter.</p>${edit?`<button class="btn primary" data-act="new-deal">New deal</button>`:""}</div>`}${cmpBarHTML()}
@@ -2809,7 +2810,7 @@ function bdParkDate(d){
 function bdCardHTML(d, X, ex, edit, mv){
   const B=bd(), p=B.pending[d.id], late=isOverdue(d), st=bdStage(d);
   const menu = mv && !p && B.menu===d.id;
-  const value=[`Valuation ${money(d.ev)}`, stakeNote(d), d.lead&&`Lead ${d.lead}`].filter(Boolean).join(" · ");
+  const value=[`Valuation ${money(d.ev)}`, stakeNote(d), SHOW_DEAL_LEAD&&d.lead&&`Lead ${d.lead}`].filter(Boolean).join(" · ");
   const others=ACTIVE.filter(s=>s!==st), mid="bdm-"+esc(d.id);
   return `<li class="click bdcard ${TRACK_CLASS[trackOf(d)]}${late?" late":""}${p?" saving":""}${B.drag&&B.drag.id===d.id?" dragsrc":""}" data-act="${bdOpenAct(ex,edit)}" data-id="${esc(d.id)}" tabindex="0"${p?' aria-busy="true"':""}>
     <div class="t1">${esc(d.codename)}${trackPill(d)}${X}${stallTag(d)}${qTag(d)}</div>
@@ -3118,6 +3119,12 @@ const BX_LIVE_DAYS=30;            // on an active deal with no real contact (on 
 /* The Team tab is hidden at the owner's request; its code stays. true shows the tab and opens #team again. */
 const SHOW_TEAM_TAB=false;
 let SHOW_RECONNECT=false;
+/* The deal lead (a deal's lead field) is hidden from view at the owner's request: the deal editor, the Deals table and
+   board, the read-only view, meeting mode, Compare deals, the board pack, one-pager and pipeline slides, the calendar
+   file, the Copilot brief, the change history and Tidy up leave it out. Stored values are kept as they are: the editor
+   carries a deal's lead through a save unchanged, and Paste a deal still stores a Lead or Owner row without showing it.
+   Quick find still searches it, the CSV keeps its Lead column and the hidden Team tab still uses it. true shows it again. */
+let SHOW_DEAL_LEAD=false;
 /* The Bankers list's heading line (counts of bankers, firms and those not contacted in 90 days) is hidden from view at the
    owner's request, kept for screen readers (class vh) so the page still has a heading. true shows it again. */
 let SHOW_BANKER_HEAD=false;
@@ -5417,7 +5424,7 @@ function tdFp(vals){ const s=JSON.stringify(vals.map(v=>v==null?"":v)); let h=0x
 function tdOr(list){ return list.length>1 ? list.slice(0,-1).join(", ")+" or "+list[list.length-1] : list[0]; }
 /* Every line, dismissed or not. Kept while the data in memory is the same (and for the hour, for "stalled"). */
 function tdItems(){
-  const {deals,bankers,notes}=D(), key=[deals,bankers,notes,TODAY(),Math.floor(Date.now()/36e5)];
+  const {deals,bankers,notes}=D(), key=[deals,bankers,notes,TODAY(),Math.floor(Date.now()/36e5),SHOW_DEAL_LEAD];
   if(tdItems.m && tdItems.m.key.every((x,i)=>x===key[i])) return tdItems.m.items;
   const out=[], bIds=new Set(bankers.map(b=>b.id));
   const add=(group, check, rec, kind, what, field, vals)=>{ const name=kind==="deal"?tdName(rec):tdBName(rec);
@@ -5426,7 +5433,7 @@ function tdItems(){
   for(const d of ds){
     const A=(gc,what,field,vals)=>{ const [g,c]=gc.split("/"); add(g, c, d, "deal", what, field, vals); };
     if(isActive(d)){
-      if(tdBlank(d.lead)) A("next/lead","no deal lead","f_lead",[d.lead]);
+      if(SHOW_DEAL_LEAD && tdBlank(d.lead)) A("next/lead","no deal lead","f_lead",[d.lead]);
       if(tdBlank(d.nextStep)) A("next/step","no next step","f_nextStep",[d.nextStep]);
       else if(tdBlank(d.nextStepDate)) A("next/stepdate","next step has no date","f_nextStepDate",[d.nextStepDate]);
       if(isOverdue(d)) A("next/overdue",`next step was due ${fmtDate(d.nextStepDate)}`,"f_nextStepDate",[d.nextStepDate]);
@@ -5492,7 +5499,7 @@ function tdPanelHTML(){
     : can ? `<button type="button" class="btn sm ghost" data-act="td-dismiss" data-k="${esc(it.key)}" aria-label="${it.pair?`Different ${it.pair==="deals"?"deals":"people"}, dismiss`:"Not needed, dismiss"}: ${esc(it.plain)}" title="${it.pair?"They're different: hide this":"Not needed for this one: hide this"} for everyone until what it's about changes">${it.pair==="deals"?"Different deals":it.pair==="bankers"?"Different people":"Not needed"}</button>` : ""}</li>`;
   const group=(k,label,list,back)=>{ const open=st.fold[k]!==false, cap=st.all[k]?list.length:TD_SHOW;
     return `<div class="tdg"><h4 class="tdgh"><button type="button" data-act="td-fold" data-k="${k}" aria-expanded="${open}">${esc(label)} <b>${list.length}</b><span aria-hidden="true">${open?"−":"+"}</span></button></h4>${open?`<ul class="tdl">${list.slice(0,cap).map(it=>item(it,back)).join("")}</ul>${list.length>cap?`<button type="button" class="btn sm ghost" data-act="td-more" data-k="${k}">Show all ${list.length}</button>`:""}`:""}</div>`; };
-  const groups=TD_GROUPS.map(([k,label])=>{ const l=live.filter(i=>i.group===k); return l.length?group(k,label,l,false):""; }).join("");
+  const groups=TD_GROUPS.map(([k,label])=>{ const l=live.filter(i=>i.group===k); return l.length?group(k,k==="next"&&!SHOW_DEAL_LEAD?"Next step":label,l,false):""; }).join("");   // no lead lines while the lead is hidden
   const note = ex ? "These are the example rows. Dismissing works once you add your first deal."
     : S.settingsMissing ? "Dismissing needs the settings table: run supabase/migrations/0004_settings.sql in Supabase first."
     : can ? "Not needed hides a line for everyone until what it's about changes." : "";
@@ -5665,7 +5672,7 @@ const recordUrl = (kind,id) => location.href.split("#")[0]+"#"+kind+"/"+encodeUR
 function icsNextStep(d){
   if(!d || !/^\d{4}-\d{2}-\d{2}$/.test(String(d.nextStepDate||""))){ toast("Set a due date for the next step first."); return; }
   icsSave({uid:"next-"+d.id, title:`${d.codename}: ${d.nextStep||"next step due"}`, date:d.nextStepDate,
-    desc:`Next step on ${d.codename}${d.target?` (${d.target})`:""}${d.stage?`, ${d.stage}`:""}.${d.lead?` Deal lead: ${d.lead}.`:""}\nOpen in the deal desk: ${recordUrl("deal",d.id)}`,
+    desc:`Next step on ${d.codename}${d.target?` (${d.target})`:""}${d.stage?`, ${d.stage}`:""}.${SHOW_DEAL_LEAD&&d.lead?` Deal lead: ${d.lead}.`:""}\nOpen in the deal desk: ${recordUrl("deal",d.id)}`,
     url:recordUrl("deal",d.id)}, `${d.codename} next step ${d.nextStepDate}`);
 }
 function calBtn(act, attrs){ return S.downloads ? `<button type="button" class="calbtn" data-act="${act}" ${attrs} title="Downloads a calendar file for Outlook">Add to calendar</button>` : ""; }
@@ -5886,7 +5893,7 @@ function cmpRows(){
       ["vision","V2030 category",d=>({t:cmpTxt(d.vision2030), h:d.vision2030?v2Tag(d.vision2030):""})],
       ["origin","Origin",d=>txt(d.origin)],
       ["process","Process",d=>txt(PROCESSES.includes(d.process)?d.process:"")],
-      ["lead","Deal lead",d=>txt(d.lead)]]],
+      ...(SHOW_DEAL_LEAD?[["lead","Deal lead",d=>txt(d.lead)]]:[])]],
     ["Economics",[
       ["ev","Valuation ($M, 100%)",d=>money_(d.ev)],
       ["gwp","GWP ($M)",d=>money_(d.gwp)],
@@ -7010,7 +7017,7 @@ function viewDealHTML(id){
     ${questionsSectionHTML(d.id, "Questions")}
     <div><h3 class="sec">Profile</h3>${links(profileLinks(d.links),"No profile yet")}</div>
     <div><h3 class="sec">Other docs</h3>${links(otherLinks(d.links),"None")}</div>
-    <dl class="kv"><dt>Next step</dt><dd>${esc(d.nextStep||"n/d")}${d.nextStepDate?` (${fmtDate(d.nextStepDate)}) ${calBtn("ics-next",`data-id="${esc(d.id)}"`)}`:""}</dd><dt>Deal lead</dt><dd>${esc(d.lead||"n/d")}</dd><dt>V2030 category</dt><dd>${d.vision2030?v2Tag(d.vision2030):"n/d"}</dd><dt>Origin</dt><dd>${esc(d.origin||"n/d")}</dd>${websiteKV(d)}<dt>Process</dt><dd>${esc(PROCESSES.includes(d.process)?d.process:"n/d")}</dd>${keyDatesKV(d)}<dt>Combined ratio</dt><dd>${d.cor!==""&&d.cor!=null&&!isNaN(+d.cor)?esc((+d.cor).toFixed(1)+"%"):"n/d"}</dd><dt>Bankers</dt><dd>${[...bk.map(b=>`${esc(b.name)} (${esc(b.firm)})`), ...asList(d.bankerIds).filter(i=>!bk.some(b=>b.id===i)).map(i=>esc(trashName("banker",i))).filter(Boolean)].join(", ")||"None"}</dd>${bxOk()?`<dt>Introduced by</dt><dd>${esc(bxIntroName(d.introducedBy))}</dd>`:""}<dt>Stake</dt><dd>${d.stake!==""&&d.stake!=null?esc(d.stake)+"%":"n/d"}</dd><dt>Priority</dt><dd>${esc(d.priority||"n/d")}</dd>${["Closed","Dead"].includes(d.stage)?`<dt>Outcome</dt><dd>${esc(d.stage)}${d.outcomeDate?` on ${fmtDate(d.outcomeDate)}`:""}${d.stage==="Dead"&&d.deadReason?`: ${esc(d.deadReason)}`:""}${d.outcomeNote?`. ${esc(d.outcomeNote)}`:""}</dd>`:""}</dl>
+    <dl class="kv"><dt>Next step</dt><dd>${esc(d.nextStep||"n/d")}${d.nextStepDate?` (${fmtDate(d.nextStepDate)}) ${calBtn("ics-next",`data-id="${esc(d.id)}"`)}`:""}</dd>${SHOW_DEAL_LEAD?`<dt>Deal lead</dt><dd>${esc(d.lead||"n/d")}</dd>`:""}<dt>V2030 category</dt><dd>${d.vision2030?v2Tag(d.vision2030):"n/d"}</dd><dt>Origin</dt><dd>${esc(d.origin||"n/d")}</dd>${websiteKV(d)}<dt>Process</dt><dd>${esc(PROCESSES.includes(d.process)?d.process:"n/d")}</dd>${keyDatesKV(d)}<dt>Combined ratio</dt><dd>${d.cor!==""&&d.cor!=null&&!isNaN(+d.cor)?esc((+d.cor).toFixed(1)+"%"):"n/d"}</dd><dt>Bankers</dt><dd>${[...bk.map(b=>`${esc(b.name)} (${esc(b.firm)})`), ...asList(d.bankerIds).filter(i=>!bk.some(b=>b.id===i)).map(i=>esc(trashName("banker",i))).filter(Boolean)].join(", ")||"None"}</dd>${bxOk()?`<dt>Introduced by</dt><dd>${esc(bxIntroName(d.introducedBy))}</dd>`:""}<dt>Stake</dt><dd>${d.stake!==""&&d.stake!=null?esc(d.stake)+"%":"n/d"}</dd><dt>Priority</dt><dd>${esc(d.priority||"n/d")}</dd>${["Closed","Dead"].includes(d.stage)?`<dt>Outcome</dt><dd>${esc(d.stage)}${d.outcomeDate?` on ${fmtDate(d.outcomeDate)}`:""}${d.stage==="Dead"&&d.deadReason?`: ${esc(d.deadReason)}`:""}${d.outcomeNote?`. ${esc(d.outcomeNote)}`:""}</dd>`:""}</dl>
     ${fuViewHTML(d)}
     ${alertBoxHTML(d.id)}
     <div><h3 class="sec">Recent context</h3>${ns.length?`<div class="notes">${ns.map(noteHTML).join("")}</div>`:`<p class="t2">No notes yet.</p>`}</div>
@@ -7070,7 +7077,7 @@ function dealFormHTML(dr){
       <label class="f">Stage${sel("f_stage",STAGES,d.stage||"Screening")}</label>
       <label class="f">Priority${sel("f_priority",PRIORITIES,d.priority||"Medium")}</label>
       <label class="f">Origin${sel("f_origin",ORIGINS,d.origin||ORIGINS[0])}</label>
-      <label class="f">Deal lead<input type="text" id="f_lead" value="${esc(d.lead||"")}" list="leadList" autocomplete="off"><datalist id="leadList">${teamMembers().map(m=>`<option value="${esc(m.name)}">`).join("")}</datalist></label>
+      <label class="f"${SHOW_DEAL_LEAD?"":" hidden"}>Deal lead<input type="text" id="f_lead" value="${esc(d.lead||"")}" list="leadList" autocomplete="off"><datalist id="leadList">${teamMembers().map(m=>`<option value="${esc(m.name)}">`).join("")}</datalist></label>
       ${teamMembers().length?`<div class="f full"><span>Deal team <em>(who is working on it)</em></span><div class="checks">${teamMembers().map(m=>`<label><input type="checkbox" name="tm" value="${esc(m.id)}"${(isNew ? m.id===S.meId : (d.teamIds||[]).includes(m.id))?" checked":""}><span>${esc(m.name)}${m.id===S.meId?` <span class="t2">(you)</span>`:""}</span></label>`).join("")}</div></div>`:""}
     </div></div>
     <div><h3 class="sec">Economics</h3><div class="fgrid">
@@ -7400,7 +7407,8 @@ function pdFill(confirmed){
   const F=pdFields(), {rows, unknown}=pdParse(text, F.find, F.headings);
   pdClose();
   const rep={filled:0, chosen:0, need:[], remarks:[], unknown};
-  const rem=(f,text,why,value,full)=>rep.remarks.push({key:f.key, label:f.label, text, why:pdWhy(why,f,value), full:full||text, ks:PD_KEYSTATS.includes(f.key)});
+  const rem=(f,text,why,value,full)=>{ if(f.wrap && f.wrap.hidden) return;   // a field switched off (SHOW_DEAL_LEAD): stored silently, no remarks
+    rep.remarks.push({key:f.key, label:f.label, text, why:pdWhy(why,f,value), full:full||text, ks:PD_KEYSTATS.includes(f.key)}); };
   const byKey=new Map();
   // People can be given over several rows ("Corp Dev 1", "Corp Dev 2"): those are added together, not treated as a repeat.
   for(const r of rows){ const prev=byKey.get(r.field.key), people=["team","bankers"].includes(r.field.kind);
@@ -7433,7 +7441,7 @@ function pdFill(confirmed){
     if((vals.has("links")||vals.has("profile")) && !P.touched.has("links") && P.links.length){ readLinks(); dr.links=dr.links.filter(l=>!P.links.includes(l.url)); P.links=[]; }
     for(const [, {f, value, entry}] of vals){ const tk=pdTouchKey(f);
       if(P.touched.has(tk)){ rem(f, entry, "kept"); continue; }
-      pdSet(f, value); rep.filled++;
+      pdSet(f, value); if(!f.wrap || !f.wrap.hidden) rep.filled++;
       if(f.kind==="introducer" && P.unticked===value){ rem(f, bxIntroName(value), "untickedintro"); P.unticked=null; }
       const w=f.wrap; if(w){ w.classList.add("pdf"); P.marked.set(tk, w); } }
   } finally { dr.pdApplying=false; }
@@ -8467,7 +8475,7 @@ function mtDealHTML(d){
   return `<p class="mtsub">${d.target?esc(d.target):`<span class="t2">Target n/d</span>`} ${trackPill(d)} ${stagePill(d.stage)}${visionColour(d.vision2030)?" "+v2Tag(d.vision2030):""}</p>
     <p class="mtact">${esc(opTitle(d))}</p>
     <div class="tiles mttiles mtdt">${tile(esc(money(d.ev)),"Valuation"+(stakeNote(d)?` <em>(100%; ${esc(stakeNote(d))})</em>`:""),"c-blue")}${tile(esc(d.stage||"n/d"),a&&a.n!=null?`${a.n}${a.exact?"":"+"} day${a.n===1?"":"s"} in stage`:"Stage")}
-      <div class="tile mtnext"><span>Next step</span><div class="mtnx">${next}</div></div>${tile(esc(d.lead||"n/d"),"Deal lead")}</div>
+      <div class="tile mtnext${SHOW_DEAL_LEAD?"":" mtwide"}"><span>Next step</span><div class="mtnx">${next}</div></div>${SHOW_DEAL_LEAD?tile(esc(d.lead||"n/d"),"Deal lead"):""}</div>
     ${facts?`<p class="mtfacts">${esc(facts)}</p>`:""}
     <p class="mtmet">${m.map(([l,v])=>`<span><span class="t2">${esc(l)}</span> ${esc(v)}</span>`).join("")}</p>
     <div class="mtcols">
@@ -9106,7 +9114,7 @@ function changeLines(kind,row){
   if(row.op==="delete") return ["Deleted"];
   if(row.op==="archive") return ["Moved to the trash"];   // 0012: by whoever moved it (the meta line)
   if(row.op==="restore") return ["Restored from the trash"];
-  return Object.entries(row.changes||{}).filter(([k])=>k!=="activityAt").map(([k,c])=>{ const L=labelOf(kind,k);   // activityAt is the page's own bookkeeping
+  return Object.entries(row.changes||{}).filter(([k])=>k!=="activityAt" && (SHOW_DEAL_LEAD || kind==="banker" || k!=="lead")).map(([k,c])=>{ const L=labelOf(kind,k);   // activityAt is the page's own bookkeeping; a hidden deal lead is left out
     if(LONG_FIELDS.includes(k)) return `${L} edited`;
     if(k==="links") return linkChange(c&&c.from, c&&c.to);
     if(k==="workstreams") return wsHistoryLine(c&&c.from, c&&c.to);
@@ -9372,7 +9380,7 @@ async function exportBoardPack(){
         {text:clip(d.ceoSummary||"n/d",260),options:o}]); });
     if(rows.length===1) rows.push([{text:"No active deals.",options:{colspan:5}}]);
     tbl(sl,rows,{x:0.52,y:1.3,w:12.28,colW:[2.1,1.6,0.95,2.9,4.73]});
-    source(sl, `${src} EV in $M as entered by deal teams; summaries written by the deal leads.`);
+    source(sl, `${src} EV in $M as entered by deal teams; summaries written by Corp Dev.`);
   }
 
   // 3b. One slide per deal at LOI or diligence: summary, key risks, key metrics, next step, documents
@@ -9456,7 +9464,7 @@ function packDealSlide(sl, d, K, src, one){
     const first=String(d.ceoSummary||"").trim().split(/(?<=[.!?])\s+/)[0].replace(/[.!?]$/,"");
     title(sl, first ? `${d.codename}: ${first}` : `${d.codename}: ${d.stage}${moneyM(d.ev)?`, ${moneyM(d.ev)} valuation`:""}`);
     const a=stageAge(d);
-    sl.addText([trackOf(d), d.target, d.type, d.sector, `${d.stage}${a?`, ${a.n}${a.exact?"":"+"} days in stage`:""}`, d.lead?`Lead: ${d.lead}`:""].filter(Boolean).join("  |  "),
+    sl.addText([trackOf(d), d.target, d.type, d.sector, `${d.stage}${a?`, ${a.n}${a.exact?"":"+"} days in stage`:""}`, SHOW_DEAL_LEAD&&d.lead?`Lead: ${d.lead}`:""].filter(Boolean).join("  |  "),
       {x:0.52,y:1.1,w:12.28,h:0.32,fontFace:F,fontSize:13,bold:true,color:C.navy,margin:0});
   }
   // left: summary and key risks (shorter when the deal has diligence workstreams: wsPackLayout)
@@ -9507,7 +9515,7 @@ function opFit(parts, max){
 /* The one-pager's two lines of facts (the meeting's deal screens show the second as it is) */
 function opLines(d){
   const a=isActive(d)&&stageAge(d), lab=(l,x)=>String(x??"").trim() ? [`${l}: ${x}`, l.length+10] : ["",0];
-  const l1=opFit([[trackOf(d),99], [d.target,14], [d.type,14], [d.sector,14], [`${d.stage||"Screening"}${a?`, ${a.n}${a.exact?"":"+"} days in stage`:""}`,99], d.lead?lab("Lead",d.lead):["",0]], 148);
+  const l1=opFit([[trackOf(d),99], [d.target,14], [d.type,14], [d.sector,14], [`${d.stage||"Screening"}${a?`, ${a.n}${a.exact?"":"+"} days in stage`:""}`,99], SHOW_DEAL_LEAD&&d.lead?lab("Lead",d.lead):["",0]], 148);
   const l2=opFit([lab("Ownership",d.ownership), lab("HQ",d.hq), lab("Priority",d.priority), lab("V2030 category",d.vision2030), lab("Sell-side advisor",d.sellsideAdvisor)], 170);
   return [l1, l2];
 }
@@ -9913,7 +9921,7 @@ function plainNote(n){ return String(n.text||n.html||"").replace(/<[^>]*>/g," ")
 function copilotBrief(withHead=true){
   const {deals,bankers,notes}=D(), d10=t=>t?new Date(t).toISOString().slice(0,10):"";
   const act=deals.filter(isActive), other=deals.filter(d=>!isActive(d));
-  const dealLine=d=>`- ${d.codename}${d.target?` (${d.target})`:""}: ${trackOf(d)}, ${d.stage}${d.type?`, ${d.type}`:""}${d.sector?`, ${d.sector}`:""}${moneyM(d.ev)?`, valuation $${mnum(d.ev)}M`:""}${moneyM(d.gwp)?`, GWP $${mnum(d.gwp)}M`:""}${moneyM(d.equity)?`, equity $${mnum(d.equity)}M`:""}${moneyM(d.netIncome)?`, net income $${mnum(d.netIncome)}M`:""}${dealPB(d)!=null?`, P/BV ${dealPB(d).toFixed(2)}x`:""}${dealPE(d)!=null?`, P/E ${dealPE(d).toFixed(1)}x`:""}${d.priority?`, ${d.priority} priority`:""}${d.lead?`, lead ${d.lead}`:""}${d.nextStep?`. Next step: ${d.nextStep}${d.nextStepDate?` by ${d.nextStepDate}`:""}`:""}${isOverdue(d)?" (overdue)":""}${isStalled(d)?" (stalled)":""}${d.ceoSummary?`. Summary: ${clip(d.ceoSummary,300)}`:""}${d.keyRisks?`. Risks: ${clip(d.keyRisks,200)}`:""}${!isActive(d)&&(d.deadReason||d.outcomeNote)?`. Outcome: ${clip([d.deadReason,d.outcomeNote].filter(Boolean).join("; "),150)}`:""}`;
+  const dealLine=d=>`- ${d.codename}${d.target?` (${d.target})`:""}: ${trackOf(d)}, ${d.stage}${d.type?`, ${d.type}`:""}${d.sector?`, ${d.sector}`:""}${moneyM(d.ev)?`, valuation $${mnum(d.ev)}M`:""}${moneyM(d.gwp)?`, GWP $${mnum(d.gwp)}M`:""}${moneyM(d.equity)?`, equity $${mnum(d.equity)}M`:""}${moneyM(d.netIncome)?`, net income $${mnum(d.netIncome)}M`:""}${dealPB(d)!=null?`, P/BV ${dealPB(d).toFixed(2)}x`:""}${dealPE(d)!=null?`, P/E ${dealPE(d).toFixed(1)}x`:""}${d.priority?`, ${d.priority} priority`:""}${SHOW_DEAL_LEAD&&d.lead?`, lead ${d.lead}`:""}${d.nextStep?`. Next step: ${d.nextStep}${d.nextStepDate?` by ${d.nextStepDate}`:""}`:""}${isOverdue(d)?" (overdue)":""}${isStalled(d)?" (stalled)":""}${d.ceoSummary?`. Summary: ${clip(d.ceoSummary,300)}`:""}${d.keyRisks?`. Risks: ${clip(d.keyRisks,200)}`:""}${!isActive(d)&&(d.deadReason||d.outcomeNote)?`. Outcome: ${clip([d.deadReason,d.outcomeNote].filter(Boolean).join("; "),150)}`:""}`;
   const bLine=b=>`- ${b.name}${b.firm?`, ${b.firm}`:""}${b.coverage?` (${clip(b.coverage,60)})`:""}: ${b.relationship||"no relationship set"}, last contact ${b.lastContact||"never"}`;
   const head=!withHead ? "" : `You're helping Ascot's Corporate Development team. Below is our M&A deal tracker as of ${TODAY()}. Use only this information; say so if something isn't in it. Confidential: internal use only.\n\nMy question: \n\n`;
   const parts=[`ACTIVE DEALS (${act.length})\n${act.map(dealLine).join("\n")||"- none"}`];
