@@ -100,6 +100,8 @@ LEAGUE.errors={"ZZZ":"Kensho had no M&A list for this company"}; LEAGUE.dropped=
   const PEOPLE=["Casey Three Calloway Advisory No rate: 1 introduced deal has no known furthest stage|3|2 of 2 known|2 of 2 known|1 of 2 known|1|1|1","Avery One Northwind Capital Too few to show a rate|2|2 of 2 known|1 of 2 known|0 of 2 known|0|0|1","Blake Two Northwind Capital Too few to show a rate|1|1 of 1 known|0 of 1 known|0 of 1 known|0|1|0","Tess Four Tarrow Partners No rate: 1 introduced deal has no known furthest stage|7|5 of 6 known|5 of 6 known|1 of 6 known|1|2|0"];
   ok("by person: multiple advisers on one deal with one source; no source counted for no one; firm then name", JSON.stringify(await rows(p,"#bxPeople table.bxtbl"))===JSON.stringify(PEOPLE), await rows(p,"#bxPeople table.bxtbl"));
   ok("the count with no recorded source is said beside the figures", (await txt(p,"#bxFirms .source")).startsWith("1 deal in the tracker has no recorded source and counts for no one as introduced") && (await txt(p,"#bxPeople .source")).startsWith("1 deal in the tracker has no recorded source"));
+  ok("by firm: a banker's introductions follow them to their current firm, said in one sentence (review M7)", (await txt(p,"#bxFirms .source")).includes("A banker's introductions count for the firm they are at now in the CRM, not the firm they were at when they introduced the deal."));
+  ok("one firm identity: spellings the league table groups are one firm here, said so (review L4)", (await txt(p,"#bxFirms .source")).includes("Firms are grouped as the league table groups them") && await p.evaluate(()=>{ const M=bxModel({deals:[{id:"f1",target:"T1",stage:"LOI",introducedBy:"x1"},{id:"f2",target:"T2",stage:"LOI",introducedBy:"x2"}], bankers:[{id:"x1",name:"X One",firm:"Tarrow Partners"},{id:"x2",name:"X Two",firm:"Tarrow Partners LLC"}]}, bxRules({})); return M.firms.length===1 && M.firms[0].c.n===2; }));
   ok("a banker with no deals isn't listed, and it says so", (await txt(p,"#bxPeople .source")).includes("1 banker with no deals linked isn't listed."));
   ok("no score, grade or ranking", !/\b(score|scores|grade|rank|ranks|#1)\b/i.test((await txt(p,"#view")).replace("A list with the reason for each, not a score;","")) && (await txt(p,"#view")).includes("Rows are listed by name, not ranked."));
   let D1=await drillAll(p,"#view");
@@ -124,6 +126,7 @@ LEAGUE.errors={"ZZZ":"Kensho had no M&A list for this company"}; LEAGUE.dropped=
   ok("no recorded source: Project Unknown", JSON.stringify((await rows(p,"#bxDrill table")).map(r=>r.split("|")[0]))==='["Project Unknown Target u1"]');
   await p.click('#bxDrill tbody button[data-act="view-deal"]'); await p.waitForTimeout(150);
   ok("a deal opens from the list", (await txt(p,"#drTitle")).startsWith("Project Unknown"));
+  ok("Corp Dev's read-only deal view shows Introduced by (review M6)", (await txt(p,"#drawerRoot dl.kv")).includes("Introduced byNot recorded"), await txt(p,"#drawerRoot dl.kv"));
   await p.evaluate(()=>closeDrawer()); await p.waitForTimeout(80);
   await p.click('[data-act="bx-drill-clear"]'); await p.waitForTimeout(40);
   const DUE=await p.$$eval("#bxDue .insfrom > div:first-child li",ls=>ls.map(l=>l.innerText.replace(/\s+/g," ").trim()));
@@ -144,6 +147,10 @@ LEAGUE.errors={"ZZZ":"Kensho had no M&A list for this company"}; LEAGUE.dropped=
   ok("nothing written or stored by the view (but the mode)", (await store(p))===before, "");
   await p.screenshot({path:OUTDIR+"/bankers-intro.png",fullPage:true});
 
+  // ---- the Bankers list no longer says every linked banker brought the deal (review M6)
+  await p.click('[data-act="bmode"][data-v="list"]'); await p.waitForTimeout(200);
+  ok("Bankers list: 'deals linked', not 'brought us' or 'shown to us'", (await txt(p,"#view .sub")).includes("the deals each banker is linked to") && (await txt(p,"#view thead")).includes("Deals linked") && !/brought us|shown to us/.test(await txt(p,"#view")));
+  await p.click('[data-act="bmode"][data-v="intro"]'); await p.waitForTimeout(200);
   // ---- Introduced by in the deal editor
   await p.evaluate(()=>goRecord("deal","u1")); await p.waitForTimeout(300);
   const opts=async()=>p.$$eval("#f_introducedBy option",os=>os.map(o=>o.value+"="+o.textContent));

@@ -94,7 +94,8 @@ const ALL_SEED=[...BANKERS, ...DEALS];
   ok("dropped reading", (await read(p,"insDead"))==="3 deals dropped; the most common reasons were Price / valuation and Strategic fit (1 each).", await read(p,"insDead"));
   ok("dropped by reason, board pack wording, no share under 5", (await cells(p,'#insDead .insfrom > div:first-child')).join(",")==="Price / valuation|1,Strategic fit|1,No reason recorded|1,All dropped|3", await cells(p,'#insDead .insfrom > div:first-child'));
   ok("stage when dropped (from history; IOI as LOI)", (await cells(p,'#insDead .insfrom > div:last-child')).join(",")==="Screening|1,NDA signed|0,LOI|1,Diligence|0,Not known|1", await cells(p,'#insDead .insfrom > div:last-child'));
-  ok("firm reading", (await read(p,"insFirms"))==="Northwind Capital brought the most deals: 4, of which 3 reached LOI or later. 5 of 9 deals came with a banker linked.", await read(p,"insFirms"));
+  ok("firm column says deals linked, not brought (a linked banker didn't necessarily bring the deal)", (await txt(p,"#insFirms thead")).includes("Deals linked") && !(await txt(p,"#insFirms")).includes("brought"));
+  ok("firm reading", (await read(p,"insFirms"))==="Northwind Capital is linked to the most deals: 4, of which 3 reached LOI or later. 5 of 9 deals came with a banker linked.", await read(p,"insFirms"));
   ok("firms: two bankers at one firm count once; a deal with two firms counts for each", (await cells(p,"#insFirms")).join(",")==="Northwind Capital|4|3|1,Tarrow Partners|1|1|0,Calloway Advisory|1|0|0", await cells(p,"#insFirms"));
   ok("firm note: only this tracker", (await txt(p,"#insFirms .source")).startsWith("Only deals in this tracker"));
   ok("year reading", (await read(p,"insYears"))==="From 2024 to 2026: 9 deals added, 1 closed and 3 dropped.", await read(p,"insYears"));
@@ -160,7 +161,7 @@ const ALL_SEED=[...BANKERS, ...DEALS];
   await p.click('[data-act="ins-copy"]'); await p.waitForTimeout(150);
   const copied=await p.evaluate(()=>window.__copied||"");
   ok("copied text: heading, readings and figures", copied.startsWith("Pipeline insights: all time, all deals (as of 15 Jun 2026)") && copied.includes("Funnel\n4 of the 8 deals (50%) reached an LOI; 1 closed.\nScreening: 8\nNDA signed: 4, 50% of Screening\nLOI: 4, 4 of 4 of NDA signed") && copied.includes("Dropped or on hold, furthest stage not known: 1")
-    && copied.includes("LOI: moved on 4, median 37 days, longest 78 days; open now none") && copied.includes("  Banker-led: 3 (33%); active 1, on hold 0, closed 1, dropped 1") && copied.includes("Northwind Capital: 4 brought, 3 reached LOI or later, 1 closed")
+    && copied.includes("LOI: moved on 4, median 37 days, longest 78 days; open now none") && copied.includes("  Banker-led: 3 (33%); active 1, on hold 0, closed 1, dropped 1") && copied.includes("Northwind Capital: 4 linked, 3 reached LOI or later, 1 closed")
     && copied.includes("Stage when dropped: Screening 1, LOI 1, Not known 1") && copied.includes("Date not known: 1 added, 0 closed, 0 dropped") && !/NaN|undefined|Infinity|<|—/.test(copied), copied);
   ok("copied text names no deal", !/Project |Calloway Insurance|Tarrow Mutual/.test(copied));
   ok("copied toast", (await txt(p,"#toastRoot"))==="Copied as text");

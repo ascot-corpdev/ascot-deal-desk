@@ -2936,7 +2936,7 @@ function renderBankers(){
     .sort((a,b)=>String(a.lastContact||"").localeCompare(String(b.lastContact||""))).slice(0,5);
   return bankerModeHTML()+`
   <section><h2 class="action-title">${bankers.length} banker${bankers.length===1?"":"s"} across ${firms} firm${firms===1?"":"s"}; ${cold} not contacted in 90 days</h2>
-    <p class="sub">Coverage, relationship strength and the mandates each banker brought us.</p></section>
+    <p class="sub">Coverage, relationship strength and the deals each banker is linked to.</p></section>
   ${fuBankersHTML(ex, edit, X)}
   ${reconnect.length?`<section><h3 class="sec">Reconnect</h3><p class="t2" style="margin:-4px 0 8px">Strong or active relationships with no contact in 60 days.</p><ul class="mlist">${reconnect.map(b=>{ const n=daysUntil(b.lastContact); const m=deals.filter(d=>isActive(d)&&(d.bankerIds||[]).includes(b.id)).length;
     return `<li${edit&&!ex?` class="click" data-act="edit-banker" data-id="${esc(b.id)}" tabindex="0"`:""}><span class="d over">${b.lastContact?`${-n} days`:"Never"}</span><div><p><b>${esc(b.name)}</b>${X} · ${esc(b.firm||"")}</p><p class="meta">${esc(b.relationship)} relationship · last contact ${b.lastContact?fmtDate(b.lastContact):"not recorded"} · ${m} live mandate${m===1?"":"s"}</p></div></li>`; }).join("")}</ul></section>`:""}
@@ -2947,7 +2947,7 @@ function renderBankers(){
     ${edit?`<button type="button" class="btn" data-act="import-open">Import</button><button class="btn primary" data-act="new-banker">Add banker</button>`:""}
   </section>
   ${bankerChipsHTML(base)}
-  <section>${rows.length?`<div class="tbl-wrap cardwrap"><table class="cards"><thead><tr>${sortTh("Banker","name","","b")}<th class="opt">Coverage</th>${sortTh("Relationship","rel","","b")}${sortTh("Deals shown to us","deals","","b")}${sortTh("Last contact","last","num","b")}<th><span class="sr">Actions</span></th></tr></thead><tbody>
+  <section>${rows.length?`<div class="tbl-wrap cardwrap"><table class="cards"><thead><tr>${sortTh("Banker","name","","b")}<th class="opt">Coverage</th>${sortTh("Relationship","rel","","b")}${sortTh("Deals linked","deals","","b")}${sortTh("Last contact","last","num","b")}<th><span class="sr">Actions</span></th></tr></thead><tbody>
     ${(()=>{ const live=rows.filter(onActiveDeal), rest=rows.filter(b=>!onActiveDeal(b));
       const band=(l,n,c)=>`<tr class="bband ${c}"><td colspan="6">${l} <span>(${n})</span></td></tr>`;
       if(!live.length) return bankerRows(rows, deals, ex, edit, X);
@@ -2960,7 +2960,7 @@ function bankerRows(rows, deals, ex, edit, X){
   const row = b => { const ds=deals.filter(d=>(d.bankerIds||[]).includes(b.id)); const n=daysUntil(b.lastContact); return `<tr class="click${grouped?" inrow":""}" data-act="${ex?"":"edit-banker"}" data-id="${esc(b.id)}" tabindex="0">
       <td><div class="firm">${grouped?"":firmLogo(b,34)}<div><div class="t1">${esc(b.name)}${X}</div><div class="t2">${esc((grouped?[b.title]:[b.firm,b.title]).filter(Boolean).join(" · "))}</div><div class="t2 mob">${esc(b.coverage||"")}</div><div class="t2 mob${n!=null&&n<-90?" over":""}">Last contact ${b.lastContact?fmtDate(b.lastContact):"n/d"}</div>${fuRowHTML(b)}${S.bHits&&S.bHits[b.id]?`<div class="t2 hit">In a note: ${S.bHits[b.id]}</div>`:""}</div></div></td><td class="c-hide opt">${esc(b.coverage||"")}</td>
       <td class="c-side"><span class="pill rel-${esc(b.relationship)}">${esc(b.relationship||"n/d")}</span></td>
-      <td class="c-full" data-label="Deals shown to us">${ds.length?ds.map(d=>`${esc(d.codename)} <span class="t2">(${esc(d.stage)})</span>`).join("<br>"):'<span class="t2">None yet</span>'}</td>
+      <td class="c-full" data-label="Deals linked">${ds.length?ds.map(d=>`${esc(d.codename)} <span class="t2">(${esc(d.stage)})</span>`).join("<br>"):'<span class="t2">None yet</span>'}</td>
       <td class="num c-hide ${n!=null&&n<-90?"over":""}">${b.lastContact?fmtDate(b.lastContact):"n/d"}</td>
       <td class="c-hide"><div class="rowacts">${edit&&!ex?`<button class="btn sm" data-act="edit-banker" data-id="${esc(b.id)}">Edit</button>`:""}</div></td></tr>`; };
   if(!grouped) return rows.map(row).join("");
@@ -2980,7 +2980,7 @@ function bankerRows(rows, deals, ex, edit, X){
     const dealList = fds.length ? fds.slice(0,6).map(d=>`${esc(d.codename)} <span class="t2">(${esc(d.stage)})</span>`).join("<br>")+(fds.length>6?`<div class="t2">and ${fds.length-6} more</div>`:"") : '<span class="t2">None yet</span>';
     return `<tr class="firmrow" data-act="fold" data-k="${esc(k)}"><td><div class="firm"><button type="button" class="fold" data-act="fold" data-k="${esc(k)}" aria-expanded="${open}" aria-label="${open?"Collapse":"Expand"} ${esc(firm)}"><span aria-hidden="true">▶</span></button>${k==="~"?"":firmLogo({firm, website:(all.find(p=>p.website)||{}).website},34)}<div><div class="t1">${esc(firm)}</div><div class="t2">${all.length} ${all.length===1?"person":"people"} · ${live} live mandate${live===1?"":"s"}${(()=>{ const sp=k==="~"?null:leagueSpot(firm); return sp?` · <span class="lgbadge" title="League table: banks on deals involving the companies we track">#${sp.f.rank} in league table</span>`:""; })()}</div><div class="t2 mob${old?" over":""}">Last contact ${last?fmtDate(last):"not recorded"}${lastP?` (${esc(lastP.name)})`:""}</div>${open?"":`<div class="t2 who-list">${esc(names)}</div>`}</div></div></td>
       <td class="c-hide opt"></td><td class="c-hide"></td>
-      <td class="c-full firmdeals" data-label="Deals shown to us">${dealList}</td>
+      <td class="c-full firmdeals" data-label="Deals linked">${dealList}</td>
       <td class="num c-hide${old?" over":""}">${last?fmtDate(last):"n/d"}${lastP?`<div class="t2" style="font-weight:normal">${esc(lastP.name)}</div>`:""}</td>
       <td class="c-hide"><div class="rowacts">${edit&&!ex&&k!=="~"?`${all.some(p=>isEmail(p.email))?`<button class="btn sm ghost" data-act="mail-firm" data-firm="${esc(firm)}" aria-label="Email everyone at ${esc(firm)}">Email all</button>`:""}<button class="btn sm ghost" data-act="new-banker" data-firm="${esc(firm)}" aria-label="Add a person at ${esc(firm)}">Add person</button>`:""}</div></td></tr>${open?ppl.map(row).join(""):""}`; }).join("");
 }
@@ -3208,7 +3208,7 @@ function bxRules(H){
   return {
     reach: d=>{ const h=H[d.id]; return {reach:insFacts(d, h).reach, basis:h && h.moves && h.moves.length ? "history" : "current"}; },
     sameDeal: (a,b)=>a.id===b.id || bxSameRecord(a,b),
-    firmOf: b=>(b && firmKey(b.firm)) || "~",
+    firmOf: b=>(b && brandKey(b.firm)) || "~",   // the league table's grouping: one firm however it is spelled
     isActive, day: s=>realDay(s),
     followUp: b=>fuShown() && fuIsDue(fuBankerDate(b)) ? fuBankerDate(b) : "",
     brandOf: advisorBrand,
@@ -3310,7 +3310,7 @@ function renderBankerMeasures(){
   ${bxDrillHTML(M, ex, ["t:"])}
   <section class="inssec bxsec" id="bxFirms" aria-labelledby="bxFirmsH"><h3 class="sec" id="bxFirmsH">By firm</h3>
     ${M.firms.length?bxTableHTML(M, M.firms, "firm"):`<p class="t2">No deal has a banker linked yet.</p>`}
-    <p class="source">${esc(nosrcNote)} ${esc(dupNote)} Firms are matched as the Banker CRM groups them (the firm name as typed). ${esc(rateNote)}</p>
+    <p class="source">${esc(nosrcNote)} ${esc(dupNote)} Firms are grouped as the league table groups them, so spellings of one firm (KBW and Keefe, Bruyette &amp; Woods, a firm with and without LLC) count as one, under the first spelling in the CRM. A banker's introductions count for the firm they are at now in the CRM, not the firm they were at when they introduced the deal. ${esc(rateNote)}</p>
     ${bxDrillHTML(M, ex, ["f:"])}</section>
   <section class="inssec bxsec" id="bxPeople" aria-labelledby="bxPeopleH"><h3 class="sec" id="bxPeopleH">By person</h3>
     ${M.people.length?bxTableHTML(M, M.people, "person"):`<p class="t2">No deal has a banker linked yet.</p>`}
@@ -4088,7 +4088,7 @@ function insModel(){
   M.linked = linked;
   M.firms = [...firms.entries()].map(([k,ds])=>{ const name=firmName(k);
     const loi=ds.filter(d=>f(d).reach!=null && f(d).reach>=2), closed=ds.filter(d=>d.stage==="Closed"), unk=ds.filter(d=>f(d).reach==null);
-    return {k, name, brought:L("b:"+k, `${name}: deals brought`, ds.map(furthestOr)), loi:L("b:"+k+":loi", `${name}: reached LOI or later`, loi.map(furthest)), closed:L("b:"+k+":closed", `${name}: closed`, closed.map(furthest)), unknown:unk.length}; })
+    return {k, name, brought:L("b:"+k, `${name}: deals linked`, ds.map(furthestOr)), loi:L("b:"+k+":loi", `${name}: reached LOI or later`, loi.map(furthest)), closed:L("b:"+k+":closed", `${name}: closed`, closed.map(furthest)), unknown:unk.length}; })
     .sort((a,b)=>b.brought.n-a.brought.n || b.loi.n-a.loi.n || b.closed.n-a.closed.n || a.name.localeCompare(b.name));
   function furthestOr(d){ return f(d).reach!=null ? furthest(d) : item(d, `${d.stage==="Dead"?"Dropped":"On hold"}, furthest stage not known`); }
 
@@ -4133,7 +4133,7 @@ function insReadings(M){
     r.dead = `${insPl(dn,"deal")} dropped${inP}; ` + (!tops.length ? (dn===1?"no reason was recorded.":"none has a reason recorded.") : tops.length===1 ? `the most common reason was ${tops[0]} (${rec[0].n}).` : `the most common reasons were ${insJoin(tops)} (${rec[0].n} each).`); }
   if(!M.firms.length) r.firms = M.cohort.length ? `None of the ${insPl(M.cohort.length,"deal")}${inP ? " added"+inP : ""} has a banker linked.` : (M.R.all ? "No deals in the tracker yet." : `No deals were added${inP}.`);
   else { const t=M.firms[0];
-    r.firms = `${t.name} brought the most deals: ${t.brought.n}, of which ${t.loi.n} reached LOI or later. ${M.linked} of ${M.cohort.length} deals came with a banker linked.`; }
+    r.firms = `${t.name} is linked to the most deals: ${t.brought.n}, of which ${t.loi.n} reached LOI or later. ${M.linked} of ${M.cohort.length} deals came with a banker linked.`; }
   const T=M.yearTotals, yrs=M.years.filter(y=>y.y!=null);
   if(!T.added && !T.closed && !T.dropped) r.years = `No deals were added, closed or dropped${inP}.`;
   else { const span = yrs.length===1 ? `In ${yrs[0].y}` : yrs.length ? `From ${yrs[0].y} to ${yrs[yrs.length-1].y}` : "So far";
@@ -4200,7 +4200,7 @@ function renderInsights(){
     <div><h4 class="insh">Stage when dropped</h4><div class="tbl-wrap"><table class="instbl"><thead><tr><th>Stage</th><th class="num">Deals</th></tr></thead><tbody>
     ${M.dropAt.filter(r=>r.n||r.st!=="Not known").map(r=>`<tr${r.st==="Not known"?` class="insunk"`:""}><td>${r.st==="Not known"?"Not known":stagePill(r.st)}</td><td class="num">${insN(M,r)}</td></tr>`).join("")}</tbody></table></div></div></div>` : "";
   const deadNote = `Deals marked dead${esc(inP)}, dated by the date dropped on the deal, else when its stage last changed. Reasons grouped as in the board pack. ${M.hasHist||M.ex?"The stage when dropped is the last active stage the change history shows; deals with no record of it are not known.":"The stage when dropped needs the change history, so it's not known for any deal."}`;
-  const firms = M.firms.length ? `<div class="tbl-wrap"><table class="instbl"><thead><tr><th>Firm</th><th class="num">Deals brought</th><th class="num">Reached LOI or later</th><th class="num">Closed</th></tr></thead><tbody>
+  const firms = M.firms.length ? `<div class="tbl-wrap"><table class="instbl"><thead><tr><th>Firm</th><th class="num">Deals linked</th><th class="num">Reached LOI or later</th><th class="num">Closed</th></tr></thead><tbody>
     ${M.firms.map(r=>`<tr><td>${esc(r.name)}</td><td class="num">${insN(M,r.brought)}</td><td class="num">${insN(M,r.loi)}${r.brought.n>=INS_MIN?` <span class="t2">(${insPct(r.loi.n,r.brought.n)}%)</span>`:""}</td><td class="num">${insN(M,r.closed)}</td></tr>`).join("")}</tbody></table></div>` : "";
   const firmUnknown = M.firms.reduce((s,r)=>s+r.unknown,0);
   const firmsNote = `Only deals in this tracker, not everything a firm has shown the market. ${M.R.all?"":`Deals added in ${esc(M.R.label)}. `}A deal with bankers from two firms counts for each.${firmUnknown?` Dropped and on-hold deals count towards LOI only when the change history shows how far they got.`:""}`;
@@ -4248,7 +4248,7 @@ function insText(){
   M.reasons.forEach(r=>out.push(`${r.r}: ${r.n}${M.dead.n>=INS_MIN?` (${insPct(r.n,M.dead.n)}%)`:""}`));
   if(M.dead.n) out.push("Stage when dropped: "+M.dropAt.filter(r=>r.n).map(r=>`${r.st} ${r.n}`).join(", "));
   out.push("", "By banker firm", rd.firms);
-  M.firms.forEach(r=>out.push(`${r.name}: ${r.brought.n} brought, ${r.loi.n} reached LOI or later${r.brought.n>=INS_MIN?` (${insPct(r.loi.n,r.brought.n)}%)`:""}, ${r.closed.n} closed`));
+  M.firms.forEach(r=>out.push(`${r.name}: ${r.brought.n} linked, ${r.loi.n} reached LOI or later${r.brought.n>=INS_MIN?` (${insPct(r.loi.n,r.brought.n)}%)`:""}, ${r.closed.n} closed`));
   if(M.firms.length) out.push("Only deals in this tracker.");
   out.push("", "By year", rd.years);
   M.years.forEach(y=>out.push(`${y.label}: ${y.added.n} added, ${y.closed.n} closed, ${y.dropped.n} dropped`));
@@ -6482,7 +6482,7 @@ function viewDealHTML(id){
     ${questionsSectionHTML(d.id, "Questions")}
     <div><h3 class="sec">Profile</h3>${links(profileLinks(d.links),"No profile yet")}</div>
     <div><h3 class="sec">Other docs</h3>${links(otherLinks(d.links),"None")}</div>
-    <dl class="kv"><dt>Next step</dt><dd>${esc(d.nextStep||"n/d")}${d.nextStepDate?` (${fmtDate(d.nextStepDate)}) ${calBtn("ics-next",`data-id="${esc(d.id)}"`)}`:""}</dd><dt>Deal lead</dt><dd>${esc(d.lead||"n/d")}</dd><dt>Origin</dt><dd>${esc(d.origin||"n/d")}</dd>${websiteKV(d)}<dt>Process</dt><dd>${esc(PROCESSES.includes(d.process)?d.process:"n/d")}</dd>${keyDatesKV(d)}<dt>Combined ratio</dt><dd>${d.cor!==""&&d.cor!=null&&!isNaN(+d.cor)?esc((+d.cor).toFixed(1)+"%"):"n/d"}</dd><dt>Bankers</dt><dd>${[...bk.map(b=>`${esc(b.name)} (${esc(b.firm)})`), ...asList(d.bankerIds).filter(i=>!bk.some(b=>b.id===i)).map(i=>esc(trashName("banker",i))).filter(Boolean)].join(", ")||"None"}</dd><dt>Stake</dt><dd>${d.stake!==""&&d.stake!=null?esc(d.stake)+"%":"n/d"}</dd><dt>Priority</dt><dd>${esc(d.priority||"n/d")}</dd>${["Closed","Dead"].includes(d.stage)?`<dt>Outcome</dt><dd>${esc(d.stage)}${d.outcomeDate?` on ${fmtDate(d.outcomeDate)}`:""}${d.stage==="Dead"&&d.deadReason?`: ${esc(d.deadReason)}`:""}${d.outcomeNote?`. ${esc(d.outcomeNote)}`:""}</dd>`:""}</dl>
+    <dl class="kv"><dt>Next step</dt><dd>${esc(d.nextStep||"n/d")}${d.nextStepDate?` (${fmtDate(d.nextStepDate)}) ${calBtn("ics-next",`data-id="${esc(d.id)}"`)}`:""}</dd><dt>Deal lead</dt><dd>${esc(d.lead||"n/d")}</dd><dt>Origin</dt><dd>${esc(d.origin||"n/d")}</dd>${websiteKV(d)}<dt>Process</dt><dd>${esc(PROCESSES.includes(d.process)?d.process:"n/d")}</dd>${keyDatesKV(d)}<dt>Combined ratio</dt><dd>${d.cor!==""&&d.cor!=null&&!isNaN(+d.cor)?esc((+d.cor).toFixed(1)+"%"):"n/d"}</dd><dt>Bankers</dt><dd>${[...bk.map(b=>`${esc(b.name)} (${esc(b.firm)})`), ...asList(d.bankerIds).filter(i=>!bk.some(b=>b.id===i)).map(i=>esc(trashName("banker",i))).filter(Boolean)].join(", ")||"None"}</dd>${bxOk()?`<dt>Introduced by</dt><dd>${esc(bxIntroName(d.introducedBy))}</dd>`:""}<dt>Stake</dt><dd>${d.stake!==""&&d.stake!=null?esc(d.stake)+"%":"n/d"}</dd><dt>Priority</dt><dd>${esc(d.priority||"n/d")}</dd>${["Closed","Dead"].includes(d.stage)?`<dt>Outcome</dt><dd>${esc(d.stage)}${d.outcomeDate?` on ${fmtDate(d.outcomeDate)}`:""}${d.stage==="Dead"&&d.deadReason?`: ${esc(d.deadReason)}`:""}${d.outcomeNote?`. ${esc(d.outcomeNote)}`:""}</dd>`:""}</dl>
     ${fuViewHTML(d)}
     ${alertBoxHTML(d.id)}
     <div><h3 class="sec">Recent context</h3>${ns.length?`<div class="notes">${ns.map(noteHTML).join("")}</div>`:`<p class="t2">No notes yet.</p>`}</div>
@@ -6622,7 +6622,7 @@ function bankerFormHTML(dr){
     </div></div>
     ${fuBankerFormHTML(b)}
     ${isNew?"":mailBoxHTML(b)}
-    ${isNew?"":`<div><h3 class="sec">Deals shown to us</h3>${ds.length?ds.map(d=>`<div>${esc(d.codename)} ${stagePill(d.stage)}</div>`).join(""):'<p class="t2">None linked yet. Link bankers from a deal.</p>'}</div>
+    ${isNew?"":`<div><h3 class="sec">Deals linked</h3>${ds.length?ds.map(d=>`<div>${esc(d.codename)} ${stagePill(d.stage)}</div>`).join(""):'<p class="t2">None linked yet. Link bankers from a deal.</p>'}</div>
     ${(()=>{ const sp=b.firm?leagueSpot(b.firm):null; if(!sp) return ""; const f=sp.f, x=f.deals[0];
       return `<div class="lgnote"><h3 class="sec">League table</h3><p><b>${esc(f.name)}: #${f.rank} of ${sp.of} banks</b> on ${f.deals.length} deal${f.deals.length===1?"":"s"} (${f.buy} buy-side, ${f.sell} sell-side) involving the companies we track since ${monthYear(sp.since)}.${x?` Latest: ${dealParties(x.deal)}, ${monthYear(x.deal.announced)}.`:""} <a href="#bankers" data-act="lg-show" data-k="${esc(f.key)}">See in the league table</a></p></div>`; })()}
     ${(()=>{ const mates=b.firm?S.bankers.filter(x=>x.id!==b.id && firmKey(x.firm)===firmKey(b.firm)):[]; return mates.length?`<div><h3 class="sec">Others at ${esc(b.firm)}</h3><div class="colleagues">${mates.map(m=>`<a href="#banker/${encodeURIComponent(m.id)}" data-act="open-mate" data-id="${esc(m.id)}">${esc(m.name)}</a>${m.title?` <span class="t2">${esc(m.title)}</span>`:""}`).join("<span class=\"t2\">·</span>")}</div></div>`:""; })()}
