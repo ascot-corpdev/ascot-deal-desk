@@ -158,17 +158,33 @@ async function trashFingerprint(sb) {
   return rows ? JSON.stringify(rows.map((r) => [r.id, r.archived_at, r.restored_at])) : null;
 }
 
+/** The order the tables are read in: a table whose rows point at others before the ones they point at (notes before
+    deals and bankers, deals before bankers; the trash's notes before its deals and bankers). A record added while the
+    backup reads is then either in the file with everything it points at, or not in it: a note on a deal added after
+    "deals" was read was added after "notes" was read too, so neither is in the file, a state the project was in.
+    That is enough without a wider fingerprint because, with 0012, nothing a note points at leaves the tracker except
+    by moving to the trash (a Corp Dev delete goes there too), which the trash fingerprint catches and reads again for.
+    What it does not cover: a record deleted for good while the backup reads (a project without 0012, or the service
+    key's own deletes), which can leave a note read before its deal was deleted; the next backup is whole. */
+const READ_FIRST = ["notes", "archived_notes", "deals", "archived_deals", "bankers", "archived_bankers"];
+export const readOrder = (tables) => [...tables].sort((a, b) => rank(a) - rank(b));
+const rank = (t) => { const i = READ_FIRST.indexOf(t); return i < 0 ? READ_FIRST.length : i; };
+
 /** Read every row of each table. Tables that don't exist yet (history, settings, restore_runs, the trash) are skipped.
     A record moved to the trash or restored while the tables are read would be in neither part of the file (or in both),
     so the trash is fingerprinted before and after: if it changed, the read is thrown away and done again, up to
     ATTEMPTS times; then it fails, and no file is written from an inconsistent read. */
-export async function dump(sb, tables = TABLES, { attempts = ATTEMPTS } = {}) {
+export async function dump(sb, tables = TABLES, { attempts = ATTEMPTS, order = "children first" } = {}) {
   for (let i = 1; i <= attempts; i++) {
     const before = await trashFingerprint(sb);
-    const out = {}, skipped = [];
-    for (const t of tables) { const rows = await readTable(sb, t); if (rows === null) skipped.push(t); else out[t] = rows; }
+    const got = {}, missingT = new Set();
+    // "as listed" is only for a test's teeth (tests/scripts/prop_backup_restore.test.mjs)
+    for (const t of order === "as listed" ? tables : readOrder(tables)) { const rows = await readTable(sb, t); if (rows === null) missingT.add(t); else got[t] = rows; }
     const after = await trashFingerprint(sb);
-    if (before === after) return { tables: out, skipped, attempts: i };
+    if (before === after) {
+      const out = {}; for (const t of tables) if (t in got) out[t] = got[t];   // the file keeps the usual table order
+      return { tables: out, skipped: tables.filter((t) => missingT.has(t)), attempts: i };
+    }
   }
   throw new Error(`Someone moved records to the trash or restored them while the tables were being read, ${attempts} times in a row, so nothing was saved. Try again in a few minutes.`);
 }

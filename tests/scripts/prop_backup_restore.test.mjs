@@ -197,14 +197,14 @@ const dumpProp = (theDump, opt = {}) => async (t) => {
     for (const r of [...(start[tb] || []), ...(start[ARCH[tb]] || [])]) if (!state.gone.has(r.id)) t.assert(live.has(r.id) || arch.has(r.id), `${tb} ${r.id}: in the project throughout (tracker or trash), in neither part of the file`);
   }
   for (const e of D.archives) if (!e.restored_at) t.assert(D[e.kind === "deal" ? "archived_deals" : "archived_bankers"].some((r) => r.id === e.record_id && r.archive_id === e.id), `trash entry ${e.id}: its ${e.kind} is not in the file's trash`);
-  // every note's deal or banker is in the file too (tracker or trash), unless it was added while the backup read
-  // (a note on a deal added during the read: prop_backup_orphan.pending.mjs)
+  // every note's deal or banker is in the file too (tracker or trash), also one added while the backup read (the
+  // backup reads notes before deals and bankers: prop_backup_orphan.test.mjs); strict: false only for the teeth below
   for (const [tb, key, parents] of [["notes", "dealId", "deals"], ["notes", "bankerId", "bankers"], ["archived_notes", "dealId", "deals"], ["archived_notes", "bankerId", "bankers"]]) for (const n of D[tb]) {
     const pid = n.doc[key]; if (pid == null || (!opt.strict && state.born.has(pid))) continue;
     t.assert(D[parents].some((r) => r.id === pid) || D[ARCH[parents]].some((r) => r.id === pid), `${tb} ${n.id}: its ${key} ${pid} is nowhere in the file`);
   }
 };
-await S.prop("backup: read while the project changes, the file holds a consistent project (each row once, as it really was; tracker and trash agree; every note's deal or banker is there), or the backup is refused", dumpProp(dump), { cases: 250, long: 20000 });
+await S.prop("backup: read while the project changes, the file holds a consistent project (each row once, as it really was; tracker and trash agree; every note's deal or banker is there), or the backup is refused", dumpProp(dump, { strict: true }), { cases: 250, long: 20000 });
 
 /* ---------- 3. restore into an empty project, back up again ---------- */
 /* The same person's id in the other project, the generic way: every string that is a user id is replaced, wherever it is */
@@ -390,6 +390,7 @@ await S.prop("mapping: whatever the mapping says, every user id that would be wr
   await S.caught("teeth: caught when a restore forgets the trash", roundTripProp({ ...LIB, plan: (b, dest, o) => { const p = plan(b, dest, o); return { ...p, trash: { ...p.trash, add: [] } }; } }), { cases: 300 });
   await S.caught("teeth: caught when a restore leaves the old ids on deal teams", roundTripProp({ ...LIB, plan: (b, dest, o) => { const p = plan(b, dest, o); for (const r of p.rows.deals.add) { const src = b.tables.deals.find((x) => x.id === r.id); if (src) r.doc.teamIds = src.doc.teamIds; } return p; } }), { cases: 300 });
   await S.caught("teeth: caught when an unconfirmed or incomplete mapping is waved through", mapProp({ ...LIB, plan: (b, dest, o) => { const p = plan(b, dest, o); return { ...p, errors: [] }; } }), { cases: 300 });
+  await S.caught("teeth: caught when the backup reads parents before the notes that point at them", dumpProp((sb, tables) => dump(sb, tables, { order: "as listed" }), { strict: true }), { cases: 400 });
   await S.caught("teeth: caught when the backup doesn't read again after the trash moved", dumpProp(async (sb, tables) => { const r = await dump(sb, tables, { attempts: 1 }).catch(() => null); if (r) return r;
     const out = {}, skipped = []; for (const tb of tables) { const { data, error } = await sb.from(tb).select("*").order("id", { ascending: true }).limit(1000); if (error) skipped.push(tb); else out[tb] = data; } return { tables: out, skipped, attempts: 1 }; }, { strict: false }), { cases: 400 });
 }

@@ -1,4 +1,5 @@
-// PENDING (fails today; the runner ignores *.pending.mjs). Found by tests/scripts/prop_backup_restore.test.mjs.
+// Was a pending reproduction, now a regression suite: fixed by reading notes before deals and bankers (dump(),
+// scripts/backup-lib.mjs, readOrder). Found by tests/scripts/prop_backup_restore.test.mjs. What used to happen:
 //
 // A backup can hold a note without the deal it is on.
 //
