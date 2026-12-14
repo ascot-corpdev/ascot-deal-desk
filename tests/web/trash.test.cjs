@@ -317,6 +317,19 @@ function seed(){
     ok("a contact note on a banker just moved to the trash: refused with the trash message, nothing half-saved (no note, no last contact)", /This banker is in the trash, so nothing was added\./.test(await toastTxt(p)) && !w.some(l=>l.table==="bankers" || (l.table==="notes" && l.op!=="select")) && (await p.inputValue("#n_text"))==="Called about Lumen", {toast:await toastTxt(p), w});
     await p.close(); }
 
+  // ---------- a record whose name and target are markup: shown as text everywhere the trash shows them ----------
+  { const hostile = seed(); const NAME='<img src=x id="xssName" onerror="window.__xss=1">Project Pine', TARGET='<b id="xssTarget">Pine Mutual</b>';
+    hostile.push(["deals","d9",{codename:NAME,target:TARGET,stage:"Screening",type:"Acquisition",createdAt:now-5*DAY,updatedAt:now-DAY}]);
+    const p=await pg({seed:hostile});
+    await openDeal(p,"d9"); await trashIt(p,"deal");
+    ok("markup in a name: the \"moved to the trash\" message shows it as text", (await txt(p,"#toastRoot")).includes(NAME+" moved to the trash") && !(await p.$("#toastRoot #xssName")), await txt(p,"#toastRoot"));
+    await p.goto(BASE+"#trash"); await p.waitForTimeout(500);
+    const v=await txt(p,"#view");
+    ok("markup in a name and a target: the trash view shows both as text, and no element or script from them", v.includes(NAME) && v.includes(TARGET) && !(await p.$("#xssName")) && !(await p.$("#xssTarget")) && !(await p.evaluate(()=>window.__xss)), v.slice(0,300));
+    const labels=await p.$$eval('#view [data-act="trash-restore"]', bs=>bs.map(b=>b.getAttribute("aria-label")||""));
+    ok("...and the Restore button's label names it as text", labels.some(l=>l.includes(NAME)), labels);
+    await p.close(); }
+
   ok("no page errors", errs.length===0, errs);
   ok("nothing requested outside the page and the stand-ins", stray.length===0, stray);
   await b.close();

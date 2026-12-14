@@ -15,7 +15,7 @@
 
 const M5 = "supabase/migrations/0005_ceo_questions.sql", M9 = "supabase/migrations/0009_alerts.sql";
 const M10 = "supabase/migrations/0010_restore_provenance.sql", M11 = "supabase/migrations/0011_permission_hardening.sql";
-const M12 = "supabase/migrations/0012_archive.sql", M13 = "supabase/migrations/0013_snapshots.sql";
+const M12 = "supabase/migrations/0012_archive.sql", M13 = "supabase/migrations/0013_snapshots.sql", M17 = "supabase/migrations/0017_trash_fixes.sql";
 const PAGE = "web/index.html", DIGEST = "supabase/functions/digest/core.ts";
 const BACKUP = "scripts/backup-lib.mjs", RESTORE = "scripts/restore-lib.mjs", RESTORE_CLI = "scripts/restore.mjs";
 const GATE = "scripts/release-gate.mjs", WORKFLOW = ".github/workflows/tests.yml";
@@ -26,6 +26,9 @@ const SNAPDB = "db/snapshots.test.mjs", BKT = "db/backup_trash.test.mjs", DRILL 
 const PGP = "db/postgrest_paging.test.mjs", PGT = "db/postgrest_trash.test.mjs", MOCKC = "db/mock_conformance.test.mjs";
 const W = (n) => `web/${n}.test.cjs`, SC = (n) => `scripts/${n}.test.mjs`;
 const DIGEST_T = "functions/digest_test.ts";
+const D_RECREATE = "db/trash_recreate_race.test.mjs", D_PHANTOM = "db/trash_phantom_parent.test.mjs", D_RESTORE_RACE = "db/trash_restore_race.test.mjs";
+const D_REPLY = "db/trash_reply_race.test.mjs", D_UNLINKED = "db/trash_unlinked_flag.test.mjs", D_DD006 = "db/trash_ceo_dd006.test.mjs";
+const D_HISTORY = "db/trash_restore_history.test.mjs", D_DEADLOCK = "db/migration_deadlock.test.mjs";
 
 export const MUTANTS = [
   // =====================================================================================================
@@ -333,12 +336,12 @@ export const MUTANTS = [
     replace: "if(last) q=q.gt(tcol, last[0]);" },
   { id: "page-paging-short-page-ends", area: "page", file: PAGE, suites: [W("notespaging"), PGP, W("mocksupabase")],
     what: "readPaged: any page shorter than 1,000 ends the read (a project whose Max rows is below 1,000 is cut short)",
-    find: "if(!n || (n<DATA_PAGE && n<most)) return {rows, partial:false};",
-    replace: "if(!n || n<DATA_PAGE) return {rows, partial:false};" },
+    find: "if(!n || (n<DATA_PAGE && n<most) || (opt && opt.want!=null",
+    replace: "if(!n || n<DATA_PAGE || (opt && opt.want!=null" },
   { id: "page-paging-equal-page-ends", area: "page", file: PAGE, suites: [W("notespaging"), PGP],
     what: "readPaged: a short page the same size as the one before ends the read (<= for <)",
-    find: "if(!n || (n<DATA_PAGE && n<most)) return {rows, partial:false};",
-    replace: "if(!n || (n<DATA_PAGE && n<=most)) return {rows, partial:false};" },
+    find: "if(!n || (n<DATA_PAGE && n<most) || (opt && opt.want!=null",
+    replace: "if(!n || (n<DATA_PAGE && n<=most) || (opt && opt.want!=null" },
   { id: "page-cas-no-version", area: "page", file: PAGE, suites: [W("concurrency")],
     what: "casWrite: the save no longer checks updated_at (the last save silently wins)",
     find: ".eq(\"id\",id).eq(\"updated_at\",row.updated_at).select(DATA_COLS);",
@@ -389,8 +392,8 @@ export const MUTANTS = [
     replace: "aria-label=\"Restore ${e.name}\">" },
   { id: "page-trash-esc-toast", area: "page", file: PAGE, suites: [W("trash")],
     what: "the \"moved to the trash\" toast writes the name without esc()",
-    find: "${esc(`${data.name} moved to the trash.`)}",
-    replace: "${`${data.name} moved to the trash.`}" },
+    find: "role=\"status\">${esc(said)} <button type=\"button\" class=\"fulink\" data-act=\"trash-undo\">",
+    replace: "role=\"status\">${said} <button type=\"button\" class=\"fulink\" data-act=\"trash-undo\">" },
   { id: "page-snap-exit-sign", area: "page", file: PAGE, suites: [W("snapreport"), W("snapshots")],
     what: "snapshot bridge: exits added instead of subtracted (a sign flipped)",
     find: "ev:snapRound(-sum(L.exits,x=>x.evOpen))",
@@ -437,8 +440,8 @@ export const MUTANTS = [
     replace: "if (last !== null) q = q.gte(key, last);" },
   { id: "script-backup-fp-ignored", area: "scripts", file: BACKUP, suites: [SC("backup"), BKT],
     what: "backup: the trash fingerprint is taken but not compared (an inconsistent read is saved)",
-    find: "if (before === after) return { tables: out, skipped, attempts: i };",
-    replace: "if (true) return { tables: out, skipped, attempts: i };" },
+    find: "    if (before === after) {\n",
+    replace: "    if (true) {\n" },
   { id: "script-backup-fp-ids-only", area: "scripts", file: BACKUP, suites: [SC("backup"), BKT],
     what: "backup: the trash fingerprint leaves out restored_at (a restore during the read goes unnoticed)",
     find: "JSON.stringify(rows.map((r) => [r.id, r.archived_at, r.restored_at]))",
@@ -539,4 +542,45 @@ export const MUTANTS = [
     what: "workflow: publish checks out the run's own commit, not the one tested",
     find: "          ref: ${{ needs.test.outputs.sha }}\n          persist-credentials: false\n\n      # web/config.js",
     replace: "          ref: ${{ github.sha }}\n          persist-credentials: false\n\n      # web/config.js" },
+  // ---------- 0017, the trash fixes: its own changes (its unchanged lines repeat 0012's text, covered by the mutants
+  // above run without 0017, and by every trash suite, which runs with it) ----------
+  { id: "data-0017-archive-id-lock", area: "data safety", file: M17, suites: [D_RECREATE, D_PHANTOM],
+    what: "0017: a move to the trash doesn't lock its record's id (a write of that id, or a note naming it, isn't waited for)",
+    find: "  perform pg_advisory_xact_lock(17017, hashtext(v_tbl || ':' || p_id));\n", replace: "" },
+  { id: "data-0017-ids-own-lock", area: "data safety", file: M17, suites: [D_RECREATE],
+    what: "0017: a write naming an id doesn't wait for a move of that id under way (it can land in the tracker and the trash)",
+    find: "    perform pg_advisory_xact_lock_shared(17017, hashtext(tg_table_name || ':' || new.id));\n", replace: "" },
+  { id: "data-0017-ids-parent-lock", area: "data safety", file: M17, suites: [D_PHANTOM],
+    what: "0017: a note doesn't lock its deal's id (a deal created and moved meanwhile leaves the note pointing into the trash)",
+    find: "if check_deal and new.doc->>'dealId' is not null then perform pg_advisory_xact_lock_shared(", replace: "if false then perform pg_advisory_xact_lock_shared(" },
+  { id: "data-0017-restore-entries-lock", area: "data safety", file: M17, suites: [D_RESTORE_RACE],
+    what: "0017: a restore doesn't lock the entries it may hand notes to (two restores at once can strand a note)",
+    find: "   order by o.id for update;\n", replace: "   order by o.id;\n" },
+  { id: "data-0017-replies-not-taken", area: "data safety", file: M17, suites: [ARCH, D_REPLY],
+    what: "0017: the replies to a deal's notes are left behind when the deal goes to the trash",
+    find: "    with moved as (delete from public.notes n where n.doc->>'replyTo' in (select a.id from public.archived_notes a where a.archive_id = aid) returning n.*)",
+    replace: "    with moved as (delete from public.notes n where false returning n.*)" },
+  { id: "data-0017-unlinked-null", area: "data safety", file: M17, suites: [D_UNLINKED],
+    what: "0017: a deal with no bankerIds field isn't reported as unlinked (back to not (...), which is null there)",
+    find: "and (jsonb_typeof(d.doc->'bankerIds') = 'array' and d.doc->'bankerIds' ? e.record_id) is not true)", replace: "and not (jsonb_typeof(d.doc->'bankerIds') = 'array' and d.doc->'bankerIds' ? e.record_id))" },
+  { id: "perm-0017-trash-told-to-all", area: "permissions", file: M17, suites: [D_DD006],
+    what: "0017: any login is told an id is in the trash (the CEO can probe the trash id by id)",
+    find: "      if auth.uid() is null or public.app_role() = 'corpdev' then", replace: "      if true then" },
+  { id: "data-0017-history-into-tracker", area: "data safety", file: M17, suites: [D_HISTORY],
+    what: "0017: a backup's history row for a record in the trash is written into the tracker (the CEO reads it)",
+    find: "  if found then\n    insert into public.archived_history", replace: "  if false then\n    insert into public.archived_history" },
+  { id: "data-0017-history-twice", area: "data safety", file: M17, suites: [D_HISTORY],
+    what: "0017: a backup's history row whose first copy is in the trash is brought back a second time",
+    find: "  if exists (select 1 from public.archived_history h where h.restored_source = new.restored_source and h.restored_id = new.restored_id) then\n    return null;",
+    replace: "  if false then\n    return null;" },
+  { id: "data-0017-no-lock-timeout", area: "data safety", file: M17, suites: [D_DEADLOCK],
+    what: "0017: the file waits in line for a busy table instead of giving way after two seconds",
+    find: "-- file stops, changing nothing, and can simply be run again.\nset local lock_timeout = '2s';", replace: "-- file stops, changing nothing, and can simply be run again." },
 ];
+// 0017 replaces trash_archive(), trash_restore() and trash_ids(): a mutant in 0012's text of those is run as on a
+// project without 0017 (DB_SKIP_MIGRATIONS=0017); with 0017 installed that text no longer runs.
+const IN_0012_REPLACED_BY_0017 = new Set(["data-0012-deal-lock", "data-0012-banker-lock", "data-0012-version-off", "data-0012-version-inverted", "data-0012-version-newer-only",
+  "data-0012-deal-notes-lost", "data-0012-banker-notes-lost", "data-0012-replies-left", "data-0012-history-lost", "data-0012-restore-notes-skipped", "data-0012-restore-history-skipped",
+  "data-0012-restore-unmarked", "data-0012-clash-off", "data-0012-clash-no-bankers", "data-0012-count-followups", "data-0012-count-linked-zero", "data-0012-restore-keyshare-deals",
+  "data-0012-restore-keyshare-bankers", "data-0012-note-keyshare-deal", "data-0012-note-keyshare-banker", "data-0012-note-move-unchecked", "data-0012-handed-to-restored", "data-0012-entry-lock"]);
+for (const m of MUTANTS) if (IN_0012_REPLACED_BY_0017.has(m.id)) m.suites = m.suites.map((x) => (x.startsWith("db/") ? x + "|DB_SKIP_MIGRATIONS=0017" : x));

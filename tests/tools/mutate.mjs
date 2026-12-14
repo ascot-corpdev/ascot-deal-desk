@@ -55,7 +55,7 @@ for (const m of MUTANTS) {
   if (m.find === m.replace) bad("the replacement is the same as the text");
   if (m.file && !existsSync(join(ROOT, m.file))) { bad(`${m.file} doesn't exist`); continue; }
   if (m.file && typeof m.find === "string") { const n = count(readFileSync(join(ROOT, m.file), "utf8"), m.find); if (n !== 1) bad(`its text is in ${m.file} ${n} times (it must be there exactly once)`); }
-  for (const s of m.suites || []) if (!existsSync(join(ROOT, "tests", s))) bad(`no suite tests/${s}`);
+  for (const s of m.suites || []) if (!existsSync(join(ROOT, "tests", s.split("|")[0]))) bad(`no suite tests/${s}`);
 }
 const picked = MUTANTS.filter((m) => !words.length || words.some((w) => m.id.includes(w)));
 
@@ -103,12 +103,16 @@ process.on("exit", putBack);
 
 // ---------- running one suite ----------
 /** {status: "passed" | "failed" | "timeout" | "skipped", seconds, summary, fails: the first failing checks} */
+/** A suite may carry settings after a "|": "db/archive.test.mjs|DB_SKIP_MIGRATIONS=0017" runs it with that variable set
+    (here: as on a project without 0017, for a mutant in code that 0017 replaces). */
 function runSuite(suite, limit = TIMEOUT) {
   return new Promise((resolve) => {
-    const file = join(ROOT, "tests", suite), isDeno = suite.endsWith(".ts");
+    const [name, ...sets] = suite.split("|"), env = { ...process.env };
+    for (const kv of sets) { const i = kv.indexOf("="); env[kv.slice(0, i)] = kv.slice(i + 1); }
+    const file = join(ROOT, "tests", name), isDeno = name.endsWith(".ts");
     const [cmd, args] = isDeno ? [deno, ["run", "-A", "--node-modules-dir=none", file]] : [process.execPath, [file]];
     const t0 = Date.now();
-    const p = spawn(cmd, args, { cwd: ROOT, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+    const p = spawn(cmd, args, { cwd: ROOT, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
     running = p;
     let out = "", timedOut = false;
     const take = (c) => { if (out.length < 4e6) out += c; };
