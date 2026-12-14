@@ -7245,11 +7245,12 @@ function trashWho(e){ return e.archived_by && e.archived_by===S.meId ? "you" : n
 function trashWhen(e){ const t=Date.parse(e.archived_at); return Date.now()-t < 120000 ? "just now" : fmtWhen(t); }
 const trashN = (n, one, many) => `${(+n||0).toLocaleString("en-US")} ${(+n||0)===1?one:many}`;
 /* "1 deal, 1,204 notes, 3 question threads, 2 alert records" */
-function trashWhat(e){
+function trashWhat(e, linksKept){
+  if(linksKept===undefined) linksKept = e.via!=="delete";   // an older copy of the page deletes, then takes the banker off its deals
   const c=e.counts||{}, out=[e.kind==="deal"?"1 deal":"1 banker", +c.notes ? trashN(c.notes,"note","notes") : "no notes"];
   if(+c.questions) out.push(trashN(c.questions,"question thread","question threads"));
   if(+c.alerts) out.push(trashN(c.alerts,"alert record","alert records"));
-  if(e.kind==="banker" && +c.linkedDeals) out.push(`linked to ${trashN(c.linkedDeals,"deal","deals")} (the links are kept)`);
+  if(e.kind==="banker" && +c.linkedDeals) out.push(`linked to ${trashN(c.linkedDeals,"deal","deals")}${linksKept ? " (the links are kept)" : ""}`);
   return out.join(", ");
 }
 /* The open trash entries, newest first. One read at a time; a later call waits for it and reads again. */
@@ -7350,7 +7351,15 @@ function trashFootHTML(dr, kind, name){
 async function trashMove(kind){
   const dr=S.drawer; if(!canEditNow() || !dr || !dr.id || dr.kind!==kind || demoMode() || S.dbMissing) return;
   const id=dr.id, table=kind==="deal"?"deals":"bankers", exp=(dr.orig&&dr.orig._v)||null;
-  if(S.trash && S.trash.missing) return trashDeleteFallback(kind, id, exp);
+  let arrived=false;
+  if(S.trash && S.trash.missing){
+    // The trash may have been set up since this tab looked (0012 run while it was open): look once more before deleting
+    // anything for good, and move the record to the trash if it is there now.
+    const there=await trashThereNow(); if(S.drawer!==dr) return;
+    if(there==="unknown"){ dr.confirmDelete=false; rerenderDrawer(); toast("Couldn't check whether the trash is set up, so nothing was deleted. Try again in a minute."); return; }
+    if(there==="absent") return trashDeleteFallback(kind, id, exp);
+    trashS().missing=false; arrived=true; trashLoadSoon();
+  }
   const {data, error}=await S.sb.rpc(kind==="deal"?"archive_deal":"archive_banker", {[kind+"_id"]:id, expected_updated_at:exp});
   if(S.drawer!==dr) return;
   if(error){
@@ -7366,7 +7375,13 @@ async function trashMove(kind){
   trashForget(kind, id);
   trashS().rows=[{id:data.archive_id, kind, record_id:id, name:data.name, archived_at:data.archived_at, archived_by:S.meId, counts:data.counts, links:data.links}, ...trashS().rows.filter(e=>e.id!==data.archive_id)];
   trashLoadSoon(); render();
-  trashToast(data);
+  trashToast(data, arrived);
+}
+/* One read of the trash entries: "present", "absent" (0012 not run: the table isn't there) or "unknown" (the read failed
+   some other way, so nothing may be deleted for good). */
+async function trashThereNow(){
+  try{ const {error}=await S.sb.from("archives").select("id").limit(1); return !error ? "present" : trashMissingErr(error) ? "absent" : "unknown"; }
+  catch(e){ return trashMissingErr(e) ? "absent" : "unknown"; }
 }
 /* This page's copy of a moved record and its notes (the database moved them all; Realtime confirms) */
 function trashForget(kind, id){
@@ -7375,9 +7390,10 @@ function trashForget(kind, id){
   dataPut(table, dataSeq(table), [id], []);
   if(nids.length) dataPut("notes", dataSeq("notes"), nids, []);
 }
-function trashToast(data){
+function trashToast(data, arrived){
   const r=document.getElementById("toastRoot"); S.trashUndo={id:data.archive_id};
-  r.innerHTML=`<div class="toast futoast" role="status">${esc(`${data.name} moved to the trash.`)} <button type="button" class="fulink" data-act="trash-undo">Undo</button></div>`;
+  const said = arrived ? `The trash is set up now, so ${data.name} was moved to the trash instead of being deleted for good.` : `${data.name} moved to the trash.`;
+  r.innerHTML=`<div class="toast futoast" role="status">${esc(said)} <button type="button" class="fulink" data-act="trash-undo">Undo</button></div>`;
   clearTimeout(toast.t); toast.t=setTimeout(()=>{ r.innerHTML=""; S.trashUndo=null; }, TRASH_UNDO_MS);
 }
 /* Before 0012: today's permanent delete, made safer. Version first; the notes from the database, first; the record last. */
@@ -7431,7 +7447,7 @@ function trashLooksLike(kind, id){
 function trashRestoredToast(data){
   const r=document.getElementById("toastRoot"), f=data.flags||{}, bits=[];
   if(data.status==="already_restored") bits.push(esc(`${data.name} was already restored${data.restored_by?` by ${data.restored_by===S.meId?"you":nameOf(data.restored_by)}`:""}.`));
-  else bits.push(esc(`${data.name} restored, with ${trashWhat({kind:data.kind, counts:data.counts}).replace(/^1 (deal|banker), /,"")}.`));
+  else bits.push(esc(`${data.name} restored, with ${trashWhat({kind:data.kind, counts:data.counts}, !asList(f.dealsUnlinked).length).replace(/^1 (deal|banker), /,"")}.`));
   const like=data.status==="restored" && trashLooksLike(data.kind, data.record_id); if(like) bits.push(esc(`It looks like ${like}, which is also in the tracker: Tidy up lists the pair.`));
   for(const b of asList(f.bankersInTrash)) bits.push(`${esc(`Its banker ${b.name} is still in the trash.`)} <button type="button" class="fulink" data-act="trash-restore" data-id="${esc(b.archiveId)}">Restore ${esc(b.name)}</button>`);
   for(const d of asList(f.dealsInTrash)) bits.push(`${esc(`Linked deal ${d.name} is still in the trash.`)} <button type="button" class="fulink" data-act="trash-restore" data-id="${esc(d.archiveId)}">Restore ${esc(d.name)}</button>`);
