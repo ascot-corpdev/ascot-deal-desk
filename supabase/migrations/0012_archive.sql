@@ -67,9 +67,16 @@
 --   Re-running 0010 on its own after this file leaves these versions in place (0010 replaces only a version from
 --   before it); rolling 0010 back while this file is in place is refused (roll this one back first).
 --
--- BEFORE YOU RUN IT: take a backup (README section 10: npm run backup). Publish the page first (README section 5c).
+-- BEFORE YOU RUN IT: take a backup (README section 10: npm run backup). Publish the page first (README sections 5c and
+-- 5e, the go-live checklist).
+-- AFTER YOU RUN IT: ask everyone to reload the tracker. A tab that was opened before this file was run still deletes
+-- for good (its confirmation says so), notes included, until it is reloaded.
 --
--- HOW TO CHECK IT WORKED (SQL editor):
+-- HOW TO CHECK IT WORKED (SQL editor). For the owner: the README's go-live checklist (section 5e) has one query that
+-- checks 0010 to 0013 together and can be pasted as it is. The query below is for this file alone, for someone reading
+-- the file: remove the two dashes and the spaces at the start of each line, then run it. If it stops with the message
+-- relation "public.archives" does not exist, this file has not been run (or it stopped with an error, which changes
+-- nothing).
 --   select to_regclass('public.archives') is not null as trash_table,
 --          to_regprocedure('public.archive_deal(text,timestamptz)') is not null as archive_fn,
 --          to_regprocedure('public.restore_archive(text)') is not null as restore_fn,
