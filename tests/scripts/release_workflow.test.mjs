@@ -40,7 +40,7 @@ ok("test job: the Playwright container", /container:\n {6}image: mcr\.microsoft\
 ok("test job: PostgreSQL 16 installed, no main cluster", t.includes("postgresql-16") && t.includes('echo "create_main_cluster = false"'));
 ok("test job: PostgREST pinned and checked against its SHA-256", t.includes("POSTGREST_VERSION: v12.2.3") && t.includes("POSTGREST_SHA256: 9f71269e61ac3a940281e93ff415760f5957e430e475ba4c3889f3ede7d5527c") && t.includes("sha256sum -c -") && t.includes('echo "POSTGREST_BIN=$PWD/postgrest" >> "$GITHUB_ENV"'));
 ok("test job: every suite with REQUIRE_DB_TESTS=1, nothing allowed to fail quietly", /REQUIRE_DB_TESTS: "1"\n\s+run: npm test\n/.test(t) && !/continue-on-error/.test(y) && !/npm test --|npm test \S/.test(t));
-ok("test job: Deno for the function suites, and screenshots kept when something fails", t.includes("denoland/setup-deno@v2") && /if: failure\(\)\n\s+uses: actions\/upload-artifact@v4/.test(t));
+ok("test job: Deno for the function suites, and screenshots kept when something fails", t.includes("denoland/setup-deno@v2") && /if: failure\(\) \|\| cancelled\(\)\n\s+uses: actions\/upload-artifact@v4/.test(t));
 ok("test job: no extra permissions", !/permissions:/.test(t));
 
 // ---- release-check: only after the tests passed, never for a pull request, read-only
@@ -59,7 +59,7 @@ const p = jobs.publish || "";
 ok("publish needs the test job AND release-check", field("publish", "needs") === "[test, release-check]");
 ok("publish only when the gate said publish=true, with no status function that could run it after a failure", field("publish", "if") === "needs.release-check.outputs.publish == 'true'" && !statusFn.test(field("publish", "if")));
 ok("publish: exactly the permissions a Pages deployment needs", block("publish", "permissions") === "      contents: read\n      pages: write\n      id-token: write\n", block("publish", "permissions"));
-ok("publish: one at a time, and never cut off by another publish", block("publish", "concurrency") === "      group: pages\n      cancel-in-progress: false\n", block("publish", "concurrency"));
+ok("publish: one at a time; another publish waits rather than cutting it off", block("publish", "concurrency") === "      group: pages\n      cancel-in-progress: false\n", block("publish", "concurrency"));
 ok("publish: to the github-pages environment, with its address", block("publish", "environment") === "      name: github-pages\n      url: ${{ steps.deployment.outputs.page_url }}\n", block("publish", "environment"));
 ok("publish: config.js from the repository variables, with the tested commit for the version line", /BUILD_SHA: \$\{\{ needs\.test\.outputs\.sha \}\}\n\s+run: node scripts\/pages-config\.mjs\n/.test(p) && p.includes("SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY || vars.SUPABASE_ANON_KEY }}"));
 ok("publish: configure, upload web/, deploy", /actions\/configure-pages@v5\n\s+- uses: actions\/upload-pages-artifact@v3\n\s+with:\n\s+path: web\n\s+- id: deployment\n\s+uses: actions\/deploy-pages@v4\n?$/.test(p), p.slice(-300));
@@ -72,6 +72,12 @@ ok("test job: its sha output is simply the run's own commit", block("test", "out
 ok("no checkout names another ref", !/^\s+ref:/m.test(code(y)));
 ok("publish job: after its checkout and before config.js or any upload, runs the gate again (GATE_STAGE=publish) on the same inputs",
   /- uses: actions\/checkout@v5\n(?: {8}.*\n)*\n? {6}- name: Check again that this is still the commit to publish\n {8}env:\n {10}GATE_STAGE: publish\n {10}EVENT_NAME: \$\{\{ github\.event_name \}\}\n {10}REF: \$\{\{ github\.ref \}\}\n {10}TESTED_SHA: \$\{\{ needs\.test\.outputs\.sha \}\}\n {10}TESTS_RESULT: \$\{\{ needs\.test\.result \}\}\n {10}GITHUB_TOKEN: \$\{\{ github\.token \}\}\n {8}run: node scripts\/release-gate\.mjs\n/.test(p) && p.indexOf("GATE_STAGE: publish") < p.indexOf("pages-config.mjs"), p.slice(0, 900));
+
+// ---- M3: time limit, screenshots kept on cancel or time-out, comments that say what really happens
+ok("test job: 45 minutes (runs took 20 to 22 minutes on GitHub, and the suite grows)", field("test", "timeout-minutes") === "45");
+ok("screenshots are kept when the test job fails, is cancelled or times out", /- name: Keep screenshots and board packs when something fails\n {8}if: failure\(\) \|\| cancelled\(\)\n {8}uses: actions\/upload-artifact@v4/.test(t));
+ok("no comment claims a publish under way is never cut off (the run-wide group does cancel it)", !/never cut off/.test(y) && /cancel/.test(y.slice(y.indexOf("  publish:") - 900, y.indexOf("  publish:"))));
+ok("no comment still mentions a rollback", !/rollback/i.test(y));
 
 // ---- no way round it
 const files = readdirSync(WF).filter((f) => /\.ya?ml$/.test(f));

@@ -17,8 +17,10 @@ on:
 permissions:
   contents: read
 
-# One run per branch at a time: a newer push (or a manual run) on the same branch cancels the older run, its
-# publishing included, so an older commit can't be published after a newer one. release-check also refuses an older one.
+# One run per branch at a time: a newer push (or a manual run) on the same branch cancels the whole older run, its
+# tests and publishing included, even a publish already under way. That is safe: the site keeps whatever was live, and
+# the newer run publishes its own, newer commit once its tests pass. release-check and the publish job also refuse an
+# older commit.
 concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: true
@@ -26,7 +28,8 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Recent runs took 20 to 22 minutes on GitHub, and the suite keeps growing.
+    timeout-minutes: 45
     # Playwright's own image already has Chromium and its system libraries (installing them takes ~10 minutes).
     # Keep its version in step with "playwright" in package.json.
     container:
@@ -82,7 +85,8 @@ jobs:
         run: npm test
 
       - name: Keep screenshots and board packs when something fails
-        if: failure()
+        # Also when the job is cancelled or runs out of time (GitHub cancels a job at its time limit).
+        if: failure() || cancelled()
         uses: actions/upload-artifact@v4
         with:
           name: test-output
@@ -91,7 +95,7 @@ jobs:
 
   # Decides whether this run may publish (scripts/release-gate.mjs): only after every test passed (needs: test, with no
   # always() or failure() here, so a failed or cancelled test job skips it), never for a pull request, only the commit
-  # tested, and only if it is still the newest on main (or a deliberate rollback). Read-only; publishes nothing itself.
+  # tested, and only if it is still the newest on main. Read-only; publishes nothing itself.
   release-check:
     needs: test
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
@@ -116,7 +120,8 @@ jobs:
         run: node scripts/release-gate.mjs
 
   # Publishes the tested commit to GitHub Pages. The only job with Pages permissions. One publish at a time
-  # (group "pages"); a publish already under way is never cut off half way by another.
+  # (group "pages"): another publish waits for this one rather than cutting it off. A newer run on main still cancels
+  # this whole run, this job included (the run-wide group above); the newer run then publishes its own commit.
   publish:
     needs: [test, release-check]
     if: needs.release-check.outputs.publish == 'true'
