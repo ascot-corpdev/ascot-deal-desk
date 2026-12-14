@@ -35,34 +35,42 @@
 --     not exists (select 1 from pg_proc where oid in (to_regprocedure('public.stamp_update()'), to_regprocedure('public.log_change()'))
 --        and (has_function_privilege('authenticated', oid, 'execute') or has_function_privilege('anon', oid, 'execute'))) as trigger_functions_for_triggers_only;
 --
--- Roll back (SQL editor, all of it in one paste, as it is here between begin and commit, so it applies whole or not at
--- all; puts back exactly what 0001, 0003, 0005 and Supabase's defaults had):
---   begin;
---   drop policy if exists "profiles: signed-in read" on public.profiles;
---   create policy "profiles: signed-in read" on public.profiles for select to authenticated using (true);
---   do $$ begin
---     if exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'notes' and policyname = 'insert: questions from any login') then
---       drop policy "insert: questions from any login" on public.notes;
---       create policy "insert: questions from any login" on public.notes for insert to authenticated with check (
---         public.app_role() is not null and notes.doc->>'kind' = 'Question' and notes.doc->>'authorId' = auth.uid()::text
---         and length(coalesce(notes.doc->>'text', '')) between 1 and 4000 and not (notes.doc ? 'bankerId')
---         and exists (select 1 from public.deals d where d.id = notes.doc->>'dealId')
---         and (not (notes.doc ? 'replyTo') or exists (select 1 from public.notes q where q.id = notes.doc->>'replyTo'
---              and q.doc->>'kind' = 'Question' and q.doc->>'dealId' = notes.doc->>'dealId')));
---     end if;
---   end $$;
---   do $$ declare t text; begin
---     foreach t in array array['deals', 'bankers', 'notes', 'profiles', 'history', 'settings'] loop
---       if to_regclass('public.' || t) is not null then execute format('grant truncate on public.%I to authenticated', t); end if;
---     end loop;
---   end $$;
---   grant execute on function public.app_role() to anon;
---   do $$ begin
---     if to_regprocedure('public.stamp_update()') is not null then grant execute on function public.stamp_update() to public, anon, authenticated; end if;
---     if to_regprocedure('public.log_change()') is not null then grant execute on function public.log_change() to anon, authenticated; end if;
---   end $$;
---   commit;
--- End of roll back.
+-- Roll back (SQL editor). Puts back exactly what 0001, 0003, 0005 and Supabase's defaults had. Nothing is lost: the
+-- rules only become as loose as they were before this file. 0010, 0012 and 0013 keep working without it.
+-- How: copy the lines from ROLLBACK BEGIN to ROLLBACK END below (those two lines included or not, and nothing above
+-- or below them: the short lines of symbols just outside turn the block into a note, and with them it runs without
+-- an error and changes nothing), paste them into an empty query in the SQL editor and run it. It is wrapped in begin
+-- and commit, so it applies whole or not at all. It worked when the editor shows no error and the Verify query above
+-- says false in every column.
+/*
+-- ROLLBACK BEGIN
+begin;
+drop policy if exists "profiles: signed-in read" on public.profiles;
+create policy "profiles: signed-in read" on public.profiles for select to authenticated using (true);
+do $$ begin
+  if exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'notes' and policyname = 'insert: questions from any login') then
+    drop policy "insert: questions from any login" on public.notes;
+    create policy "insert: questions from any login" on public.notes for insert to authenticated with check (
+      public.app_role() is not null and notes.doc->>'kind' = 'Question' and notes.doc->>'authorId' = auth.uid()::text
+      and length(coalesce(notes.doc->>'text', '')) between 1 and 4000 and not (notes.doc ? 'bankerId')
+      and exists (select 1 from public.deals d where d.id = notes.doc->>'dealId')
+      and (not (notes.doc ? 'replyTo') or exists (select 1 from public.notes q where q.id = notes.doc->>'replyTo'
+           and q.doc->>'kind' = 'Question' and q.doc->>'dealId' = notes.doc->>'dealId')));
+  end if;
+end $$;
+do $$ declare t text; begin
+  foreach t in array array['deals', 'bankers', 'notes', 'profiles', 'history', 'settings'] loop
+    if to_regclass('public.' || t) is not null then execute format('grant truncate on public.%I to authenticated', t); end if;
+  end loop;
+end $$;
+grant execute on function public.app_role() to anon;
+do $$ begin
+  if to_regprocedure('public.stamp_update()') is not null then grant execute on function public.stamp_update() to public, anon, authenticated; end if;
+  if to_regprocedure('public.log_change()') is not null then grant execute on function public.log_change() to anon, authenticated; end if;
+end $$;
+commit;
+-- ROLLBACK END
+*/
 --
 -- The policies keep the names 0001 and 0005 gave them, as 0009 did: 0001 and 0005 create those names only when they
 -- are missing, so running either again on its own leaves these narrower versions in place.
