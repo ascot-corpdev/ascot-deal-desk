@@ -5,8 +5,9 @@
 // outcomes; the CEO's response switched off (refused) and, in this throwaway database only, switched on (advisory, then
 // binding); nothing outside the two tables changing for any outcome; the trash both ways (0012), a recording racing a
 // move to the trash, the CEO seeing nothing of a trashed deal's decisions; a re-run; the header's rollback leaving 0012
-// exactly as it was; 0014 before 0012; and a backup and restore round trip, in place and into a replacement project
-// with new login ids. Every name here is made up.
+// exactly as it was; 0014 before 0012; a backup and restore round trip, in place and into a replacement project
+// with new login ids; and with the weekly snapshots (0013): either order twice, the trash leaving snapshots alone, one
+// restore bringing back both. Every name here is made up.
 import { spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -322,6 +323,54 @@ try {
   const r2 = P.applyFile(join(ROOT, "supabase", "migrations", "0012_archive.sql")), r3 = P.applyFile(MIG);
   ok("then 0012, then 0014 again (the README's order): the triggers are in place and a moved deal takes its request", r2.ok && r3.ok && !call(P.q("corpdev"), "archive_deal", `'harbor', (select updated_at from public.deals where id = 'harbor')`).error
     && P.rows(`select count(*)::int n from public.archived_decisions`)[0].n === 1 && P.rows(`select count(*)::int n from public.decisions`)[0].n === 0);
+}
+// ---------- with the weekly snapshots (0013) ----------
+// A snapshot as the page builds it (tests/db/snapshots.test.mjs has the same shape), naming Harbor.
+{
+  const NOW = Date.now(), day = (ms) => new Date(ms).toISOString().slice(0, 10);
+  const snapDoc = { v: 1, kind: "manual", label: "Board meeting", reportDate: day(NOW), tz: "UTC", cutoff: new Date(NOW).toISOString(), capturedAt: new Date(NOW).toISOString(), capturedByName: "A. Chen",
+    currency: "USD", unit: "$M", rules: { pipelineStages: ["Screening", "NDA signed", "LOI", "Diligence"], stallDays: 30, lateAfterMinutes: 15 },
+    deals: [{ id: "harbor", name: "Project Harbor", stage: "LOI", track: "Acquire", ev: 310, stageSince: null, createdAt: 1790000000000, lastActivityAt: 1790000000000, decisions: 1 }],
+    totals: { deals: 1, pipelineDeals: 1, pipelineEv: 310, pipelineEvKnown: 1, pipelineEvMissing: 0, stalled: 0, decisionsOutstanding: 1 } };
+  const SID = "bl-" + "a1b2c3d4e5f6";
+  const snapSave = (db) => db.q("corpdev").rows(`select public.snapshot_save(${lit(SID)}, ${lit(JSON.stringify(snapDoc))}::jsonb) as r`);
+  const files = (db) => db.migrationFiles(), at = (db, n) => files(db).find((f) => f.includes(`/${n}_`));
+  // 0013 and 0014 in either order, twice
+  const REF = (() => { const d = startDb(); dbs.push(d); for (const f of files(d)) d.applyFile(f); const r = d.schemaDump(); return r; })();
+  for (const order of [["0013", "0014"], ["0014", "0013"]]) {
+    const d = startDb(); dbs.push(d);
+    for (const f of files(d)) if (!/\/001[34]_/.test(f)) d.applyFile(f);
+    d.seedLogins(); seed(d);
+    const seq = [...order, ...order].map((n) => at(d, n));
+    const first = [d.applyFile(seq[0]), d.applyFile(seq[1])];
+    ok(`0013 and 0014 in the order ${order.join(", ")}: both apply`, first.every((r) => r.ok && !r.warnings.length), first.map((r) => r.error));
+    const s1 = !snapSave(d).error && !call(d.q("corpdev"), "decision_request", `'harbor', ${fields(ASK)}`).error;
+    const data = d.dataDump();
+    const again = [d.applyFile(seq[2]), d.applyFile(seq[3])];
+    ok(`...and again in the same order: nothing changes (schema and every row, a snapshot and a request included)`, s1 && again.every((r) => r.ok && !r.warnings.length) && d.dataDump() === data);
+    ok(`...ending exactly as a new project with every migration in order (the trash triggers in place whichever came first)`, d.schemaDump() === REF && d.rows(`select count(*)::int n from pg_trigger where tgname in ('decisions_to_trash', 'decisions_from_trash')`)[0].n === 2);
+  }
+  // the trash carries decisions; snapshots are untouched
+  const W = project(); dbs.push(W); seed(W);
+  ok("(a snapshot naming Harbor, and a request on Harbor)", !snapSave(W).error && !call(W.q("corpdev"), "decision_request", `'harbor', ${fields(ASK)}`).error);
+  const snaps0 = JSON.stringify(W.rows(`select * from public.snapshots order by id`)), dec0 = JSON.stringify(W.rows(`select * from public.decisions order by id`));
+  const ent = call(W.q("corpdev"), "archive_deal", `'harbor', (select updated_at from public.deals where id = 'harbor')`).data?.archive_id;
+  ok("Harbor to the trash: its request goes too; the snapshot naming Harbor stays exactly as it was", !!ent && W.rows(`select count(*)::int n from public.decisions`)[0].n === 0 && W.rows(`select count(*)::int n from public.archived_decisions`)[0].n === 1 && JSON.stringify(W.rows(`select * from public.snapshots order by id`)) === snaps0);
+  ok("...restored: the request is back exactly, the snapshot still untouched", !call(W.q("corpdev"), "restore_archive", lit(ent)).error && JSON.stringify(W.rows(`select * from public.decisions order by id`)) === dec0 && JSON.stringify(W.rows(`select * from public.snapshots order by id`)) === snaps0);
+  // a backup holding both, restored in one run
+  const ent2 = call(W.q("corpdev"), "archive_deal", `'lumen', (select updated_at from public.deals where id = 'lumen')`).data?.archive_id;
+  call(W.q("corpdev"), "decision_request", `'fjord', ${fields({ ask: "Pass on Fjord" })}`);
+  void ent2;
+  const { tables } = await dump(restClient(W, "service"), TABLES);
+  const b = { createdAt: new Date().toISOString(), contents: 2, auth: [], tables, projectHost: "w.example.test" };
+  const V = project(); dbs.push(V);
+  const sb = restClient(V, "service"), p = plan(b, await readDestination(sb, dump), { file: "t.enc" });
+  ok("a backup with snapshots and decisions: one plan adds both, with no error", p.errors.length === 0 && p.snapshots.add.length === 1 && p.decisions.add.decisions.length === 2, p.errors);
+  await apply(sb, p);
+  const rows = (db, t) => JSON.stringify(db.rows(`select * from public.${t} order by id`));
+  ok("...one run restores both exactly: the snapshot, the requests and their timelines (Lumen's request back in the trash with Lumen)", ["snapshots", "decisions", "decision_events", "archived_decisions"].every((t) => rows(V, t) === rows(W, t)), ["snapshots", "decisions", "decision_events", "archived_decisions"].filter((t) => rows(V, t) !== rows(W, t)));
+  const p2 = plan(b, await readDestination(sb, dump), { file: "t.enc" });
+  ok("...run again: nothing left to add for either", p2.errors.length === 0 && p2.snapshots.add.length === 0 && Object.values(p2.decisions.add).every((x) => x.length === 0));
 }
 for (const d of dbs) d.close();
 done();

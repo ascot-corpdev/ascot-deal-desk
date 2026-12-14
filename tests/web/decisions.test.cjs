@@ -34,7 +34,7 @@ const HOSTILE='<img src=x onerror="window.__xss=1">Price & "terms"';
       if(/google\.com\/s2\/favicons/.test(u)) return r.fulfill({status:404,body:""});
       if(/^https:\/\/cdn\.jsdelivr\.net\//.test(u)) return r.fulfill({status:404,body:""});
       stray.push(u); return r.fulfill({status:404,body:""}); });
-    await p.addInitScript(([s,o])=>{ window.__seed=s.filter(x=>x[0]!=="profiles"); if(o.noDec) window.__noDecisions=true; if(o.sw) window.__decisionsCeo=o.sw; if(o.preset) window.decisionsOutstanding=function(){ return "a default installed first"; }; }, [opts.seed||SEED, {noDec:!!opts.noDec, sw:opts.sw||null, preset:!!opts.preset}]);
+    await p.addInitScript(([s,o])=>{ window.__seed=s.filter(x=>x[0]!=="profiles"); if(o.noDec) window.__noDecisions=true; if(o.sw) window.__decisionsCeo=o.sw; if(o.preset) window.decisionsOutstanding=function(){ return "a default installed first"; }; if(o.snaps) window.__snapshots=true; }, [opts.seed||SEED, {noDec:!!opts.noDec, sw:opts.sw||null, preset:!!opts.preset, snaps:!!opts.snaps}]);
     await p.goto(BASE+(opts.hash||"#deals")); await p.waitForTimeout(500);
     // a CEO login in the mock's people (decisionAs("ceo") and the "Who decided" suggestion use it)
     await p.evaluate(()=>{ window.__mock.store.profiles.c1={id:"c1", username:"ceo", display_name:"Dana Whitcombe", role:"ceo"}; S.profiles.c1={name:"Dana Whitcombe", username:"ceo", role:"ceo"}; });
@@ -230,6 +230,22 @@ const HOSTILE='<img src=x onerror="window.__xss=1">Price & "terms"';
   await p.evaluate(()=>dcLoad()); await p.waitForTimeout(200);
   ok("1,100 requests: every one is read (pages of 1,000), counted in total and per deal", await out(p)===1100 && await out(p,"d1")===550 && await p.evaluate(()=>window.__mock.reads.filter(r=>r.table==="decisions").length>=2));
   await p.close();
+
+  // ---- 6b. the weekly snapshot (0013) reads the queue through window.decisionsOutstanding(dealId)
+  for(const noDec of [false, true]){
+    p=await pg({reqs:noDec?undefined:QUEUE, noDec, snaps:true});
+    const doc=await p.evaluate(async()=>{
+      // as just after opening: the queue's first read still on its way when the snapshot is built
+      S.dc=null; window.__mock.onRead=i=>i.table==="decisions"?{delay:500}:null; dcLoad();
+      const id="bl-"+snapBlId(), r=await snapSave("manual", {id, label:"Decisions check"}); window.__mock.onRead=null;
+      return r.error ? {err:r.error} : (window.__mock.store.snapshots[id]||{}).doc; });
+    const per=doc && doc.deals ? Object.fromEntries(doc.deals.map(r=>[r.id, r.decisions])) : null;
+    if(!noDec) ok("weekly snapshots with 0014 installed: each deal's outstanding decisions are recorded (Harbor 2, Lumen 1, Summit 1, Cedar 1) and the total is 5, even when the snapshot is taken while the queue is still loading",
+      !!per && per.d1===2 && per.d2===1 && per.d3===1 && per.d4===1 && doc.totals.decisionsOutstanding===5, doc);
+    else ok("weekly snapshots without 0014: every deal's decisions and the total are n/d (null), never 0",
+      !!per && Object.values(per).every(v=>v===null) && doc.totals.decisionsOutstanding===null, doc);
+    await p.close();
+  }
 
   // ---- 7. the CEO's prepared actions, page switch on
   p=await pg({ceoOn:true, ceo:true, reqs:[QUEUE[0]]});

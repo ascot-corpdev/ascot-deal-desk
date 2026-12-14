@@ -40,7 +40,7 @@ const seed=[["bankers","b1",{name:"Avery Example",firm:"Goldman Sachs",title:"MD
 
   // ---- the Bankers list loads the table quietly and shows each firm's place
   await p.goto(BASE+"#bankers"); await p.waitForTimeout(600);
-  ok("switch shown; Bankers list by default", (await p.$$('button[data-act="bmode"]')).length===2 && (await p.getAttribute('button[data-act="bmode"][data-v="list"]',"aria-pressed"))==="true");
+  ok("switch shown (Bankers, Introductions, League table); Bankers list by default", (await p.$$('button[data-act="bmode"]')).length===3 && (await p.getAttribute('button[data-act="bmode"][data-v="list"]',"aria-pressed"))==="true");
   ok("asks for the companies we track (the same 14 as before when nothing is saved), 3 years, with the user's token", calls.length===1 && calls[0].body.years===3 && calls[0].body.companies.length===14 && calls[0].body.companies.includes("WRB") && calls[0].auth==="Bearer t", calls[0]);
   ok("firm row shows its league table place", (await txt("body")).includes("#1 in league table") && (await txt("body")).includes("#2 in league table"));
 

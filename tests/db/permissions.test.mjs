@@ -31,6 +31,8 @@ try {
   service.count(`insert into public.notes (id, doc) values ('nt', '{"kind":"Update","text":"Old note","dealId":"trashme"}')`);
   service.count(`insert into public.bankers (id, doc) values ('trashb', '{"name":"Ann Lee"}')`);
   const trashed = db.q("corpdev").rows(`select public.archive_deal('trashme', (select updated_at from public.deals where id = 'trashme')) as r, public.archive_banker('trashb', (select updated_at from public.bankers where id = 'trashb')) as b`);
+  const snapSeed = db.q("corpdev").rows(`select public.snapshot_save('bl-permseed01', ${lit(JSON.stringify({ v: 1, kind: "manual", label: "Seed", reportDate: "2026-12-01", tz: "UTC", cutoff: new Date().toISOString(), capturedAt: new Date().toISOString(), currency: "USD", unit: "$M", rules: {}, deals: [], totals: {} }))}::jsonb) as r`);
+  ok("seeded a snapshot through snapshot_save (0013)", !snapSeed.error && snapSeed.rows[0].r.status === "saved", snapSeed.error);
   ok("seeded a deal and a banker in the trash (0012)", !trashed.error && db.rows(`select count(*)::int as n from public.archived_history`)[0].n === 4, trashed.error);
 
   // Decision requests (0014): one open on Harbor, one decided, and one on a deal now in the trash (so the archived copies have rows).
@@ -51,7 +53,9 @@ try {
       ok(checkName(table, who, op), matches(got[op], want[op]), got);
     }
   }
-  const svc = Object.fromEntries(Object.keys(EXPECT).filter((t) => t !== "profiles" && t !== "restore_runs" && !DECISION_TABLES.includes(t)).map((t) => [t, cell("service", t)]));
+  const svc = Object.fromEntries(Object.keys(EXPECT).filter((t) => t !== "profiles" && t !== "restore_runs" && t !== "snapshots" && !DECISION_TABLES.includes(t)).map((t) => [t, cell("service", t)]));
+  const svcSnap = cell("service", "snapshots");
+  ok("snapshots (0013): the service key reads them and inserts (a restore adds missing ones) but can't change or remove one", svcSnap.select === "rows" && svcSnap.insert === "yes" && svcSnap.update === "no grant" && svcSnap.delete === "no grant", svcSnap);
   const svcDec = Object.fromEntries(DECISION_TABLES.map((t) => [t, cell("service", t)]));
   ok("0014: the service key reads the decision tables (the backup) but can't insert, update or delete them directly (only restore_decisions adds rows)", Object.values(svcDec).every((c) => c.select === "rows" && c.insert === "no grant" && c.update === "no grant" && c.delete === "no grant"), svcDec);
   ok("the service role (functions, logins script) may do everything on every table, history and kensho_store included, except write archived_history", Object.entries(svc).every(([t, c]) => c.select === "rows" && (t === "archived_history" || (c.insert === "yes" && c.update === "yes" && (c.delete === "yes" || t === "archives")))), svc);
@@ -235,7 +239,7 @@ try {
   const fns = db.rows(`select p.proname as f, p.prorettype = 'trigger'::regtype as trig, has_function_privilege('anon', p.oid, 'execute') as anon, has_function_privilege('authenticated', p.oid, 'execute') as auth from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in ('public', 'deal_desk_private') order by 1`);
   const callable = (k) => fns.filter((x) => x[k] && !x.trig).map((x) => x.f).join(",");
   ok("functions: anon can call keepalive() only (besides trigger functions, which nobody can call directly)", callable("anon") === "keepalive", fns);
-  ok("functions: a signed-in login can call app_role(), keepalive(), 0012's three trash calls and 0014's seven decision calls only (each refuses the wrong role itself): none of 0010's restore functions, 0012's inner ones or 0014's helpers or restore_decisions", callable("auth") === "app_role,archive_banker,archive_deal,decision_edit,decision_record,decision_reopen,decision_request,decision_respond,decision_supersede,decision_withdraw,keepalive,restore_archive", fns);
+  ok("functions: a signed-in login can call app_role(), keepalive(), 0012's three trash calls, 0013's snapshot_save and 0014's seven decision calls only (each refuses the wrong role itself): none of 0010's restore functions, 0012's inner ones or 0014's helpers or restore_decisions", callable("auth") === "app_role,archive_banker,archive_deal,decision_edit,decision_record,decision_reopen,decision_request,decision_respond,decision_supersede,decision_withdraw,keepalive,restore_archive,snapshot_save", fns);
   for (const who of ["ceo", "noprofile"]) for (const call of ["archive_deal('harbor', now())", "archive_banker('b1', now())", "restore_archive('x')"]) {
     const r = db.q(who, { rollback: true })(`select public.${call}`);
     ok(`functions (0012): ${who} calling ${call.split("(")[0]} is refused inside (42501)`, r.error?.code === "42501" && /Only Corp Dev/.test(r.error.message), r.error);

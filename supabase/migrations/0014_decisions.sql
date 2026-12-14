@@ -46,7 +46,7 @@
 --
 -- THE OWNER'S SWITCHES (deal_desk_private.decision_switches; only the owner can change them, in the SQL editor).
 --   Both are off. DO NOT RUN either statement until the owner has decided who may approve and whether a response
---   recorded in the tracker is advisory or binding (README section 5d):
+--   recorded in the tracker is advisory or binding (README section 5e):
 --     update deal_desk_private.decision_switches set ceo_may_respond = true, changed_at = now();       -- the CEO may respond
 --     update deal_desk_private.decision_switches set ceo_response_binding = true, changed_at = now();  -- a response decides it
 --   With the first on and the second off, a CEO response is recorded as "CEO response: approve" on the timeline and

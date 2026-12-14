@@ -9,7 +9,7 @@
   let tick = 0;
   const stamp = () => { tick++; return new Date(Date.UTC(2026,10,4,12,0,0) + tick*1000).toISOString().replace("Z", "." + String(tick).padStart(6,"0").slice(-3) + "+00:00"); };
   const ME = "u1", OTHER = "u2";
-  const store = { deals:{}, bankers:{}, notes:{}, history:{}, settings:{}, kensho_store:{}, archives:{}, archived_deals:{}, archived_bankers:{}, archived_notes:{}, archived_history:{}, decisions:{}, decision_events:{}, archived_decisions:{}, archived_decision_events:{}, profiles:{
+  const store = { deals:{}, bankers:{}, notes:{}, history:{}, settings:{}, kensho_store:{}, archives:{}, archived_deals:{}, archived_bankers:{}, archived_notes:{}, archived_history:{}, snapshots:{}, decisions:{}, decision_events:{}, archived_decisions:{}, archived_decision_events:{}, profiles:{
     [ME]:{id:ME, username:"corpdev2", display_name:"Corp Dev 2", role:"corpdev"},
     [OTHER]:{id:OTHER, username:"corpdev1", display_name:"Corp Dev 1", role:"corpdev"} } };
   const log = [];
@@ -157,6 +157,7 @@
       if(table === "kensho_store" && st.op !== "select") return {data:null, error:{code:"42501", message:'permission denied for table kensho_store'}};
       if(table === "history" && window.__noHistory) return {data:null, error:{code:"PGRST205", message:"Could not find the table 'public.history' in the schema cache"}};
       if(TRASH_TABLES.includes(table)){ const t = trashTable(table, st.op); if(t) return t; }   // section "the trash"
+      if(table === "snapshots"){ const t = snapTable(st.op); if(t) return t; }   // section "snapshots"
       if(DEC_TABLES.includes(table)){   // section "the decision queue": read only, as row-level security shows it
         const t = decTable(table, st.op); if(t) return t;
         const rows = shape(Object.values(T).filter(decVisible(table)).filter(match)).map(pick);
@@ -326,6 +327,7 @@
   const RPC_ARGS = {archive_deal:["deal_id","expected_updated_at"], archive_banker:["banker_id","expected_updated_at"], restore_archive:["entry_id"]};
   function rpcRun(fn, args){
     args = args||{};
+    if(fn === "snapshot_save") return snapRpc(args);   // section "snapshots"
     if(DEC_FNS[fn]) return decRpc(fn, args, ME);   // section "the decision queue"
     const want = RPC_ARGS[fn];
     if(!want || !trashOn()) return {data:null, error:pgErr("PGRST202", `Could not find the function public.${fn}(${Object.keys(args).join(", ")}) in the schema cache`, `Searched for the function public.${fn} with parameter${Object.keys(args).length===1?"":"s"} ${Object.keys(args).sort().join(", ")} or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache.`), status:404};
@@ -337,6 +339,67 @@
   }
   M.rpcs = [];
 
+  /* ---- weekly pipeline snapshots (supabase/migrations/0013_snapshots.sql), as the database does it ----
+     Off unless a test sets window.__snapshots = true (the other suites model a project where 0013 hasn't been run:
+     the table answers PGRST205 and the function PGRST202). With it: any login with a profile reads every row (none
+     without one); a direct insert, update or delete is refused (42501, no grant); rpc("snapshot_save",
+     {snapshot_id, snapshot_doc}) is Corp Dev only (42501), checks the shape (DD010) and size (DD011) as the function
+     does, and inserts only when the id is new: a repeat answers status "exists" with the stored row, unchanged.
+     tests/db/mock_conformance.test.mjs runs the same calls against both. Hooks: __mock.onRpc as for the trash;
+     __mock.otherSnapshot(id, doc) saves one as Corp Dev 1 (another page). */
+  const snapOn = () => !!window.__snapshots;
+  function snapTable(op){
+    if(!snapOn()) return {data:null, error:pgErr("PGRST205", "Could not find the table 'public.snapshots' in the schema cache"), status:404};
+    if(op !== "select") return {data:null, error:pgErr("42501", "permission denied for table snapshots"), status:403};
+    if(!meRole()) return {data:[], error:null, status:200};
+    return null;
+  }
+  const SNAP_ID = /^(wk-[0-9]{4}-[0-9]{2}-[0-9]{2}|bl-[a-z0-9]{8,40})$/;
+  const SNAP_KEYS = ["v","kind","label","reportDate","tz","cutoff","capturedAt","capturedByName","currency","unit","rules","deals","totals"];
+  const SNAP_DEAL_KEYS = ["id","name","stage","track","ev","deadReason","outcomeDate","stageSince","createdAt","lastActivityAt","decisions"];
+  const isObj = x => !!x && typeof x==="object" && !Array.isArray(x);
+  const tzDate = (ms, tz) => { const p={}; for(const x of new Intl.DateTimeFormat("en-US",{timeZone:tz, year:"numeric", month:"2-digit", day:"2-digit"}).formatToParts(new Date(ms))) p[x.type]=x.value; return `${p.year}-${p.month}-${p.day}`; };
+  function snapCheck(id, d){
+    const bad = m => ({error:pgErr("DD010", m)});
+    if(typeof id!=="string" || !SNAP_ID.test(id)) return bad("That snapshot id isn't one the page makes.");
+    if(!isObj(d)) return bad("A snapshot must be a JSON object.");
+    if(JSON.stringify(d).length > 1000000) return {error:pgErr("DD011", "This snapshot is too big to save (over 1,000,000 bytes).")};
+    const extra = Object.keys(d).filter(k=>!SNAP_KEYS.includes(k)).sort();
+    if(extra.length) return bad("A snapshot can't hold " + extra.join(", ") + ".");
+    const kind = d.kind;
+    if(d.v!==1 || !["weekly","manual"].includes(kind) || (kind==="weekly")!==id.startsWith("wk-") || typeof d.tz!=="string" || typeof d.capturedAt!=="string" || typeof d.reportDate!=="string"
+       || d.currency!=="USD" || d.unit!=="$M" || !isObj(d.rules) || !isObj(d.totals) || !Array.isArray(d.deals))
+      return bad("This snapshot is missing something it needs (version, kind, time zone, dates, currency, rules, deals or totals).");
+    if(d.deals.length > 5000) return {error:pgErr("DD011", "This snapshot has more than 5,000 deals.")};
+    if(d.deals.some(e=>!isObj(e) || typeof e.id!=="string" || ("ev" in e && e.ev!==null && typeof e.ev!=="number") || Object.keys(e).some(k=>!SNAP_DEAL_KEYS.includes(k))))
+      return bad("A deal in this snapshot isn't in the shape the page writes.");
+    let captured, cutoff;
+    try{ new Intl.DateTimeFormat("en-US",{timeZone:d.tz}); captured=Date.parse(d.capturedAt); cutoff=kind==="weekly" ? Date.parse(d.cutoff) : null; if(isNaN(captured) || (kind==="weekly" && isNaN(cutoff))) throw 0; }
+    catch{ return bad("This snapshot's time zone or times can't be read."); }
+    if(Math.abs(captured-Date.now()) > 86400000) return bad("This snapshot's capture time is more than a day from the database's clock. Check the computer's clock.");
+    if(kind==="weekly"){ if(cutoff > Date.now()+60000 || captured < cutoff-60000 || id !== "wk-"+tzDate(cutoff, d.tz)) return bad("A weekly snapshot's id must be its cutoff's date, for a cutoff that has passed."); }
+    else if(typeof d.label!=="string" || d.label.trim().length<1 || d.label.trim().length>80) return bad("A baseline needs a label of 1 to 80 characters.");
+    return null;
+  }
+  function snapSaveAs(id, doc, by){
+    const c = snapCheck(id, doc); if(c) return c;
+    const T = store.snapshots;
+    if(T[id]){ const r=T[id]; return {data:{status:"exists", id:r.id, doc:clone(r.doc), created_at:r.created_at, created_by:r.created_by}}; }
+    T[id] = {id, doc:clone(doc), created_at:pgNow(), created_by:by};
+    log.push({op:"snapshot", id});
+    return {data:{status:"saved", id, created_at:T[id].created_at, created_by:by}};
+  }
+  function snapRpc(args){
+    if(!snapOn()) return {data:null, error:pgErr("PGRST202", `Could not find the function public.snapshot_save(${Object.keys(args).join(", ")}) in the schema cache`, null, null), status:404};
+    const ks = Object.keys(args).sort().join();
+    if(ks !== "snapshot_doc,snapshot_id") return {data:null, error:pgErr("PGRST202", `Could not find the function public.snapshot_save(${Object.keys(args).join(", ")}) in the schema cache`), status:404};
+    if(meRole()!=="corpdev") return {data:null, error:pgErr("42501", "Only Corp Dev logins can save snapshots."), status:403};
+    M.rpcs.push({fn:"snapshot_save", args:clone(args)});
+    if(M.onRpc){ const h=M.onRpc({fn:"snapshot_save", args:clone(args)}); if(h && h.error) return {data:null, error:h.error, status:400}; }
+    const r = snapSaveAs(args.snapshot_id, args.snapshot_doc, ME);
+    return r.error ? {data:null, error:r.error, status:400} : {data:r.data, error:null, status:200};
+  }
+  M.otherSnapshot = (id, doc) => snapSaveAs(id, doc, OTHER);
   /* ---- the decision queue (supabase/migrations/0014_decisions.sql), as the database does it ----
      rpc decision_request / decision_edit / decision_record / decision_reopen / decision_supersede / decision_withdraw
      (Corp Dev) and decision_respond (the CEO, refused unless window.__decisionsCeo = {respond:true, binding?}: the
@@ -367,7 +430,6 @@
     if(typeof v!=="string") bad(`${label} must be text.`); const t=v.trim(); if([...t].length>max) bad(`${label} is ${[...t].length} characters; keep it to ${max}.`); return t; }
   function dDay(v, label){ if(v==null || v==="") return v; const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
     const ok = m && (()=>{ const d=new Date(Date.UTC(+m[1], +m[2]-1, +m[3])); return d.toISOString().slice(0,10)===v; })(); if(!ok) bad(`${label} must be a real date (YYYY-MM-DD).`); return v; }
-  const isObj = x => !!x && typeof x==="object" && !Array.isArray(x);
   function dFields(p, full){
     if(!isObj(p)) bad("Nothing was sent to save.");
     for(const k of Object.keys(p)) if(!["ask","recommendation","owner","deadline","material"].includes(k)) bad(`A decision request has no field "${k.slice(0,40)}".`);
