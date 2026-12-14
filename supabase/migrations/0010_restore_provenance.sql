@@ -1,5 +1,6 @@
 -- ============================================================================================================
--- 0010: restores keep where things came from (optional; run after 0001 to 0009)
+-- 0010: restores keep where things came from. Run after 0001 to 0008 (and 0009, if you use it); it needs the change
+-- history (0003). 0012 (the trash) needs this file and refuses to run without it. Safe to run again.
 --
 -- WHAT IT DOES
 -- Lets `npm run restore`, recovering a backup into a REPLACEMENT project, bring back two things it can't today:
@@ -24,13 +25,21 @@
 -- history rows marked as restored are refused unless written by restore_history.
 -- In-place restores (the same project) don't use this: they stamp and log as before (see README, section 10).
 --
--- HOW TO VERIFY IT WORKED (SQL editor)
---   select proname, prosecdef from pg_proc where proname like 'restore\_%' order by 1;
---     -> restore_begin, restore_finish, restore_history, restore_rows, each t
---   select has_function_privilege('authenticated', 'public.restore_rows(uuid, text, jsonb)', 'execute');   -> f
---   select has_function_privilege('anon', 'public.restore_rows(uuid, text, jsonb)', 'execute');            -> f
---   select has_function_privilege('service_role', 'public.restore_rows(uuid, text, jsonb)', 'execute');    -> t
---   select count(*) from public.restore_runs;      -> 0 (until a restore runs)
+-- HOW TO CHECK IT WORKED (SQL editor)
+-- For the owner: the README's go-live checklist (section 5e) has one query that checks 0010 to 0013 together and can
+-- be pasted as it is. The query below is the same test for this file alone, for someone reading the file: remove the
+-- two dashes and the spaces at the start of each line, then run it. Expect one row, every column true. Before this
+-- file is run every column says false (it never stops with an error); after 0012 it still says true.
+--   select to_regclass('public.restore_runs') is not null as restore_runs_table,
+--          to_regclass('deal_desk_private.restoring') is not null as restore_mark_table,
+--          exists (select 1 from pg_attribute where attrelid = to_regclass('public.history')
+--                  and attname = 'restored_from' and not attisdropped) as history_marks,
+--          (select count(*) from pg_proc where prosecdef and oid in (
+--             to_regprocedure('public.restore_begin(uuid,jsonb)'), to_regprocedure('public.restore_rows(uuid,text,jsonb)'),
+--             to_regprocedure('public.restore_history(uuid,text,jsonb)'), to_regprocedure('public.restore_finish(uuid,jsonb)'))) = 4 as four_restore_functions,
+--          coalesce(has_function_privilege('service_role', to_regprocedure('public.restore_rows(uuid,text,jsonb)'), 'execute'), false) as service_key_can_restore,
+--          not coalesce(has_function_privilege('authenticated', to_regprocedure('public.restore_rows(uuid,text,jsonb)'), 'execute'), true)
+--            and not coalesce(has_function_privilege('anon', to_regprocedure('public.restore_rows(uuid,text,jsonb)'), 'execute'), true) as logins_cannot_restore;
 -- Safe to run twice. Keeps every existing row; adds three empty columns to history.
 --
 -- HOW TO ROLL IT BACK (SQL editor). Run the block between the ROLLBACK lines, without the leading "-- ", as one paste:
