@@ -229,6 +229,17 @@ try {
   // a different row with the same id here: kept, said
   rr = await restoreInto(race, b);
   ok("a different row here with the same id is kept, never overwritten, and said", rr.p.snapshots.snapshots.differ.length === 1 && rr.p.warnings.some((w) => w.includes(d.id)), rr.p.warnings);
+  // the same snapshot withdrawn here too, by its own withdrawal (a random id, its own reason): one withdrawal per
+  // snapshot, so the backup's is matched by the snapshot it names, kept out and said; planning again finds nothing
+  const twice = startDb(); dbs.push(twice); twice.applyMigrations(); twice.seedLogins();
+  rr = await restoreInto(twice, { ...b, tables: { ...b.tables, snapshot_withdrawals: [] } }); await rr.run();
+  const wd = b.tables.snapshot_withdrawals[0];
+  twice.q("service").count(`insert into public.snapshot_withdrawals (snapshot_id, reason) values (${lit(wd.snapshot_id)}, 'Withdrawn here as well')`);
+  rr = await restoreInto(twice, b);
+  ok("a snapshot withdrawn here and in the backup (different ids): not planned as an addition; kept and said", !rr.p.snapshots.snapshot_withdrawals.add.some((r) => r.snapshot_id === wd.snapshot_id) && rr.p.snapshots.snapshot_withdrawals.differ.length === 1 && rr.p.warnings.some((w) => w.includes("for the same snapshot") && w.includes(wd.snapshot_id)), [rr.p.snapshots.snapshot_withdrawals, rr.p.warnings]);
+  threw = null; try { await rr.run(); } catch (e) { threw = e.message; }
+  rr = await restoreInto(twice, b);
+  ok("...the restore runs, this project's withdrawal stands, and planning again finds nothing to add", !threw && twice.rows(`select reason from public.snapshot_withdrawals where snapshot_id = ${lit(wd.snapshot_id)}`).map((r) => r.reason).join() === "Withdrawn here as well" && SNAPT.every((t) => rr.p.snapshots[t].add.length === 0), [threw, SNAPT.map((t) => rr.p.snapshots[t].add.length)]);
   // without 0013
   rr = await restoreInto(before, b);
   ok("into a project without 0013: refused, saying to run it first", rr.p.errors.some((e) => /0013_snapshots\.sql/.test(e)), rr.p.errors);

@@ -579,18 +579,22 @@ function trashPlan(tables, here, rows, errors, warnings) {
    project without the snapshots table can't take them: that stops the restore rather than lose them. */
 export const SNAP_TABLES = ["snapshots", "snapshot_withdrawals", "snapshot_schedules"];
 const SNAP_KEY = { snapshots: "id", snapshot_withdrawals: "id", snapshot_schedules: "id" };
+// how a row in the backup is matched with one here: a snapshot by its id; a withdrawal by the snapshot it withdraws (one
+// per snapshot, its own id is random, so the same snapshot withdrawn in both projects is one withdrawal, never two); a
+// weekly cutoff by its id
+const SNAP_MATCH = { snapshots: "id", snapshot_withdrawals: "snapshot_id", snapshot_schedules: "id" };
 const SNAP_WORDS = { snapshots: "weekly snapshots", snapshot_withdrawals: "withdrawals", snapshot_schedules: "weekly cutoffs" };
 function snapshotPlan(tables, here, errors, warnings) {
   const out = {};
   for (const t of SNAP_TABLES) {
-    const file = tables[t] || [], key = SNAP_KEY[t];
+    const file = tables[t] || [], key = SNAP_MATCH[t];
     const q = out[t] = { inFile: file.length, here: here[t] ? here[t].length : null, add: [], same: [], differ: [] };
     if (!file.length) continue;
     if (!(t in here)) { errors.push(`The backup has ${SNAP_WORDS[t]}, and this project has no ${t} table yet: run supabase/migrations/0013_snapshots.sql first (README, recovery drill).`); continue; }
     const have = new Map(here[t].map((r) => [r[key], r]));
-    const body = (r) => { const o = { ...r }; delete o.created_by; delete o.withdrawn_by; delete o.set_by; return o; };   // people may be mapped
+    const body = (r) => { const o = { ...r }; if (key !== "id") delete o.id; delete o.created_by; delete o.withdrawn_by; delete o.set_by; return o; };   // people may be mapped
     for (const r of file) { const h = have.get(r[key]); if (!h) q.add.push(r); else if (sameJson(body(h), body(r))) q.same.push(r); else q.differ.push(r); }
-    if (q.differ.length) warnings.push(`${q.differ.length} of the ${SNAP_WORDS[t]} here ${q.differ.length === 1 ? "differs" : "differ"} from the backup's copy with the same id; nothing saved there is ever changed, so ${q.differ.length === 1 ? "it is" : "they are"} kept: ${q.differ.slice(0, 10).map((r) => r[key]).join(", ")}.`);
+    if (q.differ.length) warnings.push(`${q.differ.length} of the ${SNAP_WORDS[t]} here ${q.differ.length === 1 ? "differs" : "differ"} from the backup's copy ${key === "id" ? "with the same id" : "for the same snapshot"}; nothing saved there is ever changed, so ${q.differ.length === 1 ? "it is" : "they are"} kept: ${q.differ.slice(0, 10).map((r) => r[key]).join(", ")}.`);
   }
   // a withdrawal names its snapshot: one whose snapshot is neither here nor coming can't be written
   const snaps = new Set([...(here.snapshots || []).map((r) => r.id), ...out.snapshots.add.map((r) => r.id)]);
