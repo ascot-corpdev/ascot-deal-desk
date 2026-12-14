@@ -95,7 +95,7 @@ const HOSTILE='<img src=x onerror="window.__xss=1">Price & "terms"';
   await p.click(`#dcq_${idOf("Approve the LOI")} a.dclink`); await p.waitForTimeout(500);
   ok("the row's link opens the deal's read-only drawer with the request in view and focused", await p.evaluate(()=>S.drawer&&S.drawer.kind==="view-deal"&&S.drawer.id==="d1") && await p.evaluate(id=>document.activeElement&&document.activeElement.id==="dc_"+id, idOf("Approve the LOI")) && /^#deal\/d1$/.test(await p.evaluate(()=>location.hash)));
   const block=await txt(p,"#dcBox");
-  ok("the CEO's Decisions block: the request, recommendation, owner, deadline, material (a safe link) and timeline, no buttons", /Decisions/.test(block) && /Approve the LOI/.test(block) && /IC memo v3/.test(block) && /Corp Dev 1 asked for this decision/.test(block)
+  ok("the CEO's Decisions block: the request, recommendation, owner, deadline, material (a safe link) and timeline, no buttons", /Decisions/.test(block) && /Approve the LOI/.test(block) && /IC memo v3/.test(block) && /Requested on Project Harbor · Recorded by Corp Dev 1/.test(block)
     && await p.$eval("#dcBox a[target=_blank]",a=>a.href==="https://files.example.test/memo" && a.rel.includes("noopener")) && !(await p.$("#dcBox button")), block);
   ok("the block is separate from the questions (no decision text in Questions)", !/Approve the LOI/.test(await txt(p,"#qBox")));
   // a forced call as the CEO: refused cleanly, nothing changed
@@ -157,10 +157,10 @@ const HOSTILE='<img src=x onerror="window.__xss=1">Price & "terms"';
   await p.click(`#dc_${D3.id} [data-k="edit"]`); await p.waitForTimeout(150);
   ok("Edit fills the form with the request", await p.inputValue("#dc_owner")==="S. Patel" && /IC memo https:\/\/files\.example\.test\/memo/.test(await p.inputValue("#dc_links")));
   await p.fill("#dc_owner","M. Okafor"); await p.click('[data-act="dc-save"]'); await p.waitForTimeout(400);
-  ok("Edit sends only what changed and the timeline says so", await p.evaluate(()=>{ const r=window.__mock.rpcs.filter(r=>r.fn==="decision_edit").pop(); return !!r && JSON.stringify(Object.keys(r.args.p_fields))==='["owner"]'; }) && /changed owner from "S\. Patel" to "M\. Okafor"/.test(await txt(p,`#dc_${D3.id}`)));
+  ok("Edit sends only what changed and the timeline says so", await p.evaluate(()=>{ const r=window.__mock.rpcs.filter(r=>r.fn==="decision_edit").pop(); return !!r && JSON.stringify(Object.keys(r.args.p_fields))==='["owner"]'; }) && /Changed owner · Recorded by Corp Dev 2/.test(await txt(p,`#dc_${D3.id}`)) && /owner, before\s*S\. Patel\s*owner, after\s*M\. Okafor/.test(await txt(p,`#dc_${D3.id} details.dcedit`)));
   // record
   await p.click(`#dc_${D3.id} [data-k="record"]`); await p.waitForTimeout(150);
-  ok("Record decision suggests the CEO's name and today, and says nothing else changes", await p.inputValue("#dc_maker")==="Dana Whitcombe" && await p.inputValue("#dc_on")===day(0) && /not the deal's stage, and nothing is sent/.test(await txt(p,"#dcForm")), [await p.inputValue("#dc_maker"), await p.inputValue("#dc_on"), day(0)]);
+  ok("Record decision leaves who decided empty (never filled in for you), suggests today, and says nothing else changes", await p.inputValue("#dc_maker")==="" && await p.inputValue("#dc_on")===day(0) && /not the deal's stage, and nothing is sent/.test(await txt(p,"#dcForm")), [await p.inputValue("#dc_maker"), await p.inputValue("#dc_on"), day(0)]);
   await p.click('[data-act="dc-save"]'); await p.waitForTimeout(150);
   ok("Record decision needs Approve, Decline or Discuss", /Choose Approve, Decline or Discuss/.test(await txt(p,"#dcErr")));
   await p.check('input[name="dc_outcome"][value="approve"]'); await p.fill("#dc_maker","Board of directors"); await p.fill("#dc_why","Within the range we set"); await p.fill("#dc_next","Send the LOI");
@@ -173,20 +173,20 @@ const HOSTILE='<img src=x onerror="window.__xss=1">Price & "terms"';
   ok("Reopen needs a reason", /Say why it is being reopened/.test(await txt(p,"#dcErr")));
   await p.fill("#dc_reason","Seller changed the terms"); await p.click('[data-act="dc-save"]'); await p.waitForTimeout(400);
   let t3=await txt(p,`#dc_${D3.id}`);
-  ok("reopened: back in the queue, marked Reopened; the earlier outcome is still on the timeline", /Reopened/.test(t3) && /recorded the decision: Approve, by Board of directors/.test(t3) && /reopened it: Seller changed the terms \(it was Approve\)/.test(t3) && /\(3, 1 overdue\)/.test(await txt(p,"#dcDeals")), t3);
+  ok("reopened: back in the queue, marked Reopened; the earlier outcome is still on the timeline", /Reopened/.test(t3) && /Decided: Approve, by Board of directors/.test(t3) && /Reopened: Seller changed the terms \(it was Approve\)/.test(t3) && /\(3, 1 overdue\)/.test(await txt(p,"#dcDeals")), t3);
   // replace
   await p.click(`#dc_${D3.id} [data-k="supersede"]`); await p.waitForTimeout(150);
   ok("Replace starts from the request as it is", (await p.inputValue("#dc_ask")).startsWith("Approve the "));
   await p.fill("#dc_ask","Approve the revised terms"); await p.fill("#dc_reason","New terms"); await p.click('[data-act="dc-save"]'); await p.waitForTimeout(400);
   const D3b=(await decs(p)).find(x=>x.deal==="d3" && x.status==="open");
   t3=await txt(p,`#dc_${D3.id}`);
-  ok("superseded: the old one reads Replaced, links to the new, and keeps its whole timeline; the new one waits and links back", /Replaced/.test(t3) && /Replaced by\s*Approve the revised terms/.test(t3) && /recorded the decision: Approve/.test(t3) && /replaced it with a new request: New terms/.test(t3)
+  ok("superseded: the old one reads Replaced, links to the new, and keeps its whole timeline; the new one waits and links back", /Replaced/.test(t3) && /Replaced by\s*Approve the revised terms/.test(t3) && /Decided: Approve/.test(t3) && /Replaced with a new request: New terms/.test(t3)
     && !!D3b && /Replaces\s*Approve the/.test(await txt(p,`#dc_${D3b.id}`)) && !(await p.$(`#dc_${D3.id} [data-act="dc-form"]`)), t3);
   ok("...and the queue counts the new one only", /\(3, 1 overdue\)/.test(await txt(p,"#dcDeals")) && await out(p,"d3")===1);
   // withdraw
   await p.click(`#dc_${D3b.id} [data-k="withdraw"]`); await p.waitForTimeout(150);
   await p.fill("#dc_reason","Deal parked"); await p.click('[data-act="dc-save"]'); await p.waitForTimeout(400);
-  ok("withdrawn: out of the queue, with the reason, and can be reopened", /Withdrawn/.test(await txt(p,`#dc_${D3b.id} .dch`)) && /withdrew it: Deal parked/.test(await txt(p,`#dc_${D3b.id}`)) && !!(await p.$(`#dc_${D3b.id} [data-k="reopen"]`)) && await out(p,"d3")===0);
+  ok("withdrawn: out of the queue, with the reason, and can be reopened", /Withdrawn/.test(await txt(p,`#dc_${D3b.id} .dch`)) && /Withdrawn: Deal parked/.test(await txt(p,`#dc_${D3b.id}`)) && !!(await p.$(`#dc_${D3b.id} [data-k="reopen"]`)) && await out(p,"d3")===0);
   // Cancel and keyboard
   await p.click(`#dc_${D3b.id} [data-k="reopen"]`); await p.waitForTimeout(100);
   ok("a form opens with the cursor in its first box", await p.evaluate(()=>document.activeElement&&document.activeElement.id==="dc_reason"), await p.evaluate(()=>document.activeElement&&(document.activeElement.id||document.activeElement.outerHTML.slice(0,80))));
@@ -203,12 +203,12 @@ const HOSTILE='<img src=x onerror="window.__xss=1">Price & "terms"';
   const H=(await decs(p))[0].id;
   await openDeal(p,"d1");
   await p.click(`#dc_${H} [data-k="record"]`); await p.waitForTimeout(150);
-  await p.check('input[name="dc_outcome"][value="approve"]'); await p.fill("#dc_why","My reasons");
+  await p.check('input[name="dc_outcome"][value="approve"]'); await p.fill("#dc_maker","Board of directors"); await p.fill("#dc_why","My reasons");
   await p.evaluate(id=>{ const x=window.__mock.store.decisions[id]; window.__mock.decisionAs("u2","decision_record",{p_id:id, p_expected:x.updated_at, p_outcome:{outcome:"decline", decisionMaker:"Dana Whitcombe", rationale:"Too expensive"}}); }, H);
   await p.click('[data-act="dc-save"]'); await p.waitForTimeout(600);
   const cf=await txt(p,`#dc_${H}`);
   ok("two people at once: the second gets a plain message naming who decided what; nothing of theirs is overwritten", /Corp Dev 1 recorded the decision \(Decline\) after you opened it, so nothing was saved/.test(cf) && (await decs(p))[0].status==="decided" && await p.evaluate(id=>Object.values(window.__mock.store.decision_events).filter(e=>e.decision_id===id && e.kind==="decided").length, H)===1, cf);
-  ok("...the page shows what the other person recorded (read again) and keeps the typed form", /recorded the decision: Decline, by Dana Whitcombe.*Too expensive/.test(cf) && await p.inputValue("#dc_why")==="My reasons");
+  ok("...the page shows what the other person recorded (read again) and keeps the typed form", /Decided: Decline, by Dana Whitcombe.*Too expensive.*Recorded by Corp Dev 1/.test(cf) && await p.inputValue("#dc_why")==="My reasons");
   await p.click('[data-act="dc-save"]'); await p.waitForTimeout(400);
   ok("...saving again explains it's been decided (reopen first)", /has been decided/.test(await txt(p,"#dcErr")));
   await p.close();
@@ -260,7 +260,7 @@ const HOSTILE='<img src=x onerror="window.__xss=1">Price & "terms"';
   await openDeal(p,"d2","view");
   await p.fill("#dc_comment","Fine by me"); await p.click(`#dc_${E2} [data-act="dc-respond"][data-v="approve"]`); await p.waitForTimeout(400);
   const t2=await txt(p,`#dc_${E2}`);
-  ok("both switches on (test only), advisory: recorded as \"CEO response: approve\" by the CEO, still waiting, still in the queue", /CEO response: approve \(Dana Whitcombe\): Fine by me/.test(t2), t2);
+  ok("both switches on (test only), advisory: recorded as the CEO's own response, given in the tracker by the CEO, still waiting, still in the queue", /The CEO's own response: approve: Fine by me.*given in the tracker by Dana Whitcombe/.test(t2), t2);
   ok("...the request is still open and counted", (await decs(p))[0].status==="open" && await out(p)===1 && /Waiting/.test(t2));
   await p.close();
 

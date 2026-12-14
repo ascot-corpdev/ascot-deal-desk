@@ -59,7 +59,8 @@
     // The socket drops and comes back: events in between are lost (rtDown), then supabase-js joins the channels again
     // and their subscribe callbacks hear CHANNEL_ERROR, then SUBSCRIBED.
     reconnect(){ M.rtDown=false; M.chans.filter(c=>c.state==="joined").forEach(c=>{ (c.statusCbs||[]).forEach(cb=>cb("CHANNEL_ERROR")); setTimeout(()=>(c.statusCbs||[]).forEach(cb=>cb("SUBSCRIBED")), 0); }); },
-    row(table, id){ return store[table][id] ? clone(store[table][id]) : null; }
+    row(table, id){ return store[table][id] ? clone(store[table][id]) : null; },
+    authEvent(event){ (M.authCbs||[]).forEach(cb=>cb(event, null)); }
   };
 
   /* ---- PostgREST, as Supabase runs it ----
@@ -563,7 +564,7 @@
       async getSession(){ return {data:{session: M.signedOut ? null : {user:{id:ME}, access_token:"t"}}}; },
       async signInWithPassword(){ return {data:{session:{user:{id:ME}}}, error:null}; },
       async signOut(){ M.signedOut = true; return {error:null}; },
-      onAuthStateChange(){ return {data:{subscription:{unsubscribe(){}}}}; },
+      onAuthStateChange(cb){ M.authCbs=(M.authCbs||[]).concat(cb); return {data:{subscription:{unsubscribe(){}}}}; },   // __mock.authEvent("SIGNED_OUT") calls them
       async updateUser(){ return {error:null}; }
     },
     channel(name, opts){
