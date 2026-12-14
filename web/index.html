@@ -6570,7 +6570,8 @@ function alertStepsHTML(dr){
       ${c.hand?`<p class="t2 almsg" id="alHandHow">Click inside the email below, press Ctrl+A (Cmd+A on a Mac) to select it all, then Ctrl+C (Cmd+C) to copy it.</p>
         <iframe id="alHand" class="alframe alhand" sandbox="" referrerpolicy="no-referrer" title="The email, to select and copy by hand" srcdoc="${esc(handSrc)}"></iframe>`:""}</li>
     <li><b>Open a new message, paste and send.</b> <span class="t2">${none?"Tick at least one person above first.":`It's addressed to the ${esc(people(n))} ticked, with the subject filled in and an empty body. Paste the email into the body (Ctrl+V, or Cmd+V on a Mac), check it and send it.`}</span>
-      <div class="acts"><button type="button" class="btn sm primary" id="alOpen" data-act="alert-mailto"${off}>Open in email app</button><button type="button" class="btn sm" id="alCopyTo" data-act="alert-copy-to"${off}>Copy recipients</button>${plainOk?`<button type="button" class="btn sm" id="alOpenText" data-act="alert-mailto-text">Open with plain text instead</button>`:""}</div>
+      <div class="acts">${S.downloads?`<button type="button" class="btn sm primary" id="alEml" data-act="alert-eml"${off}>Open in Outlook</button>`:""}<button type="button" class="btn sm${S.downloads?"":" primary"}" id="alOpen" data-act="alert-mailto"${off}>Open in email app</button><button type="button" class="btn sm" id="alCopyTo" data-act="alert-copy-to"${off}>Copy recipients</button>${plainOk?`<button type="button" class="btn sm" id="alOpenText" data-act="alert-mailto-text">Open with plain text instead</button>`:""}</div>
+      ${S.downloads?`<p class="t2 almsg" id="alEmlHow">Open in Outlook downloads the message ready to send, formatted and addressed: open the file and Outlook shows it as a new message, with nothing to paste. Open in email app is for other email apps.</p>`:""}
       <p class="t2 almsg">If your email app doesn't split the addresses, paste these into To.</p>
       ${dr.toMsg?`<p class="almsg" id="alToMsg" role="status">${esc(dr.toMsg)}</p>`:""}
       ${dr.toShow&&!none?`<label class="f">The addresses: select them and copy them<input type="text" id="alToBox" readonly value="${esc(to.join("; "))}"></label>`:""}
@@ -6601,6 +6602,28 @@ async function alertCopyTo(){
   const ok=await copyText(to.join("; ")); if(S.drawer!==dr) return;
   dr.toMsg = ok ? `Copied ${to.length} ${to.length===1?"address":"addresses"}, separated by semicolons.` : "Your browser didn't allow copying. Select the addresses below and copy them.";
   dr.toShow=!ok; refreshAlertSteps(); if(!ok){ const t=document.getElementById("alToBox"); if(t){ t.focus(); t.select(); } }
+}
+/* Open in Outlook: an .eml file marked X-Unsent, which Outlook on Windows or Mac opens as a new message ready to send:
+   addressed to the people ticked, with the subject and the formatted email in the body, so nothing is pasted (pasting
+   lets Outlook drop the sizes and colours). The plain text goes alongside for other email apps. Nothing is recorded. */
+function emlB64(s){ const b=new TextEncoder().encode(String(s??"")); let bin=""; for(let i=0;i<b.length;i+=0x8000) bin+=String.fromCharCode.apply(null,b.subarray(i,i+0x8000)); return btoa(bin).replace(/.{1,76}/g,"$&\r\n"); }
+function emlHeader(v){ const s=String(v??"").replace(/[\r\n]+/g," ").trim(); return /^[\x20-\x7E]*$/.test(s) ? s : "=?UTF-8?B?"+emlB64(s).replace(/\r\n/g,"")+"?="; }
+function alertEml(to, subject, text, html){
+  const bd="deal-desk-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,10);
+  return ["To: "+to.map(a=>String(a).replace(/[\r\n<>,;"]/g,"").trim()).filter(Boolean).join(", "), "Subject: "+emlHeader(subject), "X-Unsent: 1", "MIME-Version: 1.0",
+    `Content-Type: multipart/alternative; boundary="${bd}"`, "",
+    "--"+bd, "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "", emlB64(text),
+    "--"+bd, "Content-Type: text/html; charset=UTF-8", "Content-Transfer-Encoding: base64", "", emlB64(html),
+    "--"+bd+"--", ""].join("\r\n");
+}
+function alertEmlSave(){
+  const dr=S.drawer; if(!dr||dr.kind!=="alert"||!dr.mail||dr.mail.error||!S.downloads) return; const to=alertTo(dr); if(!to.length) return;
+  const eml=alertEml(to, dr.mail.subject, dr.mail.text, dr.mail.html); S.lastEml=eml;
+  const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([eml],{type:"message/rfc822"}));
+  a.download=(String(dr.mail.subject||"").replace(/[^\w.-]+/g,"-").replace(/^-+|-+$/g,"").slice(0,80)||"opportunity-alert")+".eml";
+  document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  dr.toMsg="Outlook message downloaded. Open it: Outlook shows a new message, addressed and formatted. Check it and send it, then mark it as sent below.";
+  rerenderAlert(); document.getElementById("alEml")?.focus();
 }
 function alertMailto(withText){
   const dr=S.drawer; if(!dr||dr.kind!=="alert"||!dr.mail||dr.mail.error) return; const to=alertTo(dr); if(!to.length) return;
@@ -7451,6 +7474,7 @@ document.addEventListener("change", e=>{
    tests/web/whatsnew.test.cjs runs it; an entry it faults is left out of the panel. Nothing is stored: no unread
    marker, badge or "seen" flag. */
 const WHATS_NEW = [
+  {date:"2026-12-14", title:"Open an alert in Outlook", text:"Open in Outlook downloads the opportunity alert as a message ready to send: open the file and Outlook shows a new message, addressed to the people ticked, with the subject and the formatted email in it. Nothing to copy or paste, so Outlook keeps the sizes and colours.", where:"Opportunity alert, in a deal's drawer: step 2.", roles:["corpdev"]},
   {date:"2026-12-13", title:"Decisions needed", text:"Decisions Corp Dev needs from you are listed near the top of your dashboard, overdue first, with Corp Dev's recommendation, the owner and the deadline, and below them what was recently decided. Open one to see the deal, the supporting material and the request's full timeline.", where:"Decisions needed, under the headline numbers on your dashboard.", roles:["ceo"], show:"ceo-decisions"},
   {date:"2026-12-13", title:"Decision requests for the CEO", text:"Ask the CEO for a decision on a deal, with your recommendation, an owner, a deadline and supporting material, then record the decision (Approve or Decline: by whom, why, what next) or a discussion, which keeps it waiting. Each request keeps its whole timeline; reopening or replacing one keeps earlier outcomes.", where:"Decisions in a deal's drawer; open requests are listed above the Deals table.", roles:["corpdev"]},
   {date:"2026-12-13", title:"Banker introductions", text:"Record who introduced each deal (Introduced by, under the bankers on a deal). Introductions in the Banker CRM then shows, by person and by firm, the deals introduced and how many reached NDA, LOI and closing, the deals advised but not introduced, and relationships due for attention with the reason.", where:"Banker CRM, Introductions; the source is set in the deal editor.", roles:["corpdev"], show:"bankers-intro"},
@@ -9819,6 +9843,7 @@ document.addEventListener("click", async e=>{
     case "alert-select": if(S.drawer&&S.drawer.kind==="alert"){ const c=S.drawer.copy=S.drawer.copy||{}; c.hand=!c.hand; refreshAlertSteps(); document.getElementById("alSelect")?.focus(); } break;
     case "alert-copy-to": await alertCopyTo(); break;
     case "alert-mailto": alertMailto(false); break;
+    case "alert-eml": alertEmlSave(); break;
     case "alert-mailto-text": alertMailto(true); break;
     case "alert-mark": await alertMark(false); break;
     case "alert-mark-again": await alertMark(true); break;
