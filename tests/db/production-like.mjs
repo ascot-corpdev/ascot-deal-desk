@@ -214,11 +214,11 @@ export function fillProductionLike(db, opts = {}) {
   for (const k of t.kensho) must(db.q("service").count(`insert into public.kensho_store (id, doc) values (${lit(k.id)}, ${lit(JSON.stringify(k.doc))})`), "saved Kensho results");
   // Deleted for good (the page before 0012): record first, then its loaded notes; some old notes stay behind.
   const inList = (ids) => ids.map(lit).join(", ");
-  must(db.q("corpdev").count(`delete from public.deals where id in (${inList(t.gone.deals)})`), "old deletes: deals");
-  const goneNotes = t.notes.filter((n) => t.gone.deals.includes(n.doc.dealId) && !t.orphanKeep.has(n.id)).map((n) => n.id);
-  if (goneNotes.length) must(db.q("corpdev").count(`delete from public.notes where id in (${inList(goneNotes)})`), "old deletes: a deleted deal's notes");
-  must(db.q("corpdev2").count(`delete from public.bankers where id in (${inList(t.gone.bankers)})`), "old deletes: bankers");
-  must(db.q("corpdev2").count(`delete from public.notes where id in (${inList(t.gone.notes)})`), "old deletes: single notes");
+  const gone = (who, table, ids, what) => { if (ids.length) must(db.q(who).count(`delete from public.${table} where id in (${inList(ids)})`), what); };   // (a very small scale may leave a list empty)
+  gone("corpdev", "deals", t.gone.deals, "old deletes: deals");
+  gone("corpdev", "notes", t.notes.filter((n) => t.gone.deals.includes(n.doc.dealId) && !t.orphanKeep.has(n.id)).map((n) => n.id), "old deletes: a deleted deal's notes");
+  gone("corpdev2", "bankers", t.gone.bankers, "old deletes: bankers");
+  gone("corpdev2", "notes", t.gone.notes, "old deletes: single notes");
   // The removed login goes (its profile with it, as the foreign key says); what it wrote keeps its id.
   db.sql(`delete from auth.users where id = ${lit(REMOVED.id)};`, "supabase_admin");
   // Dates: rows take the dates their records carry, history is spread over the last months (triggers off for this).
@@ -230,6 +230,42 @@ export function fillProductionLike(db, opts = {}) {
     update public.history h set changed_at = now() - ((select max(id) from public.history) - h.id) * interval '2 hours' / ${Math.max(1, opts.scale || 1)};`, "supabase_admin");
   const counts = Object.fromEntries(["deals", "bankers", "notes", "settings", "history", "profiles", "kensho_store"].map((x) => [x, db.rows(`select count(*)::int as n from public.${x}`)[0].n]));
   return { tracker: t, counts };
+}
+
+// ---------- a project after go-live, in use ----------
+const utcDay = (ms) => new Date(ms).toISOString().slice(0, 10);
+/** A snapshot document as the page builds it (web/index.html, snapBuild), with times near the database's clock. */
+export function snapshotDoc(over = {}, now = Date.now()) {
+  const cut = Math.floor((now - 2 * 86400e3) / 60000) * 60000;
+  return { v: 1, kind: "weekly", label: "", reportDate: utcDay(cut), tz: "UTC", cutoff: new Date(cut).toISOString(), capturedAt: new Date(now).toISOString(), capturedByName: LOGINS.corpdev.name, currency: "USD", unit: "$M",
+    rules: { pipelineStages: ["Screening", "NDA signed", "LOI", "Diligence"], stallDays: 30, lateAfterMinutes: 15 }, deals: [{ id: "x1", name: "Project Harbor", stage: "LOI", track: "Acquire", ev: 310 }], totals: { deals: 1, pipelineDeals: 1, pipelineEv: 310 }, ...over };
+}
+/**
+ * What people do in the first weeks after 0010 to 0013 are in place, each as the login that does it: the CEO asks a
+ * question (0011's rule), Corp Dev saves a weekly snapshot and two baselines (0013), moves two deals, the busiest deal
+ * and a linked banker to the trash and restores one deal (0012), and an old copy of the page deletes a deal (which
+ * goes to the trash too). With `plain`, the trashed records are ones nobody since removed ever touched.
+ * Returns {beforeTrash: snapshotRows() taken just before anything went to the trash, trashed, entries, busy}.
+ */
+export function useAfterGoLive(db, tracker, { plain = false } = {}) {
+  const must = (r, what) => { if (r.error) throw new Error(`${what}: ${r.error.code} ${r.error.message}`); return r; };
+  const J = (o) => lit(JSON.stringify(o)), now = Date.now(), cd = db.q("corpdev"), cd2 = db.q("corpdev2"), busy = tracker.deals[3].id;
+  must(db.q("ceo").count(`insert into public.notes (id, doc) values ('qafter1', ${J({ kind: "Question", text: "After go-live: where are we?", dealId: busy, createdAt: now, authorId: LOGINS.ceo.id, authorName: LOGINS.ceo.name })})`), "the CEO's question");
+  must(cd.count(`insert into public.settings (id, doc) values ('snapshots', '{"tz":"UTC","weekday":5,"hour":17}')`), "the weekly cutoff");
+  const cut = Math.floor((now - 2 * 86400e3) / 60000) * 60000, manual = { kind: "manual", cutoff: new Date(now).toISOString(), reportDate: utcDay(now) };
+  for (const [id, d] of [["wk-" + utcDay(cut), snapshotDoc({}, now)], ["bl-boardmeeting01", snapshotDoc({ ...manual, label: "Board meeting" }, now)], ["bl-icmeeting0001", snapshotDoc({ ...manual, label: "IC" }, now)]])
+    must(cd.rows(`select public.snapshot_save(${lit(id)}, ${J(d)}::jsonb) as r`), "snapshot " + id);
+  const beforeTrash = snapshotRows(db);
+  const untouched = (t) => (plain ? ` and not exists (select 1 from public.history h where h.tbl = '${t}' and h.record_id = x.id and h.changed_by = ${lit(REMOVED.id)}) and coalesce(x.updated_by::text, '') <> ${lit(REMOVED.id)}` : "");
+  const arch = (who, kind, id) => must(who.rows(`select public.archive_${kind}(${lit(id)}, (select updated_at from public.${kind}s where id = ${lit(id)})) as r`), `moving ${kind} ${id} to the trash`).rows[0].r;
+  const live = db.rows(`select x.id from public.deals x where x.id <> ${lit(busy)}${untouched("deals")} order by x.id limit 3`).map((r) => r.id);
+  const banker = db.rows(`select x.id from public.bankers x where exists (select 1 from public.deals d where d.doc->'bankerIds' ? x.id)${untouched("bankers")} order by x.id limit 1`)[0].id;
+  const entries = [arch(cd, "deal", live[0]), arch(cd2, "deal", live[1])];
+  if (!plain) entries.push(arch(cd, "deal", busy));
+  entries.push(arch(cd2, "banker", banker));
+  must(cd.rows(`select public.restore_archive(${lit(entries[1].archive_id)}) as r`), "restoring a deal");
+  must(cd.count(`delete from public.deals where id = ${lit(live[2])}`), "an old page's delete");
+  return { beforeTrash, busy, banker, trashed: [live[0], ...(plain ? [] : [busy]), live[2]], restored: live[1], entries };
 }
 
 // ---------- comparing every table's rows before and after ----------
