@@ -109,6 +109,7 @@ npm test
 | `scripts/golive_docs.test.mjs` | The written instructions against the files: the README's go-live checklist (the files that exist, in order, with git pull, both reloads and the status query), each migration header's rollback block and notes, the weekly backup's page against `.github/workflows/backup.yml`, the recovery drill. |
 | `db/production-like.mjs`, `db/golive-lib.mjs`, `db/live-page.mjs`, `db/auth-front.mjs` | Tools for those suites: the production-like project and its made-up records, pasting as the SQL editor does, comparing every row before and after, what the owner copies out of a header, the page on a real PostgREST, and the logins script on the harness. |
 | `*.pending.mjs`, `*.pending.cjs` | Reproductions of defects that are reported and not yet fixed. `npm test` doesn't run them (their names don't end in `.test.`); each says at its top what is wrong and the smallest fix, and is renamed to `.test.` when the fix lands. Today: `db/restore_gone_trash`, `db/restore_after_0010_rollback`, `db/migration_deadlock`, `db/question_clock` (needs `POSTGREST_BIN`), `web/trash_arrives`. |
+| `tools/mutate.mjs`, `tools/mutants.mjs` | Not a suite: the mutation pass (see [Do the tests notice a real bug?](#do-the-tests-notice-a-real-bug)). `npm test` doesn't run it. |
 | `fixtures/` | Test data. **Every person, email and deal codename in it is made up**; firm names are real (the import tests check firm matching and logos). |
 | `out/` | Screenshots, board packs and calendar files from the last run. Not committed. |
 
@@ -143,6 +144,33 @@ under Deno too when `DENO_BIN` (or `deno`) is there.
 the test that should pass once it is fixed: it fails today, the runner ignores it, and its header says what goes
 wrong, how serious it is and the smallest fix. Run one directly (`node tests/web/prop_snapshot_rules.pending.cjs`); when
 the fix is in, rename it to `.test.cjs` (or `.test.mjs`) so it joins the suite.
+
+## Do the tests notice a real bug?
+
+`tests/tools/mutate.mjs` plants one deliberate bug at a time in the product code (a "mutant": a revoke dropped, a role
+check removed, a lock taken out, `gt` turned into `gte`, an `esc()` dropped), runs the suites that ought to catch it,
+puts the file back exactly as it was, and prints a table: **killed** (a suite failed) or **survived** (everything
+still passed). A survivor is either a gap in the tests, to close with a test that fails with the mutant and passes
+without it, or a change that makes no difference to what the product does, which the list then marks `equivalent`
+with the reason.
+
+```bash
+node tests/tools/mutate.mjs --check      # nothing is changed: every mutant's text is still in its file exactly once
+node tests/tools/mutate.mjs trash        # only the mutants whose id contains "trash"
+node tests/tools/mutate.mjs              # all of them: about two hours on four cores, one suite at a time
+```
+
+Set `DENO_BIN` and `POSTGREST_BIN` as for `npm test`; a suite that skips itself is reported as not run, never as a
+pass. The mutants are in `tests/tools/mutants.mjs` (the file, the exact text to find, its replacement, the suites to
+run): 122 today, most of them on the permissions in migrations 0005 and 0009 to 0013, the trash's and the restore's
+data safety, the page's paging, saving, trash and snapshot logic, the backup and restore scripts, and the release gate.
+It is not part of `npm test`: it takes too long, and a changed line under a mutant would fail a release for no fault
+of the change. Run it after changing one of those areas, and when you add a rule there, add a mutant for it. If the
+text under a mutant has changed, `--check` says which, and the list needs the new text.
+
+A file is changed only while its suites run. If a pass is stopped half way (Ctrl-C, or killed), the file is put back
+at once or, at the latest, by the next run before it does anything else; `git status` should show no product file
+changed afterwards. Run one pass at a time, and not while `npm test` or a deploy is reading the same checkout.
 
 ## Database tests
 
