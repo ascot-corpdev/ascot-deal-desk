@@ -23,6 +23,11 @@ export const ROW = {
   snapshot_withdrawals: `insert into public.snapshot_withdrawals (snapshot_id, reason) values ((select id from public.snapshots where id not in (select snapshot_id from public.snapshot_withdrawals) limit 1), 'x')`,
   snapshot_schedules: `insert into public.snapshot_schedules (weekday, at_time, tz, effective_from) values (5, '17:00', 'UTC', now())`,
   archived_history: `insert into public.archived_history (id, tbl, record_id, op, changes, changed_at, archive_id) values (999999, 'deals', 'nosuchdeal', 'update', '{}', now(), (select id from public.archives limit 1))`,
+  // 0014, the decision queue: only its functions write it (and restore_decisions for the service key's restore).
+  decisions: `insert into public.decisions (id, deal_id, doc) values ('new1', 'harbor', '{"ask":"x"}')`,
+  decision_events: `insert into public.decision_events (id, decision_id, kind, doc) values ('new1', (select id from public.decisions limit 1), 'edited', '{}')`,
+  archived_decisions: `insert into public.archived_decisions (id, deal_id, status, doc, created_at, updated_at, archive_id) values ('new1', 'nosuchdeal', 'open', '{}', now(), now(), 'x')`,
+  archived_decision_events: `insert into public.archived_decision_events (id, decision_id, kind, doc, created_at, archive_id) values ('new1', 'x', 'edited', '{}', now(), 'x')`,
 };
 export const SET = { snapshot_withdrawals: "reason = reason", snapshot_schedules: "tz = tz", profiles: "display_name = display_name", history: "changes = changes", kensho_store: "doc = doc", restore_runs: "operator = operator", archives: "name = name", archived_history: "changes = changes" };
 export const outcome = (r, write) => r.error ? (r.error.code === "42501" ? (/row-level security/.test(r.error.message) ? "refused by policy" : "no grant") : r.error.code) : write ? (r.n > 0 ? "yes" : "0 rows") : (r.rows.length ? "rows" : "0 rows");
@@ -64,7 +69,15 @@ export const EXPECT = {
   snapshots:            { corpdev: { select: R + "|" + Z, insert: G, update: G, delete: G }, ceo: { select: Z, insert: G, update: G, delete: G }, noprofile: { select: Z, insert: G, update: G, delete: G }, anon },
   snapshot_withdrawals: { corpdev: { select: R + "|" + Z, insert: G, update: G, delete: G }, ceo: { select: Z, insert: G, update: G, delete: G }, noprofile: { select: Z, insert: G, update: G, delete: G }, anon },
   snapshot_schedules:   { corpdev: { select: R + "|" + Z, insert: G, update: G, delete: G }, ceo: { select: Z, insert: G, update: G, delete: G }, noprofile: { select: Z, insert: G, update: G, delete: G }, anon },
+  // 0014, the decision queue: Corp Dev and the CEO read requests on deals they can read ("0 rows" on a project with
+  // none, as after a restore; permissions.test.mjs seeds some and checks them strictly); nobody writes directly.
+  decisions:        { corpdev: { select: R + "|" + Z, insert: G, update: G, delete: G }, ceo: { select: R + "|" + Z, insert: G, update: G, delete: G }, noprofile: { select: Z, insert: G, update: G, delete: G }, anon },
+  decision_events:  { corpdev: { select: R + "|" + Z, insert: G, update: G, delete: G }, ceo: { select: R + "|" + Z, insert: G, update: G, delete: G }, noprofile: { select: Z, insert: G, update: G, delete: G }, anon },
+  archived_decisions:       { corpdev: anon, ceo: anon, noprofile: anon, anon },
+  archived_decision_events: { corpdev: anon, ceo: anon, noprofile: anon, anon },
 };
+/** The decision queue's tables (0014): the service key reads them but writes none directly. */
+export const DECISION_TABLES = ["decisions", "decision_events", "archived_decisions", "archived_decision_events"];
 /** The trash tables (0012), which the service key may write directly (the backup's restore does) but where a trash
     entry still holding records can't be deleted (foreign key from the archived rows). */
 export const TRASH_TABLES = ["archives", "archived_deals", "archived_bankers", "archived_notes", "archived_history"];

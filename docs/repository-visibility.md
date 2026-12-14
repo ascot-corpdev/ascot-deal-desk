@@ -3,7 +3,7 @@
 This repository is public. This note sets out what would change, and what would not, if it were made private, so the
 owner can decide. **Nothing has been changed: the repository is still public and no setting has been touched.**
 
-Each statement about GitHub was checked against GitHub's own documentation on 13 December 2026 (links at the end).
+Each statement about GitHub was checked against GitHub's own documentation on 13 and 14 December 2026 (links at the end).
 Each is marked **[GitHub docs]** when the documentation says it, **[expected]** when it follows from how git or GitHub
 generally works but no GitHub page says it in those words, and **[not verified]** when it couldn't be checked and
 should be checked in the settings before relying on it.
@@ -40,7 +40,9 @@ The menu names above are as GitHub shows them now and may move **[not verified]*
 - **Free plan (personal account or organisation):** Pages works only for public repositories. If the repository is
   made private, "any published GitHub Pages site will be automatically unpublished" **[GitHub docs]**. In practice,
   the GitHub Pages address (`https://<owner>.github.io/<repository>/`) stops working at the moment of the switch, and
-  everyone using it must move to the Cloudflare copy (README, section 4a) first.
+  everyone using it must move to the Cloudflare copy (README, section 4a) first. From then on every merge would end
+  red at its publish step, because the repository can no longer publish to Pages; the tests still run and the site
+  isn't touched, but each run shows a failure until the publish job is taken out of the workflow **[expected]**.
 - **Pro (personal), Team or Enterprise Cloud (organisation):** Pages works in private repositories **[GitHub docs]**.
   The site itself stays open to anyone on the internet, as now, "if your plan or organization allows it"
   **[GitHub docs]**. Only Enterprise Cloud can limit the site to people with access to the repository **[GitHub docs]**.
@@ -49,9 +51,8 @@ The menu names above are as GitHub shows them now and may move **[not verified]*
 - **The publishing step uses GitHub's `github-pages` environment.** On a free plan, a private repository can't use
   environments at all, and "any configured protection rules or environment secrets will be ignored" **[GitHub docs]**.
   With Pages unpublished anyway on a free plan this changes nothing more. On Pro or Team, environments work in
-  private repositories **[GitHub docs]**, but GitHub says some environment features have "no or limited availability"
-  there; whether the "main only" deployment rule (README, section 4, step 4) still applies **[not verified]**: look at
-  **Settings > Environments > github-pages** after the switch.
+  private repositories, and deployment branches (the "only main may publish" rule, README section 4) are available
+  for private repositories on Pro or Team too **[GitHub docs]**, so the rule keeps applying.
 - **Custom domain:** none is set up here (the README uses the `github.io` address). If one is ever added, GitHub
   says to remove or update its DNS records before making the repository private **[GitHub docs]**.
 
@@ -64,16 +65,27 @@ The menu names above are as GitHub shows them now and may move **[not verified]*
   Linux runner ($0.006 a minute, the rate it uses to say $300 covers 50,000 minutes) that is about 2,000 minutes a
   month on Free and 3,000 on Pro or Team **[GitHub docs, arithmetic ours]**. Without a payment method on file, runs are
   blocked once the allowance is used **[GitHub docs]**; the allowance resets each billing cycle **[GitHub docs]**.
-  How long the tests take: **Actions > Tests**, any recent run, shows its duration. As a rough guide, if one test run
-  takes 15 minutes, each change costs about 30 (once for the pull request, once for the merge), so the free allowance
-  covers about 60 changes a month alongside the daily keepalive **[estimate]**. Whether GitHub rounds each job up to a
-  whole minute **[not verified]**.
+  How long the tests take: **Actions > Tests**, any recent run, shows its duration. As a rough guide, the tests take 20 to
+  25 minutes today, so each change costs about 50 (once for the pull request, once for the merge), and the free
+  allowance covers about 40 changes a month alongside the daily keepalive, fewer on the smaller machines below
+  **[estimate]**. GitHub rounds each job's time up to a
+  whole minute **[GitHub docs]**, so the three jobs of a merge cost at least three minutes beyond the tests.
+- **Smaller machines.** In a private repository the same `ubuntu-latest` label gets a smaller machine: 2 CPUs and
+  8 GB of memory instead of the 4 CPUs and 16 GB public repositories get **[GitHub docs]**. The tests take 20 to 25
+  minutes today on the larger one; on the smaller one they will take longer, perhaps close to the test job's 45-minute
+  time limit (`timeout-minutes` in `.github/workflows/tests.yml`), and each run uses more of the allowance
+  **[estimate]**. Watch the first few runs' durations and raise the limit if they come near it.
+- **The keepalive stops with the allowance.** When the allowance is used up (and no payment method is on file), the
+  daily keepalive stops running too, like every other workflow. Supabase's free tier pauses a project after about a
+  week without activity (README, section 10), so a used-up allowance can end with the tracker paused until someone
+  restores it in the Supabase dashboard **[expected]**.
 - **Artifact storage.** Kept files from runs (the encrypted weekly backup, kept 35 days; screenshots from failed
   tests, kept 7 days) count against storage of 500 MB on Free, 1 GB on Pro and 2 GB on Team, shared with GitHub
   Packages **[GitHub docs]**. Public repositories don't use it **[expected]**.
-- **Who can download artifacts.** Today, anyone signed in to GitHub can download a run's artifacts, because a public
-  repository gives everyone read access and "people who are signed into GitHub and have read access" can download
-  them **[GitHub docs]**. GitHub's API also lists a public repository's artifacts without signing in **[GitHub docs]**.
+- **Who can download artifacts.** GitHub's instructions for downloading a run's artifacts say "Read access to the
+  repository is required", and its API for listing and downloading them says "Anyone with read access to the
+  repository can use this endpoint" **[GitHub docs]**. A public repository gives read access to everyone, so today
+  anyone signed in to GitHub can download them **[expected]**.
   That includes the encrypted backup, if the GitHub backup route (README, section 10, route B) has been switched on.
   Once private, only people with access to the repository can **[expected]**. Anything already downloaded stays
   downloaded: the passphrase is what protects those files, and it never leaves the repository's secrets and the
@@ -88,15 +100,10 @@ The menu names above are as GitHub shows them now and may move **[not verified]*
 - **Stars and watchers** are erased **[GitHub docs]**. GitHub also stops including the repository in its Archive
   Program **[GitHub docs]**.
 
-## The history that is already public
+## What is already public
 
-Everything ever pushed while the repository was public may already be in forks, clones, search engines and
-third-party archives. Making the repository private doesn't recall any of it **[expected]**. In particular, an earlier
-test fixture held real-looking email addresses. They have been replaced by made-up ones in the current files (and a
-test now keeps it so), but the old version is still in the git history and stays readable to anyone who already has a
-copy. If those addresses belonged to real people, the remedies are rewriting the history (which breaks every
-existing clone and fork) and asking GitHub Support to clear cached views; even then, copies elsewhere can't be
-recalled **[expected]**. That is a separate decision from visibility.
+Making a repository private does not withdraw anything that has already been public: copies made while it was
+public stay wherever they are **[expected]**.
 
 ## Cloudflare copy, Supabase, and your own computer
 
@@ -137,20 +144,22 @@ recalled **[expected]**. That is a separate decision from visibility.
 4. **Check the Claude app's repository access** and any other integration (above), so they keep working.
 5. **Tell the team** what, if anything, changes for them (on a free plan: the Pages address goes; use the Cloudflare
    address).
-6. **Switch:** the repository's **Settings > General**, at the bottom, **Danger Zone > Change visibility > Change to
-   private**, and confirm. Only an admin of the repository can; an organisation may have limited this to its owners
+6. **Switch:** the repository's **Settings**, at the bottom, **Danger Zone > Change visibility**, select private,
+   confirm the repository, click **I have read and understand these effects**, then **Make this repository private**. Only an admin of the repository can; an organisation may have limited this to its owners
    **[GitHub docs]**.
 7. **Check afterwards:** on a paid plan, that the site still opens and its account menu shows the version you expect
    (if not, **Actions > Tests > Run workflow** on `main` publishes it again); **Settings > Environments >
    github-pages** and the branch rules are as you left them; the Claude app still reaches the repository; `git pull`
    works on your computer; and, after a week, how many Actions minutes are used (**Billing and licensing > Usage**).
 
-**The way back:** the same **Change visibility** button makes it public again **[GitHub docs]**. Not everything
-returns: stars and watchers are gone for good, detached forks stay separate **[GitHub docs]**, and on a free plan the
-Pages site must be published again (**Settings > Pages** set to GitHub Actions if it was cleared, then **Actions >
-Tests > Run workflow** on `main`) **[expected; whether the Pages setting survives the round trip is not verified]**.
-Whether environment rules ignored while private come back by themselves **[not verified]**: check **Settings >
-Environments**.
+**The way back:** the same **Change visibility** button makes it public again **[GitHub docs]**. When it does, "Actions
+history and logs will be visible to everyone", "the code will be visible to everyone who can visit GitHub.com" and
+"anyone can fork your repository" **[GitHub docs]**: everything run and written while it was private becomes public
+too. Not everything returns: stars and watchers are erased again, detached forks stay separate **[GitHub docs]**. On
+a free plan, environment protection rules ignored while private come back: once the repository is public again "you
+will have access to any previously configured protection rules and environment secrets" **[GitHub docs]**. The Pages
+site must be published again (**Settings > Pages** set to GitHub Actions if it was cleared, then **Actions > Tests >
+Run workflow** on `main`) **[expected; whether the Pages source setting survives the round trip is not verified]**.
 
 ## The decision
 
@@ -163,13 +172,13 @@ Recommendation: **leave it public for now**, and decide again once the plan is k
 - The data is safe either way: it is in Supabase, behind its own sign-in and permissions, never in the repository.
 - The one concrete exposure that going private would fix is the encrypted backup artifact. That is better handled
   directly: keep backups on your own computer (route A) and leave the GitHub backup route off, or delete its artifacts.
-- If the organisation is on Team or Enterprise, going private costs little (Pages keeps working; the tests use part
-  of a monthly allowance) and hides the code from now on. In that case, making it private is reasonable, following the
-  steps above.
+- If the organisation is on Team or Enterprise, going private keeps every feature used here (Pages included) and hides
+  the code from now on, at the cost of the tests using a good part of the monthly allowance on smaller, slower
+  machines. In that case, making it private is reasonable, following the steps above.
 - On a free plan, going private means first moving everyone to the Cloudflare copy and accepting the Actions
   allowance; worth it only if hiding the code from now on matters more than that.
 
-## Sources (GitHub documentation, read 13 December 2026)
+## Sources (GitHub documentation, read 13 and 14 December 2026)
 
 - Setting repository visibility: https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/setting-repository-visibility
 - GitHub's plans: https://docs.github.com/en/get-started/learning-about-github/githubs-plans
@@ -178,3 +187,6 @@ Recommendation: **leave it public for now**, and decide again once the plan is k
 - Downloading workflow artifacts: https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts
 - About GitHub Pages and privately published sites: https://docs.github.com/en/enterprise-cloud@latest/pages/getting-started-with-github-pages/about-privately-published-github-pages-sites
 - REST API for artifacts: https://docs.github.com/en/rest/actions/artifacts
+- GitHub-hosted runners (machine sizes for public and private repositories): https://docs.github.com/en/actions/reference/runners/github-hosted-runners
+- Actions runner pricing (rounding to whole minutes): https://docs.github.com/en/billing/reference/actions-runner-pricing
+- Deployment environments (deployment branches by plan): https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments

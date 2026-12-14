@@ -171,7 +171,11 @@ const dumpProp = (theDump, opt = {}) => async (t) => {
     if (e.method !== "select") return;
     // an attempt begins with the trash's fingerprint: the first read of archives' id and times
     const isFp = e.table === "archives" && e.cols === "id,archived_at,restored_at";
-    if (isFp) { state.fp = (state.fp || 0) + 1; if (state.fp % 2 === 1) { attempt++; start = clone(sim.db); versions = snap(); touched = new Set(); trashMoved.push(false); state.born = new Set(); state.gone = new Set(); return; } }
+    if (isFp) { state.fp = (state.fp || 0) + 1; if (state.fp % 2 === 1) { attempt++; start = clone(sim.db); versions = snap(); touched = new Set(); trashMoved.push(false); state.born = new Set(); state.gone = new Set(); state.closed = false; return; }
+      // the closing fingerprint has read archives: every table was read before it, so the attempt's window ends here (its
+      // further reads, the decision queue's since 0014, see a project the file no longer depends on)
+      state.closed = true; return; }
+    if (state.closed) return;
     if (quota > 0 && t.chance(busy, 100)) { quota--; const before = canon(sim.db), how = changeNow(t, sim, people, state); if (how) { log.push(`${how}@${e.table}`); if (TRASHY.includes(how)) trashMoved[attempt - 1] = true; record();
       for (const tb of Object.keys(sim.db)) { const was = new Map((JSON.parse(before)[tb] || []).map((r) => [String(r.id), canon(r)])); for (const r of sim.db[tb]) if (was.get(String(r.id)) !== canon(r)) touched.add(tb + " " + r.id); for (const id of was.keys()) if (!sim.db[tb].some((r) => String(r.id) === id)) touched.add(tb + " " + id); } } }
   };
