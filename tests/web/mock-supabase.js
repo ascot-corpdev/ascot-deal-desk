@@ -154,6 +154,11 @@
         return st.single ? {data:rows[0]||null, error:null} : {data:rows, error:null};
       }
       if(table === "settings" && window.__noSettings) return {data:null, error:{code:"PGRST205", message:"Could not find the table 'public.settings' in the schema cache"}};
+      // the settings policies (0004): every login with a profile reads; only a Corp Dev login inserts or updates. An insert
+      // by anyone else is refused; their update matches no row (the policy's using clause), with no error, as PostgREST does.
+      if(table === "settings" && st.op !== "select" && meRole() !== "corpdev"){
+        if(st.op === "update"){ log.push({op:"update", table, id:st.idEq, matched:0, cas:!!st.cas, denied:true}); return {data:st.wantRows ? [] : null, error:null}; }
+        return {data:null, error:{code:"42501", message:'new row violates row-level security policy for table "settings"'}}; }
       if(table === "kensho_store" && window.__noStore) return {data:null, error:{code:"PGRST205", message:"Could not find the table 'public.kensho_store' in the schema cache"}};
       if(table === "kensho_store" && st.op !== "select") return {data:null, error:{code:"42501", message:'permission denied for table kensho_store'}};
       if(table === "history" && window.__noHistory) return {data:null, error:{code:"PGRST205", message:"Could not find the table 'public.history' in the schema cache"}};

@@ -135,6 +135,12 @@ tr.trk-acq>td:first-child{box-shadow:inset 4px 0 0 var(--acq)}tr.trk-add>td:firs
 .c-navy{color:var(--ink)}.c-mag{color:var(--magenta)}.c-blue{color:var(--blue)}.c-teal{color:var(--teal)}
 .cols{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:28px}
 .cols>*{min-width:0}
+.cols.one{grid-template-columns:minmax(0,1fr)}   /* one of the two hidden (CEO view sections) */
+.cvnote{margin:0 0 10px;padding:8px 12px;background:var(--tile);font-size:13px}
+@media print{.cvnote{display:none}}
+.cvlist{list-style:none;margin:0;padding:0}.cvlist li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;padding:8px 0;border-bottom:1px solid var(--grid)}
+.cvlist li>span:first-child{min-width:0;overflow-wrap:anywhere}
+.cvlist .btn{min-width:56px}@media (max-width:700px){.cvlist .btn{min-height:36px}}
 @media (max-width:900px){.tiles,.tiles.dealtiles{grid-template-columns:repeat(2,minmax(0,1fr))}.cols{grid-template-columns:1fr}}
 }
 
@@ -1541,9 +1547,83 @@ function ceoTimelineHTML(active, ex){
   const shown = S.nextAll ? due : due.slice(0,NEXT_SHOW);
   return `<div class="tl" role="group" aria-label="Next steps${anyKey?" and key dates":""} by week, ${NEXT_DAYS} days">${late.length?col(late,"tl-late","Late",lateTip):""}${cols}</div>
     <p class="t2 tlkey"><span><i class="trk-acq"></i>Acquire</span><span><i class="trk-add"></i>Add</span>${late.length?`<span><i class="tl-late"></i>${late.length===nKey(late)?"Late":"Overdue"}</span>`:""}${anyKey?`<span><i class="kd"></i>Key date</span>`:""}<span>One square per next step${anyKey?", one diamond per key date":""}, by week${busiest>1?`; busiest week has ${busiest}`:""}.</span></p>
-    <ul class="mlist">${shown.map(m=>{ const d=m.d, n=daysUntil(m.date); return `<li><span class="d ${n<0?"over":""}">${n<0?(m.key?"Late":"Overdue"):fmtDate(m.date)}</span><div><p><b>${esc(d.codename)}</b>${X}: ${m.key?`<i class="kdi" aria-hidden="true"></i>`:""}${esc(m.label)}</p><p class="meta">${esc(d.stage)} · ${esc(d.lead||"No lead")}${n<0?` · due ${fmtDate(m.date)}`:""}${ex?"":` · ${m.key?calBtn("ics-kd",`data-id="${esc(d.id)}" data-k="${esc(m.key)}"`):calBtn("ics-next",`data-id="${esc(d.id)}"`)}`}</p></div></li>`; }).join("")}</ul>
+    <ul class="mlist">${shown.map(m=>{ const d=m.d, n=daysUntil(m.date); return `<li><span class="d ${n<0?"over":""}">${n<0?(m.key?"Late":"Overdue"):fmtDate(m.date)}</span><div><p><b>${esc(d.codename)}</b>${X}: ${m.key?`<i class="kdi" aria-hidden="true"></i>`:""}${esc(m.label)}</p><p class="meta">${esc(d.stage)}${SHOW_DEAL_LEAD?` · ${esc(d.lead||"No lead")}`:""}${n<0?` · due ${fmtDate(m.date)}`:""}${ex?"":` · ${m.key?calBtn("ics-kd",`data-id="${esc(d.id)}" data-k="${esc(m.key)}"`):calBtn("ics-next",`data-id="${esc(d.id)}"`)}`}</p></div></li>`; }).join("")}</ul>
     ${due.length>NEXT_SHOW?`<p class="source"><button type="button" class="btn sm ghost" data-act="ceo-next-all">${S.nextAll?"Show fewer":`Show all ${due.length}`}</button></p>`:""}`;
 }
+/* ---------- CEO view sections (settings row "ceo_view" = {hidden:[section key]}, table from 0004) ----------
+   Corp Dev chooses which sections of the CEO dashboard show, for every login that opens it (the CEO, and Corp Dev
+   looking at it), from "CEO view sections" on the Deals tab. Display only: no number, the board pack, meeting mode,
+   the digest or what the database allows changes. A missing or malformed row shows everything; unknown keys are
+   ignored (and dropped on the next save). Corp Dev sees one line at the top of the CEO view while any are hidden.
+   Other pages pick a change up when their tab gets the focus or is shown again, and every minute while on the CEO view. */
+// ceo-sections-begin
+const CEO_SECTIONS=[["tiles","Headline numbers"],["decisions","Decisions needed"],["decided","Recently decided"],["stage","Pipeline by stage"],["next",`Next ${NEXT_DAYS} days`],["deals","Deal summaries and documents"],["bench","Peer comparison and AGL links"]];
+function cvHiddenOf(doc){ const h=doc && typeof doc==="object" && !Array.isArray(doc) && Array.isArray(doc.hidden) ? doc.hidden : [];
+  return CEO_SECTIONS.map(s=>s[0]).filter(k=>h.includes(k)); }   // page order, each once, known keys only
+// ceo-sections-end
+const CV_ID="ceo_view", CV_POLL_MS=60000;
+const cvHidden = () => S.settingsMissing ? [] : cvHiddenOf((S.settings||{})[CV_ID]);
+const cvShow = k => !cvHidden().includes(k);
+const cvCorpDev = () => !!S.session && S.session.role==="corpdev";
+function cvNoteHTML(){
+  const n=cvHidden().length; if(!n || !cvCorpDev()) return "";
+  return `<p class="cvnote" id="cvNote">${n} section${n===1?"":"s"} hidden from the CEO view. <button type="button" class="fulink" id="cvNoteLink" data-act="ceo-sections">Choose sections</button></p>`;
+}
+function cvBtnHTML(){ return canEditNow() ? `<button type="button" class="btn" id="cvBtn" data-act="ceo-sections" title="Choose which sections the CEO view shows">CEO view sections</button>` : ""; }
+function cvPanelHTML(dr){
+  const hid=cvHidden(), off=!canEditNow() || S.settingsMissing || !S.settings || !!dr.busy;
+  return `<div class="drawer-h"><div style="flex:1;min-width:0"><div class="kicker">Deals</div><h2 id="drTitle">CEO view sections</h2></div><button class="btn ghost" data-act="close" aria-label="Close">Close</button></div>
+  <div class="drawer-b" id="cvPanel">
+    <p class="t2" style="margin:0 0 10px">Choose what the CEO view shows, in page order. It applies to everyone who opens the CEO view, the CEO included, and saves straight away. Nothing else changes: the numbers, the board pack, meeting mode and the digest stay as they are.</p>
+    ${S.settingsMissing?`<p class="over" style="margin:0 0 10px">Saving needs the settings table: run supabase/migrations/0004_settings.sql in Supabase first.</p>`:""}
+    <ul class="cvlist">${CEO_SECTIONS.map(([k,l])=>{ const on=!hid.includes(k);
+      return `<li data-k="${k}"><span id="cvl_${k}">${esc(l)}</span><span class="seg" role="group" aria-labelledby="cvl_${k}">${[[true,"Show"],[false,"Hide"]].map(([v,w])=>`<button type="button" class="btn sm" id="cv_${k}_${v?"show":"hide"}" data-act="cv-set" data-k="${k}" data-v="${v?"show":"hide"}" aria-pressed="${on===v}"${off?" disabled":""}>${w}</button>`).join("")}</span></li>`; }).join("")}</ul>
+    <p class="t2" id="cvCount" role="status" style="margin:10px 0 0">${hid.length?`${hid.length} section${hid.length===1?"":"s"} hidden from the CEO view.`:"Every section shows."}</p>
+  </div>
+  <div class="drawer-f"><button type="button" class="btn" id="cvAll" data-act="cv-all"${off||!hid.length?" disabled":""}>Show all</button><span class="sp"></span><button class="btn" data-act="close">Close</button></div>`;
+}
+/* Compare-and-set on the row's updated_at, as Tidy up's dismissals: a colleague's change in between is read again
+   and kept (change() works on the latest list). The settings policy (0004) lets Corp Dev logins alone write. */
+async function cvWrite(change){
+  for(let i=0;i<4;i++){
+    const {data,error}=await S.sb.from("settings").select("doc,updated_at").eq("id",CV_ID).maybeSingle(); if(error) throw error;
+    const doc={hidden:cvHiddenOf({hidden:change(cvHiddenOf(data&&data.doc))})};
+    if(!data){ const {error:e}=await S.sb.from("settings").insert({id:CV_ID, doc}); if(!e) return doc; if(e.code==="23505") continue; throw e; }
+    const {data:u,error:e}=await S.sb.from("settings").update({doc}).eq("id",CV_ID).eq("updated_at",data.updated_at).select("id"); if(e) throw e;
+    if(u && u.length) return doc;
+    const {data:now}=await S.sb.from("settings").select("updated_at").eq("id",CV_ID).maybeSingle();
+    if(now && now.updated_at===data.updated_at) throw {code:"42501", message:"permission denied"};   // the row is there, unchanged: the policy refused it
+  }
+  throw {message:"someone else keeps changing the sections. Wait a moment and try again"};
+}
+async function cvSet(change, focusSel){
+  const dr=S.drawer; if(!dr || dr.kind!=="ceo-sections" || dr.busy || !canEditNow() || S.settingsMissing || !S.settings) return;
+  dr.busy=true;
+  try{ const doc=await cvWrite(change); S.settings=S.settings||{}; S.settings[CV_ID]=doc; }
+  catch(e){ const m=String(e&&e.code||"")+" "+String(e&&e.message||"");
+    toast(/PGRST205|42P01/i.test(m) ? "Run supabase/migrations/0004_settings.sql in Supabase first, then try again." : e&&e.code==="42501" ? "Your login can't change the CEO view." : "Couldn't save: "+((e&&e.message)||"try again")); }
+  finally{ dr.busy=false; }
+  if(S.drawer!==dr) return;
+  if(S.view==="ceo") render(); cvRefocus(); dr.rendered=false; renderDrawer();
+  const f=focusSel && document.querySelector(focusSel); if(f && !f.disabled) f.focus(); else document.querySelector('#cvPanel [data-act="cv-set"]')?.focus();
+}
+/* The panel's opener redrawn under it: Escape goes back to the new one (or, the note gone, to the CEO view's controls) */
+function cvRefocus(){ const el=S.lastFocusEl; if(!el || el.isConnected || !el.id) return;
+  S.lastFocusEl=document.getElementById(el.id) || (el.id==="cvNoteLink" ? document.querySelector("#view .ceohead button") : null); }
+/* Another page's change: read the one row again and show it */
+async function cvLoad(){
+  if(!S.sb || !S.session || S.settingsMissing || !S.settings) return;
+  try{ const {data,error}=await S.sb.from("settings").select("doc").eq("id",CV_ID).maybeSingle(); if(error || !S.settings) return;
+    const doc=data&&data.doc||null, cur=S.settings[CV_ID]||null; if(JSON.stringify(doc)===JSON.stringify(cur)) return;
+    if(doc) S.settings[CV_ID]=doc; else delete S.settings[CV_ID];
+    if(S.view==="ceo"){ render(); cvRefocus(); }
+    const dr=S.drawer; if(dr && dr.kind==="ceo-sections" && !dr.busy){ const a=document.activeElement, id=a&&a.id; dr.rendered=false; renderDrawer(); if(id) document.getElementById(id)?.focus(); }
+  }catch{}
+}
+const cvWatching = () => !!S.session && (S.view==="ceo" || (S.drawer && S.drawer.kind==="ceo-sections"));
+window.addEventListener("focus", ()=>{ if(cvWatching()) cvLoad(); });
+document.addEventListener("visibilitychange", ()=>{ if(!document.hidden && cvWatching()) cvLoad(); });
+setInterval(()=>{ if(!document.hidden && cvWatching()) cvLoad(); }, CV_POLL_MS);
 function renderCEO(){
   const {deals:allDeals,bankers,notes} = D(); const ex = demoMode()||S.dbMissing;
   const tf=ceoTrack(), tfName = tf==="add"?"Add":tf==="acquire"?"Acquire":"";
@@ -1555,7 +1635,8 @@ function renderCEO(){
   const attnParts = [overdue.length&&`${overdue.length} overdue`, stalled.length&&`${stalled.length} stalled`, nQs&&`${nQs} open question${nQs===1?"":"s"}`].filter(Boolean);
   const withGwp = active.filter(d=>d.gwp!==""&&d.gwp!=null&&!isNaN(+d.gwp)), gwp = withGwp.reduce((s,d)=>s+(+d.gwp),0);
   const drill = ceoDrill(), shownDeals = drill ? active.filter(drill.f) : active;
-  const tileBtn = (k,inner) => `<button type="button" class="tile" data-act="ceo-drill" data-v="${k}" aria-pressed="${!!drill&&drill.k===k}" title="Show these deals below">${inner}</button>`;
+  const drillable = cvShow("deals");   // the tiles and stage rows list their deals in the summaries: not while those are hidden
+  const tileBtn = (k,inner) => drillable ? `<button type="button" class="tile" data-act="ceo-drill" data-v="${k}" aria-pressed="${!!drill&&drill.k===k}" title="Show these deals below">${inner}</button>` : `<div class="tile">${inner}</div>`;
   const byStage = ACTIVE.map(st => { const ds=active.filter(d=>d.stage===st); const sum=a=>a.reduce((s,d)=>s+(+d.ev||0),0);
     return {st, n:ds.length, ev:sum(ds), acq:sum(ds.filter(d=>trackOf(d)==="Acquire")), add:sum(ds.filter(d=>trackOf(d)==="Add")), nAcq:ds.filter(d=>trackOf(d)==="Acquire").length, nAdd:ds.filter(d=>trackOf(d)==="Add").length}; });
   const nAcq=active.filter(d=>trackOf(d)==="Acquire").length, nAdd=active.length-nAcq;
@@ -1567,7 +1648,7 @@ function renderCEO(){
   const X = ex ? `<span class="ex">Example</span>` : "";
 
   const mode=ceoMode();
-  const head=`
+  const head=`${cvNoteHTML()}
   <section class="ceohead">
     <div class="ceoleft"><div class="seg ceomode" role="group" aria-label="View">${[["dash","Dashboard"],["slide","Pipeline slide"]].map(([v,l])=>`<button type="button" class="btn sm" data-act="ceo-mode" data-v="${v}" aria-pressed="${mode===v}">${l}</button>`).join("")}</div>
       <div class="seg ceotrack" role="group" aria-label="Show deals">${[["all","All deals"],["acquire","Acquire"],["add","Add"]].map(([v,l])=>`<button type="button" class="btn sm" data-act="ceo-track" data-v="${v}" aria-pressed="${tf===v}">${v==="all"?"":`<span class="sw ${v==="add"?"trk-add":"trk-acq"}" aria-hidden="true"></span>`}${l}</button>`).join("")}</div>
@@ -1581,27 +1662,28 @@ function renderCEO(){
       const pb=multS(dealPB(d),2);
       return `<tr class="click ${TRACK_CLASS[trackOf(d)]}" data-act="view-deal" data-id="${esc(d.id)}" tabindex="0"><td>${cmpTickHTML(d)}<div class="t1">${esc(d.codename)}${trackPill(d)}${X}${isOverdue(d)?`<span class="odue" title="Next step was due ${fmtDate(d.nextStepDate)}">Overdue</span>`:""}${stallTag(d)}${qTag(d)}</div><div class="t2">${esc(d.target||"")}</div>${vis}${wsLineHTML(d)}</td><td class="c-side">${stagePill(d.stage)}${ageHTML(d)}</td><td class="c-hide vis">${d.vision2030?v2Tag(d.vision2030):'<span class="t2">Not set</span>'}</td><td class="num c-hide">${metricCell(mnum(d.ev))}</td><td class="num c-hide">${metricCell(mnum(d.gwp))}</td><td class="num c-hide">${metricCell(pb)}</td><td class="summary c-full"><div class="mob t2">Valuation ${esc(money(d.ev))} · GWP ${esc(money(d.gwp))} · P/BV ${esc(pb)}</div>${d.ceoSummary?`<div class="clamp">${esc(d.ceoSummary)}</div>${d.ceoSummary.length>150?`<span class="more">More</span>`:""}`:'<span class="t2">No summary yet</span>'}</td><td class="c-full" data-label="Profile">${links(profileLinks(d.links),"No profile yet")}</td><td class="c-full" data-label="Other docs">${links(otherLinks(d.links),"None")}</td></tr>`; }).join("")}
     </tbody></table></div>` : `<div class="empty"><p>${drill?"No deals in this group.":"No active deals."}</p></div>`}${cmpBarHTML()}`;
+  const showStage=cvShow("stage"), showNext=cvShow("next");
   return head+`
-  <section class="tiles" aria-label="Headline numbers">
+  ${cvShow("tiles")?`<section class="tiles" aria-label="Headline numbers">
     ${tileBtn("active",`<b class="c-navy">${active.length}</b><span>Active deals</span><small>${nAcq} Acquire · ${nAdd} Add</small>`)}
     ${tileBtn("late",`<b class="c-mag">${late.length}</b><span>At LOI or diligence</span><small>${money(lateEv)} EV</small>`)}
     ${tileBtn("active",`<b class="c-blue">${money(ev)}</b><span>Active pipeline EV</span><small>Total GWP ${withGwp.length?money(gwp):"n/d"}</small><small>Acquire ${money(evAcq)} · Add ${money(evAdd)} (derived)</small>`)}
     ${tileBtn("attention",`<b class="${attention.length?"c-mag":"c-teal"}">${attention.length}</b><span>Need${attention.length===1?"s":""} attention</span><small>${attnParts.length?attnParts.join(" · "):"Nothing overdue, stalled or awaiting an answer"}</small>`)}
-  </section>
-  ${dcCeoSectionHTML()}
-  <section class="cols">
-    <div>${ceoSec("stage","Pipeline by stage",`
+  </section>`:""}
+  ${dcCeoSectionHTML({queue:cvShow("decisions"), recent:cvShow("decided")})}
+  ${showStage||showNext?`<section class="cols${showStage&&showNext?"":" one"}">
+    ${showStage?`<div>${ceoSec("stage","Pipeline by stage",`
       <div class="pipe" role="table" aria-label="Active pipeline by stage">
         <div class="tlegend" aria-label="Colour key"><span><i class="trk-acq"></i>Acquire ${esc(money(evAcq))} (${nAcq})</span><span><i class="trk-add"></i>Add ${esc(money(evAdd))} (${nAdd})</span></div>
         <div class="pr ph" role="row"><span role="columnheader">Stage</span><span role="columnheader" class="num">Deals</span><span role="columnheader" class="num">EV ($M)</span><span role="columnheader">Share of pipeline EV</span></div>
-        ${byStage.map(b=>{ const pct = ev ? Math.round(b.ev/ev*100) : 0; const on=!!drill&&drill.k==="stage:"+b.st; return `<div class="pr${b.n?" click":""}${on?" on":""}" role="row"${b.n?` data-act="ceo-drill" data-v="stage:${esc(b.st)}" tabindex="0" title="Show these deals below"`:""}><span role="cell">${stagePill(b.st)}</span><span role="cell" class="num pn">${b.n}</span><span role="cell" class="num pn">${b.n?esc(mnum(b.ev)):"0"}</span><span role="cell" class="pshare"><span class="ptrack split" title="Acquire ${esc(money(b.acq))} (${b.nAcq}) · Add ${esc(money(b.add))} (${b.nAdd})"><i class="trk-acq" style="width:${ev?b.acq/ev*100:0}%"></i><i class="trk-add" style="width:${ev?b.add/ev*100:0}%"></i></span><span class="ppct">${pct}%</span></span></div>`; }).join("")}
+        ${byStage.map(b=>{ const pct = ev ? Math.round(b.ev/ev*100) : 0; const on=!!drill&&drill.k==="stage:"+b.st, ck=b.n&&drillable; return `<div class="pr${ck?" click":""}${on?" on":""}" role="row"${ck?` data-act="ceo-drill" data-v="stage:${esc(b.st)}" tabindex="0" title="Show these deals below"`:""}><span role="cell">${stagePill(b.st)}</span><span role="cell" class="num pn">${b.n}</span><span role="cell" class="num pn">${b.n?esc(mnum(b.ev)):"0"}</span><span role="cell" class="pshare"><span class="ptrack split" title="Acquire ${esc(money(b.acq))} (${b.nAcq}) · Add ${esc(money(b.add))} (${b.nAdd})"><i class="trk-acq" style="width:${ev?b.acq/ev*100:0}%"></i><i class="trk-add" style="width:${ev?b.add/ev*100:0}%"></i></span><span class="ppct">${pct}%</span></span></div>`; }).join("")}
         <div class="pr pt" role="row"><span role="cell">Active pipeline</span><span role="cell" class="num pn">${active.length}</span><span role="cell" class="num pn">${esc(mnum(ev))}</span><span role="cell"></span></div>
       </div>`)}
-    </div>
-    <div>${ceoSec("next",`Next ${NEXT_DAYS} days`,ceoTimelineHTML(active, ex))}</div>
-  </section>
-  <section id="ceoDeals">${ceoSec("deals","Deal summaries and documents",dealsBody)}</section>
-  ${benchLineHTML()}
+    </div>`:""}
+    ${showNext?`<div>${ceoSec("next",`Next ${NEXT_DAYS} days`,ceoTimelineHTML(active, ex))}</div>`:""}
+  </section>`:""}
+  ${drillable?`<section id="ceoDeals">${ceoSec("deals","Deal summaries and documents",dealsBody)}</section>`:""}
+  ${cvShow("bench")?benchLineHTML():""}
   <p class="source">Source: Corp Dev deal tracker${lastUpd?`, last updated ${esc(fmtWhen(lastUpd))} by ${esc(nameOf(lastBy, deals.find(d=>d.updatedAt===lastUpd)?.updatedByName))}`:""}. Valuation (EV) and GWP in $M as entered by deal teams; pipeline totals and P/BV (valuation / equity) are derived.</p>`;
 }
 
@@ -1665,6 +1747,7 @@ function renderDeals(){
     ${edit&&S.downloads?`<button class="btn" data-act="ics-all" title="Every coming key date and next step of the active deals, for Outlook">All key dates (.ics)</button>`:""}
     ${edit?`<button class="btn" data-act="lookup-settings" title="Set the addresses of SNL lookup, Performance Benchmarking and the AGL financials">Site links</button>`:""}
     ${edit?`<button class="btn" data-act="alert-recipients" title="Who opportunity alerts go to">Alert recipients</button>`:""}
+    ${cvBtnHTML()}
     ${edit?`<button class="btn primary" data-act="new-deal">New deal</button>`:""}
   </section>
   ${tdPanelHTML()}
@@ -5028,6 +5111,7 @@ function renderDrawer(){
   else if(dr.kind==="alert") body=alertPanelHTML(dr);
   else if(dr.kind==="alert-prompt") body=alertPromptHTML(dr);
   else if(dr.kind==="alert-recipients") body=alertRecipientsHTML(dr);
+  else if(dr.kind==="ceo-sections") body=cvPanelHTML(dr);
   else if(dr.kind==="watch") body=wlDrawerHTML(dr);
   else if(dr.kind==="whatsnew") body=wnHTML(dr);
   else if(dr.kind==="trashed") body=trashedHTML(dr);
@@ -7704,6 +7788,7 @@ document.addEventListener("change", e=>{
    tests/web/whatsnew.test.cjs runs it; an entry it faults is left out of the panel. Nothing is stored: no unread
    marker, badge or "seen" flag. */
 const WHATS_NEW = [
+  {date:"2026-12-14", title:"CEO view sections", text:"Choose which sections of the CEO view show, such as the headline numbers or Next 90 days, with a Show or Hide switch for each. It saves straight away and applies to everyone who opens the CEO view, the CEO included; nothing else changes. While any are hidden, a line at the top of the CEO view says how many.", where:"Deals tab: CEO view sections, in the toolbar.", roles:["corpdev"]},
   {date:"2026-12-14", title:"V2030 category", text:"Vision 2030 type is now called V2030 category, with two new choices, Premium Franchise and White Elephant. Quick hit and Premium Franchise show in green, Careful consideration in orange and White Elephant in red, always with the name written on the tag.", where:"A deal's view, the deal summaries, Compare deals, the pipeline slide and meeting mode.", roles:["corpdev","ceo"]},
   {date:"2026-12-14", title:"Deal updates by email", text:"The opportunity alert now has two versions: New opportunity, and Deal update, with its own subject and a What's changed list filled in from the deal's history since its last alert (edit or clear it before you copy or download). Mark as sent records which version went out, and the deal says when each was sent.", where:"Opportunity alert, in a deal's drawer: Email, at the top.", roles:["corpdev"]},
   {date:"2026-12-14", title:"Alert email wording", text:"The opportunity alert now says Active Deals Forum, shows the stage Screening as Teaser / NDA, and has Business description and Strategic rationale rows, with several lines as bullet points. You can also show the combined ratio as TBD for one email, without changing the deal.", where:"Opportunity alert, in a deal's drawer: Combined ratio, at the top.", roles:["corpdev"]},
@@ -7984,18 +8069,21 @@ function dcRecentHTML(x, d, e){
     <p><a class="dclink" href="#decision/${encodeURIComponent(x.id)}">${esc(d.codename||"Untitled deal")}</a>: ${esc(clip(dcText(dcDoc(x).ask),160))}</p><p class="meta">${what} · ${rec}</p></div></li>`;
 }
 /* The CEO dashboard: what waits (every deal, whatever the Acquire / Add filter shows), then what was recently minuted */
-function dcCeoSectionHTML(){
+function dcCeoSectionHTML({queue=true, recent:showRecent=true}={}){   // queue / recent: shown (CEO view sections)
+  if(!queue && !showRecent) return "";
   if(!S.dc || !S.dc.loaded || S.dc.missing) return "";
-  if(!S.dc.ok) return `<section id="ceoDecisions" aria-label="Decisions needed">${ceoSec("decisions","Decisions needed",`<p class="t2 dcnone">Couldn't load the decisions waiting for you. <button type="button" class="fulink" data-act="dc-reload">Try again</button></p>`)}</section>`;
+  if(!S.dc.ok) return `<section id="ceoDecisions" aria-label="${queue?"Decisions needed":"Recently decided"}">${ceoSec("decisions",queue?"Decisions needed":"Recently decided",`<p class="t2 dcnone">Couldn't load the decisions waiting for you. <button type="button" class="fulink" data-act="dc-reload">Try again</button></p>`)}</section>`;
   const byId=new Map(D().deals.map(d=>[d.id,d])), live=dcLive().filter(x=>byId.has(x.deal_id)), q=dcQueue(live);
   const nOver=q.filter(dcOverdue).length, allQ=!!S.dcCeoAll, shownQ=allQ?q:q.slice(0,DC_CEO_SHOW);
   const since=Date.now()-DC_RECENT_DAYS*DAY_MS;
   const recent=live.map(x=>({x, e:dcEndOf(x)})).filter(r=>r.e && Date.parse(r.e.created_at)>=since).sort((a,b)=>String(b.e.created_at).localeCompare(String(a.e.created_at)));
   const allR=!!S.dcRecentAll, shownR=allR?recent:recent.slice(0,DC_RECENT_SHOW);
   const more=(n,shown,all,act,noun)=>n>shown?`<p class="source"><button type="button" class="btn sm ghost" data-act="${act}">${all?"Show fewer":`Show all ${n}${noun}`}</button></p>`:"";
-  const body = (q.length ? `<p class="t2 dcsum">${q.length} waiting${nOver?`, ${nOver} overdue`:""}, on every deal whatever the filter above. Decided requests leave this list and stay on the deal.</p><ul class="mlist dclist">${shownQ.map(x=>dcRowHTML(x, byId.get(x.deal_id))).join("")}</ul>${more(q.length,DC_CEO_SHOW,allQ,"dc-ceo-all","")}`
+  if(!queue && !recent.length) return "";
+  const body = (!queue ? "" : q.length ? `<p class="t2 dcsum">${q.length} waiting${nOver?`, ${nOver} overdue`:""}, on every deal whatever the filter above. Decided requests leave this list and stay on the deal.</p><ul class="mlist dclist">${shownQ.map(x=>dcRowHTML(x, byId.get(x.deal_id))).join("")}</ul>${more(q.length,DC_CEO_SHOW,allQ,"dc-ceo-all","")}`
       : `<p class="t2 dcnone">Nothing is waiting for a decision.</p>`)
-    + (recent.length ? `<div id="dcRecent"><h4 class="dcth">Recently decided <span class="t2">(last ${DC_RECENT_DAYS} days)</span></h4><ul class="mlist dclist" id="dcRecentList">${shownR.map(r=>dcRecentHTML(r.x, byId.get(r.x.deal_id), r.e)).join("")}</ul>${more(recent.length,DC_RECENT_SHOW,allR,"dc-recent-all"," recently decided")}</div>` : "");
+    + (recent.length && showRecent ? `<div id="dcRecent">${queue?`<h4 class="dcth">Recently decided <span class="t2">(last ${DC_RECENT_DAYS} days)</span></h4>`:`<p class="t2 dcsum">Last ${DC_RECENT_DAYS} days.</p>`}<ul class="mlist dclist" id="dcRecentList">${shownR.map(r=>dcRecentHTML(r.x, byId.get(r.x.deal_id), r.e)).join("")}</ul>${more(recent.length,DC_RECENT_SHOW,allR,"dc-recent-all"," recently decided")}</div>` : "");
+  if(!queue) return `<section id="ceoDecisions" aria-label="Recently decided">${ceoSec("decisions", "Recently decided", body)}</section>`;
   return `<section id="ceoDecisions" aria-label="Decisions needed">${ceoSec("decisions", q.length?`Decisions needed (${q.length})`:"Decisions needed", body)}</section>`;
 }
 
@@ -10490,6 +10578,9 @@ document.addEventListener("click", async e=>{
     case "alert-mark-again": await alertMark(true); break;
     case "alert-mark-no": if(S.drawer&&S.drawer.kind==="alert"){ S.drawer.confirmMark=false; rerenderAlert(); document.getElementById("alMark")?.focus(); } break;
     case "alert-recipients": if(!canEditNow()) return; S.lastFocusEl=t; S.drawer={kind:"alert-recipients"}; renderDrawer(); break;
+    case "ceo-sections": if(!canEditNow()) return; S.lastFocusEl=t; S.drawer={kind:"ceo-sections"}; renderDrawer(); document.querySelector('#cvPanel [data-act="cv-set"]:not(:disabled)')?.focus(); cvLoad(); break;
+    case "cv-set": { const k=t.dataset.k, hide=t.dataset.v==="hide"; cvSet(h=>hide ? h.concat(k) : h.filter(x=>x!==k), `#cv_${k}_${hide?"hide":"show"}`); break; }
+    case "cv-all": cvSet(()=>[], '#cvPanel [data-act="cv-set"]'); break;
     case "alr-save": t.disabled=true; await saveAlertRecipients(); if(t.isConnected) t.disabled=false; break;
     case "val-refresh": loadValuation(true); render(); break;
     case "val-settings": if(!canEditNow()) return; S.lastFocusEl=t; S.drawer={kind:"val-settings"}; renderDrawer(); break;
@@ -10890,7 +10981,7 @@ function forgetSession(){
   if(S.cp.ctrl) S.cp.ctrl.abort(); if(S.cp.cancelSignIn) S.cp.cancelSignIn(); S.cp=cpFresh(); S.tc=tcFresh(); S.league=null; S.leagueCache=null; S.leagueDefault=null; S.lgEdit=false; S.lgOpen=null; S.storeMissing=false; S.compsMoved=false; S.valIn={}; S.valuation=null; S.valuationCache=null; S.valIdx=null; S.pc=null;
   // the newer views' state and caches hold the last login's deals, bankers, searches and picks: all of it goes
   S.ins=null; S.td=null; S.wl=null; S.cmp=null; S.bd=null; S.fuUndo=null; S.qf=null; S.cs=null; S.trash=null; S.trashUndo=null; S.snap=null; S.bx=null; S.dc=null; S.dcFocus=null; S.dcPending=null; S.dcAll=null; S.dcCeoAll=null; S.dcRecentAll=null; dcShown.sig=undefined; mtLeave({quiet:true}); S.mtPending=null; tdItems.m=null; lastNoteAt.src=null; lastNoteAt.m={};
-  // and the settings rows (the watchlist, Tidy up's dismissals, Corp Dev's alert list), the last calendar event and alert
+  // and the settings rows (the watchlist, Tidy up's dismissals, Corp Dev's alert list, the CEO view sections), the last calendar event and alert
   // email copied, and records still waiting to be focused
   S.settings=undefined; S.qfRow=null; S.qfFlash=null; S.qfLand=false; S.fuJump=null; S.fuStage=null; S.wnLand=null; S.wnKeep=null; S.lastIcs=null; S.lastAlertCopy=null;
   for(const id of ["qfRoot","csRoot","cmpLive","toastRoot"]){ const el=document.getElementById(id); if(el) el.innerHTML=""; } clearTimeout(toast.t); document.getElementById("bdGhost")?.remove(); document.body.classList.remove("cs-on","bd-dragging");

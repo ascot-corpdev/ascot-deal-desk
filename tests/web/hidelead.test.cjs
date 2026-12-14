@@ -1,6 +1,6 @@
 // The deal lead hidden at the owner's request (SHOW_DEAL_LEAD off in web/index.html): every place a person would see a
 // deal's lead leaves it out cleanly (the editor, the Deals table and its phone line, the board, the read-only view,
-// meeting mode's tiles, Compare deals, the one-pager, the board pack's deal slides, the calendar file, the Copilot
+// meeting mode's tiles, the CEO view's Next 90 days list, Compare deals, the one-pager, the board pack's deal slides, the calendar file, the Copilot
 // brief, the change history, Tidy up), stored values are kept (a save leaves the lead as it was; Paste a deal stores a
 // Lead or Owner row without a word), Quick find still finds it, the CSV keeps its column, the Team tab's rule still
 // reads it, and switching it on brings every place back. Desk and phone widths. Every deal and person here is made up.
@@ -45,6 +45,8 @@ const LEADS=/Avery Example|Blake Sample/;
   const txt=(p,sel)=>p.innerText(sel).then(t=>(t||"").replace(/\s+/g," ").trim()).catch(()=>"");
   const noScroll=p=>p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth);
   const shot=async(p,name)=>{ await p.waitForTimeout(150); await p.screenshot({path:path.join(OUTDIR,name)}); fs.copyFileSync(path.join(OUTDIR,name), path.join(SHOTS,name)); };
+  // the CEO view's Next 90 days list: one meta line per step ("Stage · ..."), by deal id
+  const nextMeta=p=>p.$$eval("#view ul.mlist li",l=>l.map(li=>{ const b=li.querySelector("b"), m=li.querySelector(".meta"); return [b&&b.textContent, (m&&m.textContent||"").replace(/\s+/g," ").trim()]; }));
   const setLead=async(p,on)=>{ await p.evaluate(on=>{ SHOW_DEAL_LEAD=on; render(); }, on); await p.waitForTimeout(100); };
   const slideTexts=async(p,sel,name)=>{ const [dl]=await Promise.all([p.waitForEvent("download",{timeout:30000}), p.click(sel)]);
     const file=path.join(OUTDIR,name); await dl.saveAs(file); const dir=path.join(OUTDIR,name.replace(/\W/g,"_"));
@@ -133,6 +135,11 @@ const LEADS=/Avery Example|Blake Sample/;
   await p.keyboard.press("Escape"); await p.waitForTimeout(200);
   // the board pack and the one-pager
   await p.evaluate(()=>{ location.hash="#ceo"; }); await p.waitForTimeout(300);
+  const nm=await nextMeta(p), nmOf=c=>(nm.find(x=>x[0]===c)||[])[1]||"";
+  ok("off: the CEO view's Next 90 days list has every step", nm.length===3, nm);
+  ok("off: Next 90 days says nothing about the lead (no name, no No lead)", nm.every(([,m])=>!/No lead|Lead/i.test(m) && !LEADS.test(m)), nm);
+  ok("off: Next 90 days has no stray separator", nm.every(([,m])=>!/·\s*·/.test(m) && !/^·|·$/.test(m)) && nmOf("Project Cedar").startsWith("Screening · Add to calendar") && nmOf("Project Lumen").startsWith("LOI · Add to calendar"), nm);
+  ok("off: nowhere on the CEO view says No lead", !/No lead/.test(await txt(p,"#view")));
   let pack=await slideTexts(p,'button[data-act="board-pack"]',"hidelead-pack-off.pptx");
   ok("off: the board pack's deal slides have no Lead", !/Lead:/.test(pack) && !LEADS.test(pack) && /Project Lumen/.test(pack), pack.slice(0,300));
   ok("off: the board pack's footnote says the summaries are written by Corp Dev", /summaries written by Corp Dev\./.test(pack) && !/deal leads/.test(pack));
@@ -169,6 +176,8 @@ const LEADS=/Avery Example|Blake Sample/;
   await shot(p,"hidelead-meeting-on-desk.png");
   await p.keyboard.press("Escape"); await p.waitForTimeout(200);
   await p.evaluate(()=>{ location.hash="#ceo"; }); await p.waitForTimeout(300);
+  const nmOn=await nextMeta(p), onOf=c=>(nmOn.find(x=>x[0]===c)||[])[1]||"";
+  ok("on: Next 90 days shows the lead again, and No lead where there is none", onOf("Project Lumen").startsWith("LOI · Avery Example · ") && onOf("Project Cedar").startsWith("Screening · No lead · "), nmOn);
   pack=await slideTexts(p,'button[data-act="board-pack"]',"hidelead-pack-on.pptx");
   ok("on: the board pack's deal slides show Lead again", /Lead: Avery Example/.test(pack) && /Lead: Blake Sample/.test(pack));
   await p.evaluate(()=>goRecord("deal","d1")); await p.waitForTimeout(250);
