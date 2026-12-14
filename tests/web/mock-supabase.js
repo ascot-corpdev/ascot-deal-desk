@@ -419,6 +419,9 @@
     if(new Set(d.deals.map(e=>e.id)).size!==d.deals.length) return bad("A deal appears twice in this snapshot.");
     return null;
   }
+  // a doc as PostgreSQL's jsonb keeps it: every object's keys shortest first, then by bytes (tests/prop/page.cjs, jsonb())
+  const utf8 = k => unescape(encodeURIComponent(k));
+  const jsonbOrder = x => Array.isArray(x) ? x.map(jsonbOrder) : (x && typeof x==="object") ? Object.keys(x).sort((a,b)=>{ const A=utf8(a), B=utf8(b); return A.length-B.length || (A<B?-1:A>B?1:0); }).reduce((o,k)=>{ o[k]=jsonbOrder(x[k]); return o; }, {}) : x;
   const snapRow = (r) => ({status:"exists", id:r.id, doc:clone(r.doc), summary:clone(r.summary), created_at:r.created_at, created_by:r.created_by});
   function snapSaveAs(id, d, by){
     const now=Date.now(), T=store.snapshots;
@@ -440,7 +443,7 @@
       if(Object.values(T).filter(s=>s.created_by===by && s.summary.kind==="manual" && Date.parse(s.created_at)>now-86400000).length>=20) return {error:pgErr("DD013", "You've saved 20 baselines in the last 24 hours, the most allowed. Try again tomorrow.")};
       const at=pgNow(); summary={kind:"manual", label:lab, week:null, reportDate:d.reportDate, cutoff:at, tz:d.tz, capturedAt:at, late:false, lateMinutes:0, replaces:null, totals:clone(d.totals), deals:d.deals.length};
     }
-    T[id]={id, doc:clone(d), summary, created_at:summary.capturedAt, created_by:by};
+    T[id]={id, doc:jsonbOrder(clone(d)), summary:jsonbOrder(summary), created_at:summary.capturedAt, created_by:by};   // read back in jsonb's key order, as from the database
     log.push({op:"snapshot", id});
     return {data:{status:"saved", id, summary:clone(summary), created_at:T[id].created_at, created_by:by}};
   }

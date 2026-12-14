@@ -3906,6 +3906,14 @@ const snapMs = v => { const x=Number(v); return Number.isFinite(x) && x>1e11 ? x
 const snapRound = x => Math.round(x*1e6)/1e6;   // $M to the dollar
 const snapIso = ms => new Date(ms).toISOString();
 const SNAP_WD = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+/* Two JSON values the same by value, whatever order their keys are in (a stored doc comes back in jsonb's key order) */
+function snapSame(a, b){
+  if(a===b) return true;
+  if(Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length===b.length && a.every((x,i)=>snapSame(x,b[i]));
+  if(!a || !b || typeof a!=="object" || typeof b!=="object") return false;
+  const ka=Object.keys(a).filter(k=>a[k]!==undefined), kb=Object.keys(b).filter(k=>b[k]!==undefined);
+  return ka.length===kb.length && ka.every(k=>Object.prototype.hasOwnProperty.call(b,k) && snapSame(a[k], b[k]));
+}
 /* Wall-clock parts of an instant in an IANA time zone */
 function snapTzParts(ms, tz){
   const f=new Intl.DateTimeFormat("en-US",{timeZone:tz, hourCycle:"h23", weekday:"short", year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit", second:"2-digit"});
@@ -3965,7 +3973,7 @@ function snapTotals(doc){
   const dec=(doc.deals||[]).map(r=>r.decisions);
   return {deals:(doc.deals||[]).length, pipelineDeals:pipe.length, pipelineEv:snapRound(known.reduce((s,r)=>s+snapNum(r.ev),0)), pipelineEvKnown:known.length,
     pipelineEvMissing:pipe.length-known.length, stalled:pipe.filter(r=>snapStalled(doc, r)).length,
-    decisionsOutstanding: dec.every(x=>Number.isInteger(x) && x>=0) ? dec.reduce((s,x)=>s+x,0) : null};
+    decisionsOutstanding: dec.length && dec.every(x=>Number.isInteger(x) && x>=0) ? dec.reduce((s,x)=>s+x,0) : null};   // no deals: not known (n/d), never 0
 }
 /* Stalled, by the rule stored with the snapshot: a pipeline deal whose last activity is stallDays whole days or more
    before the capture (the page's activity rule, block "activity-rule") */
@@ -3998,7 +4006,7 @@ function snapProblems(doc){
   if(!doc.rules || typeof doc.rules!=="object" || !Array.isArray(doc.rules.pipelineStages) || !doc.rules.pipelineStages.every(x=>typeof x==="string")) p.push("Its inclusion rules are missing.");
   if(!Array.isArray(doc.deals) || !doc.deals.every(r=>r && typeof r==="object" && typeof r.id==="string" && r.id)) p.push("Its deals can't be read.");
   else if(new Set(doc.deals.map(r=>r.id)).size!==doc.deals.length) p.push("A deal appears twice in it.");
-  else if(doc.deals.some(r=>r.ev!=null && snapNum(r.ev)==null)) p.push("A deal's EV in it isn't a number.");
+  else if(doc.deals.some(r=>r.ev!=null && (snapNum(r.ev)==null || Math.abs(snapNum(r.ev))>1e12))) p.push("A deal's EV in it isn't a number the page can use.");
   if(isNaN(Date.parse(doc.capturedAt)) || isNaN(Date.parse(doc.cutoff)) || typeof doc.tz!=="string") p.push("Its dates can't be read.");
   return p;
 }
@@ -4060,7 +4068,8 @@ function snapReport(A, B, mA, mB){
   bridge.push({k:"close", label:"Closing pipeline EV", ev:TB.pipelineEv, n:TB.pipelineDeals, missing:TB.pipelineEvMissing, allMissing:TB.pipelineDeals>0 && TB.pipelineEvMissing===TB.pipelineDeals});
   const scale=Math.max(1, bridge.reduce((s,x)=>s+Math.abs(x.ev),0));
   const near=(a,b)=>Math.abs(a-b)<=1e-9*scale;
-  const stored=(T,saved)=>!saved || (snapNum(saved.pipelineEv)!=null && near(snapNum(saved.pipelineEv), T.pipelineEv) && saved.pipelineDeals===T.pipelineDeals);
+  // every stored total must be what the snapshot's own rows give (worked out the same way at capture, so exactly)
+  const stored=(T,saved)=>!!saved && typeof saved==="object" && Object.keys(T).every(k=> k==="pipelineEv" ? (typeof saved[k]==="number" && Math.round(saved[k]*1e6)===Math.round(T[k]*1e6)) : saved[k]===T[k]);
   const fails=[];
   if(!near(total, TB.pipelineEv)) fails.push(`The EV bridge comes to ${total} but the closing pipeline EV is ${TB.pipelineEv} ($M).`);
   if(!stored(TA, A.totals)) fails.push("The opening snapshot's stored totals don't match its own deals.");
@@ -4074,18 +4083,22 @@ function snapReport(A, B, mA, mB){
   if(snapLate(B, mB)) incomplete.push({k:"late", which:"closing", at:(mB&&mB.capturedAt)||B.capturedAt, cutoff:B.cutoff, tz:B.tz});
   let weeks=null;
   if(A.kind==="weekly" && B.kind==="weekly"){ weeks=Math.round((Date.parse(B.cutoff)-Date.parse(A.cutoff))/(7*SNAP_DAY_MS)); if(weeks>1) incomplete.push({k:"weeks", weeks}); }
-  if(JSON.stringify(A.rules)!==JSON.stringify(B.rules)) incomplete.push({k:"rules"});
+  if(!snapSame(A.rules, B.rules)) incomplete.push({k:"rules"});
   if(TB.decisionsOutstanding==null) incomplete.push({k:"decisions"});
-  return {ok:!fails.length, why:fails, A, B, TA, TB, bridge, total, weeks, lists:L, exitsByReason:[...reasons.values()].sort((a,b)=>b.n-a.n||a.reason.localeCompare(b.reason)),
+  const p=snapDrawPrecision(bridge);
+  if(p==null && !fails.length) fails.push("Its lines can't be drawn so that they add up to the closing figure.");
+  return {ok:!fails.length, p, why:fails, A, B, TA, TB, bridge, total, weeks, lists:L, exitsByReason:[...reasons.values()].sort((a,b)=>b.n-a.n||a.reason.localeCompare(b.reason)),
     stalled, decisions, decisionsOpen:TA.decisionsOutstanding, decisionsClose:TB.decisionsOutstanding, incomplete, newCount:L.newDeals.length};
 }
 /* The fewest decimals (0 to 6) at which the bridge's lines, each rounded as drawn, add up to the closing figure as
-   drawn; a line where no deal has an EV is drawn n/d and adds nothing. */
+   drawn, and no amount that isn't 0 is drawn as 0; a line where no deal has an EV is drawn n/d and adds nothing. null
+   when there is none (the report is then refused rather than drawn wrong). */
 function snapDrawPrecision(bridge){
+  const lines=bridge.filter(x=>x.k!=="close"), close=bridge.find(x=>x.k==="close");
   for(let p=0;p<=6;p++){ const f=10**p, r=x=>Math.round(x*f);
-    const lines=bridge.filter(x=>x.k!=="close"), close=bridge.find(x=>x.k==="close");
+    if(bridge.some(x=>!x.allMissing && x.ev!==0 && r(Math.abs(x.ev))===0)) continue;
     if(lines.reduce((s,x)=>s+(x.allMissing?0:r(x.ev)),0)===(close.allMissing?0:r(close.ev))) return p; }
-  return 6;
+  return null;
 }
 // snapshot-report-end
 
@@ -4268,9 +4281,12 @@ function snapWhenDay(isoS, tz, withTime){
 }
 const snapWhen = (isoS, tz) => snapWhenDay(isoS, tz, true);
 /* $M to p decimals, with thousands separators ("$1,234.5M"); n/d for null */
-function snapFmt(v, p){ if(v==null) return "n/d"; const a=Math.abs(v); return (v<0?"-":"")+"$"+a.toLocaleString("en-US",{minimumFractionDigits:p, maximumFractionDigits:p})+"M"; }
-const snapFmtSigned = (v, p) => v==null ? "n/d" : Math.round(v*10**p)===0 ? snapFmt(0,p) : (v>0?"+":"")+snapFmt(v,p);
+function snapFmt(v, p){ if(v==null) return "n/d"; if(v===0) return "$0M";
+  const f=10**p, n=Math.round(v*f);   // rounded exactly as snapDrawPrecision rounds, so the drawn lines add up
+  return (n<0?"-":"")+"$"+(Math.abs(n)/f).toLocaleString("en-US",{minimumFractionDigits:p, maximumFractionDigits:p})+"M"; }
+const snapFmtSigned = (v, p) => v==null ? "n/d" : v===0 ? "$0M" : Math.round(Math.abs(v)*10**p)===0 ? (v>0?"+":"-")+"$0M" : (v>0?"+":"")+snapFmt(v,p);
 const snapMoney = v => v==null ? "n/d" : money(v);
+const snapSignedM = v => v==null ? "n/d" : v===0 ? "$0M" : v>0 ? "+"+money(v) : "-"+money(-v);   // a deal's own change, in the lists
 const snapNd = `<span class="t2">n/d</span>`;
 function snapMissingNote(missing){ return missing ? `<div class="t2">${missing} with no EV, not counted</div>` : ""; }
 function snapTag(doc, meta){
@@ -4291,7 +4307,7 @@ function snapIncText(x, tz){
 }
 function snapReportHTML(R, mA, mB){
   if(!R.ok) return `<p class="snapwarn" role="alert"><b>This report doesn't add up, so its figures aren't shown.</b> ${R.why.map(esc).join(" ")}</p>`;
-  const A=R.A, B=R.B, L=R.lists, p=snapDrawPrecision(R.bridge);
+  const A=R.A, B=R.B, L=R.lists, p=R.p;
   const ev = x => x.allMissing ? snapNd : esc(x.k==="open"||x.k==="close" ? snapFmt(x.ev,p) : snapFmtSigned(x.ev,p));
   const tile=(n,l,s)=>`<div class="snaptile"><b>${n}</b><span>${esc(l)}</span>${s?`<small>${s}</small>`:""}</div>`;
   const dec = v => v==null ? snapNd : String(v);
@@ -4314,9 +4330,9 @@ function snapReportHTML(R, mA, mB){
     snapListHTML("Reopened or back in the tracker", L.reopened, [{h:"Stage", f:x=>x.from?stageMove(x):`${snapStage(x.to)} <span class="t2">(back in the tracker)</span>`},{h:"EV", num:true, f:x=>esc(snapMoney(x.evClose))}]),
     snapListHTML("Advances", L.advances, [{h:"Stage", f:stageMove}]),
     snapListHTML("Regressions", L.regressions, [{h:"Stage", f:stageMove}]),
-    snapListHTML("Changes in valuation", [...L.revisions, ...L.filled, ...L.cleared], [{h:"Was", num:true, f:x=>esc(snapMoney(x.evOpen))},{h:"Now", num:true, f:x=>esc(snapMoney(x.evClose))},{h:"Change", num:true, f:x=>esc(x.evOpen==null?"entered "+snapFmtSigned(x.delta,p):x.evClose==null?"removed "+snapFmtSigned(x.delta,p):snapFmtSigned(x.delta,p))}]),
+    snapListHTML("Changes in valuation", [...L.revisions, ...L.filled, ...L.cleared], [{h:"Was", num:true, f:x=>esc(snapMoney(x.evOpen))},{h:"Now", num:true, f:x=>esc(snapMoney(x.evClose))},{h:"Change", num:true, f:x=>esc(x.evOpen==null?"entered "+snapSignedM(x.delta):x.evClose==null?"removed "+snapSignedM(x.delta):snapSignedM(x.delta))}]),
     R.exitsByReason.length ? `<div class="snaplist"><h4 class="insh">Exits by reason (${exits})</h4><div class="tbl-wrap"><table class="instbl"><thead><tr><th>Reason</th><th class="num">Deals</th><th class="num">EV at opening</th></tr></thead><tbody>
-      ${R.exitsByReason.map(g=>`<tr><td>${esc(g.reason)}<div class="t2">${g.items.map(x=>esc(x.name)).join(", ")}</div></td><td class="num">${g.n}</td><td class="num">${g.n===g.missing?snapNd:esc(snapFmt(g.ev,p))}${snapMissingNote(g.missing)}</td></tr>`).join("")}</tbody></table></div></div>` : "",
+      ${R.exitsByReason.map(g=>`<tr><td>${esc(g.reason)}<div class="t2">${g.items.map(x=>esc(x.name)).join(", ")}</div></td><td class="num">${g.n}</td><td class="num">${g.n===g.missing?snapNd:esc(snapMoney(g.ev))}${snapMissingNote(g.missing)}</td></tr>`).join("")}</tbody></table></div></div>` : "",
     snapListHTML("Stalled at close", R.stalled, [{h:"Stage", f:x=>esc(x.stage)},{h:"Quiet for", num:true, f:x=>`${x.days} days${x.isNew?` <span class="t2">(new)</span>`:""}`}]),
     R.decisionsClose==null ? `<p class="t2">Outstanding decisions: n/d (not recorded in ${R.decisionsOpen==null?"either snapshot":"the closing snapshot"}).</p>` : snapListHTML("Outstanding decisions", R.decisions, [{h:"Open", num:true, f:x=>String(x.n)}])
   ].join("");
