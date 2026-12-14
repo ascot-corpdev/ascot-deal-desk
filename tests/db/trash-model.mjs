@@ -202,7 +202,7 @@ export function applyOp(s0, op, ctx) {
     if (who === "anon") return one({ error: "42501" });
     if (!isCorp(who) && !unbound(who)) {
       // Not Corp Dev: nothing but a question. A write that names something in the trash is refused before the policy
-      // is looked at; which code it gets is pinned elsewhere (see trash_ceo_dd006.pending.mjs), so any refusal passes.
+      // is looked at; which code it gets is pinned elsewhere (see trash_ceo_dd006.test.mjs), so any refusal passes.
       if (inTrash(s, table, id) || (table === "notes" && ontoTrash(s, doc, null))) return one({ refused: true });
       if (table !== "notes" || !mayAsk(s, who, doc)) return one({ error: "42501" });
       if (s.live.notes[id]) return one({ error: "23505" });
@@ -274,9 +274,18 @@ export function applyOp(s0, op, ctx) {
 
   if (op.t === "imported") {                     // 0010's restore_history (the service key): a history row from a backup, marked, once
     if (who !== "service") return one({ error: "42501" });
-    // each row once, wherever its first copy is now; and a record in the trash gets no history in the tracker
+    // each row once, wherever its first copy is now; and a record in the trash gets no history in the tracker: with
+    // 0017 the row goes into the trash with the record's entry, marked, and comes back with it (the answer counts only
+    // rows written into the tracker, so 0); without 0017 the database writes it into the tracker (a known defect the
+    // random suite steers round)
     const held = [...s.history, ...s.entries.flatMap((e) => e.history)].some((h) => h.marks && h.marks[1] === op.source && h.marks[2] === op.n);
-    if (held || inTrash(s, op.table, op.id)) return one({ n: 0 });
+    if (held) return one({ n: 0 });
+    if (inTrash(s, op.table, op.id)) {
+      const e = openEntry(s, KIND[op.table], op.id);
+      e.history.push({ id: null, tbl: op.table, record_id: op.id, op: op.op, changes: op.changes, changed_at: op.at, changed_by: op.by, marks: [RUN, op.source, op.n] });
+      e.counts = { ...e.counts, history: (e.counts.history || 0) + 1 };
+      return one({ n: 0 }, s);
+    }
     s.history.push({ id: null, tbl: op.table, record_id: op.id, op: op.op, changes: op.changes, changed_at: op.at, changed_by: op.by, marks: [RUN, op.source, op.n] });
     return one({ n: 1 }, s);
   }

@@ -164,7 +164,7 @@ const genStoredDay = (t, today) => t.weighted([[60, (t) => genDay(t, today)], [1
 
   /* ---- orderings ---- */
   const genRow = (t, today, i) => ({ id: "d" + i, codename: t.pick(["Project Harbor", "Project Lumen", "project lumen", "Éclat", "", undefined]), stage: t.weighted([[85, (t) => t.pick(X.STAGES)], [15, (t) => t.pick(["", undefined, "Paused"])]]), priority: t.pick(["High", "Medium", "Low", "", undefined, "Urgent"]),
-    ev: t.pick([undefined, "", null, 0, 5, 310, 9.5, "12.5", -3, "abc"]), nextStepDate: t.weighted([[60, (t) => genDay(t, today)], [40, (t) => t.pick(["", undefined, null, "2026-02-30", "soon", "9"])]]), lead: t.pick(["A. Chen", "Ann Lee", "", undefined]), updatedAt: t.pick([undefined, 0, 1790000000000, 1790000000001, 1700000000000]),
+    ev: t.pick([undefined, "", null, 0, 5, 310, 9.5, "12.5", -3, "abc"]), nextStepDate: t.weighted([[60, (t) => genDay(t, today)], [30, (t) => t.pick(["", undefined, null, "2026-02-30", "soon", "9"])], [10, (t) => t.pick([20261231, true, ["2026-12-31"], { d: "2026-12-31" }])]]), lead: t.pick(["A. Chen", "Ann Lee", "", undefined]), updatedAt: t.pick([undefined, 0, 1790000000000, 1790000000001, 1700000000000]),
     ...(t.chance(1, 3) ? { closingDate: genDay(t, today) } : {}) });
   const sign = (x) => (x > 0 ? 1 : x < 0 ? -1 : 0);
   const orderProp = (t) => {

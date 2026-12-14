@@ -1,6 +1,5 @@
-// PENDING: fails today. Found by tests/db/trash_random.test.mjs (TRASH_RANDOM_KNOWN=1); promote to
-// trash_recreate_race.test.mjs once supabase/migrations/0012_archive.sql is fixed, and take "trash_recreate_race" out
-// of raceOf() in trash_random.test.mjs.
+// Fixed by supabase/migrations/0017_trash_fixes.sql (this was trash_recreate_race.pending.mjs, found by the random suite or while
+// writing it); kept as a regression suite. Skipped when DB_SKIP_MIGRATIONS leaves 0017 out. What used to happen:
 //
 // A record written again (an insert that names its id: the page's set() upsert behind "Recreate it" and new records,
 // the restore script's upserts, restore_rows()) while its move to the trash is still open ends up in the tracker AND
@@ -31,10 +30,11 @@
 // Severity: medium. It needs a write that names an existing id inside the few milliseconds of a move (the page's own
 // saves are compare-and-set updates and can't do it; "Recreate it", the restore script in place and any upsert can),
 // but the result is a record that can be neither restored nor moved, and whose plain DELETE loses data with no trace.
-import { startDb, skipWithoutPostgres, checker, lit } from "./harness.mjs";
+import { startDb, skipWithoutPostgres, checker, lit, skipWithoutMigration } from "./harness.mjs";
 import { connect, session, settledOrBlocked } from "./pgwire.mjs";
 
-skipWithoutPostgres("db/trash_recreate_race (pending)");
+skipWithoutPostgres("db/trash_recreate_race");
+skipWithoutMigration("db/trash_recreate_race", 17);
 const { ok, done } = checker();
 const db = startDb();
 let conns = [];

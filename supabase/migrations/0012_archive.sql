@@ -67,21 +67,43 @@
 --   Re-running 0010 on its own after this file leaves these versions in place (0010 replaces only a version from
 --   before it); rolling 0010 back while this file is in place is refused (roll this one back first).
 --
--- BEFORE YOU RUN IT: take a backup (README section 10: npm run backup). Publish the page first (README section 5c).
+-- BEFORE YOU RUN IT: take a backup (README section 10: npm run backup). Publish the page first (README sections 5c and
+-- 5e, the go-live checklist).
+-- AFTER YOU RUN IT: ask everyone to reload the tracker. A tab of the current page opened before this file was run looks
+-- for the trash before it deletes anything for good and moves the record there instead; it shows the trash only once
+-- reloaded. (A page from before this release deletes as described in README section 5f.)
+-- LATER FIXES: 0017_trash_fixes.sql replaces trash_archive(), trash_restore() and trash_ids() with fixed versions. If
+-- this file is run again on its own after 0017, it puts its own versions back: run 0017 again after it.
 --
--- HOW TO CHECK IT WORKED (SQL editor):
+-- HOW TO CHECK IT WORKED (SQL editor). For the owner: the README's go-live checklist (section 5f) has one query that
+-- checks 0010 to 0013 together and can be pasted as it is. The query below is for this file alone, for someone reading
+-- the file: remove the two dashes and the spaces at the start of each line, then run it. If it stops with the message
+-- relation "public.archives" does not exist, this file has not been run (or it stopped with an error, which changes
+-- nothing).
 --   select to_regclass('public.archives') is not null as trash_table,
 --          to_regprocedure('public.archive_deal(text,timestamptz)') is not null as archive_fn,
 --          to_regprocedure('public.restore_archive(text)') is not null as restore_fn,
 --          (select count(*) from public.archives where restored_at is null) as in_trash;
 --   Expect: true, true, true, 0 (until someone moves something to the trash).
 --
--- HOW TO ROLL IT BACK (SQL editor, as one paste: it is wrapped in begin and commit, so it applies whole or not at
--- all). Records in the trash at that moment are put back into the tracker first (there would be nowhere else for them); if one can't be put back cleanly, the whole rollback stops and changes
+-- HOW TO ROLL IT BACK (SQL editor)
+-- What it does: records in the trash at that moment are put back into the tracker first, with their notes and history
+-- (there would be nowhere else for them); if one can't be put back cleanly, the whole rollback stops and changes
 -- nothing, with the reason. History lines "moved to the trash" / "restored" stay, as ordinary 'update' lines
 -- ("In the trash: no -> yes"). Then everything this file added is removed and stamp_update(), log_change() and
 -- history_restored_guard() are put back exactly as 0010 made them: the project is as it was after 0011.
+-- What is lost: the list of what was in the trash (who moved what, and when; the history lines above keep the who and
+-- when for each record), and the trash itself: from then on Delete removes a deal or banker for good again, and the
+-- page says so. No deal, banker, note or history row is lost. Ask everyone to reload the tracker afterwards.
+-- How: copy the lines from ROLLBACK BEGIN to ROLLBACK END below (those two lines included or not, and nothing above
+-- or below them: the short lines of symbols just outside turn the block into a note, and with them it runs without
+-- an error and changes nothing), paste them into an empty query in the SQL editor and run it. It is wrapped in begin
+-- and commit, so it applies whole or not at all. It worked when the editor shows no error; the check above then stops
+-- with the message relation "public.archives" does not exist. Run it once: a second run stops with that same message
+-- and changes nothing. Roll this file back before 0010 (0010's own rollback refuses while the trash is there), and after
+-- 0017 if it was run (0017's rollback first: newest first).
 /*
+-- ROLLBACK BEGIN
 begin;
 do $rb$ declare e record; begin
   for e in select id from public.archives where restored_at is null order by archived_at loop
@@ -177,6 +199,7 @@ update public.history set op = 'update' where op in ('archive', 'restore');
 alter table public.history drop constraint if exists history_op_check;
 alter table public.history add constraint history_op_check check (op in ('insert', 'update', 'delete'));
 commit;
+-- ROLLBACK END
 */
 -- WHAT THE PAGE DOES BEFORE THIS IS RUN: it notices the functions are missing and keeps "Delete" (permanent), with its
 -- confirmation saying it can't be undone until this file is run; it deletes the notes first and the record last, finds

@@ -84,6 +84,7 @@ try { reread = await readDestination(sb, dump); } catch (e) { fail(`The restore 
 const again = plan(b, reread, { map, file: name, destHost, acceptDecisionMismatch: flag("--accept-decision-mismatch") });
 const left = Object.entries(again.rows).map(([t, r]) => [t, r.add.length + r.change.length + (flag("--overwrite-newer") ? r.conflict.length : 0)]).filter(([, n]) => n);
 if (again.historyAdd.length) left.push(["history", again.historyAdd.length]);
+if (again.trashHist.length) left.push(["history of records in the trash", again.trashHist.length]);
 if (left.length) fail(`Check failed: still different from the backup: ${left.map(([t, n]) => `${t} ${n}`).join(", ")}. Run the same command again.`);
 console.log(again.provenance.keep
   ? "Check: read back, every restored record and history row matches the backup. Records keep their original last-saved time and person; the history rows are marked as restored; restore_runs records this restore."

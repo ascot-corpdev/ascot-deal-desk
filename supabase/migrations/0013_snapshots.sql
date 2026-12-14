@@ -49,6 +49,10 @@
 --     a login with no profile and anonymous visitors read nothing. The service key reads and inserts (backups and
 --     restores) and nothing else.
 --
+-- For the owner: the README's go-live checklist (section 5f) has one query that checks 0010 to 0014 and 0017 together
+-- and can be pasted as it is. The query below is for this file alone, for someone reading the file: remove the two
+-- dashes and the spaces at the start of each line, then run it. If it stops with the message relation
+-- "public.snapshots" does not exist, this file has not been run (or it stopped with an error, which changes nothing).
 -- HOW TO CHECK IT WORKED (SQL editor). Expect one row, every column true:
 --   select to_regclass('public.snapshots') is not null and to_regclass('public.snapshot_withdrawals') is not null
 --            and to_regclass('public.snapshot_schedules') is not null as tables,
@@ -61,10 +65,17 @@
 --          not has_table_privilege('anon', 'public.snapshots', 'select') as anon_nothing,
 --          (select bool_and(relrowsecurity) from pg_class where oid in ('public.snapshots'::regclass, 'public.snapshot_withdrawals'::regclass, 'public.snapshot_schedules'::regclass)) as rls_on;
 --
--- HOW TO ROLL IT BACK (SQL editor, as one paste: it is wrapped in begin and commit, so it applies whole or not at all).
--- This REMOVES EVERY SNAPSHOT, WITHDRAWAL AND SCHEDULE: take a backup first (README section 10, npm run backup; the
--- backup holds them and a restore puts them back once this file is run again).
+-- HOW TO ROLL IT BACK (SQL editor)
+-- What is lost: THIS REMOVES EVERY SNAPSHOT, WITHDRAWAL AND SCHEDULE, and the reports built from them. Take a backup
+-- first (README section 10, npm run backup): the backup holds them, and a restore puts them back once this file has
+-- been run again. Nothing else changes.
+-- How: copy the lines from ROLLBACK BEGIN to ROLLBACK END below (those two lines included or not, and nothing above
+-- or below them: the short lines of symbols just outside turn the block into a note, and with them it runs without
+-- an error and changes nothing), paste them into an empty query in the SQL editor and run it. It is wrapped in begin
+-- and commit, so it applies whole or not at all. It worked when the editor shows no error; the check above then stops
+-- with the message relation "public.snapshots" does not exist.
 /*
+-- ROLLBACK BEGIN
 begin;
 drop function if exists public.snapshot_save(text, jsonb);
 drop function if exists public.snapshot_due(text);
@@ -81,6 +92,7 @@ drop table if exists public.snapshots;
 drop function if exists public.snapshots_immutable();
 notify pgrst, 'reload schema';
 commit;
+-- ROLLBACK END
 */
 --
 -- WHAT HAPPENS IF IT IS NOT RUN: nothing else changes. The Insights tab tells Corp Dev that weekly snapshots need

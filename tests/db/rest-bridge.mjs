@@ -177,6 +177,7 @@ export async function startBridge(db, { key = BRIDGE_KEY, maxRows = 1000, killAf
       const u = new URL(req.url, "http://127.0.0.1");
       const entry = { n, method: req.method, path: u.pathname, query: u.search, prefer: req.headers.prefer || "", shape: shapeOf(req.method, req.url, req.headers.prefer || "") };
       state.log.push(entry);
+      if (req.method === "POST" && /^\/rest\/v1\/rpc\//.test(u.pathname)) { try { entry.args = JSON.parse(raw || "{}"); } catch { /* left out */ } }   // the arguments, for a test to tell calls apart
       if (killAfter != null && killMode === "before" && n > killAfter) { entry.dropped = "before"; kill(); return; }
       let out;
       const bearer = String(req.headers.authorization || "").replace(/^Bearer /, "");

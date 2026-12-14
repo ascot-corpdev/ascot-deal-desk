@@ -1,6 +1,5 @@
-// PENDING: fails today. Found by tests/db/trash_random.test.mjs (TRASH_RANDOM_KNOWN=1); promote to
-// trash_reply_race.test.mjs once supabase/migrations/0012_archive.sql is fixed, and take "trash_reply_race" out of
-// raceOf() in trash_random.test.mjs.
+// Fixed by supabase/migrations/0017_trash_fixes.sql (this was trash_reply_race.pending.mjs, found by the random suite or while
+// writing it); kept as a regression suite. Skipped when DB_SKIP_MIGRATIONS leaves 0017 out. What used to happen:
 //
 // A move to the trash takes "every note on the deal, and any reply to one of them". When a note LEAVES the deal at
 // the same moment as the deal is moved, a reply to it that is not itself on the deal still goes to the trash with the
@@ -26,10 +25,11 @@
 // Severity: low. Nothing is lost (r1 comes back when d1 is restored), and it needs a reply that isn't on its
 // question's deal, which the page never writes (postQuestion always sends the deal's id); a note written by a script
 // or an import could be.
-import { startDb, skipWithoutPostgres, checker } from "./harness.mjs";
+import { startDb, skipWithoutPostgres, checker, skipWithoutMigration } from "./harness.mjs";
 import { connect, session, settledOrBlocked } from "./pgwire.mjs";
 
-skipWithoutPostgres("db/trash_reply_race (pending)");
+skipWithoutPostgres("db/trash_reply_race");
+skipWithoutMigration("db/trash_reply_race", 17);
 const { ok, done } = checker();
 const db = startDb();
 let conns = [];

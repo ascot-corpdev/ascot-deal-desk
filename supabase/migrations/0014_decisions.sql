@@ -76,7 +76,9 @@
 --
 -- BEFORE YOU RUN IT: take a backup (README section 10: npm run backup).
 --
--- HOW TO CHECK IT WORKED (SQL editor):
+-- HOW TO CHECK IT WORKED (SQL editor). For the owner: the README's go-live checklist (section 5f) has one query that
+-- checks 0010 to 0014 and 0017 together (row 5). The query below is for this file alone, for someone reading it:
+-- remove the two dashes and the spaces at the start of each line, then run it.
 --   select to_regclass('public.decisions') is not null as decisions,
 --          to_regclass('public.decision_events') is not null as timeline,
 --          to_regprocedure('public.decision_request(text,jsonb)') is not null as request_fn,
@@ -87,10 +89,16 @@
 -- WHAT HAPPENS IF IT IS NOT RUN: nothing changes. The page shows Corp Dev one line saying decisions aren't set up yet
 -- and the CEO nothing; everything else works as before.
 --
--- HOW TO ROLL IT BACK (SQL editor, as one paste: wrapped in begin and commit, so it applies whole or not at all).
--- WARNING: this removes every decision request and its timeline, those in the trash included. Take a backup first
--- (npm run backup keeps them). It leaves 0010, 0012 and 0013 exactly as they were.
+-- HOW TO ROLL IT BACK (SQL editor)
+-- What is lost: every decision request and its timeline, those in the trash included. Take a backup first (npm run
+-- backup keeps them). It leaves 0010, 0012 and 0013 exactly as they were.
+-- How: copy the lines from ROLLBACK BEGIN to ROLLBACK END below (those two lines included or not, and nothing above
+-- or below them: the short lines of symbols just outside turn the block into a note, and with them it runs without
+-- an error and changes nothing), paste them into an empty query in the SQL editor and run it. It is wrapped in begin
+-- and commit, so it applies whole or not at all. It worked when the editor shows no error; the check above then stops
+-- with the message relation "public.decisions" does not exist.
 /*
+-- ROLLBACK BEGIN
 begin;
 drop trigger if exists decisions_to_trash on public.deals;
 drop trigger if exists decisions_from_trash on public.deals;
@@ -117,6 +125,7 @@ drop function if exists public.decisions_keep();
 drop table if exists deal_desk_private.decision_switches, deal_desk_private.decision_moving;
 notify pgrst, 'reload schema';
 commit;
+-- ROLLBACK END
 */
 
 -- One transaction: the whole file applies, or none of it does (with the commit at the end).

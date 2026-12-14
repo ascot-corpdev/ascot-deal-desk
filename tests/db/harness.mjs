@@ -188,8 +188,11 @@ export function startDb({ standIns = true } = {}) {
       const r = psql(null, { user: dbUser, file: path, single: !own });
       return { ...r, ownTransaction: own, warnings: (r.stderr || "").split("\n").filter((l) => /WARNING/.test(l)) };
     },
+    /** Every migration file in numeric order. DB_SKIP_MIGRATIONS=0017 (numbers, comma separated) leaves files out, to run
+     *  a suite as on a project that hasn't run them (tests/README.md, "Running without a migration"). */
     migrationFiles() {
-      return readdirSync(MIGRATIONS_DIR).filter((f) => /^\d+_.*\.sql$/.test(f)).sort((a, b) => parseInt(a, 10) - parseInt(b, 10) || a.localeCompare(b)).map((f) => join(MIGRATIONS_DIR, f));
+      const skip = String(process.env.DB_SKIP_MIGRATIONS || "").split(",").map((x) => parseInt(x, 10)).filter(Number.isFinite);
+      return readdirSync(MIGRATIONS_DIR).filter((f) => /^\d+_.*\.sql$/.test(f)).filter((f) => !skip.includes(parseInt(f, 10))).sort((a, b) => parseInt(a, 10) - parseInt(b, 10) || a.localeCompare(b)).map((f) => join(MIGRATIONS_DIR, f));
     },
     /** Every migration in numeric order (or only those numbered upTo and below); stops at the first that fails.
      *  Returns [{file, ok, error, ownTransaction, warnings}]. */
@@ -262,6 +265,16 @@ export function startDb({ standIns = true } = {}) {
 export function ownTransaction(text) {
   const st = String(text).replace(/\/\*[\s\S]*?\*\//g, "").split("\n").filter((l) => l.trim() && !/^\s*--/.test(l)).map((l) => l.trim());
   return st[0] === "begin;" && st[st.length - 1] === "commit;";
+}
+
+/** For a suite that tests one migration: one "skipped" line and exit 0 when DB_SKIP_MIGRATIONS leaves it out (a run
+ *  "as on a project that hasn't run it", where that suite has nothing to test). */
+export function skipWithoutMigration(name, n) {
+  const skip = String(process.env.DB_SKIP_MIGRATIONS || "").split(",").map((x) => parseInt(x, 10));
+  if (!skip.includes(n)) return;
+  console.log(`${name}: skipped (DB_SKIP_MIGRATIONS leaves out ${String(n).padStart(4, "0")}, which this suite tests)`);
+  console.log("0 passed, 0 failed");
+  process.exit(0);
 }
 
 /** True when the database tests must run (REQUIRE_DB_TESTS=1, set by the GitHub workflow, which installs PostgreSQL):

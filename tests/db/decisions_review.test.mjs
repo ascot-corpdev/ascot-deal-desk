@@ -45,7 +45,7 @@ const rollbackOf = (file) => { const h = readFileSync(file, "utf8"), i = h.index
 try {
   // ---------- D1: 0014 needs 0012 ----------
   { const db = startDb(); dbs.push(db);
-    for (const f of db.migrationFiles()) if (!/[\\/]001[24]_/.test(f)) db.applyFile(f);
+    for (const f of db.migrationFiles()) if (!/[\\/]001[247]_/.test(f)) db.applyFile(f);
     const s0 = db.schemaDump(), r = db.applyFile(MIG);
     ok("D1: 0014 on a project without 0012 refuses, saying to run 0010 and 0012 first, and changes nothing", !r.ok && r.error.code === "P0001" && /0012_archive\.sql/.test(r.error.message) && db.schemaDump() === s0, r.error); }
 

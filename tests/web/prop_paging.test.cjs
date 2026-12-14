@@ -110,8 +110,8 @@ const readProp = (patch) => async (t) => {
 const CH = { name: "deal-desk" };
 const syncProp = (patch, opt = {}) => async (t) => {
   const dataPage = t.weighted([[40, (t) => t.int(1, 6)], [30, (t) => t.int(7, 40)], [30, 1000]]), targetMax = t.weighted([[50, REAL_TARGET_MAX], [50, 3]]);   // DATA_TARGET_MAX 3: "too many ids, read the table" within reach
-  // the server's max rows: never below the ids asked for at once (below that, see prop_paging_maxrows.pending.cjs)
-  const maxRows = t.weighted([[60, 1000], [40, (t) => t.int(targetMax, targetMax + 30)]]), which = t.pick(["notes", "deals"]);
+  // the server's max rows: also below the ids asked for at once (prop_paging_maxrows.test.cjs)
+  const maxRows = t.weighted([[50, 1000], [30, (t) => t.int(targetMax, targetMax + 30)], [20, (t) => t.int(1, Math.max(1, targetMax - 1))]]), which = t.pick(["notes", "deals"]);
   const tables = { deals: new Table(maxRows), bankers: new Table(maxRows), notes: new Table(maxRows) }, table = tables[which];
   const size = Math.min(dataPage, maxRows), n = Math.min(10 * size + 5, t.weighted([[30, (t) => t.int(0, 5)], [50, (t) => t.int(6, 60)], [20, (t) => t.int(61, 260)]]));
   let nextId = n; const fresh = () => genId(t, nextId++);
@@ -130,10 +130,10 @@ const syncProp = (patch, opt = {}) => async (t) => {
     else if (what === "wait-over") X.dataBegin();                                                                     // DATA_RT_WAIT ran out before Realtime joined
     else if (what === "drop") { joined = false; drops--; rt.length = 0; }                                             // the socket goes: events on their way are lost
     else if (what === "change") { changes--; table.events.length = 0; change(t, table, fresh, 2 * size); if (joined) rt.push(...table.events); }
-    else if (what === "execute") { const r = take(sent), alone = !!r.q.in || !sent.concat(answered).some((x) => !x.q.in && x.q.table === r.q.table);
-      // a request can fail; but not a page of one full read while another full read of the same table is still on its
-      // way (an older read finishing after a newer one failed: prop_paging_stale.pending.cjs)
-      if (fails > 0 && (alone || opt.overlap) && t.chance(1, 4)) { fails--; r.a = { data: null, error: { message: "upstream request timeout", code: "57014" } }; } else { const a = tables[r.q.table].answer(r.q); r.a = { data: a.data, error: a.error }; } r.hold = slow(); answered.push(r); }
+    else if (what === "execute") { const r = take(sent);
+      // a request can fail, a page of one full read included while another full read of the same table is still on
+      // its way (an older read finishing after a newer one failed: prop_paging_stale.test.cjs)
+      if (fails > 0 && t.chance(1, 4)) { fails--; r.a = { data: null, error: { message: "upstream request timeout", code: "57014" } }; } else { const a = tables[r.q.table].answer(r.q); r.a = { data: a.data, error: a.error }; } r.hold = slow(); answered.push(r); }
     else if (what === "deliver") { const r = take(answered); r.res(r.a); }
     else if (what === "event") X.rtChange(which, rt.shift());
     else if (what === "timer") { const [id, tm] = [...W.timers].sort((a, b) => a[1].at - b[1].at)[0]; W.timers.delete(id); W.clock.now = Math.max(W.clock.now, tm.at); tm.fn(); }

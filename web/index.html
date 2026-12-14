@@ -1557,7 +1557,7 @@ const DEAL_SORTS = {
   lead:{cmp:(a,b)=>String(a.lead||"").localeCompare(String(b.lead||"")), dir:1, blank:d=>!d.lead},
   updated:{cmp:(a,b)=>(a.updatedAt||0)-(b.updatedAt||0), dir:-1, blank:d=>!d.updatedAt}
 };
-const defaultDealOrder = (a,b)=>STAGES.indexOf(a.stage)-STAGES.indexOf(b.stage) || (a.nextStepDate||"9").localeCompare(b.nextStepDate||"9");
+const defaultDealOrder = (a,b)=>STAGES.indexOf(a.stage)-STAGES.indexOf(b.stage) || String(a.nextStepDate||"9").localeCompare(String(b.nextStepDate||"9"));   // String(): a value stored by hand may not be text
 function searchedDeals(){ const {deals,notes}=D(); const q=S.q.trim().toLowerCase(); S.noteHits={};
   if(!q) return deals.slice();
   return deals.filter(d => { if([d.codename,d.target,d.sector,d.type,d.lead,d.nextStep,d.ceoSummary,d.keyRisks,d.deadReason,d.outcomeNote].join(" ").toLowerCase().includes(q)) return true;
@@ -2743,7 +2743,8 @@ function bdBoardHTML(rows){
   </section>`;
 }
 function bdParkDate(d){
-  const day = d.outcomeDate || (d.stageSince ? iso(new Date(d.stageSince)) : "");
+  const since = d.stageSince ? new Date(d.stageSince) : null;   // a stage start stored by hand may not be a time: then n/d
+  const day = d.outcomeDate || (since && Number.isFinite(since.getTime()) ? iso(since) : "");
   const when = day ? fmtDate(day) : "n/d";
   return d.stage==="Closed" ? `Closed ${when}` : d.stage==="Dead" ? `Dropped ${when}` : `On hold since ${when}`;
 }
@@ -5037,7 +5038,7 @@ async function postQuestion(dealId, text, replyTo){
   const id="n"+uid();
   const {error}=await S.sb.from("notes").insert({id, doc});
   if(error){
-    toast(error.code==="42501" ? (corp?"Couldn't save it. Try again.":"Questions aren't switched on yet. Ask Corp Dev to run supabase/migrations/0005_ceo_questions.sql in Supabase.")
+    toast(error.code==="42501" ? (corp?"Couldn't save it. Try again.":"Your question couldn't be saved. Check that this computer's date and time are right, then try again. If they are, ask Corp Dev: questions need supabase/migrations/0005_ceo_questions.sql.")
       : "Couldn't send it: "+(error.message||"try again"));
     return false;
   }
@@ -6128,7 +6129,7 @@ function kdTimelineItems(active){
 /* Deals table: the nearest undone date of any kind (late ones first on an active deal; only coming ones otherwise) */
 function kdNext(d){
   const live=isActive(d), c=[];
-  if(wsDate(d.nextStepDate)) c.push({date:d.nextStepDate, label:"Next step"});
+  const nd=wsDate(d.nextStepDate); if(nd) c.push({date:nd, label:"Next step"});   // the day as text, whatever was stored
   for(const it of kdItems(d)) if(!it.done) c.push({date:it.date, label:it.label});
   const ok=c.filter(x=>live || daysUntil(x.date)>=0).sort((a,b)=>a.date.localeCompare(b.date));
   return ok.length ? {...ok[0], late:live && daysUntil(ok[0].date)<0} : null;
@@ -8039,12 +8040,13 @@ function trashWho(e){ return e.archived_by && e.archived_by===S.meId ? "you" : n
 function trashWhen(e){ const t=Date.parse(e.archived_at); return Date.now()-t < 120000 ? "just now" : fmtWhen(t); }
 const trashN = (n, one, many) => `${(+n||0).toLocaleString("en-US")} ${(+n||0)===1?one:many}`;
 /* "1 deal, 1,204 notes, 3 question threads, 2 alert records" */
-function trashWhat(e){
+function trashWhat(e, linksKept){
+  if(linksKept===undefined) linksKept = e.via!=="delete";   // an older copy of the page deletes, then takes the banker off its deals
   const c=e.counts||{}, out=[e.kind==="deal"?"1 deal":"1 banker", +c.notes ? trashN(c.notes,"note","notes") : "no notes"];
   if(+c.questions) out.push(trashN(c.questions,"question thread","question threads"));
   if(+c.alerts) out.push(trashN(c.alerts,"alert record","alert records"));
   if(+c.decisions) out.push(trashN(c.decisions,"decision request","decision requests"));   // 0014 counts them
-  if(e.kind==="banker" && +c.linkedDeals) out.push(`linked to ${trashN(c.linkedDeals,"deal","deals")} (the links are kept)`);
+  if(e.kind==="banker" && +c.linkedDeals) out.push(`linked to ${trashN(c.linkedDeals,"deal","deals")}${linksKept ? " (the links are kept)" : ""}`);
   return out.join(", ");
 }
 /* The open trash entries, newest first. One read at a time; a later call waits for it and reads again. */
@@ -8145,7 +8147,15 @@ function trashFootHTML(dr, kind, name){
 async function trashMove(kind){
   const dr=S.drawer; if(!canEditNow() || !dr || !dr.id || dr.kind!==kind || demoMode() || S.dbMissing) return;
   const id=dr.id, table=kind==="deal"?"deals":"bankers", exp=(dr.orig&&dr.orig._v)||null;
-  if(S.trash && S.trash.missing) return trashDeleteFallback(kind, id, exp);
+  let arrived=false;
+  if(S.trash && S.trash.missing){
+    // The trash may have been set up since this tab looked (0012 run while it was open): look once more before deleting
+    // anything for good, and move the record to the trash if it is there now.
+    const there=await trashThereNow(); if(S.drawer!==dr) return;
+    if(there==="unknown"){ dr.confirmDelete=false; rerenderDrawer(); toast("Couldn't check whether the trash is set up, so nothing was deleted. Try again in a minute."); return; }
+    if(there==="absent") return trashDeleteFallback(kind, id, exp);
+    trashS().missing=false; arrived=true; trashLoadSoon();
+  }
   const {data, error}=await S.sb.rpc(kind==="deal"?"archive_deal":"archive_banker", {[kind+"_id"]:id, expected_updated_at:exp});
   if(S.drawer!==dr) return;
   if(error){
@@ -8161,7 +8171,13 @@ async function trashMove(kind){
   trashForget(kind, id);
   trashS().rows=[{id:data.archive_id, kind, record_id:id, name:data.name, archived_at:data.archived_at, archived_by:S.meId, counts:data.counts, links:data.links}, ...trashS().rows.filter(e=>e.id!==data.archive_id)];
   trashLoadSoon(); render();
-  trashToast(data);
+  trashToast(data, arrived);
+}
+/* One read of the trash entries: "present", "absent" (0012 not run: the table isn't there) or "unknown" (the read failed
+   some other way, so nothing may be deleted for good). */
+async function trashThereNow(){
+  try{ const {error}=await S.sb.from("archives").select("id").limit(1); return !error ? "present" : trashMissingErr(error) ? "absent" : "unknown"; }
+  catch(e){ return trashMissingErr(e) ? "absent" : "unknown"; }
 }
 /* This page's copy of a moved record and its notes (the database moved them all; Realtime confirms) */
 function trashForget(kind, id){
@@ -8170,9 +8186,10 @@ function trashForget(kind, id){
   dataPut(table, dataSeq(table), [id], []);
   if(nids.length) dataPut("notes", dataSeq("notes"), nids, []);
 }
-function trashToast(data){
+function trashToast(data, arrived){
   const r=document.getElementById("toastRoot"); S.trashUndo={id:data.archive_id};
-  r.innerHTML=`<div class="toast futoast" role="status">${esc(`${data.name} moved to the trash.`)} <button type="button" class="fulink" data-act="trash-undo">Undo</button></div>`;
+  const said = arrived ? `The trash is set up now, so ${data.name} was moved to the trash instead of being deleted for good.` : `${data.name} moved to the trash.`;
+  r.innerHTML=`<div class="toast futoast" role="status">${esc(said)} <button type="button" class="fulink" data-act="trash-undo">Undo</button></div>`;
   clearTimeout(toast.t); toast.t=setTimeout(()=>{ r.innerHTML=""; S.trashUndo=null; }, TRASH_UNDO_MS);
 }
 /* Before 0012: today's permanent delete, made safer. Version first; the notes from the database, first; the record last. */
@@ -8226,7 +8243,7 @@ function trashLooksLike(kind, id){
 function trashRestoredToast(data){
   const r=document.getElementById("toastRoot"), f=data.flags||{}, bits=[];
   if(data.status==="already_restored") bits.push(esc(`${data.name} was already restored${data.restored_by?` by ${data.restored_by===S.meId?"you":nameOf(data.restored_by)}`:""}.`));
-  else bits.push(esc(`${data.name} restored, with ${trashWhat({kind:data.kind, counts:data.counts}).replace(/^1 (deal|banker), /,"")}.`));
+  else bits.push(esc(`${data.name} restored, with ${trashWhat({kind:data.kind, counts:data.counts}, !asList(f.dealsUnlinked).length).replace(/^1 (deal|banker), /,"")}.`));
   const like=data.status==="restored" && trashLooksLike(data.kind, data.record_id); if(like) bits.push(esc(`It looks like ${like}, which is also in the tracker: Tidy up lists the pair.`));
   for(const b of asList(f.bankersInTrash)) bits.push(`${esc(`Its banker ${b.name} is still in the trash.`)} <button type="button" class="fulink" data-act="trash-restore" data-id="${esc(b.archiveId)}">Restore ${esc(b.name)}</button>`);
   for(const d of asList(f.dealsInTrash)) bits.push(`${esc(`Linked deal ${d.name} is still in the trash.`)} <button type="button" class="fulink" data-act="trash-restore" data-id="${esc(d.archiveId)}">Restore ${esc(d.name)}</button>`);
@@ -9988,7 +10005,7 @@ function makeDb(sb){
 }
 /* Reads every row a query matches, a page at a time (see above). make() builds the query; tcol is the time column
    ordered on, with the unique icol ("id") breaking ties. Throws if any page fails. {rows, partial}: partial only when
-   opt.maxPages stopped it. */
+   opt.maxPages stopped it. opt.want: rows read by id, how many ids were asked for; once that many are in, it stops. */
 const pgQuote = v => `"${String(v).replace(/\\/g,"\\\\").replace(/"/g,'\\"')}"`;
 async function readPaged(make, tcol, opt){
   const icol=(opt&&opt.icol)||"id", max=(opt&&opt.maxPages)||Infinity, rows=[]; let last=null, most=0, pages=0;
@@ -9999,11 +10016,11 @@ async function readPaged(make, tcol, opt){
     const {data,error}=await q.order(tcol,{ascending:true}).order(icol,{ascending:true}).limit(DATA_PAGE); pages++;
     if(error) throw error;
     const n=data?data.length:0; for(let i=0;i<n;i++) rows.push(data[i]);
-    if(!n || (n<DATA_PAGE && n<most)) return {rows, partial:false};
+    if(!n || (n<DATA_PAGE && n<most) || (opt && opt.want!=null && rows.length>=opt.want)) return {rows, partial:false};   // want: every row asked for by id is in
     most=Math.max(most,n); last=[data[n-1][tcol], data[n-1][icol]];
   }
 }
-function dataFresh(){ const o={began:0, hiddenAt:0}; TABLES.forEach(t=>{ o[t]={seq:0, base:0, rowSeq:new Map(), at:0, err:null, busy:0}; }); return o; }
+function dataFresh(){ const o={began:0, hiddenAt:0}; TABLES.forEach(t=>{ o[t]={seq:0, base:0, rowSeq:new Map(), at:0, err:null, failed:0, busy:0}; }); return o; }
 function dataState(){ return S.sync || (S.sync=dataFresh()); }
 const dataSeq = table => ++dataState()[table].seq;
 const dataReady = () => S.dbMissing || TABLES.every(t=>S.loaded[t]);
@@ -10019,7 +10036,9 @@ async function refetch(table, ids){
   const s=++T.seq;
   if(ids){
     let rows;
-    try{ const {data,error}=await S.sb.from(table).select(DATA_COLS).in("id", ids); if(error) throw error; rows=data||[]; }
+    // paged, as refetchWhere reads: a server "Max rows" below the ids asked for cuts the answer, and an id that didn't
+    // come back is taken as deleted, so read on until the end (one request when every id came back)
+    try{ rows=(await readPaged(()=>S.sb.from(table).select(DATA_COLS).in("id", ids), "updated_at", {want:new Set(ids).size})).rows; }
     catch{ if(S.sync===Y) refetchSoon(table); return; }   // can't tell what changed: read the table again
     if(S.sync===Y) dataPut(table, s, ids, rows);
     return;
@@ -10028,7 +10047,7 @@ async function refetch(table, ids){
   try{ rows=(await readPaged(()=>S.sb.from(table).select(DATA_COLS), "updated_at")).rows; }catch(e){ err=e||{}; }
   T.busy--;
   if(S.sync!==Y) return;   // signed out meanwhile
-  if(err){ if(s>T.base){ T.err={msg:String(err.message||err.code||"error"), at:Date.now()}; render(); } return; }
+  if(err){ if(s>T.base){ T.err={msg:String(err.message||err.code||"error"), at:Date.now()}; T.failed=Math.max(T.failed||0, s); render(); } return; }
   dataFull(table, s, rows);
 }
 /* Reads the rows a filter matches (make: q=>q.eq(...)) and settles them and the rows in memory that mine(row) says
@@ -10048,7 +10067,9 @@ function dataFull(table, s, rows){
   for(const r of rows) out.set(r.id, r);   // a row read twice (saved mid-read): the later, newer copy wins
   for(const [id,r] of out) out.set(id, dataRec(table, r));
   for(const [id,q] of T.rowSeq){ if(q>s){ const c=cur.get(id); if(c) out.set(id,c); else out.delete(id); } else T.rowSeq.delete(id); }
-  T.base=s; T.at=Date.now(); T.err=null;
+  // the notice comes down only for a read newer than the newest that failed (an older read finishing late is from before
+  // whatever that failed read was for, so the table may still be out of date)
+  T.base=s; T.at=Date.now(); if(!((T.failed||0)>s)) T.err=null;
   // rows already in memory keep their place; new ones follow in the order read (deals and bankers don't jump on a reload)
   const list=[]; for(const id of cur.keys()) if(out.has(id)){ list.push(out.get(id)); out.delete(id); }
   dataSet(table, list.concat([...out.values()]), null);

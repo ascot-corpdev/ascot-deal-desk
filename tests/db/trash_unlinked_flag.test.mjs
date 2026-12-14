@@ -1,6 +1,5 @@
-// PENDING: fails today. Found while writing tests/db/trash_random.test.mjs (its deals always carry a bankerIds list
-// unless TRASH_RANDOM_KNOWN=1); promote to trash_unlinked_flag.test.mjs once supabase/migrations/0012_archive.sql is
-// fixed, and let dealDoc() and dealPatch() there drop the field by default.
+// Fixed by supabase/migrations/0017_trash_fixes.sql (this was trash_unlinked_flag.pending.mjs, found by the random suite or while
+// writing it); kept as a regression suite. Skipped when DB_SKIP_MIGRATIONS leaves 0017 out. What used to happen:
 //
 // Restoring a banker says which deals stopped linking to them while they were in the trash (flags.dealsUnlinked; the
 // page has a line for it: "N deals were unlinked from them while they were in the trash ... link them again from the
@@ -15,9 +14,10 @@
 // Smallest fix: "... and (jsonb_typeof(d.doc->'bankerIds') = 'array' and d.doc->'bankerIds' ? e.record_id) is not true".
 // Severity: very low (a missing hint; nothing is lost). The page always writes bankerIds as a list, so today only a
 // deal edited by something else can lose the field.
-import { startDb, skipWithoutPostgres, checker, lit } from "./harness.mjs";
+import { startDb, skipWithoutPostgres, checker, lit, skipWithoutMigration } from "./harness.mjs";
 
-skipWithoutPostgres("db/trash_unlinked_flag (pending)");
+skipWithoutPostgres("db/trash_unlinked_flag");
+skipWithoutMigration("db/trash_unlinked_flag", 17);
 const { ok, done } = checker();
 const db = startDb();
 try {

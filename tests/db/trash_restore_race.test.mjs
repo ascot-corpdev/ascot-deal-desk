@@ -1,6 +1,5 @@
-// PENDING: fails today. Found by tests/db/trash_random.test.mjs (TRASH_RANDOM_KNOWN=1 runs into it within a few
-// sequences); promote to trash_restore_race.test.mjs once supabase/migrations/0012_archive.sql is fixed, and take
-// "trash_restore_race" out of raceOf() in trash_random.test.mjs.
+// Fixed by supabase/migrations/0017_trash_fixes.sql (this was trash_restore_race.pending.mjs, found by the random suite or while
+// writing it); kept as a regression suite. Skipped when DB_SKIP_MIGRATIONS leaves 0017 out. What used to happen:
 //
 // Two restores at the same moment (two Corp Dev logins, or one clicking Restore on two rows) when a note is on both a
 // deal and a banker and both are in the trash:
@@ -37,10 +36,11 @@
 // database ends one of them with an error and nothing is lost.)
 // Severity: high for case 1 (silent loss of a note, with both requests reporting success), though it needs two
 // restores inside the same few milliseconds; low for case 2.
-import { startDb, skipWithoutPostgres, checker, lit } from "./harness.mjs";
+import { startDb, skipWithoutPostgres, checker, lit, skipWithoutMigration } from "./harness.mjs";
 import { connect, session, settledOrBlocked } from "./pgwire.mjs";
 
-skipWithoutPostgres("db/trash_restore_race (pending)");
+skipWithoutPostgres("db/trash_restore_race");
+skipWithoutMigration("db/trash_restore_race", 17);
 const { ok, done } = checker();
 const db = startDb();
 let conns = [];

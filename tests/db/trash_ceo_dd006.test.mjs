@@ -1,5 +1,5 @@
-// PENDING: fails today. Found while writing tests/db/trash_random.test.mjs (its model lets any refusal pass here);
-// promote to trash_ceo_dd006.test.mjs once supabase/migrations/0012_archive.sql is fixed.
+// Fixed by supabase/migrations/0017_trash_fixes.sql (this was trash_ceo_dd006.pending.mjs, found by the random suite or while
+// writing it); kept as a regression suite. Skipped when DB_SKIP_MIGRATIONS leaves 0017 out. What used to happen:
 //
 // The CEO, and a login with no profile, are told a record is in the trash. 0012's header: "The CEO never sees the
 // trash or anything in it, through any route."
@@ -19,9 +19,10 @@
 // the row as it always did; on notes (where the CEO's question could otherwise be written under a trashed note's id)
 // keep refusing, worded like DD005, e.g. "This note can't be saved, so nothing was added."
 // Severity: low. No content leaks; only "this id is in the trash", to a login that knew the id.
-import { startDb, skipWithoutPostgres, checker, LOGINS, lit } from "./harness.mjs";
+import { startDb, skipWithoutPostgres, checker, LOGINS, lit, skipWithoutMigration } from "./harness.mjs";
 
-skipWithoutPostgres("db/trash_ceo_dd006 (pending)");
+skipWithoutPostgres("db/trash_ceo_dd006");
+skipWithoutMigration("db/trash_ceo_dd006", 17);
 const { ok, done } = checker();
 const db = startDb();
 try {

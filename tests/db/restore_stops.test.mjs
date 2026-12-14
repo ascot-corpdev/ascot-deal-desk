@@ -1,6 +1,8 @@
-// PENDING (fails today; the runner ignores *.pending.mjs). Found by tests/scripts/prop_backup_restore.test.mjs and
-// shown here on the real migrations (a throwaway PostgreSQL, the backup's reader and the restore as the service role).
-// Two cases where the preview says "Ready to restore" and the restore then stops part of the way through.
+// Was a pending reproduction; fixed in scripts/restore-lib.mjs and kept as a regression suite. Found by
+// tests/scripts/prop_backup_restore.test.mjs and shown here on the real migrations (a throwaway PostgreSQL, the
+// backup's reader and the restore as the service role).
+// Two cases where the preview said "Ready to restore" and the restore then stopped part of the way through. The fixes:
+// remap() empties every person uuid column (UUID_COLUMNS) as null, and plan() holds back such a note and says so.
 //
 // 1. A trash entry made (or restored) by someone with no login in the replacement project.
 //    remap() (scripts/restore-lib.mjs) empties the id of a person mapped to "gone". For history.changed_by and
@@ -24,7 +26,7 @@ import { restClient } from "./postgrest.mjs";
 import { TABLES, dump } from "../../scripts/backup-lib.mjs";
 import { plan, apply, readDestination, draftMap, GONE } from "../../scripts/restore-lib.mjs";
 
-skipWithoutPostgres("db/restore_stops (pending)");
+skipWithoutPostgres("db/restore_stops");
 const { ok, done } = checker();
 const j = (o) => JSON.stringify(o);
 const must = (r, what) => { if (r && r.error) throw new Error(`${what}: ${r.error.code} ${r.error.message}`); return r; };
