@@ -1,7 +1,9 @@
-// "New opportunity" alert email for a deal. Pure functions, no I/O, so they can be tested on their own.
-// The email is built only from the deal as saved (the function reads it from the database) and SITE_URL: never from
-// text the page sends. The page chooses only whether the combined ratio reads "TBD" (cor). Every value is cleaned
-// and HTML-escaped; the only link is SITE_URL#deal/<id>.
+// Opportunity alert email for a deal, in two versions: "new" (New Acquisition Opportunity Alert) and "update" (Deal
+// update, with a "What's changed" list). Pure functions, no I/O, so they can be tested on their own.
+// The email is built from the deal as saved (the function reads it from the database) and SITE_URL. The only things
+// the page chooses are the version (kind), whether the combined ratio reads "TBD" (cor) and, for an update, the lines
+// of "What's changed": plain text lines, each cleaned to one line, cut and HTML-escaped like every other value. Every
+// value is HTML-escaped; the only link is SITE_URL#deal/<id>.
 // web/index.html has a copy of buildAlert (ALERT_MAIL) so the alert works with no function deployed. Keep the two
 // identical: tests/functions/dealalert_test.ts runs both on the same deals and fails if they differ by one byte.
 
@@ -9,9 +11,12 @@ export type Deal = Record<string, unknown>;
 export type Recipient = { name: string; email: string };
 export type Empty = { field: string; label: string };
 export type Alert = { subject: string; text: string; html: string; empty: Empty[]; link: string; linkMissing: boolean };
-export type AlertInput = { deal: Deal; id: string; siteUrl?: string; now: number; sentBy?: string; cor?: unknown };
+export type AlertInput = { deal: Deal; id: string; siteUrl?: string; now: number; sentBy?: string; kind?: unknown; cor?: unknown; changes?: unknown };
 
 export const SUBJECT_PREFIX = "New Acquisition Opportunity Alert: ";
+export const UPDATE_PREFIX = "Deal update: ";
+export const CHANGES_MAX = 15;      // lines of "What's changed" at most
+export const CHANGE_LEN = 300;      // characters a line at most
 export const SUBJECT_MAX = 150;
 export const MAX_RECIPIENTS = 50;
 export const PROCESSES = ["Bank-led auction", "Bilateral", "Proprietary", "Other"];
@@ -19,6 +24,13 @@ const STAGE_ALIAS: Record<string, string> = { IOI: "LOI", Signed: "Closed" };
 /** The email's wording for a tracker stage, where it differs (the tracker itself keeps its names). */
 export const STAGE_LABELS: Record<string, string> = { Screening: "Teaser / NDA" };
 export const stageLabel = (s: string) => STAGE_LABELS[s] ?? s;
+/** The V2030 category choices (deal field vision2030), in the editor's order, with the colour of their tag (white
+    bold text on it passes WCAG AA). TBC and NA have no colour; nor has any other stored value, which shows as text. */
+export const V2030: { label: string; colour: string }[] = [
+  { label: "Quick hit", colour: "#00857C" }, { label: "Premium Franchise", colour: "#00857C" },
+  { label: "Careful consideration", colour: "#B4531A" }, { label: "White Elephant", colour: "#B3261E" },
+  { label: "TBC", colour: "" }, { label: "NA", colour: "" }];
+export const v2030Colour = (v: unknown) => V2030.find((x) => x.label === v)?.colour ?? "";
 export const CLOSING = "For the latest deal information, materials, status, and next steps, view the Active Deals Portal.";
 const PORTAL = "Active Deals Portal";
 
@@ -65,8 +77,8 @@ export const dealLink = (site: string, id: string) => (site ? `${site}/#deal/${e
 /** The name the alert goes by: the codename, otherwise the target. */
 export const alertName = (d: Deal) => oneLine(d.codename, 200) || oneLine(d.target, 200);
 
-export function subjectFor(d: Deal): string {
-  const s = Array.from(SUBJECT_PREFIX + alertName(d));
+export function subjectFor(d: Deal, update = false): string {
+  const s = Array.from((update ? UPDATE_PREFIX : SUBJECT_PREFIX) + alertName(d));
   return (s.length > SUBJECT_MAX ? s.slice(0, SUBJECT_MAX).join("") : s.join("")).trimEnd();
 }
 
@@ -107,6 +119,11 @@ export function textLines(v: unknown, max: number): string[] {
   const lines = (s.length > max ? s.slice(0, max).join("").trimEnd() : s.join("")).split("\n").filter(Boolean);
   return lines.length > 1 ? lines.map((l) => l.replace(/^[-*\u2022\u00B7]\s+/, "").trim()).filter(Boolean) : lines;
 }
+/** The "What's changed" lines the page sends: strings only, one line each, cut, at most CHANGES_MAX. */
+export function changeList(v: unknown): string[] {
+  return (Array.isArray(v) ? v : []).filter((x) => typeof x === "string").map((x) => oneLine(x, CHANGE_LEN).replace(/^[-*\u2022\u00B7]\s+/, "").trim())
+    .filter(Boolean).slice(0, CHANGES_MAX);
+}
 function when(now: number): string {
   const d = new Date(now);
   return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) + " at " + d.toISOString().slice(11, 16) + " UTC";
@@ -118,12 +135,13 @@ const STRIPE = ["#262166", "#944599", "#EB008C", "#0081C3", "#00539E", "#00857C"
 const FONT = "Arial,Helvetica,sans-serif";
 
 /** Builds the alert, or says why it can't be built. sentBy is the Corp Dev login sending it (for the footer).
-    cor "tbd" shows the combined ratio as TBD; anything else shows the figure. */
+    kind "update" builds the Deal update version with `changes` as its "What's changed" list; cor "tbd" shows the
+    combined ratio as TBD. Anything else gives the new-opportunity version with the figure. */
 export function buildAlert(input: AlertInput): Alert | { error: string } {
   const { deal: d, id, now } = input;
   const name = alertName(d);
   if (!name) return { error: "This deal has no target or codename, so the alert has nothing to name it by. Add one in the editor and save first." };
-  const corTbd = input.cor === "tbd" && has(d.cor);
+  const update = input.kind === "update", corTbd = input.cor === "tbd" && has(d.cor), changes = update ? changeList(input.changes) : [];
   const target = oneLine(d.target, 200);
   const websiteRaw = oneLine(d.website, 300), website = webAddress(websiteRaw);
   const process = PROCESSES.includes(String(d.process ?? "")) ? String(d.process) : "";
@@ -152,21 +170,29 @@ export function buildAlert(input: AlertInput): Alert | { error: string } {
     { label: "Process", value: process, missing: [] },
     { label: "Advisor / Bank", value: oneLine(d.sellsideAdvisor, 200), missing: [] },
     { label: "Stage", value: stage, missing: [] },
+    { label: "V2030 category", value: oneLine(d.vision2030, 60), missing: [] },
     { label: "Key Dates", value: kd.text, html: esc(kd.text).split(" | ").join("<br>"), missing: kd.empty },
   ];
   const FIELD: Record<string, [string, string]> = { "Seller / Ownership": ["ownership", "Seller / Ownership"],
-    Process: ["process", "Process"], "Advisor / Bank": ["sellsideAdvisor", "Advisor / Bank (sell-side advisor)"], Stage: ["stage", "Stage"] };
+    Process: ["process", "Process"], "Advisor / Bank": ["sellsideAdvisor", "Advisor / Bank (sell-side advisor)"], Stage: ["stage", "Stage"],
+    "V2030 category": ["vision2030", "V2030 category"] };
   for (const l of lines) if (FIELD[l.label]) l.missing = one(FIELD[l.label][0], FIELD[l.label][1], l.value);
   const empty = lines.flatMap((l) => l.missing);
   const shown = lines.filter((l) => l.value);
 
   const site = siteBase(input.siteUrl), link = dealLink(site, id);
-  const subject = subjectFor(d);
+  const subject = subjectFor(d, update);
   const bullets = (xs: string[]) => xs.map((x) => `- ${x}`).join("\n");
-  const text = [subject, ...shown.map((l) => (l.list ? `${l.label}:\n${bullets(l.list)}` : `${l.label}: ${l.value}`)), CLOSING + (link ? `\n${link}` : "")].join("\n") + "\n";
+  const text = [subject, ...(changes.length ? [`What's changed:\n${bullets(changes)}`] : []), ...shown.map((l) => (l.list ? `${l.label}:\n${bullets(l.list)}` : `${l.label}: ${l.value}`)), CLOSING + (link ? `\n${link}` : "")].join("\n") + "\n";
 
   // ---- HTML: tables, inline styles and bgcolor attributes so Outlook, Gmail and Apple Mail agree; no images or
   // external anything. The <style> block only stacks tiles and rows on phones; without it the email still reads.
+  const changeBox = changes.length ? `
+<tr><td class="pad" style="padding:20px 32px 0">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%"><tr><td bgcolor="${C.alt}" style="${td(`background-color:${C.alt};border-left:4px solid ${C.magenta};padding:12px 16px;color:${C.ink}`)}">
+<div style="${td(`font-size:13px;line-height:20px;font-weight:bold;color:${C.ink};padding-bottom:6px`)}">What's changed</div>
+${ul(changes)}
+</td></tr></table></td></tr>` : "";
   const tiles = financialTiles(d, corTbd);
   const tw = tiles.length ? Math.floor((100 - (tiles.length - 1) * 2) / tiles.length) : 0;
   const tileRow = tiles.length ? `
@@ -179,7 +205,12 @@ ${tiles.map((t, i) => `${i ? `<td class="tgap" width="2%" style="width:2%;font-s
   const rows = shown.filter((l) => l.label !== "Key Financials").map((l, i) => `<tr>
 <td class="lab" width="150" valign="top" style="${td(`width:150px;padding:11px 14px 10px 0;${i ? `border-top:1px solid ${C.grid};` : ""}font-size:13px;line-height:20px;color:${C.muted};font-weight:bold`)}">${esc(l.label)}</td>
 <td class="val" valign="top" style="${td(`padding:10px 0;${i ? `border-top:1px solid ${C.grid};` : ""}font-size:15px;line-height:22px;color:${C.ink};word-wrap:break-word;overflow-wrap:anywhere`)}">${l.html ?? esc(l.value)}</td></tr>`).join("\n");
-  const pill = stage ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:10px"><tr><td style="${td(`border:1px solid ${C.ink};padding:3px 10px;font-size:12px;line-height:16px;font-weight:bold;color:${C.ink}`)}">Stage: ${esc(stage)}</td></tr></table>` : "";
+  // The stage pill, and beside it the V2030 category as a coloured tag (its label written on it); a value without a
+  // colour (TBC, NA, anything else) has no tag and reads in its row only
+  const v2 = oneLine(d.vision2030, 60), v2c = v2030Colour(v2);
+  const pillCell = stage ? `<td style="${td(`border:1px solid ${C.ink};padding:3px 10px;font-size:12px;line-height:16px;font-weight:bold;color:${C.ink}`)}">Stage: ${esc(stage)}</td>` : "";
+  const tagCell = v2c ? `<td bgcolor="${v2c}" style="${td(`background-color:${v2c};border:1px solid ${v2c};padding:3px 10px;font-size:12px;line-height:16px;font-weight:bold;color:${C.white}`)}">${esc(v2)}</td>` : "";
+  const pill = pillCell || tagCell ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:10px"><tr>${pillCell}${pillCell && tagCell ? `<td width="8" style="width:8px;font-size:0;line-height:0">&nbsp;</td>` : ""}${tagCell}</tr></table>` : "";
   const subName = oneLine(d.codename, 200) && target ? `<div style="${td(`font-size:16px;line-height:22px;color:${C.ink};padding-top:4px`)}">${esc(target)}</div>` : "";
   const button = link ? `
 <tr><td class="pad" style="padding:24px 32px 4px">
@@ -226,10 +257,10 @@ ${tiles.map((t, i) => `${i ? `<td class="tgap" width="2%" style="width:2%;font-s
 </td></tr>
 <tr><td class="pad" style="${td(`padding:26px 32px 6px;color:${C.ink}`)}">
 <div style="${td(`font-size:12px;line-height:16px;font-weight:bold;letter-spacing:0.06em;text-transform:uppercase;color:${C.ink}`)}">Active Deals Forum</div>
-<div style="${td(`font-size:20px;line-height:26px;font-weight:bold;color:${C.magenta};padding-top:8px`)}">New acquisition opportunity</div>
+<div style="${td(`font-size:20px;line-height:26px;font-weight:bold;color:${C.magenta};padding-top:8px`)}">${update ? "Deal update" : "New acquisition opportunity"}</div>
 <div class="name" style="${td(`font-size:28px;line-height:34px;font-weight:bold;color:${C.ink};padding-top:4px;word-wrap:break-word;overflow-wrap:anywhere`)}">${esc(name)}</div>
 ${subName}${pill}
-</td></tr>${tileRow}
+</td></tr>${changeBox}${tileRow}
 <tr><td class="pad" style="padding:18px 32px 0">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;table-layout:fixed">
 ${rows}

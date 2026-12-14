@@ -127,7 +127,7 @@ const NEVER_ON_SLIDE=["jamie@example.test","555 0100","Jamie Example","Bid lette
   let T=s1.t.join("|");
   ok("title: codename, stage and next step with its date, in sentence case", s1.t[0]==="Project Lumen: At LOI; next, bid letter to the seller by 21 Dec", s1.t[0]);
   ok("facts: Add or Acquire, target, type, sector, stage and time in stage, lead", s1.t.includes("Acquire | Calloway Insurance Co | Acquisition | Specialty casualty | LOI, 12 days in stage | Lead: A. Chen"), s1.t.slice(0,4));
-  ok("facts: ownership, HQ, priority, Vision 2030 type, sell-side advisor", s1.t.includes("Ownership: PE-backed | HQ: Example City | Priority: High | Vision 2030: Quick hit | Sell-side advisor: Example Advisory LLC"), s1.t.slice(0,4));
+  ok("facts: ownership, HQ, priority, V2030 category, sell-side advisor", s1.t.includes("Ownership: PE-backed | HQ: Example City | Priority: High | V2030 category: Quick hit | Sell-side advisor: Example Advisory LLC"), s1.t.slice(0,4));
   ok("economics: valuation, GWP, equity, net income, stake and the derived multiples", hasAll(T,["Valuation ($M)|120","GWP ($M)|80","Equity ($M)|60","Net income ($M, LTM)|10","P/BV (derived)|2.00x","P/E (derived)|12.0x","Stake|100%"]).length===0, T);
   ok("summary and key risks", T.includes("Summary for the CEO|"+LONG) && T.includes("Key risks and open diligence|Reserve adequacy on older years."), T);
   ok("diligence: the board pack's status table", T.includes("Diligence: 1 of 5 done, 1 at risk, 1 blocked") && T.includes("At risk (late)") && T.includes("Financial and accounting"), T);

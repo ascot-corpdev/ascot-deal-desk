@@ -3,7 +3,8 @@
 // function's fixture); Copy formatted email (the clipboard read back: both types, the paste rules, hostile values),
 // clipboard refused; the mailto: link; Copy recipients; the plain-text link offered and withheld; Mark as sent and the
 // "sent before" question; nobody ticked; the CEO login; example data; desktop and phone widths; the colleague's review
-// (Active Deals Forum, Teaser / NDA, the two rows with bullets, the COR shown as TBD, a screenshot). The deal-alert
+// (Active Deals Forum, Teaser / NDA, the two rows with bullets, the COR shown as TBD, the Deal update version with What's
+// changed from the change history, Mark as sent per version, screenshots of both versions). The deal-alert
 // function is played by this file: nothing reaches Resend or Supabase. Every person, address, deal and figure is made up.
 const OUTDIR=require("path").join(__dirname,"../out"); require("fs").mkdirSync(OUTDIR,{recursive:true});
 const { chromium } = require("playwright"); const fs=require("fs"), path=require("path");
@@ -17,12 +18,13 @@ const FULL={codename:"Project Lumen",target:"Northwind Mutual Insurance Company"
   business:"Specialty E&S casualty carrier writing contractors and small habitational risks in 14 US states, sold through wholesale brokers.",
   gwp:1250,equity:430,cor:94.5,netIncome:48.2,ownership:"Owned by Example Capital Partners, a made-up private equity fund",
   opportunity:"The owner wants a strategic buyer before year end; fits our E&S casualty growth plan.",process:"Bank-led auction",
-  sellsideAdvisor:"Example Advisory LLC",stage:"LOI",ndaDate:"2026-11-05",ioiDate:"2026-11-20",loiDate:"2026-12-09",bidDeadline:"2027-01-15",
+  sellsideAdvisor:"Example Advisory LLC",stage:"LOI",vision2030:"Quick hit",ndaDate:"2026-11-05",ioiDate:"2026-11-20",loiDate:"2026-12-09",bidDeadline:"2027-01-15",
   ev:900,lead:"A. Example",ceoSummary:"Not part of the email.",keyRisks:"Not part of the email either.",updatedAt:NOW};
 // The fixture as this page builds it: the link is the page's own address, the time is the reader's (London, GMT)
+const DAY=86400e3;
 const PAGE_HTML=FULL_HTML.split("https://tracker.example.test/").join(BASE).replace("on 11 Dec 2026 at 10:00 UTC.","on 11 Dec 2026 at 10:00 GMT.");
-// A made-up deal for the screenshots: several lines in both texts, Screening (Teaser / NDA in the email)
-const SHOT={codename:"Project Heron",target:"Heron Specialty Mutual (made up)",website:"https://heron.example.test/",stage:"Screening",
+// A made-up deal for the screenshots: several lines in both texts, Screening (Teaser / NDA in the email), a V2030 tag
+const SHOT={codename:"Project Heron",target:"Heron Specialty Mutual (made up)",website:"https://heron.example.test/",stage:"Screening",vision2030:"Premium Franchise",
   business:"Made-up specialty casualty carrier.\nWrites contractors and small habitational risks.\nSold through wholesale brokers in 12 states.",
   opportunity:"Scale in E&S casualty.\nThe owner wants a buyer before year end.",gwp:640,equity:210,cor:96.2,netIncome:21.5,ownership:"A made-up family office",
   process:"Bilateral",sellsideAdvisor:"Example Partners LLC",ndaDate:"2026-12-02",bidDeadline:"2027-01-29",updatedAt:NOW};
@@ -36,6 +38,7 @@ Strategic rationale: The owner wants a strategic buyer before year end; fits our
 Process: Bank-led auction
 Advisor / Bank: Example Advisory LLC
 Stage: LOI
+V2030 category: Quick hit
 Key Dates: NDA 5 Nov | IOI 20 Nov | LOI 9 Dec | Bid deadline 15 Jan 2027
 For the latest deal information, materials, status, and next steps, view the Active Deals Portal.
 http://localhost:8123/#deal/d1
@@ -81,7 +84,7 @@ const calls=[];
       if(/config\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:'window.DEALDESK_CONFIG={supabaseUrl:"https://a.supabase.co",supabaseAnonKey:"sb_publishable_k"};'});
       if(u.startsWith(BASE)) return r.fulfill({contentType:"text/html",body:fs.readFileSync(WEB+"/index.html","utf8")});
       stray.push(u); return r.fulfill({status:404,body:""});});
-    await p.addInitScript(([s])=>{ window.__seed=s; },[opts.seed||SEED]);
+    await p.addInitScript(([s,nh])=>{ window.__seed=s; if(nh) window.__noHistory=true; },[opts.seed||SEED,!!opts.noHistory]);
     await p.goto(BASE+(opts.hash||"#deals")); await p.waitForTimeout(500);
     if(opts.ceo) await p.evaluate(async()=>{ S.session.role="ceo"; await loadSettings(); render(); });
     return p; }
@@ -114,7 +117,8 @@ const calls=[];
   ok("browser-built preview: the function's fixture, byte for byte, with this site's link and the reader's local time", srcdoc.replace(FRAME_HEAD,"")===PAGE_HTML && (await fr.getAttribute("sandbox"))==="",
     (()=>{ const a=srcdoc.replace(FRAME_HEAD,""); let i=0; while(i<a.length&&a[i]===PAGE_HTML[i]) i++; return [i, a.slice(i-60,i+60), PAGE_HTML.slice(i-60,i+60)]; })());
   ok("browser-built preview: footer signed by the login, in London time with the zone named", srcdoc.includes("Sent by Corp Dev 2 from the Active Deals Forum on 11 Dec 2026 at 10:00 GMT."));
-  ok("the COR choice at the top (the deal has a COR), the figure shown", (await p.$$eval('[data-act="alert-cor"]',x=>x.map(b=>b.textContent+":"+b.getAttribute("aria-pressed")).join("|")))==="Show the figure:true|Show as TBD:false"
+  ok("the choices at the top: New opportunity chosen; the COR choice (the deal has a COR), the figure shown", (await p.$$eval('[data-act="alert-kind"]',x=>x.map(b=>b.textContent+":"+b.getAttribute("aria-pressed")).join("|")))==="New opportunity:true|Deal update:false" && !(await p.$("#alChanges"))
+    && (await p.$$eval('[data-act="alert-cor"]',x=>x.map(b=>b.textContent+":"+b.getAttribute("aria-pressed")).join("|")))==="Show the figure:true|Show as TBD:false"
     && await p.evaluate(()=>{ const c=document.getElementById("alChoices"), f=document.getElementById("alFrame"); return !!(c.compareDocumentPosition(f) & Node.DOCUMENT_POSITION_FOLLOWING); }));
   ok("browser-built preview: subject", (await txt(p,"#alSubject"))===SUBJ);
   await p.click('button[data-act="alert-view"][data-v="text"]'); await p.waitForTimeout(100);
@@ -348,11 +352,11 @@ const calls=[];
   await p.click("#alMark"); await p.waitForTimeout(300);
   ok("Mark as sent: the choice locks; the deal itself is unchanged (nothing stored)", await p.isDisabled('[data-act="alert-cor"][data-v="tbd"]') && (await p.evaluate(()=>window.__mock.doc("deals","d1"))).cor===94.5 && !("alertCor" in (await alertNotes(p))[0]));
   await p.evaluate(()=>{ S.drawer=null; renderDrawer(); }); await openPanel(p,"dQ");
-  ok("a deal without a COR: no combined ratio choice", !(await p.$('[data-act="alert-cor"]')) && !(await p.$("#alChoices")));
+  ok("a deal without a COR: no combined ratio choice", !(await p.$('[data-act="alert-cor"]')) && !!(await p.$('[data-act="alert-kind"]')));
   // the email as recipients see it, built in the page (desktop): Teaser / NDA and bullets
   await p.evaluate(()=>{ S.drawer=null; renderDrawer(); }); await openPanel(p,"dS");
   const shotNew=(await mail(p));
-  ok("screenshot deal: Teaser / NDA, both texts as bullets (HTML) and '- ' lines (text)", shotNew.html.includes(">Stage: Teaser / NDA</td>") && (shotNew.html.match(/<ul /g)||[]).length===2 && shotNew.text.includes("Business description:\n- Made-up specialty casualty carrier.\n- Writes contractors") && shotNew.text.includes("Strategic rationale:\n- Scale in E&S casualty.\n- The owner wants"));
+  ok("screenshot deal: Teaser / NDA, the V2030 tag, both texts as bullets (HTML) and '- ' lines (text)", shotNew.html.includes(">Stage: Teaser / NDA</td>") && /bgcolor="#00857C"[^>]*>Premium Franchise<\/td>/.test(shotNew.html) && (shotNew.html.match(/<ul /g)||[]).length===2 && shotNew.text.includes("Business description:\n- Made-up specialty casualty carrier.\n- Writes contractors") && shotNew.text.includes("Strategic rationale:\n- Scale in E&S casualty.\n- The owner wants"));
   { const q=await b.newPage({viewport:{width:760,height:900}}); await q.route("**/*",r=>r.abort()); await q.setContent(shotNew.html);
     ok("the new email at desktop width: no sideways scroll", (await q.evaluate(()=>document.documentElement.scrollWidth))<=760); await q.screenshot({path:OUTDIR+"/dealalert-email-new-desk.png",fullPage:true}); await q.close(); }
   await p.close();
@@ -363,6 +367,97 @@ const calls=[];
   await p.evaluate(()=>{ goRecord("deal","d1","view"); }); await p.waitForTimeout(200);
   await p.evaluate(()=>{ openAlert("d1"); alertSetCor("tbd"); }); await p.waitForTimeout(200);
   ok("CEO: no choices, nothing asked", !(await p.$("#alChoices")) && !(await p.$("#alertPanel")) && n0()===c0);
+  await p.close();
+
+  // ---- 13. The Deal update: What's changed from the history, edited, cleared, none; per-version records
+  // d1 had a new alert marked as sent a week ago (an older note: no alertType); its change history has moves before and after
+  const OLD={kind:"Alert",dealId:"d1",text:"New opportunity alert sent to 6 people",to:ALL.slice(0,6),count:6,createdAt:NOW-7*DAY,authorId:"u2",authorName:"Corp Dev 1"};
+  const seedHist=p=>p.evaluate(([N,D])=>{ const h=(o,n,days)=>window.__mock.hist("deals","d1","update",o,n,"u2",new Date(N-days*D).toISOString());
+    h({stage:"Screening"},{stage:"NDA signed"},10);   // before the last alert: not listed
+    h({stage:"NDA signed",nextStep:"Call"},{stage:"LOI",nextStep:"Management meeting"},5);
+    h({ev:850,ceoSummary:"a"},{ev:900,ceoSummary:"b"},4);   // the CEO summary isn't a field the update reports
+    h({cor:93},{cor:94.5},3); h({process:"Bilateral"},{process:"Bank-led auction"},2);
+    h({sellsideAdvisor:"Example Advisory LLC"},{sellsideAdvisor:"Old Bank"},1.5); h({sellsideAdvisor:"Old Bank"},{sellsideAdvisor:"Example Advisory LLC"},1.4);   // ended where it started
+  },[NOW,DAY]);
+  const PREFILL=["Stage: NDA signed → LOI","Valuation: $850M → $900M","Combined ratio (COR): 93.0% → 94.5%","Next step: Call → Management meeting","Process: Bilateral → Bank-led auction"];
+  const kind=async(p,v)=>{ await p.click(`[data-act="alert-kind"][data-v="${v}"]`); await p.waitForTimeout(400); };
+  p=await pg({mode:"none", seed:SEED.concat([["notes","nOld",OLD]])});
+  await seedHist(p); await openPanel(p,"d1");
+  ok("update: the deal's sent line (an old note is a new alert)", (await p.evaluate(()=>alertSentLine("d1")))==="Sent 4 Dec to 6 people by Corp Dev 1", await p.evaluate(()=>alertSentLine("d1")));
+  c0=n0(); await kind(p,"update");
+  ok("update: chosen; the What's changed box pre-filled from the history since the last alert, in the brief's order", (await p.getAttribute('[data-act="alert-kind"][data-v="update"]',"aria-pressed"))==="true" && (await p.inputValue("#alChanges"))===PREFILL.join("\n"), await p.inputValue("#alChanges"));
+  ok("update: the hint says where the list came from", (await txt(p,"#alChgHint"))==="Filled in from the deal's change history since the last alert on 4 Dec.", await txt(p,"#alChgHint"));
+  ok("update: no function asked again (none deployed), nothing recorded", n0()===c0 && (await alertNotes(p)).length===1);
+  let m=await mail(p);
+  ok("update: subject, heading and What's changed in the preview", (await txt(p,"#alSubject"))==="Deal update: Project Lumen" && m.subject==="Deal update: Project Lumen" && /Active Deals Forum<\/div>\s*<div[^>]*>Deal update<\/div>/.test(m.html)
+    && (await p.getAttribute("#alFrame","srcdoc")).replace(FRAME_HEAD,"")===m.html && m.html.includes(">What's changed</div>") && PREFILL.every(l=>m.html.includes(`>${l.replace(/&/g,"&amp;")}</li>`)), m.subject);
+  ok("update: plain text with the list after the subject", m.text.startsWith("Deal update: Project Lumen\nWhat's changed:\n"+PREFILL.map(l=>"- "+l).join("\n")+"\nTarget: Northwind"), m.text.slice(0,300));
+  const fr13=await (await p.$("#alFrame")).contentFrame();
+  ok("update: the email renders its list inside the preview", fr13 && (await fr13.$$eval("li",x=>x.length))===5);
+  await p.screenshot({path:OUTDIR+"/dealalert-update-panel-desk.png"});
+  await p.fill("#alChanges",`Stage: NDA signed → LOI\n<img src=x onerror="window.__xss=1">&"'\n\n   Signing expected in January   `);
+  await clearClip(p); await p.click("#alCopy"); await p.waitForTimeout(300);
+  let clip13=await readClip(p);
+  ok("update edited: Copy has the edited list, hostile text escaped in the HTML, as text in the plain part", clip13["text/plain"].includes(`What's changed:\n- Stage: NDA signed → LOI\n- <img src=x onerror="window.__xss=1">&"'\n- Signing expected in January\nTarget:`)
+    && (await p.evaluate(()=>S.lastAlertCopy.html)).includes(">&lt;img src=x onerror=&quot;window.__xss=1&quot;&gt;&amp;&quot;&#39;</li>") && !/<img/i.test(await p.evaluate(()=>S.lastAlertCopy.html)) && !/<img/i.test(clip13["text/html"]||""), clip13["text/plain"].slice(0,300));
+  await p.waitForTimeout(400);
+  ok("update edited: the preview follows; nothing ran; the box keeps the typing", (await p.getAttribute("#alFrame","srcdoc")).includes("Signing expected in January</li>") && (await p.evaluate(()=>window.__xss))===undefined && (await p.$$("#drawerRoot img")).length===0 && (await p.inputValue("#alChanges")).endsWith("January   "));
+  let e13=await emlParts(p);
+  ok("update edited: Open in Outlook downloads the update with the edited list", e13.subject==="Deal update: Project Lumen" && e13.text.includes("- Signing expected in January\n") && e13.html.includes(">Signing expected in January</li>") && !/<img/i.test(e13.html) && /^X-Unsent: 1$/m.test(e13.raw));
+  await p.fill("#alChanges",""); await p.waitForTimeout(400);
+  m=await mail(p);
+  ok("update cleared: no What's changed section, still the update", !m.html.includes("What's changed") && !m.text.includes("What's changed") && m.subject==="Deal update: Project Lumen" && m.html.includes(">Deal update</div>") && (await p.inputValue("#alChanges"))==="");
+  await p.click('[data-act="alert-cor"][data-v="tbd"]'); await p.waitForTimeout(300);
+  m=await mail(p);
+  ok("update with COR as TBD: TBD, the figure nowhere; the box the reader cleared stays cleared", m.html.includes(">TBD</div>") && /^Key Financials: .*COR TBD/m.test(m.text) && !/94\.5/.test(m.html+m.text) && (await p.inputValue("#alChanges"))==="");
+  c0=n0(); await p.click("#alMark"); await p.waitForTimeout(400);
+  let notes13=await alertNotes(p), up=notes13.find(n=>n.alertType==="update");
+  ok("Mark as sent (update): recorded with alertType update and its own text, without asking (no update sent before)", notes13.length===2 && up && up.text==="Deal update sent to 8 people from their own email app (marked as sent)" && up.count===8 && up.via==="email-app" && up.createdAt===NOW && n0()===c0, notes13);
+  ok("Mark as sent (update): the choices lock", await p.isDisabled('[data-act="alert-kind"][data-v="new"]') && await p.isDisabled("#alChanges") && await p.isDisabled('[data-act="alert-cor"][data-v="show"]'));
+  await p.click('button[data-act="alert-back"]'); await p.waitForTimeout(250);
+  ok("the deal's sent line: Update sent, and when the new alert went", (await txt(p,"#alertSent"))==="Update sent 11 Dec to 8 people, marked as sent by Corp Dev 2. New opportunity alert sent 4 Dec", await txt(p,"#alertSent"));
+  await p.click('#alertBox button[data-act="alert-open"]'); await p.waitForSelector("#alSteps"); await p.waitForTimeout(300);
+  ok("reopened: New opportunity again by default, the figure shown, its own sent line", (await p.getAttribute('[data-act="alert-kind"][data-v="new"]',"aria-pressed"))==="true" && (await txt(p,".alsent"))==="This alert was sent on 4 Dec to 6 people by Corp Dev 1." && (await mail(p)).html.includes(">94.5%</div>"), await txt(p,".alsent"));
+  await kind(p,"update");
+  ok("reopened update: says when the last update went; nothing changed since it, so the box is empty with a hint", (await txt(p,".alsent"))==="An update was sent on 11 Dec to 8 people by Corp Dev 2 (marked as sent from their own email app)." && (await p.inputValue("#alChanges"))==="" && (await txt(p,"#alChgHint"))==="No tracked changes since the last alert on 11 Dec: write what's changed, one item a line.", [await txt(p,".alsent"), await txt(p,"#alChgHint")]);
+  await p.click("#alMark"); await p.waitForTimeout(200);
+  ok("update sent before: Mark as sent asks, naming the update; nothing recorded", (await txt(p,"#alertPanel")).includes("An update was sent on 11 Dec. Mark this update as sent too?") && (await txt(p,"#alMarkAgain"))==="Mark the update as sent to 8 people" && (await alertNotes(p)).length===2);
+  await p.click('button[data-act="alert-mark-no"]'); await p.clock.setFixedTime(new Date(NOW+60e3)); await kind(p,"new");
+  await p.click("#alMark"); await p.waitForTimeout(200);
+  ok("new sent before: its own question", (await txt(p,"#alertPanel")).includes("This alert was sent on 4 Dec. Mark it as sent again?"));
+  await p.click("#alMarkAgain"); await p.waitForTimeout(400);
+  notes13=await alertNotes(p);
+  ok("Mark as sent (new): alertType new, the usual text", notes13.length===3 && notes13.filter(n=>n.alertType==="new").length===1 && notes13.find(n=>n.alertType==="new").text==="New opportunity alert sent to 8 people from their own email app (marked as sent)");
+  ok("the sent line after both: the latest (new), then the last update", (await p.evaluate(()=>alertSentLine("d1")))==="Sent 11 Dec to 8 people, marked as sent by Corp Dev 2 (2 times in all). Last update sent 11 Dec", await p.evaluate(()=>alertSentLine("d1")));
+  await p.close();
+  p=await pg({mode:"none"}); await seedHist(p); await openPanel(p,"d1"); await kind(p,"update");
+  ok("no alert recorded: the last 30 days, said so", (await p.inputValue("#alChanges"))===["Stage: Teaser / NDA → LOI",...PREFILL.slice(1)].join("\n") && (await txt(p,"#alChgHint"))==="Filled in from the deal's change history in the last 30 days (no alert recorded on this deal yet).", await p.inputValue("#alChanges"));
+  await p.click('[data-act="alert-cor"][data-v="tbd"]'); await p.waitForTimeout(300);
+  ok("COR as TBD before editing: the pre-filled list drops the COR line", !(await p.inputValue("#alChanges")).includes("Combined ratio") && !(await mail(p)).text.includes("94.5"));
+  await p.fill("#alChanges","Combined ratio (COR) moved"); await p.waitForTimeout(400);
+  ok("COR as TBD with a COR line typed: the hint says to check it", (await txt(p,"#alChgHint")).includes("Check the combined ratio line: the email shows COR as TBD."));
+  await p.evaluate(()=>{ S.drawer=null; renderDrawer(); }); await openPanel(p,"dS");
+  await kind(p,"update"); await p.fill("#alChanges","Stage: Teaser / NDA from 2 Dec\nManagement meeting booked for 7 Jan\nBid deadline set: 29 Jan 2027"); await p.waitForTimeout(400);
+  const shotUpd=await mail(p);
+  ok("screenshot deal, update: Teaser / NDA, bullets, the list, the V2030 tag", shotUpd.html.includes(">Stage: Teaser / NDA</td>") && /bgcolor="#00857C"[^>]*>Premium Franchise<\/td>/.test(shotUpd.html) && (shotUpd.html.match(/<ul /g)||[]).length===3 && shotUpd.subject==="Deal update: Project Heron");
+  { const q=await b.newPage({viewport:{width:760,height:900}}); await q.route("**/*",r=>r.abort()); await q.setContent(shotUpd.html);
+    ok("the update email at desktop width: no sideways scroll", (await q.evaluate(()=>document.documentElement.scrollWidth))<=760); await q.screenshot({path:OUTDIR+"/dealalert-email-update-desk.png",fullPage:true}); await q.close(); }
+  await p.close();
+  p=await pg({mode:"none", noHistory:true}); await openPanel(p,"d1"); await kind(p,"update");
+  ok("no history table: empty box, a one-line hint; the update still builds", (await p.inputValue("#alChanges"))==="" && (await txt(p,"#alChgHint"))==="The change history isn't available: write what's changed, one item a line." && (await mail(p)).subject==="Deal update: Project Lumen");
+  await p.close();
+  p=await pg({mode:"none", seed:[["settings","alerts",{recipients:PEOPLE}]]}); await openPanel(p,"xd1"); await kind(p,"update");
+  ok("example data: empty box, says example deals have no history", (await p.inputValue("#alChanges"))==="" && (await txt(p,"#alChgHint")).startsWith("Example deals have no change history") && (await p.evaluate(()=>S.drawer.mail.subject)).startsWith("Deal update: "));
+  await p.close();
+  p=await pg({mode:"none", ceo:true, hash:"#ceo", seed:SEED.concat([["notes","nOld",OLD],["notes","nUp",{...OLD,alertType:"update",text:"Deal update sent to 2 people",count:2,createdAt:NOW-DAY}]])});
+  await p.evaluate(()=>{ goRecord("deal","d1","view"); }); await p.waitForTimeout(200);
+  await p.evaluate(()=>{ openAlert("d1"); alertSetKind("update"); alertMark(true); }); await p.waitForTimeout(250);
+  ok("CEO: no update, box or note; alert notes of either version hidden", !(await p.$("#alChanges")) && !(await txt(p,"#drawerRoot")).includes("Deal update") && !(await txt(p,"#drawerRoot")).includes("opportunity alert") && (await alertNotes(p)).length===2);
+  await p.close();
+  p=await pg({mode:"none", vp:{width:390,height:844}}); await seedHist(p); await openPanel(p,"d1"); await kind(p,"update");
+  ok("phone: the choices and the What's changed box, no sideways scroll", await noScroll(p) && (await p.$eval("#alChanges",e=>e.getBoundingClientRect().right))<=390 && (await p.$eval("#alChoices",e=>e.scrollWidth<=e.clientWidth+1)));
+  await p.$eval("#alChoices",e=>e.scrollIntoView({block:"start"})); await p.waitForTimeout(100);
+  await p.screenshot({path:OUTDIR+"/dealalert-update-phone.png"});
   await p.close();
 
   // ---- 11. The paste version on its own, as an email app would hold it

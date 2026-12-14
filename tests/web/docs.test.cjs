@@ -18,7 +18,7 @@ const seed=[
   await p.addInitScript(s=>{ window.__seed=s; },seed); await p.goto(BASE+"#ceo"); await p.waitForTimeout(600);
   const sec='section:has(h3.sec:text-is("Deal summaries and documents"))';
   const heads=await p.$$eval(sec+" thead th",x=>x.map(e=>e.textContent.trim()));
-  ok("columns: Deal, Stage, key metrics, Summary, Profile, Other docs", JSON.stringify(heads)==='["Deal","Stage","Vision 2030","Valuation ($M)","GWP ($M)","P/BV","Summary","Profile","Other docs"]', heads);
+  ok("columns: Deal, Stage, key metrics, Summary, Profile, Other docs", JSON.stringify(heads)==='["Deal","Stage","V2030 category","Valuation ($M)","GWP ($M)","P/BV","Summary","Profile","Other docs"]', heads);
   const rows=await p.$$eval(sec+" tbody tr",r=>Object.fromEntries(r.map(x=>{ const t=[...x.querySelectorAll("td")]; return [t[0].querySelector(".t1").firstChild.textContent.trim(), t.map(c=>c.textContent.replace(/\s+/g," ").trim())]; })));
   ok("Harbor: profile and two other docs", rows.Harbor[7]==="PPTHarbor profile" && rows.Harbor[8].includes("IC memo") && rows.Harbor[8].includes("Model") && !rows.Harbor[8].includes("profile"), rows.Harbor);
   ok("older link labelled profile counts as the profile", rows.Summit[7].includes("Company profile") && rows.Summit[8]==="None", rows.Summit);

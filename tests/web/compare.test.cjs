@@ -102,7 +102,7 @@ const SECRETS=["Calloway Insurance Co","Tarrow Mutual","Project Lumen","Reserve 
   ok("compare: no tab marked current", await p.evaluate(()=>[...document.querySelectorAll("nav.tabs a[data-view]")].every(a=>a.getAttribute("aria-current")!=="page")));
   ok("compare: one column per deal, in the order picked", JSON.stringify(await cols(p))==='["Project Lumen","Project Summit","Project Cedar"]', await cols(p));
   const labels=await rowLabels(p);
-  ok("compare: the rows, in order", labels.join("|")==="Target|Add or Acquire|Deal type|Sector|Ownership|HQ|Stage|Time in stage|Priority|Vision 2030 type|Origin|Process|Deal lead|Valuation ($M, 100%)|GWP ($M)|Equity ($M)|Net income ($M, LTM)|Stake|Combined ratio|P/BV (derived)|P/E (derived)|Next step|Next key date|Diligence|Key risks|CEO summary|Sell-side advisor|Bankers", labels.join("|"));
+  ok("compare: the rows, in order", labels.join("|")==="Target|Add or Acquire|Deal type|Sector|Ownership|HQ|Stage|Time in stage|Priority|V2030 category|Origin|Process|Deal lead|Valuation ($M, 100%)|GWP ($M)|Equity ($M)|Net income ($M, LTM)|Stake|Combined ratio|P/BV (derived)|P/E (derived)|Next step|Next key date|Diligence|Key risks|CEO summary|Sell-side advisor|Bankers", labels.join("|"));
   ok("compare: section bands", (await p.$$eval(".cmptbl tr.cmpband",x=>x.map(e=>e.textContent.trim()))).join("|")==="Company|Status|Economics|Next|Commentary|Advisors");
   ok("row: target", JSON.stringify(await cells(p,"target"))==='["Calloway Insurance Co","Tarrow Mutual","Northwind Holdings"]');
   ok("row: Add or Acquire as the page's tags", JSON.stringify(await cells(p,"track"))==='["Acquire","Acquire","Add"]' && (await p.$$('.cmptbl tr[data-k="track"] .trk')).length===3);
@@ -110,7 +110,7 @@ const SECRETS=["Calloway Insurance Co","Tarrow Mutual","Project Lumen","Reserve 
     && JSON.stringify(await cells(p,"ownership"))==='["PE-backed","Mutual","n/d"]' && JSON.stringify(await cells(p,"hq"))==='["Example City","Example Town","n/d"]');
   ok("row: stage as the page's stage tags", JSON.stringify(await cells(p,"stage"))==='["LOI","Diligence","Screening"]' && (await p.$$('.cmptbl tr[data-k="stage"] .pill')).length===3);
   ok("row: time in stage, the old deal counted from when it was added", JSON.stringify(await cells(p,"age"))==='["12 days","3 days","40+ days"]', await cells(p,"age"));
-  ok("row: priority, Vision 2030, origin, process, lead", JSON.stringify(await cells(p,"priority"))==='["High","High","n/d"]' && JSON.stringify(await cells(p,"vision"))==='["Quick hit","n/d","n/d"]'
+  ok("row: priority, V2030 category (a tag), origin, process, lead", JSON.stringify(await cells(p,"priority"))==='["High","High","n/d"]' && JSON.stringify(await cells(p,"vision"))==='["Quick hit","n/d","n/d"]' && (await p.$$('.cmptbl tr[data-k="vision"] .v2tag')).length===1
     && JSON.stringify(await cells(p,"origin"))==='["Banker-led","Proprietary","n/d"]' && JSON.stringify(await cells(p,"process"))==='["Bilateral","n/d","n/d"]' && JSON.stringify(await cells(p,"lead"))==='["A. Chen","Ann Lee","n/d"]');
   const helpers=await p.evaluate(()=>{ const ds=["d1","d2","d3"].map(i=>S.deals.find(d=>d.id===i)); return {ev:ds.map(d=>money(d.ev)), pb:ds.map(d=>multS(dealPB(d),2)), pe:ds.map(d=>multS(dealPE(d),1))}; });
   const num=async k=>(await cells(p,k)).map(s=>s.replace(/ (HIGHEST|LOWEST)$/i,""));

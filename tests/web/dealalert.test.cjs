@@ -2,7 +2,7 @@
 // new deal, the preview panel (sandboxed email built in the page, empty fields, ticks, sending through the site when
 // it's set up, sent before, failures, unsaved edits), example data, the CEO login, phone widths. The email-app route
 // (copy, open, mark as sent) and the panel with no function are in dealalert_outlook.test.cjs. The deal-alert function
-// is played by this file (route below): nothing reaches Resend or Supabase. Every person, address, deal and figure
+// is played by this file (route below): nothing reaches Resend or Supabase. Also the V2030 category everywhere it shows. Every person, address, deal and figure
 // here is made up.
 const OUTDIR=require("path").join(__dirname,"../out"); require("fs").mkdirSync(OUTDIR,{recursive:true});
 const { chromium } = require("playwright"); const fs=require("fs"), path=require("path");
@@ -48,7 +48,7 @@ const calls=[];
         if(fn.send){ const s=fn.send(body); return r.fulfill({status:s.status,contentType:"application/json",body:JSON.stringify(s.json)}); }
         const n=body.to.length;
         // what the real function records on success
-        await p.evaluate(([id,doc])=>window.__mock.seed("notes",id,doc),["nAlert"+calls.length,{kind:"Alert",dealId:body.dealId,text:`New opportunity alert sent to ${n} ${n===1?"person":"people"}`,to:body.to,count:n,createdAt:Date.now(),authorId:"u1",authorName:"Corp Dev 2"}]);
+        await p.evaluate(([id,doc])=>window.__mock.seed("notes",id,doc),["nAlert"+calls.length,{kind:"Alert",alertType:body.kind==="update"?"update":"new",dealId:body.dealId,text:`${body.kind==="update"?"Deal update":"New opportunity alert"} sent to ${n} ${n===1?"person":"people"}`,to:body.to,count:n,createdAt:Date.now(),authorId:"u1",authorName:"Corp Dev 2"}]);
         return r.fulfill({status:200,contentType:"application/json",body:JSON.stringify({sent:true,count:n,at:Date.now(),noteId:"nAlert",noted:true})});
       }
       if(u.includes("/functions/v1/")) return r.fulfill({status:404,contentType:"application/json",body:'{"code":"NOT_FOUND"}'});
@@ -63,7 +63,7 @@ const calls=[];
   function preview(body,fn){
     return {dealId:body.dealId, subject:fn.subject||"New Acquisition Opportunity Alert: Project Lumen", text:FULL_TEXT, html:FULL_HTML,
       empty:fn.empty||[{field:"business",label:"Business"},{field:"ioiDate",label:"IOI date"},{field:"website",label:"Website"}], linkMissing:!!fn.linkMissing, linkHelp:fn.linkMissing?"The owner sets the site's address with: supabase secrets set SITE_URL=https://...":"",
-      recipients:fn.recipients||PEOPLE, setup:fn.setup||{ready:true,missing:[]}, sent:fn.sent||null, limits:{perDay:30,sentToday:0}};
+      recipients:fn.recipients||PEOPLE, setup:fn.setup||{ready:true,missing:[]}, sent:fn.sent||null, ...(fn.sentByType?{sentByType:fn.sentByType}:{}), limits:{perDay:30,sentToday:0}};
   }
   const txt=(p,sel)=>p.textContent(sel).then(t=>(t||"").replace(/\s+/g," ").trim()).catch(()=>"");
   const doc=(p,id)=>p.evaluate(id=>window.__mock.doc("deals",id),id);
@@ -108,7 +108,7 @@ const calls=[];
   const hist=await txt(p,"#histList");
   ok("history: labelled lines for the new fields (Website, not Firm website)", hist.includes("Website: blank → https://finch.example.test/about") && !hist.includes("Firm website") && hist.includes("Business description edited") && hist.includes("Strategic rationale edited") && hist.includes("Combined ratio (COR): blank → 97.3%") && hist.includes("Process: blank → Bilateral") && hist.includes("Bid deadline: blank → 15 Jan 2027") && hist.includes("NDA date: blank → 5 Nov"), hist);
   ok("labels: deal website vs banker website", await p.evaluate(()=>labelOf("deal","website")==="Website" && labelOf("banker","website")==="Firm website" && FIELD_LABELS.bidDeadline==="Bid deadline"));
-  ok("labels: Business description and Strategic rationale (the keys stay business and opportunity)", await p.evaluate(()=>FIELD_LABELS.business==="Business description" && FIELD_LABELS.opportunity==="Strategic rationale"));
+  ok("labels: Business description and Strategic rationale (the keys stay business and opportunity)", await p.evaluate(()=>FIELD_LABELS.business==="Business description" && FIELD_LABELS.opportunity==="Strategic rationale" && FIELD_LABELS.vision2030==="V2030 category"));
   await p.evaluate(()=>{ S.drawer=null; renderDrawer(); location.hash="#deals"; }); await p.waitForTimeout(200);
   const [dl]=await Promise.all([p.waitForEvent("download"), p.click('button[data-act="export"]')]);
   const csvF=OUTDIR+"/dealalert.csv"; await dl.saveAs(csvF); const csv=fs.readFileSync(csvF,"utf8");
@@ -209,7 +209,7 @@ const calls=[];
   ok("panel: its plain text", (await p.textContent("#alText"))===built.text && built.text.startsWith("New Acquisition Opportunity Alert: Project Lumen 2\nTarget: Project Lumen 2\n"));
   await p.click('button[data-act="alert-view"][data-v="html"]'); await p.click('button[data-act="alert-src"][data-v="site"]'); await p.waitForTimeout(200);
   const emptyL=await p.$$eval("#alEmpty button",x=>x.map(e=>e.dataset.k+":"+e.textContent).join("|"));
-  ok("panel: empty fields listed with links back", emptyL.startsWith("target:Target (the codename is used instead)|website:Website|business:Business description|gwp:GWP|") && emptyL.includes("|opportunity:Strategic rationale|") && emptyL.endsWith("|bidDeadline:Bid deadline"), emptyL);
+  ok("panel: empty fields listed with links back", emptyL.startsWith("target:Target (the codename is used instead)|website:Website|business:Business description|gwp:GWP|") && emptyL.includes("|opportunity:Strategic rationale|") && emptyL.includes("|vision2030:V2030 category|") && emptyL.endsWith("|bidDeadline:Bid deadline"), emptyL);
   ok("panel: everyone ticked, with a count", (await p.$$eval('input[name="alrcpt"]',x=>x.filter(e=>e.checked).length))===8 && (await txt(p,"#alCount"))==="8 of 8 ticked" && (await txt(p,"#alSend"))==="Send to 8 people" && !(await p.isDisabled("#alSend")));
   await p.uncheck("#al_r1"); await p.uncheck("#al_r6");
   ok("panel: unticking updates count and button", (await txt(p,"#alCount"))==="6 of 8 ticked" && (await txt(p,"#alSend"))==="Send to 6 people");
@@ -263,6 +263,38 @@ const calls=[];
   ok("site route, COR as TBD: the site's version asked for again with cor tbd", calls.slice(c0).some(c=>JSON.stringify(c.body)===JSON.stringify({action:"preview",dealId:"dA",cor:"tbd"})), calls.slice(c0).map(c=>c.body));
   c0=n0(); await p.click("#alSend"); await p.waitForTimeout(500);
   ok("site route: Send carries the COR choice (never email text)", n0()===c0+1 && JSON.stringify(calls.at(-1).body)===JSON.stringify({action:"send",dealId:"dA",to:PEOPLE.map(x=>x.email),cor:"tbd"}), calls.at(-1).body);
+  await p.close();
+
+  // the update through the site: asked for again with kind update; typing asks once it pauses; Send carries it all
+  p=await pg();
+  await openView(p,"dA"); await p.click('#alertBox button[data-act="alert-open"]'); await p.waitForSelector("#alSend"); await p.waitForTimeout(300);
+  c0=n0(); await p.click('[data-act="alert-kind"][data-v="update"]'); await p.waitForTimeout(500);
+  ok("site route, update chosen: the site's version asked for again with kind update", calls.slice(c0).some(c=>c.body.action==="preview" && c.body.kind==="update" && Array.isArray(c.body.changes) && !("cor" in c.body)), calls.slice(c0).map(c=>c.body));
+  c0=n0(); await p.click('[data-act="alert-cor"][data-v="tbd"]'); await p.waitForTimeout(300);
+  await p.fill("#alChanges","Signing expected in January\n<b>bold?</b>"); await p.waitForTimeout(1100);
+  const lastPv=calls.slice(c0).filter(c=>c.body.action==="preview").at(-1);
+  ok("site route: typing in What's changed asks once it pauses, with the lines and COR as TBD", lastPv && JSON.stringify(lastPv.body)===JSON.stringify({action:"preview",dealId:"dA",kind:"update",changes:["Signing expected in January","<b>bold?</b>"],cor:"tbd"}) && calls.slice(c0).filter(c=>c.body.action==="preview").length<=3, calls.slice(c0).map(c=>c.body));
+  c0=n0(); await p.click("#alSend"); await p.waitForTimeout(500);
+  ok("site route: Send carries the version, the lines and the COR choice (never email text)", n0()===c0+1 && JSON.stringify(calls.at(-1).body)===JSON.stringify({action:"send",dealId:"dA",to:PEOPLE.map(x=>x.email),kind:"update",changes:["Signing expected in January","<b>bold?</b>"],cor:"tbd"}), calls.at(-1).body);
+  await p.click('button[data-act="alert-back"]'); await p.waitForTimeout(250);
+  ok("site route: the deal's line says Update sent", (await txt(p,"#alertSent")).startsWith("Update sent ") && (await txt(p,"#alertSent")).includes("to 8 people by Corp Dev 2"), await txt(p,"#alertSent"));
+  await p.close();
+  // an older function (no sentByType): its "sent" is the new alert; the first update doesn't ask
+  p=await pg({fn:{sent:SENT}});
+  await openView(p,"dA"); await p.click('#alertBox button[data-act="alert-open"]'); await p.waitForSelector("#alSend"); await p.waitForTimeout(200);
+  await p.click('[data-act="alert-kind"][data-v="update"]'); await p.waitForTimeout(400);
+  c0=n0(); await p.click("#alSend"); await p.waitForTimeout(400);
+  ok("sent before (new only): the update isn't asked about, it's sent", !(await p.$("#alAgain")) && calls.slice(c0).some(c=>c.body.action==="send" && c.body.kind==="update" && !c.body.again), calls.slice(c0).map(c=>c.body));
+  await p.close();
+  p=await pg({fn:{sent:SENT, sentByType:{new:SENT, update:{...SENT, at:Date.parse("2026-12-01T09:00:00Z"), count:3}}}});
+  await openView(p,"dA"); await p.click('#alertBox button[data-act="alert-open"]'); await p.waitForSelector("#alSend"); await p.waitForTimeout(200);
+  await p.click('[data-act="alert-kind"][data-v="update"]'); await p.waitForTimeout(400);
+  const upDay=await p.evaluate(()=>fmtDate("2026-12-01"));
+  ok("sent before (update, from the function): the panel says so", (await txt(p,".alsent"))===`An update was sent on ${upDay} to 3 people by Corp Dev 1.`, await txt(p,".alsent"));
+  c0=n0(); await p.click("#alSend"); await p.waitForTimeout(150);
+  ok("sent before (update): Send asks, naming the update, and sends nothing", (await txt(p,".alwarn"))===`An update was sent on ${upDay}. Send another update?Send the update to 8 peopleCancel` && n0()===c0, await txt(p,".alwarn"));
+  await p.click("#alAgain"); await p.waitForTimeout(400);
+  ok("sent before (update): confirmed with again: true and kind update", calls.at(-1).body.again===true && calls.at(-1).body.kind==="update");
   await p.close();
 
   // failure
@@ -361,6 +393,59 @@ const calls=[];
   await p.close();
   p=await pg(); await openEdit(p,"dA"); await p.$eval("#f_ceoSummary",e=>e.scrollIntoView({block:"start"})); await p.waitForTimeout(150);
   await p.screenshot({path:OUTDIR+"/dealalert-editor-desk.png"}); await p.close();
+
+  // ---- 11. The V2030 category (field vision2030): editor, read view for both roles, history, Deals table, Compare,
+  // meeting mode, CSV, hostile values, phone
+  const V2SEED=SEED.concat([["deals","dV",{codename:"Project Vireo",target:"Vireo Re (made up)",stage:"Diligence",vision2030:"Careful consideration",updatedAt:now}],
+    ["deals","dX",{codename:"Project Xylo",target:"Xylo Mutual (made up)",stage:"LOI",vision2030:HOSTILE,updatedAt:now}]]);
+  p=await pg({seed:V2SEED});
+  await openEdit(p,"dA");
+  ok("V2030 editor: labelled V2030 category, Not set first, then the six in order", (await txt(p,'label:has(#f_vision2030)')).startsWith("V2030 category") && (await p.$$eval("#f_vision2030 option",o=>o.map(x=>x.textContent).join("|")))==="Not set|Quick hit|Premium Franchise|Careful consideration|White Elephant|TBC|NA");
+  await p.selectOption("#f_vision2030","White Elephant"); await save(p);
+  ok("V2030 saved under the same key, the exact label", (await doc(p,"dA")).vision2030==="White Elephant");
+  await openView(p,"dA"); await p.waitForTimeout(300);
+  const tagS=await p.$eval("#drawerRoot .stagerow .v2tag",e=>({t:e.textContent, bg:getComputedStyle(e).backgroundColor, c:getComputedStyle(e).color}));
+  ok("V2030 read view: a red tag beside the stage, its name written; and its row", tagS.t==="White Elephant" && tagS.bg==="rgb(179, 38, 30)" && tagS.c==="rgb(255, 255, 255)" && (await txt(p,"#drawerRoot dl.kv")).includes("V2030 categoryWhite Elephant"), tagS);
+  ok("V2030 history: V2030 category: Quick hit → White Elephant? (blank → White Elephant on this seed)", (await txt(p,"#histList")).includes("V2030 category: blank → White Elephant"), await txt(p,"#histList"));
+  const contrast=await p.evaluate(()=>{ const L=h=>{ const c=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=0.03928?v/12.92:((v+0.055)/1.055)**2.4); return 0.2126*c[0]+0.7152*c[1]+0.0722*c[2]; };
+    return ALERT_MAIL.V2030.filter(x=>x.colour).map(x=>({l:x.label, r:(1.05)/(L(x.colour)+0.05)})); });
+  ok("V2030 colours: white text on each tag passes WCAG AA (4.5:1)", contrast.length===4 && contrast.every(x=>x.r>=4.5), contrast);
+  await openView(p,"dX"); await p.waitForTimeout(200);
+  ok("V2030 outside the six: plain escaped text, no tag, no colour, nothing ran", (await txt(p,"#drawerRoot dl.kv")).includes("V2030 category"+HOSTILE) && !(await p.$("#drawerRoot .v2tag")) && (await p.$$("#drawerRoot img")).length===0 && (await p.evaluate(()=>window.__xss))===undefined);
+  await openEdit(p,"dX");
+  ok("V2030 outside the six in the editor: kept as the selected value (a save doesn't wipe it)", (await p.inputValue("#f_vision2030"))===HOSTILE && (await p.$$("#drawerRoot img")).length===0);
+  await p.evaluate(()=>{ S.drawer=null; renderDrawer(); });
+  // Compare: one row, the tag, n/d when unset
+  await p.evaluate(()=>{ location.hash="#compare/dA,dV,dB"; }); await p.waitForTimeout(400);
+  const cmpRow=await p.evaluate(()=>{ const r=document.querySelector('.cmptbl tr[data-k="vision"]'); return r?[(r.querySelector("th")||{}).textContent, ...[...r.querySelectorAll("td")].map(td=>td.textContent.trim()+(td.querySelector(".v2tag")?"(tag)":""))]:null; });
+  ok("Compare: a V2030 category row, tags for the coloured choices, n/d when not set", JSON.stringify(cmpRow)==='["V2030 category","White Elephant(tag)","Careful consideration(tag)","n/d"]', cmpRow);
+  await p.evaluate(()=>{ location.hash="#deals"; }); await p.waitForTimeout(300);
+  // CSV
+  const [dl2]=await Promise.all([p.waitForEvent("download"), p.click('button[data-act="export"]')]);
+  const csv2=fs.readFileSync(await dl2.path(),"utf8");
+  ok("CSV: the column is headed V2030 category, values as stored", csv2.split("\r\n")[0].includes('"Key stats","V2030 category","Sell-side advisor"') && !csv2.includes("Vision 2030") && csv2.split("\r\n").find(l=>l.includes("Project Lumen")).includes('"White Elephant"'));
+  // the email has the tag and the row (both builders are proved equal by the Deno suite)
+  const em=await p.evaluate(()=>alertMail("dV",{atype:"update"}));
+  ok("the alert email: an orange tag beside the stage, and the row", /<td bgcolor="#B4531A"[^>]*>Careful consideration<\/td>/.test(em.html) && /^V2030 category: Careful consideration$/m.test(em.text));
+  // meeting mode: the tag near the stage
+  await p.evaluate(()=>{ location.hash="#deals"; }); await p.waitForTimeout(100);
+  const mtOk=await p.evaluate(()=>typeof mtDealHTML==="function" ? mtDealHTML(S.deals.find(d=>d.id==="dV")) : "");
+  ok("meeting mode's deal screen: the tag right after the stage pill", /<p class="mtsub">[^]*<span class="pill[^"]*"[^>]*>[^]*Diligence<\/span> <span class="v2tag" style="background-color:#B4531A">Careful consideration<\/span><\/p>/.test(mtOk), mtOk.slice(0,500));
+  ok("meeting mode: a value outside the six gets no tag", !/v2tag/.test(await p.evaluate(()=>mtDealHTML(S.deals.find(d=>d.id==="dX")))));
+  await p.close();
+  // the CEO sees it too (read-only): view and Deals table
+  p=await pg({ceo:true, hash:"#ceo", seed:V2SEED});
+  await openView(p,"dV");
+  ok("CEO read view: the tag and the row, no editor", (await txt(p,"#drawerRoot .stagerow .v2tag"))==="Careful consideration" && (await txt(p,"#drawerRoot dl.kv")).includes("V2030 categoryCareful consideration") && !(await p.$("#f_vision2030")));
+  await p.evaluate(()=>{ S.drawer=null; renderDrawer(); }); await p.waitForTimeout(150);
+  const ceoCell=await p.evaluate(()=>{ const r=document.querySelector('#ceoDeals tr[data-id="dV"] td.vis'); return r?r.innerHTML:null; });
+  ok("CEO Deals table: V2030 category column with the tag; hostile value as text", (await p.$$eval("#ceoDeals thead th",h=>h.map(x=>x.textContent))).includes("V2030 category") && /class="v2tag"[^>]*>Careful consideration</.test(ceoCell||"") && (await p.$$("#ceoDeals img")).length===0 && (await p.evaluate(()=>window.__xss))===undefined, ceoCell);
+  await p.close();
+  p=await pg({vp:{width:390,height:844}, seed:V2SEED});
+  await openView(p,"dV");
+  ok("phone: the read view with the tag, no sideways scroll", await noScroll(p) && await p.isVisible("#drawerRoot .stagerow .v2tag"));
+  await p.screenshot({path:OUTDIR+"/v2030-view-phone.png"});
+  await p.close();
 
   // ---- 10. The email by itself, as recipients see it
   for(const [w,file,src] of [[600,"dealalert-email-600.png",FULL_HTML],[360,"dealalert-email-360.png",FULL_HTML]]){
