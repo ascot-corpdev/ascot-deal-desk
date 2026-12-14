@@ -55,7 +55,7 @@ for (const f of files.filter((x) => x >= "0010")) {
   ok(`${f}: the header sends the owner to the checklist's one query for the check`, /README's go-live checklist \(section 5e\)/.test(prose));
 }
 const h10 = readFileSync(join(MIG, "0010_restore_provenance.sql"), "utf8");
-ok("0010's header: its check is one query (no expected answers written after the statements), and it says restores stop after its rollback", !/;\s+->/.test(h10.slice(0, h10.indexOf("-- One transaction"))) && /AFTER THIS ROLLBACK `npm run restore` STOPS/.test(h10) && !/\(optional; run after 0001 to 0009\)/.test(h10));
+ok("0010's header: its check is one query (no expected answers written after the statements), and it says what a restore does after its rollback (it still works, without keeping history)", !/;\s+->/.test(h10.slice(0, h10.indexOf("-- One transaction"))) && /AFTER THIS ROLLBACK `npm run restore` still works/.test(h10) && !/\(optional; run after 0001 to 0009\)/.test(h10));
 ok("0012's header says to reload after running it", /AFTER YOU RUN IT: ask everyone to reload the tracker/.test(readFileSync(join(MIG, "0012_archive.sql"), "utf8")));
 
 // ---------- the weekly backup on GitHub (README section 10, route B) against the workflow ----------

@@ -49,9 +49,10 @@
 -- rows stay as they are, and so do their marks (the three history columns and restore_runs), so you can still tell
 -- which rows came from a file; with the guard gone, the service key could then write such marks directly, so keep the
 -- key safe.
--- AFTER THIS ROLLBACK `npm run restore` STOPS at its first step, for any backup, saying it could not find the function
--- public.restore_begin: the restore script takes the restore_runs table, which stays, to mean this file is in place.
--- Run this file again before restoring a backup.
+-- AFTER THIS ROLLBACK `npm run restore` still works: it finds this file's functions gone (the restore_runs table stays)
+-- and records each restore in settings row restore_log, as before this file; a restore into a replacement project then
+-- doesn't keep the history or the original stamps until this file is run again. (A restore script from before
+-- December 2026 stopped at its first step here: use the current one.)
 -- How: copy the lines from ROLLBACK BEGIN to ROLLBACK END below (those two lines included or not, and nothing above
 -- or below them: the short lines of symbols just outside turn the block into a note, and with them it runs without
 -- an error and changes nothing), paste them into an empty query in the SQL editor and run it. It is wrapped in begin

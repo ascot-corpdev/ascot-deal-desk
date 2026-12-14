@@ -506,7 +506,7 @@ Each file takes well under a second, even on a tracker ten times the size of a f
 | 0013 | Every weekly snapshot and baseline. Back up first: the backup holds them, and a restore puts them back once 0013 is run again. | Nothing else changes. |
 | 0012 | No record: everything in the trash is put back into the tracker first, with its notes and history. The list of what was in the trash goes, and Delete is for good again. | Ask everyone to reload. Run it once: a second run stops with `relation "public.archives" does not exist` and changes nothing. |
 | 0011 | Nothing. The rules are as loose as they were before it. | |
-| 0010 | Nothing. | Only after 0012 is rolled back: otherwise it refuses and changes nothing. Afterwards `npm run restore` stops at its first step, saying it could not find the function `public.restore_begin`, until 0010 is run again. |
+| 0010 | Nothing. | Only after 0012 is rolled back: otherwise it refuses and changes nothing. Afterwards `npm run restore` still works, recording each restore in settings row `restore_log`; a restore into a replacement project keeps the history and original stamps again once 0010 is run again. |
 
 Any one of 0013, 0012 and 0011 can be rolled back on its own. To go forward again, paste the files again in the order of steps 9 to 12.
 

@@ -1,4 +1,6 @@
-// PENDING (a defect in scripts/restore-lib.mjs, found by the go-live rehearsal; rename to .test.mjs once it is fixed).
+// A defect in scripts/restore-lib.mjs found by the go-live rehearsal (this was restore_after_0010_rollback.pending.mjs),
+// fixed: the restore now asks whether 0010's functions are there (restoreFunctions), not only its table, and falls
+// back to settings row restore_log as before 0010. What used to happen:
 //
 // After 0010 has been rolled back exactly as its header says, `npm run restore` no longer works for any backup, an
 // in-place restore included: the preview says "Ready to restore." and --apply stops at its first step,

@@ -38,7 +38,10 @@ const cli = (bridge, script, args) => new Promise((res) => {
   let so = "", se = ""; p.stdout.on("data", (c) => (so += c)); p.stderr.on("data", (c) => (se += c)); p.stdin.end();
   p.on("close", (code) => res({ code, so, se }));
 });
-const writes = (log) => log.filter((l) => l.method !== "GET");
+// a POST that changes nothing: the restore asking whether 0010's functions are there (restore_finish of a run that
+// doesn't exist, refused), once per read of the project
+const isCheck = (l) => l.rpc === "restore_finish" && l.args && l.args.p_run === "00000000-0000-4000-8000-000000000000";
+const writes = (log) => log.filter((l) => l.method !== "GET" && !isCheck(l));
 /** Every function in public (definition, owner-rights, settings, grants) and every trigger: what a rollback must restore. */
 const fnState = (db) => canon({
   fns: db.rows(`select p.proname, pg_get_functiondef(p.oid) as def, p.proacl::text as acl from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' order by 1`),
@@ -292,7 +295,7 @@ try {
   r = await cli(br, "restore.mjs", [file, "--map", mapFor(br), "--apply", "--yes"]);
   const clean = snapshot(freshB), cleanLog = br.log.slice();
   await br.close();
-  const total = cleanLog.length, writeAt = cleanLog.filter((l) => l.method !== "GET").map((l) => l.n);
+  const total = cleanLog.length, writeAt = writes(cleanLog).map((l) => l.n);
   ok(`6: the clean restore to compare with (${total} requests, ${writeAt.length} writes)`, r.code === 0 && writeAt.length === 7, cleanLog.map((l) => l.shape));
   const cases = [...Array.from({ length: total }, (_, n) => ({ n, mode: "before" })), ...writeAt.map((n) => ({ n, mode: "after" }))];
   const pool = [freshB]; for (let i = 1; i < 4; i++) { const x = makeB(); dbs.push(x); pool.push(x); }

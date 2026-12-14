@@ -535,10 +535,21 @@ export async function recheck(sb, backup, approved, planOpts = {}, { removeExtra
   return now;
 }
 
+/** Whether 0010's restore functions are there. Its table restore_runs alone doesn't say: 0010's rollback keeps the table
+    (one of the marks that tell restored rows apart) and drops the functions. Asks restore_finish to finish a run that
+    doesn't exist: with 0010 it refuses (no started restore) and changes nothing; without it, "function not found". */
+export async function restoreFunctions(sb) {
+  const { error } = await sb.rpc("restore_finish", { p_run: "00000000-0000-4000-8000-000000000000", p_result: {} });
+  if (!error) return true;
+  if (error.code === "PGRST202" || error.code === "42883" || /could not find the function/i.test(error.message || "")) return false;
+  if (error.code) return true;                     // the function answered (no such restore): it is there
+  throw new Error(error.message || "no answer");   // no answer at all (a dropped connection): stop, as any other read
+}
+
 /** Reads what a preview needs from the destination: logins and every table (read only). */
 export async function readDestination(sb, dump) {
   const { tables } = await dump(sb, [...RESTORE_TABLES, "profiles", "history", "restore_runs", ...TRASH_TABLES, "archived_history", "snapshots"]);
-  return { profiles: tables.profiles || [], tables, provenance: "restore_runs" in tables };
+  return { profiles: tables.profiles || [], tables, provenance: "restore_runs" in tables && (await restoreFunctions(sb)) };
 }
 
 /* ---------- the trash (migration 0012) ----------
