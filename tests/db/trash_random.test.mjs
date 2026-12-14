@@ -31,7 +31,8 @@
 //     trash tables must end empty).
 //
 // On a failure it prints the seed, the shortest prefix of the sequence that still fails, and a shrunk list of
-// operations (also written to tests/out/), and stops. Environment (see random-kit.mjs): TRASH_RANDOM_SEED,
+// operations (also written to tests/out/), and stops (long mode goes on to the next seed, up to five failures, so
+// one long run shows every way it failed). Environment (see random-kit.mjs): TRASH_RANDOM_SEED,
 // TRASH_RANDOM_RUNS, TRASH_RANDOM_MINUTES (long mode), TRASH_RANDOM_REPLAY, TRASH_RANDOM_KNOWN, TRASH_RANDOM_VERBOSE.
 //
 // Known defects the default run steers round, each with a test that fails until it is fixed (knownDefect() and
@@ -776,14 +777,21 @@ try {
     ok(`replay of ${PLAN.replay} (${saved.ops.length} operations)`, !r.failure, r.failure && { ...r.failure, operation: show(saved.ops[r.failure.at]) });
   } else {
     const until = PLAN.minutes ? t0 + PLAN.minutes * 60_000 : null;
-    let i = 0, failed = false, lastNote = Date.now();
+    let i = 0, failed = 0, lastNote = Date.now();
     for (; until ? Date.now() < until : i < PLAN.runs; i++) {
       if (!until && Date.now() - t0 > BUDGET_MS) { console.log(`db/trash_random: stopped after ${i} of ${PLAN.runs} sequences to stay inside a minute`); break; }
       const seed = (PLAN.base + i) >>> 0;
       if (VERBOSE) console.log(`sequence ${i + 1}, seed ${seed}`);
       const r = await runSequence({ seed });
       stats.sequences++;
-      if (r.failure) { failed = true; ok(`sequence ${i + 1}, seed ${seed}`, false); console.log(await report(seed, i, r.ops, r.failure)); break; }
+      if (r.failure) {
+        failed++; ok(`sequence ${i + 1}, seed ${seed}`, false);
+        const counted = structuredClone(stats);                 // the replays that shrink it are not part of the run's counts
+        console.log(await report(seed, i, r.ops, r.failure));
+        stats = counted;
+        if (!until || failed >= 5) break;                       // long mode goes on to the next seed, up to five failures
+        continue;
+      }
       ok(`sequence ${i + 1}, seed ${seed}`, true);
       if (until && Date.now() - lastNote > 5 * 60_000) { lastNote = Date.now(); console.log(`db/trash_random: ${stats.sequences} sequences, ${stats.requests} requests so far (${Math.round((Date.now() - t0) / 60_000)} min)`); }
     }
