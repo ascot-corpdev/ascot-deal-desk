@@ -367,6 +367,138 @@ Take a backup first (section 10). Then, in the **SQL editor**, run `supabase/mig
 
 From then on, the first Corp Dev login to open the tracker sets the weekly cutoff (Friday 17:00 in that browser's time zone; settings row `snapshots`), and each week's snapshot is saved by whichever Corp Dev page is open after the cutoff. Until it's run, the Insights tab tells Corp Dev that weekly snapshots need this step, the CEO sees nothing of it, and nothing else changes. Publish the page first or after: either order works.
 
+### 5e. Go-live checklist for migrations 0010 to 0013
+
+One list for the release that brings restores that keep their history (0010), tighter permissions (0011), the trash (0012) and weekly snapshots (0013). Sections 5b to 5d and 10 say what each is for; this is the order to do it in, with what you should see at each step. Allow half an hour. Pick a quiet time and ask the team not to add, edit or delete anything during steps 8 to 13 (about ten minutes). No step deletes or changes a deal, banker or note.
+
+**To paste a file** (steps 9 to 12): open the file in the repository folder on your computer in any text editor, select all of it (Ctrl+A, or Cmd+A on a Mac) and copy (on GitHub, the **Copy raw file** button on the file's page does the same). In Supabase open **SQL editor**, start a new, empty query, paste, and click **Run**. Paste the whole file and nothing else, and make sure no text is highlighted when you click Run: with text highlighted the editor may run only that part. If Supabase asks you to confirm because the query has a destructive operation, that is expected (these files replace rules and functions): confirm.
+
+**It worked** when the editor shows a success message with no rows and no red error. That alone proves little: a paste cut short at the end also shows no error, and changes nothing. So run the status check after every file.
+
+**The status check.** Paste this into a new query and run it. It only reads, and can be run at any time. It answers with four rows, one for each file, and `true` once that file is fully in place:
+
+```sql
+-- deal desk: which of 0010 to 0013 are in place (reads only; safe to run at any time)
+select step, done from (values
+  (1, '0010 restores keep their history',
+      to_regclass('public.restore_runs') is not null
+      and to_regclass('deal_desk_private.restoring') is not null
+      and exists (select 1 from pg_attribute where attrelid = to_regclass('public.history') and attname = 'restored_from' and not attisdropped)
+      and exists (select 1 from pg_trigger where tgrelid = to_regclass('public.history') and tgname = 'history_restored_guard')
+      and coalesce((select prosrc like '%deal_desk_private.restoring%' from pg_proc where oid = to_regprocedure('public.stamp_update()')), false)
+      and (select count(*) from pg_proc where oid in (to_regprocedure('public.restore_begin(uuid,jsonb)'), to_regprocedure('public.restore_rows(uuid,text,jsonb)'),
+             to_regprocedure('public.restore_history(uuid,text,jsonb)'), to_regprocedure('public.restore_finish(uuid,jsonb)'))) = 4),
+  (2, '0011 tighter permissions',
+      coalesce((select qual in ('(app_role() IS NOT NULL)', '(public.app_role() IS NOT NULL)') from pg_policies
+                 where schemaname = 'public' and tablename = 'profiles' and policyname = 'profiles: signed-in read'), false)
+      and not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'notes'
+                       and policyname = 'insert: questions from any login' and with_check not like '%jsonb_object_keys%createdAt%')
+      and not coalesce(has_function_privilege('anon', to_regprocedure('public.app_role()'), 'execute'), true)
+      and not exists (select 1 from pg_class where relnamespace = 'public'::regnamespace
+                       and relname in ('deals', 'bankers', 'notes', 'profiles', 'history', 'settings')
+                       and has_table_privilege('authenticated', oid, 'truncate'))
+      and not exists (select 1 from pg_proc where oid in (to_regprocedure('public.stamp_update()'), to_regprocedure('public.log_change()'))
+                       and (has_function_privilege('authenticated', oid, 'execute') or has_function_privilege('anon', oid, 'execute')))),
+  (3, '0012 the trash',
+      (select count(*) from pg_class where oid in (to_regclass('public.archives'), to_regclass('public.archived_deals'), to_regclass('public.archived_bankers'),
+             to_regclass('public.archived_notes'), to_regclass('public.archived_history'), to_regclass('deal_desk_private.trash_restoring'))) = 6
+      and (select count(*) from pg_proc where oid in (to_regprocedure('public.archive_deal(text,timestamptz)'), to_regprocedure('public.archive_banker(text,timestamptz)'),
+             to_regprocedure('public.restore_archive(text)'), to_regprocedure('public.trash_archive(text,text,timestamptz,uuid,text)'),
+             to_regprocedure('public.trash_restore(text,uuid)'), to_regprocedure('public.restore_trash_history(uuid,text,jsonb)'))) = 6
+      and (select count(*) from pg_trigger where not tgisinternal and tgname in ('trash_deals', 'trash_bankers', 'trash_ids_deals', 'trash_ids_bankers',
+             'trash_ids_notes', 'keep_id_deals', 'keep_id_bankers', 'keep_id_notes')) = 8
+      and coalesce((select prosrc like '%trash_restoring%' from pg_proc where oid = to_regprocedure('public.stamp_update()')), false)),
+  (4, '0013 weekly snapshots',
+      to_regclass('public.snapshots') is not null
+      and to_regprocedure('public.snapshot_save(text,jsonb)') is not null
+      and coalesce((select relrowsecurity from pg_class where oid = to_regclass('public.snapshots')), false)
+      and not coalesce(has_table_privilege('authenticated', to_regclass('public.snapshots'), 'insert,update,delete,truncate'), true)
+      and (select count(*) from pg_trigger where tgrelid = to_regclass('public.snapshots') and tgname in ('snapshots_no_change', 'snapshots_no_truncate')) = 2)
+) as t(n, step, done) order by n;
+```
+
+**If the editor shows an error after you paste a file**, nothing was changed: each of the four files applies whole or not at all. The message tells you which case it is:
+
+| The error says | What happened | What to do |
+| --- | --- | --- |
+| `Run supabase/migrations/0010_restore_provenance.sql (and 0011) before 0012_archive.sql.` | 0012 was pasted before 0010. | Go back to step 9. |
+| `deadlock detected` | Someone's save or page load landed at the same instant. | Wait a few seconds and run the same file again. |
+| Anything else, such as `syntax error` or `unterminated` | The paste was incomplete, or the query box held something else as well. | Empty the query box, copy the whole file again, paste and run. |
+
+Running a file a second time is safe: the second run changes nothing.
+
+**The steps**
+
+1. **Merge** the pull request into `main`. You should see GitHub > Actions > **Tests** run for a few minutes and end with **test**, **release-check** and **publish** all green. If **test** is red, nothing was published and nothing has changed: section 4 says how to see what failed. Stop here until it is green.
+2. **Look at the page.** Reload the tracker and click your initials: the last line of the menu shows the new version ("Version abc1234, built ..."). Delete on a deal still says it is for good, and there is no Trash link: that is right until step 11.
+3. **Bring the folder on your computer up to date**, so the commands below come from the merged version. In a terminal in the repository folder:
+
+   ```bash
+   git pull
+   ```
+
+   You should see a list of changed files, or "Already up to date." If it reports a problem instead, stop and sort that out first.
+4. **Only if you use the Cloudflare copy** (section 4a), deploy it from the same folder:
+
+   ```bash
+   npx wrangler deploy
+   ```
+
+   You should see a line such as "Version stamp: abc1234." and no error; that copy's account menu then shows the same version as step 2.
+5. **Ask everyone to reload the tracker** (close the tab and open it again), so nobody is left on the old page.
+6. **Point the commands at the live project:** set `SUPABASE_URL` and `SUPABASE_SECRET_KEY` exactly as in section 10, "Make a backup by hand" (two commands; the key is typed without being shown).
+7. **Back up.**
+
+   ```bash
+   npm run backup
+   ```
+
+   You should see a count for each table, the line "(not set up yet, skipped: restore_runs, archives, ...)" (expected: those tables arrive with the files below), and "Saved ... (checked: it opens with the passphrase and holds every row)". Note the counts. If it fails, stop: don't run the files without a backup.
+8. **Run the status check** (above). You should see four rows, all `false`. A row that already says `true` means that file was run before: skip its step.
+9. **Paste `supabase/migrations/0010_restore_provenance.sql`.** Then the status check: the first row says `true`.
+10. **Paste `supabase/migrations/0011_permission_hardening.sql`.** Status check: the second row says `true`.
+11. **Paste `supabase/migrations/0012_archive.sql`.** Status check: the third row says `true`.
+12. **Paste `supabase/migrations/0013_snapshots.sql`** (optional: skip it if you don't want weekly snapshots yet; it can be run any time later). Status check: the fourth row says `true`.
+13. **Ask everyone to reload the tracker again.** This matters: a tab that was open before step 11 still deletes for good (its confirmation says so, and the deal's notes go for good with it) until it is reloaded.
+14. **Look at the page** as a Corp Dev login, after reloading: the Deals tab has a **Trash** link, a deal's editor has **Move to trash** where **Delete deal** was, and the Insights tab starts with **Weekly pipeline snapshots** and **Capture baseline** (if you ran 0013). Ask the CEO to check that asking a question on a deal still works.
+15. **Back up again**, with the same command as step 7. You should see the same counts as in step 7 for deals, bankers, notes, history and settings (unless someone used the tracker in between), new lines for `restore_runs`, `archives`, the four `archived_` tables and `snapshots`, and no "skipped" line (if you left 0013 out, `snapshots` is still listed as skipped).
+16. **Only if the weekly email is set up** (section 6), redeploy its function, which carries the new rule for what counts as deal activity:
+
+    ```bash
+    supabase functions deploy digest --no-verify-jwt
+    ```
+
+    It should end by saying the function was deployed, with no error. To see the email without sending it, run the preview in section 6, step 4. If you never set the weekly email up, skip this step.
+17. **Optional: the weekly backup on GitHub** (section 10, "Back up on a schedule", route B). Read what that section says about a public repository before adding the two secrets.
+
+Each file takes well under a second, even on a tracker ten times the size of a few hundred deals and five thousand notes; a page that loads or saves at that instant waits that long.
+
+**If the steps were done in another order**
+
+| What was done | What happens |
+| --- | --- |
+| The page is published and no file is run | Everything works. Delete is for good and says so, the Insights tab says weekly snapshots need 0013, and there is no Trash link. |
+| 0012 before 0010 | It is refused with the message in the table above, and nothing changes. |
+| 0011 skipped, or run last; 0013 run first | Fine. Once all four are run the result is the same in any order. |
+| A file run twice | The second run changes nothing. |
+| The files are run before the page is published, or someone's tab still has the old page | See "An old copy of the page" below. |
+
+**An old copy of the page** (a tab not reloaded since before step 1) on a database that has 0012: editing, adding and deleting notes, and the CEO's questions work as before. When it deletes a deal whose recent notes it has loaded, the deal goes to the trash with all its notes, and that tab then says "Your login can't change the tracker" and refuses to save until it is reloaded. A deal with no recent notes, or a banker, goes to the trash and the tab says "Deal deleted" or "Banker deleted"; for a banker the old copy also takes the banker off its deals. The old copy never shows the trash: restore from Deals > **Trash** on the new page. After restoring such a banker, link them to their deals again (the message after Restore says how many deals were unlinked, and each deal's history shows the banker being taken off).
+
+**How to go back**
+
+- **The page:** section 4, "To go back to an earlier version". The earlier page works on a database that has the four files, with the one difference described just above, so going back to it doesn't need the database rolled back.
+- **The database:** each file's header (its first lines) has its own rollback. Open the file, copy the lines from the one that says `-- ROLLBACK BEGIN` to the one that says `-- ROLLBACK END`, paste them into a new, empty query and run it. Don't copy the `/*` line above them or the `*/` line below: with those two the block is only a note, and running it shows no error and changes nothing. Then run the status check: that file's row says `false`. Roll back newest first:
+
+| File | What rolling it back loses | Notes |
+| --- | --- | --- |
+| 0013 | Every weekly snapshot and baseline. Back up first: the backup holds them, and a restore puts them back once 0013 is run again. | Nothing else changes. |
+| 0012 | No record: everything in the trash is put back into the tracker first, with its notes and history. The list of what was in the trash goes, and Delete is for good again. | Ask everyone to reload. Run it once: a second run stops with `relation "public.archives" does not exist` and changes nothing. |
+| 0011 | Nothing. The rules are as loose as they were before it. | |
+| 0010 | Nothing. | Only after 0012 is rolled back: otherwise it refuses and changes nothing. Afterwards `npm run restore` stops at its first step, saying it could not find the function `public.restore_begin`, until 0010 is run again. |
+
+Any one of 0013, 0012 and 0011 can be rolled back on its own. To go forward again, paste the files again in the order of steps 9 to 12.
+
 ### 6. Weekly email digest (optional)
 
 Every Monday morning the CEO and Corp Dev get an email with overdue next steps, stalled deals (no deal update or team note in 30 days; an opportunity alert or a CEO question doesn't count, an answer does), next steps due that week, bankers not contacted in 90 days and, with the change history on, what changed. Each item links to the record on the site.
