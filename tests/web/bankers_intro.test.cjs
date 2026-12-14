@@ -42,7 +42,7 @@ const HIST=[ins("m1","Screening","2026-01-01"),mv("m1","Screening","NDA signed",
   ins("s2","Screening","2026-02-01"),mv("s2","Screening","NDA signed","2026-03-01"),
   ins("r1","Screening","2026-01-01"),mv("r1","Screening","NDA signed","2026-01-10"),mv("r1","NDA signed","LOI","2026-02-01"),mv("r1","LOI","Dead","2026-03-01"),mv("r1","Dead","Screening","2026-05-01")];
 const A=(name,type,side,client)=>({name,type,side,client});
-const LG=(id,announced,target,advisors)=>({id,announced,closed:null,status:"Closed",target,buyers:["Alpha Example Corp"],sellers:[],valueM:null,currency:null,via:["WRB"],advisors});
+const LG=(id,announced,target,advisors,more)=>({id,announced,closed:null,status:"Closed",target,buyers:["Alpha Example Corp"],sellers:[],valueM:null,currency:null,via:["WRB"],advisors,...(more||{})});
 const LEAGUE={asOf:NOW,since:"2023-06-15",years:3,source:"S&P Global Capital IQ via Kensho",dropped:0,companies:[{ticker:"WRB",name:"Alpha Example Corp",deals:5}],errors:{},
   deals:[LG("1","2026-01-10","Shared Target Inc",[A("Northwind Capital LLC","Financial Advisor","sell","Shared Target Inc")]),
     LG("2","2026-03-01","Lone Example Co",[A("Northwind Capital International","Financial Advisor","sell","Lone Example Co"),A("Big Law LLP","Legal Advisor","sell","Lone Example Co")]),
@@ -55,15 +55,15 @@ LEAGUE.errors={"ZZZ":"Kensho had no M&A list for this company"}; LEAGUE.dropped=
 (async()=>{
   const b=await chromium.launch(); const errs=[];
   async function pg(opts={}){
-    const ctx=await b.newContext({viewport:opts.vp||{width:1440,height:900}, timezoneId:"UTC", acceptDownloads:true}); const p=await ctx.newPage();
+    const ctx=await b.newContext({viewport:opts.vp||{width:1440,height:900}, timezoneId:opts.tz||"UTC", acceptDownloads:true}); const p=await ctx.newPage();
     p.on("pageerror",e=>errs.push(String(e)));
-    await p.clock.setFixedTime(new Date(NOW));
+    await p.clock.setFixedTime(new Date(opts.now||NOW));
     p.reqs=[]; p.calls=[]; p.lgMode=opts.lgMode||"ok";
     await p.route("**/*",async r=>{ const u=r.request().url(); p.reqs.push(r.request().method()+" "+u);
       if(u==="https://a.supabase.co/functions/v1/league"){ p.calls.push(JSON.parse(r.request().postData()||"{}"));
         if(p.lgMode==="503") return r.fulfill({status:503,contentType:"application/json",body:JSON.stringify({error:"not_configured",message:"Kensho isn't connected yet."})});
         if(p.lgMode==="404") return r.fulfill({status:404,contentType:"application/json",body:'{"code":"NOT_FOUND"}'});
-        return r.fulfill({status:200,contentType:"application/json",body:JSON.stringify(LEAGUE)}); }
+        return r.fulfill({status:200,contentType:"application/json",body:JSON.stringify(p.league||LEAGUE)}); }
       if(/supabase\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:opts.ceo?MOCK_CEO:MOCK});
       if(/config\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:'window.DEALDESK_CONFIG={supabaseUrl:"https://a.supabase.co",supabaseAnonKey:"sb_publishable_k"};'});
       if(u.startsWith(BASE)) return r.fulfill({contentType:"text/html",body:fs.readFileSync(WEB+"/index.html","utf8")});
@@ -205,6 +205,7 @@ LEAGUE.errors={"ZZZ":"Kensho had no M&A list for this company"}; LEAGUE.dropped=
   // ---- possible coverage gaps under the league table (q6 in the trash: its market deal is a gap now)
   await p.click('[data-act="bmode"][data-v="league"]'); await p.waitForTimeout(400);
   ok("league table loads as before (one request)", p.calls.length===1);
+  ok("the league request carries only the companies, the period and refresh: nothing about a deal or its source", JSON.stringify(Object.keys(p.calls[0]).sort())==='["companies","refresh","years"]' && p.calls[0].years===3 && p.calls[0].refresh===true && p.calls[0].companies.length===14 && p.calls[0].companies.every(t=>/^[A-Z0-9:._-]+$/.test(t)), p.calls[0]);
   ok("gaps: the warning says what no match means, and what else shows here", (await txt(p,"#bxGaps .bxwarn"))==="The tracker having no deal whose codename or target matches a name does not show that the bank didn't approach us. A deal held under a codename, a description or a different legal name will show here too. Each line is a deal to ask about, not a miss.", await txt(p,"#bxGaps .bxwarn"));
   const G=await rows(p,"#bxGaps table.bxgaps");
   ok("gaps: target first, then the date; matched (by target and by codename), buy-side and lawyers left out; each labelled", G.length===2 && G[0].startsWith("Lone Example Co (Alpha Example Corp) Possible coverage gap No deal whose codename or target matches this name|Mar 2026|Northwind Capital|Avery One, Blake Two") && G[1].startsWith("Trash Target Co (Alpha Example Corp) Possible coverage gap") && G[1].includes("|Nov 2025|Tarrow Partners|Tess Four"), G);
@@ -252,6 +253,11 @@ LEAGUE.errors={"ZZZ":"Kensho had no M&A list for this company"}; LEAGUE.dropped=
   await p.screenshot({path:OUTDIR+"/bankers-gaps-phone.png",fullPage:true});
   await p.click('[data-act="bmode"][data-v="intro"]'); await p.waitForTimeout(200);
   ok("phone: Introductions, no sideways scroll; the switch on one line", await noScroll(p) && await p.$eval(".bmode .seg",e=>e.scrollWidth<=e.clientWidth+1));
+  ok("phone: the wide tables keep the name column in view while they scroll (review L2)", await p.evaluate(()=>{ const fr=document.querySelector("#bxFirms .tbl-wrap"); fr.scrollLeft=fr.scrollWidth; const td=fr.querySelector("tbody td"), r=td.getBoundingClientRect(), f=fr.getBoundingClientRect(); const ok=getComputedStyle(td).position==="sticky" && r.left>=f.left-1 && r.right>f.left+40; fr.scrollLeft=0; return ok; }));
+  await p.setViewportSize({width:320,height:700}); await p.waitForTimeout(150);
+  ok("phone 320: Introductions, no sideways scroll", await noScroll(p));
+  await p.screenshot({path:OUTDIR+"/bankers-intro-320.png",fullPage:true});
+  await p.setViewportSize({width:390,height:844}); await p.waitForTimeout(100);
   await p.click('[data-act="bx-drill"][data-k="f:tarrow partners:intro"]'); await p.waitForTimeout(60);
   ok("phone: a list open, no sideways scroll", await noScroll(p));
   await p.screenshot({path:OUTDIR+"/bankers-intro-phone.png",fullPage:true});
@@ -323,6 +329,32 @@ LEAGUE.errors={"ZZZ":"Kensho had no M&A list for this company"}; LEAGUE.dropped=
   const copied=await p.evaluate(async()=>{ let t=""; Object.defineProperty(navigator,"clipboard",{value:{writeText:async x=>{ t=x; }}, configurable:true}); await trashCopy(); return t; });
   ok("Copy my changes words the source", copied==="Introduced by: Not introduced by a banker", copied);
   await p.evaluate(()=>closeDrawer()); await p.context().close();
+
+  // ---- hostile names in every new table, list and tooltip (G)
+  const XS='<img src=x onerror="window.__pwn=1">', XQ='"><svg onload="window.__pwn=1">\'';
+  p=await pg({seed:[["bankers","h1",{name:"Hostile "+XS,firm:"Firm "+XQ,relationship:"Active",lastContact:"2026-01-01"}],["bankers","h2",{name:"Plain "+XQ,firm:XS+" Partners",relationship:"Strong",lastContact:""}],
+    D("x1",{codename:"Project "+XS,target:"Target "+XQ,stage:"LOI",bankerIds:["h1","h2"],introducedBy:"h1"}), D("x2",{codename:"Project "+XQ,target:"Target "+XQ,stage:"Dead",bankerIds:["h2"],introducedBy:"h2"})]});
+  p.league={...LEAGUE, deals:[LG("1","2026-01-10","Market "+XS,[A("Firm "+XQ+" LLC","Financial Advisor","sell","c")],{buyers:[XS,XQ]}), LG("2",'2026-02-10"><b>',"",[A(XQ,"Financial "+XQ,"sell","c")]) ]};
+  for(const k of await p.$$eval('[data-act="bx-drill"]',bs=>bs.map(x=>x.dataset.k))) await p.evaluate(k=>{ const el=[...document.querySelectorAll('[data-act="bx-drill"]')].find(e=>e.dataset.k===k); el&&el.click(); },k);
+  const inj=async()=>p.evaluate(()=>({pwn:window.__pwn||0, nodes:document.querySelectorAll("#view img[src='x'], #view svg[onload], #view b b").length, attrs:[...document.querySelectorAll("#view *")].filter(e=>[...e.attributes].some(a=>/^on/i.test(a.name))).length}));
+  ok("hostile names: nothing runs or is injected in Introductions, its lists and tooltips", JSON.stringify(await inj())==='{"pwn":0,"nodes":0,"attrs":0}', await inj());
+  await p.click('[data-act="bmode"][data-v="league"]'); await p.waitForTimeout(500);
+  await p.click('[data-act="bx-gaps"][data-v="any"]').catch(()=>{}); await p.click('[data-act="bx-matched"]').catch(()=>{}); await p.waitForTimeout(100);
+  ok("hostile names: nothing runs or is injected in the league table and the gaps", JSON.stringify(await inj())==='{"pwn":0,"nodes":0,"attrs":0}' && (await txt(p,"#bxGaps")).includes("Market <img"), await inj());
+  await p.context().close();
+
+  // ---- a banker due only for a follow-up never reaches the CEO's page (G), and the CEO's page carries no follow-up
+  p=await pg({ceo:true, seed:[["bankers","f1",{name:"Twin Alpha",firm:"Twinfirm",relationship:"Active",lastContact:"2026-06-01",followUpDate:"2026-06-10",followUpNote:"SECRET-zebra-lunch"}], D("d1",{stage:"LOI",bankerIds:["f1"],introducedBy:"f1"})]});
+  for(const m of ["list","league"]){ await p.evaluate(m=>{ S.bmode=m; render(); },m); await p.waitForTimeout(300);
+    ok(`CEO ${m}: no follow-up note, date or due list`, await p.evaluate(()=>!document.documentElement.outerHTML.includes("SECRET-zebra-lunch") && !document.documentElement.outerHTML.includes("10 Jun") && !document.getElementById("bxDue"))); }
+  await p.context().close();
+
+  // ---- another time zone, either side of local midnight (G): the due list's days agree with the CRM's 90-day rule
+  for(const [tz,now] of [["America/Los_Angeles","2026-06-15T06:59:00Z"],["America/Los_Angeles","2026-06-15T07:01:00Z"],["Pacific/Kiritimati","2026-06-15T10:30:00Z"]]){
+    p=await pg({tz, now, noHistory:true, seed:[89,90,91,92].map(n=>["bankers","k"+n,{name:"K"+n,firm:"F"+n+" Example",relationship:"Dormant",lastContact:new Date(Date.parse("2026-06-15T00:00:00Z")-n*86400000).toISOString().slice(0,10)}]).concat([D("d",{})])});
+    const r=await p.evaluate(()=>{ const due=bxData().due; return S.bankers.map(b=>{ const x=due.people.find(q=>q.id===b.id), cold=x&&x.why.find(w=>w.k==="cold"); return {cold:!!cold, days:cold?cold.days:null, page:isColdB(b), pageDays:-daysUntil(b.lastContact)}; }); });
+    ok(`time zone ${tz} at ${now}: cold exactly when the CRM says so, same days`, r.every(x=>x.cold===x.page && (!x.cold || x.days===x.pageDays)), r);
+    await p.context().close(); }
 
   // ---- relationships due: calls on the deals, the Reconnect rule, a date ahead (review M5, L1, L7)
   p=await pg({noHistory:true, seed:[["bankers","k1",{name:"Kai Called",firm:"Kfirm Example",relationship:"Active",lastContact:"2026-05-01"}],

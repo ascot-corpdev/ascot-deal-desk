@@ -368,6 +368,8 @@ th[aria-sort="none"] .sorth:is(:hover,:focus-visible) .ar::before{content:"↕";
 @media (max-width:480px){.instbl .insopt{display:none}.instbl th,.instbl td{padding:6px 5px;font-size:12px}}
 /* Banker introductions and possible coverage gaps (Banker CRM; section "banker effectiveness"): Insights' tables and counts */
 .bxsec{margin:18px 0 0}.bxsrc{font-size:14px}.bxtbl td:first-child{min-width:120px}.bxfew{font-style:italic}
+/* the name column stays in view while a wide table scrolls sideways */
+.bxtbl th:first-child,.bxtbl td:first-child{position:sticky;left:0;z-index:1}.bxtbl td:first-child{background:var(--surface);box-shadow:1px 0 0 var(--grid)}.bxtbl tbody tr:nth-child(even) td:first-child{background:var(--alt)}.bxtbl th:first-child{background:var(--head)}
 .bxwarn{margin:0;padding:8px 12px;border-left:4px solid var(--magenta);background:var(--tile);font-size:13px}
 .bxgap{display:inline-block;margin-top:3px;font-size:11px;font-weight:bold;padding:1px 6px;border:1px solid var(--magenta);color:var(--magenta);white-space:nowrap}
 .bxintro{margin-top:10px}
@@ -2999,12 +3001,13 @@ function allFirmsOpen(){ const ks=firmKeysShown(); return ks.length>0 && ks.ever
 
 /* ---------- banker effectiveness: introductions, relationships due for attention, possible coverage gaps ----------
    The Banker CRM's Introductions view (bankerMode "intro") and the Possible coverage gaps section under the league
-   table. Everyone who sees the Banker CRM sees both (the CEO login too); follow-up reasons are Corp Dev's only, as the
-   follow-ups are (fuShown()). The source of a deal is one optional deal field, introducedBy: a banker's id, BX_NONE
+   table. Corp Dev only for now (bxOk(); BX_CEO is off, so the CEO's Bankers tab is as it was). The source of a deal is one optional deal field, introducedBy: a banker's id, BX_NONE
    ("not introduced by a banker"), or nothing (not recorded). It is never worked out from bankerIds or their order.
    Every other banker linked to the deal is an adviser on it. Furthest stage: insFacts() (the Insights tab's rule:
-   the change history where it has the deal, its current stage otherwise), and Tidy up's tdNorm()/tdSame() decide
-   when two records are the same deal (counted once). Coverage gaps use only the league table's market data already in
+   the change history where it has the deal, its current stage otherwise). Two records are one deal only when their
+   targets are the same name exactly (bxSameRecord(): Tidy up's tdNorm(), and not a pair Tidy up was told is two
+   deals); firms are the league table's brand keys. Coverage gaps compare a market target with every deal's codename
+   and target (bxSameName()) and use only the league table's market data already in
    memory (S.league: the saved kensho_store row or the league function's last answer); nothing new is requested, and
    nothing about a deal is sent. No score, grade or ranking: rows are listed by name, never by a rate. Nothing is
    stored or sent. Kept out of the CSV, board pack, digest, pipeline slide and Copilot brief. */
