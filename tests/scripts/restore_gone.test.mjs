@@ -82,5 +82,18 @@ ok("...and once it is there, nothing more", plan(backup, done, { map, file: "a.e
   let e = null; try { await apply(sb, { errors: [], conflicts: [], mode: { mode: "in-place" }, source: {}, provenance: { available: true }, rows: { bankers: { add: [{ id: "b1", doc: {} }], change: [], conflict: [], onlyHere: [] }, deals: { add: [], change: [], conflict: [], onlyHere: [] }, notes: { add: [], change: [], conflict: [], onlyHere: [] }, settings: { add: [], change: [], conflict: [], onlyHere: [] } } }); } catch (x) { e = x.message; }
   ok("a stop message ends the database's sentence with one full stop, not two", /so nothing was added\. Already written: bankers 0\./.test(e || "") && !/\.\./.test(e || ""), e); }
 
+// ---- "newer here" at the database's precision (microseconds): a save a fraction of a millisecond after the backup's
+// copy is a conflict, not a silent overwrite
+{ const P1 = { id: U1, username: "corpdev1", display_name: "Corp Dev 1", role: "corpdev" };
+  const row = (at, stage) => ({ id: "d1", doc: { codename: "Project Harbor", stage }, created_at: T, updated_at: at, updated_by: U1 });
+  const mk = (fileAt, hereAt) => plan({ contents: 2, createdAt: T, auth: [], tables: { profiles: [P1], deals: [row(fileAt, "LOI")], bankers: [], notes: [], settings: [] } },
+    { profiles: [P1], provenance: false, tables: { profiles: [P1], deals: [row(hereAt, "Diligence")], bankers: [], notes: [], settings: [] } }, { file: "same.enc" });
+  const a = mk("2026-11-02T09:00:00.1234+00:00", "2026-11-02T09:00:00.123900+00:00");
+  ok("newer here by less than a millisecond: a conflict, not a change", a.conflicts.length === 1 && a.rows.deals.change.length === 0, { c: a.conflicts, ch: a.rows.deals.change.length });
+  const b2 = mk("2026-11-02T09:00:00.123900+00:00", "2026-11-02T09:00:00.1234+00:00");
+  ok("older here by less than a millisecond: a change, as before", b2.conflicts.length === 0 && b2.rows.deals.change.length === 1);
+  const c = mk("2026-11-02T09:00:00.5Z", "2026-11-02T10:00:00.5+01:00");
+  ok("the same instant written with another offset: not newer", c.conflicts.length === 0 && c.rows.deals.change.length === 1); }
+
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

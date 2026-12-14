@@ -224,7 +224,15 @@ export const UUID_COLUMNS = {
   snapshots: ["created_by"],
 };
 
-const newer = (a, b) => { const x = Date.parse(a || ""), y = Date.parse(b || ""); return Number.isFinite(x) && Number.isFinite(y) && x > y; };
+/** A timestamp as microseconds since 1970, the database's precision (Date.parse stops at milliseconds), or NaN. */
+export function instantUs(v) {
+  const m = /^(\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d)(?:\.(\d+))?(Z|[+-]\d\d(?::?\d\d)?)?$/.exec(String(v ?? "").trim());
+  if (!m) return Date.parse(v || "") * 1000;
+  const zone = !m[3] ? "Z" : m[3] === "Z" ? "Z" : m[3].length === 3 ? m[3] + ":00" : m[3].includes(":") ? m[3] : m[3].slice(0, 3) + ":" + m[3].slice(3);
+  const sec = Date.parse(m[1].replace(" ", "T") + zone);
+  return sec * 1000 + Number(((m[2] || "") + "000000").slice(0, 6));
+}
+const newer = (a, b) => { const x = instantUs(a), y = instantUs(b); return Number.isFinite(x) && Number.isFinite(y) && x > y; };
 const norm = (s) => String(s || "").trim().toLowerCase();
 
 /**
