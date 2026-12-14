@@ -3025,9 +3025,9 @@ const bxList = v => Array.isArray(v) ? v : [];
 /* Where a deal came from: {kind:"banker", id} | {kind:"none"} | {kind:"unknown"} | {kind:"gone", id} (the banker
    named is no longer in the CRM: in the trash or deleted, so it counts for no one) */
 function bxSource(d, byId){
-  const v=d ? d.introducedBy : null;
-  if(v===BX_NONE) return {kind:"none"};
-  if(typeof v!=="string" || !v.trim()) return {kind:"unknown"};
+  const raw=d ? d.introducedBy : null, v=typeof raw==="string" ? raw.trim() : "";   // stored values trimmed; the word "none" in any case
+  if(v.toLowerCase()===BX_NONE) return {kind:"none"};
+  if(!v) return {kind:"unknown"};
   return byId.has(v) ? {kind:"banker", id:v} : {kind:"gone", id:v};
 }
 function bxDayNum(s){ const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s||"")); return m ? Math.round(Date.UTC(+m[1],+m[2]-1,+m[3])/86400000) : null; }
@@ -3359,8 +3359,9 @@ function bxGapsHTML(){
 }
 /* The deal editor's Introduced by: the banker who brought the deal, chosen from the bankers ticked above it */
 function bxIntroName(v){
-  if(v===BX_NONE) return "Not introduced by a banker";
-  if(typeof v!=="string" || !v) return "Not recorded";
+  v=typeof v==="string" ? v.trim() : "";
+  if(v.toLowerCase()===BX_NONE) return "Not introduced by a banker";
+  if(!v) return "Not recorded";
   const b=S.bankers.find(x=>x.id===v); return b ? `${b.name||"Unnamed"}${b.firm?` (${b.firm})`:""}` : (trashName("banker",v) || "A banker no longer in the CRM");
 }
 function bxIntroOptions(ids, cur){
@@ -3369,7 +3370,7 @@ function bxIntroOptions(ids, cur){
     + list.map(i=>`<option value="${esc(i)}"${i===cur?" selected":""}>${esc(bxIntroName(i))}${ids.includes(i)?"":" (not ticked above)"}</option>`).join("");
 }
 function bxIntroFormHTML(d){
-  const ids=asList(d.bankerIds).filter(i=>typeof i==="string" && i), cur=typeof d.introducedBy==="string" ? d.introducedBy : "";
+  const raw=typeof d.introducedBy==="string" ? d.introducedBy.trim() : "", ids=asList(d.bankerIds).filter(i=>typeof i==="string" && i), cur=raw.toLowerCase()===BX_NONE ? BX_NONE : raw;
   return `<div class="fgrid bxintro"><label class="f full">Introduced by <em>(the banker who brought us the deal, from those ticked; every other banker ticked is an adviser on it)</em><select id="f_introducedBy">${bxIntroOptions(ids, cur)}</select></label></div>`;
 }
 /* Ticking or unticking a banker redraws the choices; the chosen one is never dropped silently */
@@ -6780,10 +6781,11 @@ function pdConvert(f, entry){
     out.need={wording:e, suggested:sug.length===1?sug[0]:""}; return out;
   }
   if(f.kind==="introducer"){   // a banker in the CRM by name, or plainly not a banker; anything else stays not recorded
-    if(/^(not (introduced )?(by )?a banker|no banker|not a banker)\b/i.test(e)){ out.value=BX_NONE; return out; }
+    if(/^(not introduced by a banker|not (introduced )?by a banker|not a banker)\s*\.?$/i.test(e)){ out.value=BX_NONE; return out; }   // only when it plainly says so: "no banker recorded" is not a source
     if(pdNoValue(e)){ remark(e,"none"); return out; }
-    const k=personKey(e.replace(/\s*\([^()]*\)\s*$/,"")), hit=S.bankers.filter(b=>b.name && personKey(b.name)===k);
-    if(hit.length===1) out.value=hit[0].id; else remark(e,"nobanker"); return out; }
+    const fm=e.match(/\(([^()]*)\)\s*$/), k=personKey(e.replace(/\s*\([^()]*\)\s*$/,"")), named=S.bankers.filter(b=>b.name && personKey(b.name)===k);
+    const hit = fm && named.length>1 ? named.filter(b=>brandKey(b.firm)===brandKey(fm[1]) || firmKey(b.firm)===firmKey(fm[1])) : named;
+    if(hit.length===1) out.value=hit[0].id; else remark(e, hit.length>1 ? "twobankers" : /\bno banker|\bnot (yet )?(known|recorded)/i.test(e) ? "none" : "nobanker"); return out; }
   if(pdNoValue(e)){ remark(e,"none"); return out; }
   if(f.kind==="number"){ const r=pdNumber(e);
     if(!r){ remark(e,"nonum"); return out; }
@@ -6824,7 +6826,8 @@ function pdWhy(why, f, value){
     cut:`Over the field's ${f.max}-character limit; this part was left out.`, kept:"You'd already entered something here, so your entry was kept. The paste says:",
     repeat:"Given again in the paste; the first one was used.", hidden:f.key==="deadReason"?"The form asks for this only when the stage is Dead, so it was left out.":"The form asks for this only when the stage is Closed or Dead, so it was left out.",
     fuhidden:"The form asks for this only when the stage is On hold or Dead, so it was left out.",
-    noteam:"No one on the team by that name.", nobanker:"No banker in the CRM by that name.", nolink:"Not a web address, so no link was added.",
+    noteam:"No one on the team by that name.", nobanker:"No banker in the CRM by that name.", twobankers:"Two bankers in the CRM have that name; add the firm in brackets, like Sam Lee (Firm name), or choose in Introduced by.",
+    untickedintro:"You unticked this banker under Bankers on this deal, so they weren't ticked again; tick them to keep them as the source.", nolink:"Not a web address, so no link was added.",
     stake:"The stake is given separately in the paste; this part wasn't used."})[why]||"";
 }
 function pdState(){ const dr=S.drawer; if(!dr) return null; if(!dr.pd) dr.pd={touched:new Set(), marked:new Map(), applied:false, report:null, links:[]}; return dr.pd; }
@@ -6838,7 +6841,8 @@ function pdTouched(t){
 function pdSet(f, v){
   const dr=S.drawer, P=pdState();
   if(f.kind==="team" || f.kind==="bankers"){ document.querySelectorAll(`#drawerRoot input[name=${f.kind==="team"?"tm":"bk"}]`).forEach(e=>{ e.checked=v.includes(e.value); }); if(f.kind==="bankers") bxIntroSync(); return; }
-  if(f.kind==="introducer"){ if(v!==BX_NONE){ const box=[...document.querySelectorAll('#drawerRoot input[name=bk]')].find(e=>e.value===v); if(box) box.checked=true; }   // the introducer is on the deal
+  if(f.kind==="introducer"){ if(v!==BX_NONE){ const box=[...document.querySelectorAll('#drawerRoot input[name=bk]')].find(e=>e.value===v);   // the introducer is on the deal,
+      if(box && !box.checked && P.touched.has("bankerIds")) P.unticked=v; else if(box) box.checked=true; }   // unless the reader unticked them
     bxIntroSync(v); f.el.dispatchEvent(new Event("input",{bubbles:true})); f.el.dispatchEvent(new Event("change",{bubbles:true})); return; }
   if(f.kind==="links"){ readLinks();
     for(const l of v){ const i=dr.links.findIndex(x=>!String(x.url||"").trim() && isProfile(x)===(l.type==="profile")); if(i>=0) dr.links[i]={...l}; else dr.links.push({...l}); P.links.push(l.url); }
@@ -6902,6 +6906,7 @@ function pdFill(confirmed){
     for(const [, {f, value, entry}] of vals){ const tk=pdTouchKey(f);
       if(P.touched.has(tk)){ rem(f, entry, "kept"); continue; }
       pdSet(f, value); rep.filled++;
+      if(f.kind==="introducer" && P.unticked===value){ rem(f, bxIntroName(value), "untickedintro"); P.unticked=null; }
       const w=f.wrap; if(w){ w.classList.add("pdf"); P.marked.set(tk, w); } }
   } finally { dr.pdApplying=false; }
   P.applied=true; P.report=rep; pdRenderReport();
@@ -7410,7 +7415,7 @@ function trashRefusal(e){
 async function trashCopy(){
   const dr=S.drawer; if(!dr || !dr.base) return;
   const now=dr.kind==="deal" ? dealFormValues() : bankerFormValues();
-  const lines=Object.keys(now).filter(k=>!same(now[k], dr.base[k])).map(k=>`${labelOf(dr.kind,k)}: ${typeof now[k]==="object" ? showVal(k, now[k]) : now[k]}`);
+  const lines=Object.keys(now).filter(k=>!same(now[k], dr.base[k])).map(k=>`${labelOf(dr.kind,k)}: ${typeof now[k]==="object" || k==="introducedBy" ? showVal(k, now[k]) : now[k]}`);
   const typed=(document.getElementById("n_text")?.value||"").trim(); if(typed) lines.push(`Note: ${typed}`);
   const text=lines.join("\n") || "No changes typed.";
   try{ await navigator.clipboard.writeText(text); toast(lines.length ? "Your changes are copied." : "You hadn't changed anything."); }catch{ toast("Couldn't copy. Select the text in the form instead."); }
@@ -7633,6 +7638,8 @@ function dealPayloadFromForm(){
   const p=dealFormValues();
   const bad = p.links.find(l=>!safeUrl(l.url)); if(bad) return {error:`"${bad.url}" is not a web address. Paste the full https:// link.`};
   if(!p.codename) return {error:"Give the deal a codename."};
+  if(p.introducedBy && p.introducedBy!==BX_NONE && S.bankers.some(b=>b.id===p.introducedBy) && !p.bankerIds.includes(p.introducedBy))
+    return {error:`Tick ${bxIntroName(p.introducedBy)} under Bankers on this deal, or choose another source in Introduced by: the source is one of the deal's bankers.`};
   const wsErr=wsCheck(); if(wsErr) return {error:wsErr};
   const kdErr=kdCheck(); if(kdErr) return {error:kdErr};
   const w=cleanWebsite(p.website); if(w.error) return w;

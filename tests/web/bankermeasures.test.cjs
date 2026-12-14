@@ -42,6 +42,7 @@ const byId = new Map(BK.map((x) => [x.id, x]));
 ok("source: a banker in the CRM", J(X.bxSource({ introducedBy: "a1" }, byId)) === J({ kind: "banker", id: "a1" }));
 ok("source: not introduced by a banker", X.bxSource({ introducedBy: X.BX_NONE }, byId).kind === "none");
 ok("source: missing, empty, blank or not text is not recorded", ["", "  ", null, undefined, 7, ["a1"], { id: "a1" }].every((v) => X.bxSource({ introducedBy: v }, byId).kind === "unknown"));
+ok("source: stored values trimmed and the 'none' word case-folded (review L13)", ["None", " none", "NONE", "none "].every((v) => X.bxSource({ introducedBy: v }, byId).kind === "none") && J(X.bxSource({ introducedBy: " a1 " }, byId)) === J({ kind: "banker", id: "a1" }));
 ok("source: a banker no longer in the CRM (trash or deleted) counts for no one", J(X.bxSource({ introducedBy: "gone1" }, byId)) === J({ kind: "gone", id: "gone1" }));
 
 // ---- one tracker, worked by hand

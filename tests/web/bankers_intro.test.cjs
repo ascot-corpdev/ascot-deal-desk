@@ -193,12 +193,14 @@ LEAGUE.errors={"ZZZ":"Kensho had no M&A list for this company"}; LEAGUE.dropped=
 
   // ---- the trash: a banker and a deal count nowhere
   await p.goto(BASE+"#bankers"); await p.waitForTimeout(400);
-  await p.evaluate(async()=>{ const b=S.bankers.find(x=>x.id==="c1"); const r=await S.sb.rpc("archive_banker",{banker_id:"c1", expected_updated_at:b._v}); if(r.error) throw new Error(r.error.message); }); await p.waitForTimeout(500);
+  const archC1=await p.evaluate(async()=>{ const b=S.bankers.find(x=>x.id==="c1"); const r=await S.sb.rpc("archive_banker",{banker_id:"c1", expected_updated_at:b._v}); if(r.error) throw new Error(r.error.message); return r.data.archive_id; }); await p.waitForTimeout(500);
   ok("banker in the trash: their introductions count for no one, under no longer in the CRM", (await txt(p,".bxsrc")).includes("3 introduced by a banker no longer in the CRM") && !(await txt(p,"#bxFirms")).includes("Calloway Advisory") && !(await txt(p,"#bxPeople")).includes("Casey Three") && !(await txt(p,"#bxDue")).includes("Casey Three"), await txt(p,".bxsrc"));
   await p.evaluate(async()=>{ const d=S.deals.find(x=>x.id==="q6"); const r=await S.sb.rpc("archive_deal",{deal_id:"q6", expected_updated_at:d._v}); if(r.error) throw new Error(r.error.message); }); await p.waitForTimeout(500);
   ok("deal in the trash: gone from every count", (await txt(p,"#bxH")).startsWith("14 deals in the tracker") && JSON.stringify((await rows(p,"#bxFirms table.bxtbl")).find(r=>r.startsWith("Tarrow Partners")))==='"Tarrow Partners|6|5 of 6 known (83%)|5 of 6 known (83%)|1 of 6 known (17%)|0|3|0"', (await rows(p,"#bxFirms table.bxtbl")));
   D1=await drillAll(p,"#view");
   ok("after the trash, every list still equals its count", !D1.bad.length, D1.bad);
+  await p.evaluate(async id=>{ const r=await S.sb.rpc("restore_archive",{entry_id:id}); if(r.error) throw new Error(r.error.message); }, archC1); await p.waitForTimeout(700);
+  ok("restored from the trash: the banker's introductions count for them again", !(await txt(p,".bxsrc")).includes("no longer in the CRM") && JSON.stringify((await rows(p,"#bxFirms table.bxtbl")).find(r=>r.startsWith("Calloway")))==='"Calloway Advisory No rate: 1 introduced deal has no known furthest stage|3|2 of 2 known|2 of 2 known|1 of 2 known|1|2|0"', (await rows(p,"#bxFirms table.bxtbl")));   // u1's source was recorded above
 
   // ---- possible coverage gaps under the league table (q6 in the trash: its market deal is a gap now)
   await p.click('[data-act="bmode"][data-v="league"]'); await p.waitForTimeout(400);
@@ -289,6 +291,38 @@ LEAGUE.errors={"ZZZ":"Kensho had no M&A list for this company"}; LEAGUE.dropped=
   ok("example: past deals can't be opened", (await txt(p,"#bxDrill")).includes("Example only: not in the tracker"));
   ok("example: nothing written", await p.evaluate(()=>window.__mock.log.filter(l=>l.op!=="select").length===0));
   await p.context().close();
+
+  // ---- the editor and Paste a deal: two bankers with one name, words that aren't a source, the reader's own ticks,
+  // a real conflict on the field, Copy my changes (review L5, L6, L11; G)
+  p=await pg({noHistory:true, hash:"#deals", seed:[["bankers","s1",{name:"Sam Lee",firm:"Firm North Example"}],["bankers","s2",{name:"Sam Lee",firm:"Firm South Example"}],["bankers","b2",{name:"Blake Two",firm:"Firm North Example"}],
+    D("c1",{codename:"Project Conflict",stage:"LOI",bankerIds:["s1","b2"]})]});
+  const pasteIn=async text=>{ await p.click('button[data-act="new-deal"]'); await p.waitForTimeout(200); await p.click('[data-act="pd-open"]'); await p.fill("#pd_text",text); await p.click('[data-act="pd-fill"]'); await p.waitForTimeout(150); };
+  const pstate=async()=>({v:await p.inputValue("#f_introducedBy"), ticked:await p.$$eval('#drawerRoot input[name=bk]:checked',es=>es.map(e=>e.value)), rem:await txt(p,"#pdRem")});
+  await pasteIn("Codename: P1\nIntroduced by: No banker recorded"); let ps=await pstate();
+  ok("paste: 'no banker recorded' stays not recorded (it isn't 'not introduced by a banker')", ps.v==="" && ps.rem.includes("No banker recorded"), ps); await p.evaluate(()=>closeDrawer()); await p.waitForTimeout(80);
+  await pasteIn("Codename: P1\nIntroduced by: Sam Lee"); ps=await pstate();
+  ok("paste: two bankers with one name: neither chosen, the reader asked to give the firm", ps.v==="" && ps.rem.includes("Two bankers in the CRM have that name"), ps); await p.evaluate(()=>closeDrawer()); await p.waitForTimeout(80);
+  await pasteIn("Codename: P1\nIntroduced by: Sam Lee (Firm South Example)"); ps=await pstate();
+  ok("paste: the firm in brackets picks the banker", ps.v==="s2" && ps.ticked.includes("s2"), ps); await p.evaluate(()=>closeDrawer()); await p.waitForTimeout(80);
+  await p.click('button[data-act="new-deal"]'); await p.waitForTimeout(200); await p.check('#drawerRoot input[name=bk][value="b2"]'); await p.uncheck('#drawerRoot input[name=bk][value="b2"]');
+  await p.click('[data-act="pd-open"]'); await p.fill("#pd_text","Codename: P2\nIntroduced by: Blake Two"); await p.click('[data-act="pd-fill"]'); await p.waitForTimeout(150); ps=await pstate();
+  ok("paste: never re-ticks a banker the reader unticked; says so", !ps.ticked.includes("b2") && ps.v==="b2" && ps.rem.includes("You unticked this banker") && ps.rem.includes("Blake Two"), ps);
+  await p.click('button[data-act="save-deal"]'); await p.waitForTimeout(250);
+  ok("an introducer not ticked can't be saved: the source is always one of the deal's bankers (review L6)", (await txt(p,"#toastRoot")).includes("Tick Blake Two (Firm North Example) under Bankers on this deal") && !(await p.evaluate(()=>Object.values(window.__mock.store.deals).some(r=>r.doc.codename==="P2"))), await txt(p,"#toastRoot"));
+  await p.evaluate(()=>closeDrawer()); await p.waitForTimeout(80);
+  // a real conflict on the field, through the form
+  await p.evaluate(()=>goRecord("deal","c1")); await p.waitForTimeout(300);
+  await p.selectOption("#f_introducedBy","s1");
+  await p.evaluate(()=>window.__mock.otherSave("deals","c1",{introducedBy:"b2"},{notify:false}));
+  await p.click('button[data-act="save-deal"]'); await p.waitForTimeout(400);
+  ok("conflict: someone else chose another source meanwhile; the panel names both in words", (await txt(p,"#drAlert")).includes("changed Introduced by to Blake Two (Firm North Example) while you were editing; you have Sam Lee (Firm North Example)"), await txt(p,"#drAlert"));
+  await p.click('[data-act="cf-pick"][data-c="mine"]'); await p.click('#drAlert button[data-act="save-deal"]'); await p.waitForTimeout(400);
+  ok("conflict: Use mine saves mine", await p.evaluate(()=>window.__mock.store.deals.c1.doc.introducedBy==="s1"));
+  // Copy my changes prints the banker's name (review L11)
+  await p.evaluate(()=>goRecord("deal","c1")); await p.waitForTimeout(300); await p.selectOption("#f_introducedBy","none");
+  const copied=await p.evaluate(async()=>{ let t=""; Object.defineProperty(navigator,"clipboard",{value:{writeText:async x=>{ t=x; }}, configurable:true}); await trashCopy(); return t; });
+  ok("Copy my changes words the source", copied==="Introduced by: Not introduced by a banker", copied);
+  await p.evaluate(()=>closeDrawer()); await p.context().close();
 
   // ---- relationships due: calls on the deals, the Reconnect rule, a date ahead (review M5, L1, L7)
   p=await pg({noHistory:true, seed:[["bankers","k1",{name:"Kai Called",firm:"Kfirm Example",relationship:"Active",lastContact:"2026-05-01"}],
