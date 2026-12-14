@@ -167,6 +167,13 @@ ok("gaps: any bank adds Stranger's deal", J(GA.gaps.map((g) => g.m.id)) === J(["
 ok("gaps: a tracker deal in the trash is no record (it isn't in the tracker given)", X.bxGaps({ market: MK, deals: DEALS.filter((d) => !/^s/.test(d.id)), crm, any: false }, rules).gaps.length === 3);
 ok("gaps: no market data, no gaps", X.bxGaps({ market: undefined, deals: DEALS, crm, any: true }, rules).gaps.length === 0);
 
+// ---- merging (review M3): only with every record of a group, never by a chain; a deal never in two columns of one row
+const chainRules = { ...rules, sameDeal: (x, y) => x.id === y.id || [["c1", "c2"], ["c2", "c3"]].some(([p, q]) => (x.id === p && y.id === q) || (x.id === q && y.id === p)) };
+const CH = ["c1", "c2", "c3"].map((id) => deal(id, { introducedBy: "a1" }));
+ok("no chain merges: c1~c2 and c2~c3 but not c1~c3 stay two deals", J(X.bxGroup(CH, chainRules.sameDeal).map((g) => g.map((d) => d.id).join("+"))) === J(["c1+c2", "c3"]));
+const XC = X.bxModel({ deals: [deal("s1", { target: "Shared", introducedBy: "a1", bankerIds: ["a1"] }), deal("s2", { target: "Shared", introducedBy: "c1", bankerIds: ["c1", "a1"] })], bankers: BK }, rules);
+ok("the same deal introduced in one record and advised in the other counts once, as introduced", (() => { const a = XC.people.find((r) => r.id === "a1"); return a.c.n === 1 && a.adv === 0; })(), XC.people.map((r) => [r.id, r.c.n, r.adv]));
+
 // ---- names: a market target against a tracker deal's codename and target (review H1, M2)
 const N = (t, c) => X.bxNameKey(rules.norm(t, c));
 ok("names: initials joined (W. R. Berkley = WR Berkley)", N("W. R. Berkley Example Corporation") === "wr berkley example" && X.bxSameName(N("W. R. Berkley Example Corporation"), N("WR Berkley Example")));

@@ -3031,14 +3031,13 @@ function bxSource(d, byId){
 }
 function bxDayNum(s){ const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s||"")); return m ? Math.round(Date.UTC(+m[1],+m[2]-1,+m[3])/86400000) : null; }
 function bxDaysAgo(day, today){ const a=bxDayNum(day), b=bxDayNum(today); return a==null || b==null ? null : b-a; }
-/* Records that look like the same deal go together (each record once) */
+/* Records of the same deal go together (each record once). A record joins a group only when it is the same deal as
+   every record already in it, so a chain (A like B, B like C, A not like C) never merges. */
 function bxGroup(deals, same){
   const groups=[], seen=new Set();
   for(const d of deals){ if(seen.has(d.id)) continue; seen.add(d.id);
-    const hit=groups.filter(g=>g.some(x=>same(x,d)));
-    if(!hit.length){ groups.push([d]); continue; }
-    const keep=hit[0]; keep.push(d);
-    for(const g of hit.slice(1)){ keep.push(...g); groups.splice(groups.indexOf(g),1); } }
+    const g=groups.find(g=>g.every(x=>same(x,d)));
+    if(g) g.push(d); else groups.push([d]); }
   return groups;
 }
 function bxItem(g, facts){
@@ -3066,6 +3065,8 @@ function bxModel(input, rules){
   const grouped=(key, label, ds)=>put(key, label, bxGroup(ds, rules.sameDeal).map(g=>bxItem(g, facts)));
   const single=(key, label, ds)=>put(key, label, ds.map(d=>bxItem([d], facts)));
   const measure=(key, name, intro, advised, nosrc)=>{
+    const notIntro = d => !intro.some(x=>rules.sameDeal(x,d));   // the same deal is never introduced and advised in one row
+    advised=advised.filter(notIntro); nosrc=nosrc.filter(notIntro);
     const it=grouped(key+":intro", `${name}: introduced`, intro), c=bxCounts(it);
     for(const [k,i,lab] of BX_REACH) put(key+":"+k, `${name}: introduced, ${lab.toLowerCase()}`, it.filter(x=>x.reach!=null && x.reach>=i));
     put(key+":unk", `${name}: introduced, furthest stage not known`, it.filter(x=>x.reach==null));
@@ -3184,10 +3185,21 @@ function bxExample(){
   const ex=insExample(), src={xd1:"xb1", xd2:BX_NONE, xd3:"xb1", xd5:"xb3", xe1:"xb1", xe2:BX_NONE, xe3:"xb3", xe4:BX_NONE, xe5:"xb1", xe6:"xb4"};
   return {...ex, deals:ex.deals.map(d=>src[d.id] ? {...d, introducedBy:src[d.id]} : d)};
 }
+/* Two records are one deal when their targets are the same name exactly (Tidy up's normal form, initials joined) and
+   Tidy up hasn't been told they are different (a dismissed "look like the same deal" line, while its values are those
+   it was dismissed for). Each record's name is worked out once per set of deals. */
+function bxSameRecord(a, b){
+  const K=bxSameRecord.k=(bxSameRecord.src===S.deals && bxSameRecord.k) || new Map(); bxSameRecord.src=S.deals;
+  const key=d=>{ if(!K.has(d)) K.set(d, {t:bxNameKey(tdNorm(d.target,false)), n:[tdNorm(d.codename,true), tdNorm(d.target,false)]}); return K.get(d); };
+  const x=key(a), y=key(b); if(!x.t || x.t!==y.t) return false;
+  const [p,q]=String(a.id)<String(b.id) ? [x,y] : [y,x], id=String(a.id)<String(b.id) ? `${a.id}|${b.id}` : `${b.id}|${a.id}`;
+  const dis=(((S.settings||{}).tidy||{}).dismissed)||{};
+  return !(Object.prototype.hasOwnProperty.call(dis, "dupdeal:"+id) && dis["dupdeal:"+id]===tdFp([...p.n, ...q.n]));
+}
 function bxRules(H){
   return {
     reach: d=>{ const h=H[d.id]; return {reach:insFacts(d, h).reach, basis:h && h.moves && h.moves.length ? "history" : "current"}; },
-    sameDeal: (a,b)=>a.id===b.id || tdSame(tdNorm(a.target), tdNorm(b.target)),
+    sameDeal: (a,b)=>a.id===b.id || bxSameRecord(a,b),
     firmOf: b=>(b && firmKey(b.firm)) || "~",
     isActive, day: s=>realDay(s),
     followUp: b=>fuShown() && fuIsDue(fuBankerDate(b)) ? fuBankerDate(b) : "",
@@ -3215,6 +3227,8 @@ function bxHistLine(hs, err, cover){
   return "How far each deal got uses the change history where it has the deal, and its current stage otherwise; each deal in a list says which."+c+cut;
 }
 const bxPl = (n,one,many) => `${n} ${n===1?one:(many||one+"s")}`;
+/* "(3 records)" beside a count that holds merged records */
+function bxRecs(M, key, n){ const l=M.lists[key]; const r=l ? l.items.reduce((s,x)=>s+x.deals.length,0) : n; return r>n ? ` <span class="t2">(${r} records)</span>` : ""; }
 function bxN(M, key, n, label){
   if(!n) return `<span class="insz">0</span>`;
   return `<button type="button" class="insn" data-act="bx-drill" data-k="${esc(key)}" aria-pressed="${bxS().drill===key}" aria-label="${esc(`${label||M.lists[key].label}: ${bxPl(n,"deal")}. Show the list`)}" title="Show these deals below">${n}</button>`;
@@ -3222,7 +3236,7 @@ function bxN(M, key, n, label){
 function bxItemNote(x){
   const where = x.basis==="history" ? "from the change history" : "from its current stage";
   const st = x.reach==null ? "Furthest stage not known (dropped or on hold, and no record of how far it got)" : `Furthest stage: ${INS_FUNNEL[x.reach]} (${where})`;
-  const more = x.deals.length>1 ? ` Counted once with ${x.deals.slice(1).map(d=>d.codename||"an untitled deal").join(", ")}: the same target (Tidy up's rule).` : "";
+  const more = x.deals.length>1 ? ` Counted once with ${x.deals.slice(1).map(d=>d.codename||"an untitled deal").join(", ")}: the same target.` : "";
   return st+"."+more;
 }
 function bxDrillHTML(M, ex, prefix){
@@ -3230,16 +3244,17 @@ function bxDrillHTML(M, ex, prefix){
   const {label, items}=M.lists[k];
   return `<div class="insdrill" id="bxDrill"><p class="drillbar" role="status"><span>Showing <b>${esc(label)}</b>: ${bxPl(items.length,"deal")}</span><button type="button" class="btn sm" data-act="bx-drill-clear">Hide list</button></p>
     <div class="tbl-wrap cardwrap"><table class="cards insdl"><thead><tr><th>Deal</th><th>Stage</th><th>Detail</th><th><span class="sr">Open</span></th></tr></thead><tbody>
-    ${items.map(x=>{ const d=x.d; return `<tr class="${TRACK_CLASS[trackOf(d)]}"><td><div class="t1">${esc(d.codename||"Untitled deal")}${ex?`<span class="ex">Example</span>`:""}</div><div class="t2">${esc(d.target||"")}</div></td><td class="c-side">${stagePill(d.stage)}</td><td class="c-full" data-label="Detail">${esc(bxItemNote(x))}</td><td class="c-full">${d._insEx?`<span class="t2">Example only: not in the tracker</span>`:`<button type="button" class="btn sm" data-act="view-deal" data-id="${esc(d.id)}" aria-label="Open ${esc(d.codename||"the deal")}">Open deal</button>`}</td></tr>`; }).join("")}
+    ${items.map(x=>{ const d=x.d; return `<tr class="${TRACK_CLASS[trackOf(d)]}"><td><div class="t1">${esc(d.codename||"Untitled deal")}${ex?`<span class="ex">Example</span>`:""}</div><div class="t2">${esc(d.target||"")}</div></td><td class="c-side">${stagePill(d.stage)}</td><td class="c-full" data-label="Detail">${esc(bxItemNote(x))}</td><td class="c-full">${x.deals.map(z=>z._insEx?`<span class="t2">Example only: not in the tracker</span>`:`<button type="button" class="btn sm" data-act="view-deal" data-id="${esc(z.id)}" aria-label="Open ${esc(z.codename||"the deal")}">${x.deals.length>1?`Open ${esc(z.codename||"the deal")}`:"Open deal"}</button>`).join(" ")}</td></tr>`; }).join("")}
     </tbody></table></div></div>`;
 }
 function bxTableHTML(M, rows, who){
-  const cell=(r,k)=>{ const c=r.c[k]; return `${bxN(M, r.key+":"+k, c.n)}${r.c.known?` <span class="t2">of ${r.c.known} known${c.pct!=null?` (${c.pct}%)`:""}</span>`:""}`; };
+  const cell=(r,k)=>{ const c=r.c[k]; return `${bxN(M, r.key+":"+k, c.n)}${r.c.known?` <span class="t2">of ${r.c.known} known${c.pct!=null?` (${c.pct}%)`:""}</span>`:""}${bxRecs(M, r.key+":"+k, c.n)}`; };
+  const n=(r,k,v)=>bxN(M, r.key+":"+k, v)+bxRecs(M, r.key+":"+k, v);
   const why=r=>!r.c.n ? "" : r.c.why==="unknown" ? `No rate: ${bxPl(r.c.unknown,"introduced deal")} ${r.c.unknown===1?"has":"have"} no known furthest stage` : r.c.why==="few" ? "Too few to show a rate" : "";
   return `<div class="tbl-wrap"><table class="instbl bxtbl"><thead><tr><th>${who==="firm"?"Firm":"Banker"}</th><th class="num">Introduced</th>${BX_REACH.map(([,,l])=>`<th class="num">${esc(l)}</th>`).join("")}<th class="num">Stage not known</th><th class="num">Advised, not introduced</th><th class="num">Linked, source not recorded</th></tr></thead><tbody>
     ${rows.map(r=>`<tr><td><b>${esc(r.name)}</b>${who==="person"?`<div class="t2">${esc(M.firmNames.get(r.firm)||"No firm recorded")}</div>`:""}${why(r)?`<div class="t2 bxfew">${esc(why(r))}</div>`:""}</td>
-      <td class="num">${bxN(M, r.key+":intro", r.c.n)}</td>${BX_REACH.map(([k])=>`<td class="num">${cell(r,k)}</td>`).join("")}
-      <td class="num">${bxN(M, r.key+":unk", r.c.unknown)}</td><td class="num">${bxN(M, r.key+":adv", r.adv)}</td><td class="num">${bxN(M, r.key+":nosrc", r.nosrc)}</td></tr>`).join("")}
+      <td class="num">${n(r,"intro",r.c.n)}</td>${BX_REACH.map(([k])=>`<td class="num">${cell(r,k)}</td>`).join("")}
+      <td class="num">${n(r,"unk",r.c.unknown)}</td><td class="num">${n(r,"adv",r.adv)}</td><td class="num">${n(r,"nosrc",r.nosrc)}</td></tr>`).join("")}
     </tbody></table></div>`;
 }
 function bxReasonText(w){
@@ -3269,7 +3284,7 @@ function renderBankerMeasures(){
   const src=`${bxN(M,"t:banker",T.banker)} introduced by a banker, ${bxN(M,"t:none",T.none)} not introduced by a banker, ${bxN(M,"t:unknown",T.unknown)} with no recorded source${T.gone?`, ${bxN(M,"t:gone",T.gone)} introduced by a banker no longer in the CRM`:""}.`;
   const rateNote=`Each count says how many of the row's introduced deals have a known furthest stage. A rate shows only when all of them do and there are ${BX_MIN} or more; otherwise the counts show with the reason. Rows are listed by name, not ranked.`;
   const nosrcNote=`${bxPl(T.unknown,"deal")} in the tracker ${T.unknown===1?"has":"have"} no recorded source and count${T.unknown===1?"s":""} for no one as introduced; the last column shows each row's share of them.`;
-  const dupNote="A deal counts once for a person or firm: a reopened deal is the same deal, and two records with the same target (Tidy up's rule) count once.";
+  const dupNote="A deal counts once for a person or firm, and a reopened deal is the same deal. Totals count records; the rows count deals: two records of one deal (the same target, unless Tidy up has marked them as different) count once and show as (2 records).";
   return `
   <section><h2 class="action-title" id="bxH">${T.all?`${bxPl(T.all,"deal")} in the tracker; ${T.banker} with a banker recorded as the source`:"No deals in the tracker yet"}</h2>
     <p class="sub">Introductions by person and firm, how far those deals got, the deals each banker advised on but didn't introduce, and relationships due for attention. The source is recorded on each deal by Corp Dev (Introduced by, in the deal editor); it is never worked out from who was linked first.</p></section>
