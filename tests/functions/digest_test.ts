@@ -88,7 +88,7 @@ ok("nothing sent so far", sent.length === 0);
 const dry = await (await handle(req(undefined, "https://x/functions/v1/digest?dry=1"), { env: env(), fetch: fakeFetch, db: fakeDb(), now: () => now })).json();
 ok("dry run returns digest without sending", dry.dryRun === true && sent.length === 0);
 ok("counts", JSON.stringify(dry.counts) === JSON.stringify({ active: 4, overdue: 1, stalled: 1, dueThisWeek: 1, coldBankers: 2, changes: 1 }), dry.counts);
-ok("subject", dry.subject === "Deal desk weekly: 4 active deals, 1 overdue, 1 stalled", dry.subject);
+ok("subject", dry.subject === "Deal desk weekly: 4 active deals, 1 overdue, 1 inactive", dry.subject);
 ok("text lists items with links", dry.text.includes("- Harbor: Send LOI (due 6 Nov, LOI) https://ascot-corpdev.github.io/ascot-deal-desk/#deal/d1") && dry.text.includes("- Pier (Screening): quiet for 45 days") && dry.text.includes("- 11 Nov: Quay, Mgmt call") && dry.text.includes("Harbor moved IOI to LOI".replace("IOI to LOI","LOI to LOI")) === false, dry.text);
 ok("IOI shown as LOI; same-stage alias move not listed", !dry.text.includes("moved LOI to LOI") && !dry.text.includes("IOI"), dry.text);
 ok("deleted deal named from history", dry.text.includes("- Zulu deleted"));
@@ -115,7 +115,7 @@ const br = await handle(req(), { env: env(), fetch: badFetch, db: fakeDb(), now:
 ok("Resend failure surfaced", br.status === 502 && (await br.json()).error.includes("domain not verified"));
 // empty tracker
 const empty = buildDigest({ deals: [], bankers: [], notes: [], history: [], now });
-ok("empty tracker", empty.subject === "Deal desk weekly: 0 active deals, nothing overdue or stalled", empty.subject);
+ok("empty tracker", empty.subject === "Deal desk weekly: 0 active deals, nothing overdue or inactive", empty.subject);
 
 // ---- every row, past Supabase's 1,000-row cap (the owner's acceptance test, for the digest)
 // 2,300 notes: 1,200 stamped with one time (a bulk import) across the first page boundary; the only recent note on a
@@ -182,7 +182,27 @@ ok("empty tracker", empty.subject === "Deal desk weekly: 0 active deals, nothing
   ok("activity: an administrative write doesn't clear it (Ibis stalled by its activityAt)", quiet("Ibis") && g.text.includes("- Ibis (LOI): quiet for 40 days"));
   ok("activity: a genuine edit does (Heron); a stored activityAt newer than updatedAt counts (Osprey)", !quiet("Heron") && !quiet("Osprey"));
   ok("activity: recording who introduced the deal is bookkeeping (Kite stalled by its activityAt)", quiet("Kite"));
-  ok("activity: counts and section title", g.counts.stalled === 4 && g.text.includes("Stalled: no deal update or team note in 30 days"), g.counts);
+  ok("activity: counts and section title", g.counts.stalled === 4 && g.text.includes("Inactive: no deal update or team note in 30 days, or set Inactive by hand") && !/stalled/i.test(g.text + g.html + g.subject), g.counts);
+  // Activity status set by hand: wins over the rule both ways; automatic (or anything else stored) falls back to it.
+  // Choosing it is bookkeeping, like Introduced by: the page stores the old activity time, so the clock doesn't move.
+  const hand = [
+    { id: "h1", codename: "Finch", stage: "LOI", updatedAt: now - 1 * DAY, activityStatus: "inactive" },              // recent, set Inactive
+    { id: "h2", codename: "Crane", stage: "Diligence", updatedAt: D40, activityStatus: "active" },                    // 40 days quiet, set Active
+    { id: "h3", codename: "Egret", stage: "Screening", updatedAt: D40, activityStatus: "" },                          // automatic: quiet
+    { id: "h4", codename: "Plover", stage: "LOI", updatedAt: now - 1 * DAY, activityAt: D40, activityStatus: "active" }, // set Active yesterday (bookkeeping)
+    { id: "h5", codename: "Snipe", stage: "Closed", updatedAt: now - 1 * DAY, activityStatus: "inactive" },           // outside the pipeline: neither
+    ...["Inactive", "INACTIVE", " inactive", "active ", 1, true, null, ["inactive"], { v: "inactive" }, "<b>x</b>"].map((v, i) => ({ id: "o" + i, codename: "Odd" + i, stage: "LOI", updatedAt: now - 1 * DAY, activityStatus: v })),
+  ];
+  const hg = buildDigest({ deals: hand as any, bankers: [], notes: [], history: [], now });
+  const hq = (n: string) => new RegExp(`- ${n} \\(`).test(hg.text);
+  ok("status: set Inactive by hand wins over recent activity (Finch listed, worded as set by hand)", hq("Finch") && hg.text.includes("- Finch (LOI): set Inactive by hand"), hg.text);
+  ok("status: set Active by hand wins over 40 quiet days (Crane not listed)", !hq("Crane"));
+  ok("status: automatic falls back to the rule (Egret, quiet for 40 days)", hg.text.includes("- Egret (Screening): quiet for 40 days"));
+  ok("status: choosing Active is bookkeeping, and Active wins (Plover not listed); set back to automatic it is quiet by its activityAt", !hq("Plover")
+    && buildDigest({ deals: [{ id: "h4", codename: "Plover", stage: "LOI", updatedAt: now - 1 * DAY, activityAt: D40, activityStatus: "" }], bankers: [], notes: [], history: [], now }).text.includes("- Plover (LOI): quiet for 40 days"));
+  ok("status: a deal outside the active pipeline is never inactive (Snipe, Closed)", !hq("Snipe"));
+  ok("status: any other stored value is automatic (recent, so none of the odd ones listed)", hg.counts.stalled === 2 && [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].every((i) => !hq("Odd" + i)), hg.counts);
+  ok("status: the hostile value never reaches the email", !hg.html.includes("<b>x</b>"));
   const noAlerts = buildDigest({ deals, bankers: [], notes: notes.filter((n) => n.kind !== "Alert"), history: [], now });
   ok("activity: the same digest without the Alert notes (what the CEO login can read)", noAlerts.text === g.text && JSON.stringify(noAlerts.counts) === JSON.stringify(g.counts));
   ok("activity: nothing about the alert's recipients reaches the digest", !g.text.includes("a@example.test") && !g.html.includes("a@example.test") && !/alert/i.test(g.text));
@@ -201,9 +221,14 @@ ok("empty tracker", empty.subject === "Deal desk weekly: 0 active deals, nothing
   const PAGE_SRC = await Deno.readTextFile(new URL("../../web/index.html", import.meta.url));
   const pb = PAGE_SRC.indexOf("// activity-rule-begin"), pe = PAGE_SRC.indexOf("// activity-rule-end");
   ok("rule: the page marks its block", pb > 0 && pe > pb);
-  const page: any = new Function(PAGE_SRC.slice(pb, pe) + "\nreturn {noteIsActivity, actNotesByDeal, dealActivityAt, stalledAt, STALL_DAYS, DAY_MS, ACT_QUIET_KINDS};")();
+  const page: any = new Function(PAGE_SRC.slice(pb, pe) + "\nreturn {noteIsActivity, actNotesByDeal, dealActivityAt, stalledAt, STALL_DAYS, DAY_MS, ACT_QUIET_KINDS, ACT_STATUSES, actStatusOf, inactiveAt};")();
   const adm = /const ACT_ADMIN_FIELDS=(\[[^\]]*\]);/.exec(PAGE_SRC);
-  ok("rule: the page's bookkeeping fields (not activity) are the digest's mirror, Introduced by included", !!adm && JSON.stringify(JSON.parse(adm[1])) === JSON.stringify(core.ACT_ADMIN_FIELDS) && core.ACT_ADMIN_FIELDS.includes("introducedBy"), [adm && adm[1], core.ACT_ADMIN_FIELDS]);
+  ok("rule: the page's bookkeeping fields (not activity) are the digest's mirror, Introduced by and Activity status included", !!adm && JSON.stringify(JSON.parse(adm[1])) === JSON.stringify(core.ACT_ADMIN_FIELDS) && core.ACT_ADMIN_FIELDS.includes("introducedBy") && core.ACT_ADMIN_FIELDS.includes("activityStatus"), [adm && adm[1], core.ACT_ADMIN_FIELDS]);
+  ok("rule: the same hand-set statuses", JSON.stringify(page.ACT_STATUSES) === JSON.stringify(core.ACT_STATUSES) && JSON.stringify(core.ACT_STATUSES) === '["active","inactive"]');
+  const CORE_SRC = await Deno.readTextFile(new URL("../../supabase/functions/digest/core.ts", import.meta.url));
+  const squash = (t: string) => t.replace(/: [A-Za-z |<>\[\],]+(?=[),=])/g, "").replace(/\s+/g, "").replace(/\((\w+)\)=>/g, "$1=>");
+  const pageOv = /const actStatusOf[^\n]*\nconst inactiveAt[^\n]*/.exec(PAGE_SRC.slice(pb, pe)), coreOv = /export const actStatusOf[^\n]*\nexport const inactiveAt[^\n]*/.exec(CORE_SRC);
+  ok("rule: the two copies of the override are written the same", !!pageOv && !!coreOv && squash(pageOv[0]) === squash(coreOv[0].replace(/export /g, "")), [pageOv && squash(pageOv[0]), coreOv && squash(coreOv[0].replace(/export /g, ""))]);
   ok("rule: the same threshold and quiet kinds", page.STALL_DAYS === 30 && page.DAY_MS === DAY && JSON.stringify(page.ACT_QUIET_KINDS) === JSON.stringify(core.ACT_QUIET_KINDS));
   const KINDS = ["Update", "Call", "Email", "Meeting", "Diligence", "Board / IC", "Decision", "Answer", "Question", "Alert", undefined, "", "Something else"];
   ok("rule: every note kind classified the same", KINDS.every((k) => page.noteIsActivity({ kind: k }) === core.noteIsActivity({ id: "n", kind: k })));
@@ -224,6 +249,7 @@ ok("empty tracker", empty.subject === "Deal desk weekly: 0 active deals, nothing
     if (rnd() < 0.3) d.activityAt = now - Math.floor(rnd() * 70 * DAY);
     if (rnd() < 0.5) d.createdAt = now - Math.floor(rnd() * 90 * DAY); else if (rnd() < 0.2) d.createdAt = 1700000000;   // seconds: ignored
     if (rnd() < 0.05) d.updatedAt = "not a time"; if (rnd() < 0.05) d.activityAt = null;
+    const st = rnd(); if (st < 0.1) d.activityStatus = "active"; else if (st < 0.2) d.activityStatus = "inactive"; else if (st < 0.25) d.activityStatus = ""; else if (st < 0.3) d.activityStatus = pick(["Inactive", "ACTIVE", 1, null, ["inactive"], { s: "active" }, " inactive"]);
     deals.push(d);
     for (let j = Math.floor(rnd() * 5); j > 0; j--) notes.push({ id: `m${i}-${j}`, dealId: rnd() < 0.95 ? d.id : "", bankerId: rnd() < 0.1 ? "b1" : undefined, kind: pick(KINDS), createdAt: rnd() < 0.95 ? now - Math.floor(rnd() * 70 * DAY) : undefined });
   }
@@ -235,9 +261,11 @@ ok("empty tracker", empty.subject === "Deal desk weekly: 0 active deals, nothing
   ok("rule: the same with and without Alert notes (Corp Dev's page and the CEO's)", deals.every((d) => pa(pm, d) === pa(pmC, d) && ca(cm, d) === ca(cmC, d)));
   const nows = [now, now + 12 * 3600e3, Date.parse("2026-11-10T00:00:00Z"), Date.parse("2026-11-09T23:59:59.999Z")];
   ok("rule: the same stalled answers at four moments", nows.every((t) => deals.every((d) => page.stalledAt(pa(pm, d), t) === core.stalledAt(ca(cm, d), t))));
+  ok("rule: the same inactive answers at four moments, hand-set and odd statuses included", nows.every((t) => deals.every((d) => page.inactiveAt(d, pa(pm, d), t) === core.inactiveAt(d, ca(cm, d), t))));
+  ok("rule: both ways of setting it by hand and the fallback are in the made-up tracker", ["active", "inactive", ""].every((v) => deals.some((d) => page.actStatusOf(d) === v)) && deals.filter((d) => "activityStatus" in d && !["", "active", "inactive"].includes(d.activityStatus)).length >= 3 && deals.every((d) => page.actStatusOf(d) === core.actStatusOf(d)));
   const viaDigest = buildDigest({ deals, bankers: [], notes, history: [], now }).counts.stalled;
   const ACTIVE = ["Screening", "NDA signed", "LOI", "IOI", "Diligence"];
-  const viaPage = deals.filter((d) => ACTIVE.includes(d.stage) && page.stalledAt(pa(pm, d), now)).length;
+  const viaPage = deals.filter((d) => ACTIVE.includes(d.stage) && page.inactiveAt(d, pa(pm, d), now)).length;
   ok("rule: the digest's stalled count is the page rule's", viaDigest === viaPage && viaDigest > 10, { viaDigest, viaPage });
 }
 

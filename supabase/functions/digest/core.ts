@@ -1,5 +1,5 @@
 // Weekly digest: what needs attention in the deal tracker. Pure functions, no I/O, so they can be tested.
-// The rules match the website: active stages, overdue next steps, deals stalled for 30 days,
+// The rules match the website: active stages, overdue next steps, inactive deals (30 days quiet, or set by hand),
 // and bankers not contacted in 90 days.
 
 export type Doc = Record<string, unknown> & { id: string };
@@ -15,12 +15,13 @@ const DAY = 86_400_000;
 // answers; change them together). A deal's last activity is the latest of when it was added (createdAt), its last
 // genuine edit (activityAt where the page stored one, else updatedAt) and its latest note that counts. CEO questions
 // and follow-ups ("Question") and records of a sent opportunity alert ("Alert", which the CEO login can't read) don't
-// count; every other note, Corp Dev's answers included, does. Stalled: 30 whole days of elapsed time or more.
+// count; every other note, Corp Dev's answers included, does. Inactive: 30 whole days of elapsed time or more, unless
+// Corp Dev set the deal's activityStatus by hand ("active" or "inactive" wins; any other stored value is automatic).
 export const ACT_QUIET_KINDS = ["Question", "Alert"];
 // The page's bookkeeping fields (ACT_ADMIN_FIELDS in web/index.html): a write that changes only these keeps the deal's
 // last activity, which the page stores as activityAt; the digest reads that stored time, so it needs no rule of its own
 // for them. Kept here so tests/functions/digest_test.ts can require the two lists to be the same.
-export const ACT_ADMIN_FIELDS = ["lookAgainDate", "lookAgainWhy", "introducedBy"];
+export const ACT_ADMIN_FIELDS = ["lookAgainDate", "lookAgainWhy", "introducedBy", "activityStatus"];
 const actNum = (v: unknown) => { const x = Number(v); return Number.isFinite(x) && x > 0 ? x : 0; };
 export const noteIsActivity = (n: Doc | null | undefined) => !!n && !ACT_QUIET_KINDS.includes(String(n.kind ?? ""));
 const actEditAt = (d: Doc) => actNum(d.activityAt) || actNum(d.updatedAt);
@@ -34,6 +35,9 @@ export function actNotesByDeal(notes: Doc[]): Map<string, number> {
 }
 export function dealActivityAt(d: Doc, lastNote: number): number { const c = actNum(d.createdAt); return Math.max(actEditAt(d), c > 1e11 ? c : 0, actNum(lastNote)); }
 export const stalledAt = (at: number, now: number) => !!at && Math.floor((now - at) / DAY) >= STALL_DAYS;
+export const ACT_STATUSES = ["active", "inactive"];
+export const actStatusOf = (d: Doc | null | undefined) => { const v = d ? d.activityStatus : ""; return typeof v === "string" && ACT_STATUSES.includes(v) ? v : ""; };
+export const inactiveAt = (d: Doc | null | undefined, at: number, now: number) => { const s = actStatusOf(d); return s ? s === "inactive" : stalledAt(at, now); };
 
 const stageOf = (d: Doc) => { const s = String(d.stage ?? ""); return STAGE_ALIAS[s] ?? s; };
 const isActive = (d: Doc) => ACTIVE.includes(stageOf(d));
@@ -71,7 +75,7 @@ export function buildDigest(input: {
   const ev = active.reduce((t, d) => t + (Number(d.ev) || 0), 0);
   const overdue = active.filter((d) => d.nextStepDate && daysBetween(today, String(d.nextStepDate)) < 0)
     .sort((a, b) => String(a.nextStepDate).localeCompare(String(b.nextStepDate)));
-  const stalled = active.filter((d) => stalledAt(lastActivity(d), now))
+  const stalled = active.filter((d) => inactiveAt(d, lastActivity(d), now))
     .sort((a, b) => lastActivity(a) - lastActivity(b));
   const dueThisWeek = active.filter((d) => { if (!d.nextStepDate) return false; const n = daysBetween(today, String(d.nextStepDate)); return n >= 0 && n <= 7; })
     .sort((a, b) => String(a.nextStepDate).localeCompare(String(b.nextStepDate)));
@@ -98,12 +102,12 @@ export function buildDigest(input: {
   const counts = { active: active.length, overdue: overdue.length, stalled: stalled.length, dueThisWeek: dueThisWeek.length, coldBankers: cold.length, changes: changes.length };
   const attention = overdue.length + stalled.length;
   const subject = `Deal desk weekly: ${active.length} active deal${active.length === 1 ? "" : "s"}` +
-    (attention ? `, ${overdue.length} overdue, ${stalled.length} stalled` : ", nothing overdue or stalled");
+    (attention ? `, ${overdue.length} overdue, ${stalled.length} inactive` : ", nothing overdue or inactive");
 
   type Item = { text: string; href?: string };
   const sections: { title: string; items: Item[]; empty: string }[] = [
     { title: "Overdue next steps", empty: "None.", items: overdue.map((d) => ({ text: `${d.codename}: ${d.nextStep || "next step not set"} (due ${fmtDate(String(d.nextStepDate))}, ${stageOf(d)})`, href: link("deal", d.id) })) },
-    { title: `Stalled: no deal update or team note in ${STALL_DAYS} days`, empty: "None.", items: stalled.map((d) => ({ text: `${d.codename} (${stageOf(d)}): quiet for ${Math.floor((now - lastActivity(d)) / DAY)} days`, href: link("deal", d.id) })) },
+    { title: `Inactive: no deal update or team note in ${STALL_DAYS} days, or set Inactive by hand`, empty: "None.", items: stalled.map((d) => ({ text: `${d.codename} (${stageOf(d)}): ${actStatusOf(d) ? "set Inactive by hand" : `quiet for ${Math.floor((now - lastActivity(d)) / DAY)} days`}`, href: link("deal", d.id) })) },
     { title: "Next steps due this week", empty: "None.", items: dueThisWeek.map((d) => ({ text: `${fmtDate(String(d.nextStepDate))}: ${d.codename}, ${d.nextStep || "next step not set"}`, href: link("deal", d.id) })) },
     { title: "Bankers not contacted in 90 days", empty: "None.", items: cold.slice(0, 15).map((b) => ({ text: `${b.name}${b.firm ? ` (${b.firm})` : ""}: last contact ${b.lastContact ? fmtDate(String(b.lastContact)) : "not recorded"}`, href: link("banker", b.id) })) },
   ];

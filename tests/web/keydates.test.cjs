@@ -208,7 +208,7 @@ const SEED=[
   const li=await p.$$eval("#view ul.mlist li",x=>x.map(e=>e.innerText.replace(/\s+/g," ").trim()));
   ok("list: key dates beside next steps, labelled, late first", li[0].startsWith("Late Project Summit: Signing target") && li.some(l=>l.startsWith(`${fmt(at(5))} Project Lumen: Management presentation`)) && li.some(l=>l.startsWith(`${fmt(at(5))} Project Summit: Reserve review`)), li);
   ok("list: a calendar button on each key date", (await p.$$('#view ul.mlist button[data-act="ics-kd"]')).length===li.filter(l=>!/Next step|review|letter|call/i.test(l.split(": ")[1]||"")).length);
-  ok("CEO: tiles and needs attention unchanged by a late key date", (await txt(p,'.tiles [data-v="attention"] b'))==="0" && (await txt(p,'.tiles [data-v="attention"] small'))==="Nothing overdue, stalled or awaiting an answer");
+  ok("CEO: tiles and needs attention unchanged by a late key date", (await txt(p,'.tiles [data-v="attention"] b'))==="0" && (await txt(p,'.tiles [data-v="attention"] small'))==="Nothing overdue, inactive or awaiting an answer");
   ok("CEO: nothing in the deal summaries", !(await txt(p,"#ceoDeals")).match(/Exclusivity|Signing target|Management presentation/) && (await p.$$("#ceoDeals .kdtag, #ceoDeals .kdi")).length===0);
   await shot(p,"keydates-ceo-desk.png",".tl");
   await p.click('.tl .tld[data-k="signingDate"]'); await p.waitForSelector("#kdView");

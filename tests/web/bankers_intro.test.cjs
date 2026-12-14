@@ -177,7 +177,7 @@ LEAGUE.errors={"ZZZ":"Kensho had no M&A list for this company"}; LEAGUE.dropped=
   const [dl]=await Promise.all([p.waitForEvent("download"), p.click('button[data-act="export"]')]);
   const csvF=OUTDIR+"/bankers-intro.csv"; await dl.saveAs(csvF); const csv=fs.readFileSync(csvF,"utf8").replace(/^﻿/,"");
   const line=k=>csv.split("\r\n").find(l=>l.startsWith(`"${k}"`))||"";
-  ok("CSV: Introduced by, last", csv.split("\r\n")[0].endsWith('"Bid deadline","Introduced by"') && line("Project Many").endsWith('"Avery One (Northwind Capital)"') && line("Project Ours").endsWith('"Not introduced by a banker"') && line("Project x1").endsWith('"Tess Four (Tarrow Partners)"'), [csv.split("\r\n")[0].slice(-40), line("Project Many").slice(-40)]);
+  ok("CSV: Introduced by, then Activity status last", csv.split("\r\n")[0].endsWith('"Bid deadline","Introduced by","Activity status"') && line("Project Many").endsWith('"Avery One (Northwind Capital)","Automatic"') && line("Project Ours").endsWith('"Not introduced by a banker","Automatic"') && line("Project x1").endsWith('"Tess Four (Tarrow Partners)","Automatic"'), [csv.split("\r\n")[0].slice(-40), line("Project Many").slice(-40)]);
   // Paste a deal
   const paste=async text=>{ await p.click('button[data-act="new-deal"]'); await p.waitForTimeout(200); await p.click('[data-act="pd-open"]'); await p.fill("#pd_text",text); await p.click('[data-act="pd-fill"]'); await p.waitForTimeout(150); };
   await paste("Codename: Project Paste\nBankers: Avery One\nIntroduced by: Blake Two");
