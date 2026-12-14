@@ -2963,7 +2963,7 @@ function renderBankers(){
   const reconnect = bankers.filter(b=>["Strong","Active"].includes(b.relationship) && (!b.lastContact || daysUntil(b.lastContact) < -BX_RECONNECT_DAYS))
     .sort((a,b)=>String(a.lastContact||"").localeCompare(String(b.lastContact||""))).slice(0,5);
   return bankerModeHTML()+`
-  <section><h2 class="action-title">${bankers.length} banker${bankers.length===1?"":"s"} across ${firms} firm${firms===1?"":"s"}; ${cold} not contacted in 90 days</h2>
+  <section${SHOW_BANKER_HEAD?"":` class="vh"`}><h2 class="action-title">${bankers.length} banker${bankers.length===1?"":"s"} across ${firms} firm${firms===1?"":"s"}; ${cold} not contacted in 90 days</h2>
     <p class="sub">Coverage, relationship strength and the deals each banker is linked to.</p></section>
   ${fuBankersHTML(ex, edit, X)}
   ${SHOW_RECONNECT && reconnect.length?`<section><h3 class="sec">Reconnect</h3><p class="t2" style="margin:-4px 0 8px">Strong or active relationships with no contact in 60 days.</p><ul class="mlist">${reconnect.map(b=>{ const n=daysUntil(b.lastContact); const m=deals.filter(d=>isActive(d)&&(d.bankerIds||[]).includes(b.id)).length;
@@ -3049,6 +3049,9 @@ const BX_LIVE_DAYS=30;            // on an active deal with no real contact (on 
 /* The Reconnect list on the Bankers view (Strong or Active relationships with no contact in BX_RECONNECT_DAYS) is hidden
    at the owner's request; its rule still feeds "Relationships due" in Introductions. true shows the list again. */
 let SHOW_RECONNECT=false;
+/* The Bankers list's heading line (counts of bankers, firms and those not contacted in 90 days) is hidden from view at the
+   owner's request, kept for screen readers (class vh) so the page still has a heading. true shows it again. */
+let SHOW_BANKER_HEAD=false;
 const BX_RECONNECT_DAYS=60;       // a Strong or Active relationship with no contact for longer than this: due (the Bankers list's Reconnect rule)
 const BX_MARKET_STALE_DAYS=30;    // market data older than this is stale: nothing is shown from it
 const BX_NONE="none";             // introducedBy: not introduced by a banker

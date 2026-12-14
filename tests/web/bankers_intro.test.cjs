@@ -366,6 +366,8 @@ LEAGUE.errors={"ZZZ":"Kensho had no M&A list for this company"}; LEAGUE.dropped=
   ok("due: a call logged on the banker's active deal counts; the Reconnect rule named; no negative days", JSON.stringify(due2)===JSON.stringify(["70 days Sue Strong · Sfirm Example Strong relationship, no contact in 70 days (a Strong or Active relationship with no contact in 60 days)"]), due2);
   await p.evaluate(()=>{ location.hash="#bankers"; }); await p.waitForTimeout(300);
   ok("Reconnect: hidden from the Bankers list (SHOW_RECONNECT off), its rule still used above", await p.evaluate(()=>{ S.bmode="list"; render(); return SHOW_RECONNECT===false && !/Reconnect/.test(document.getElementById("view").textContent); }));
+  ok("Bankers heading line: hidden from view, kept for screen readers", await p.evaluate(()=>{ S.bmode="list"; render(); const h=document.querySelector("#view h2.action-title"); return SHOW_BANKER_HEAD===false && !!h && /not contacted in 90 days/.test(h.textContent) && h.closest("section").classList.contains("vh") && h.closest("section").getBoundingClientRect().height<=1; }));
+  ok("Bankers heading line: switching SHOW_BANKER_HEAD on shows it again", await p.evaluate(()=>{ SHOW_BANKER_HEAD=true; S.bmode="list"; render(); const h=document.querySelector("#view h2.action-title"); const on=!h.closest("section").classList.contains("vh") && h.closest("section").getBoundingClientRect().height>1; SHOW_BANKER_HEAD=false; render(); return on; }));
   ok("Reconnect: switching SHOW_RECONNECT on shows the list again", await p.evaluate(()=>{ SHOW_RECONNECT=true; S.bmode="list"; render(); const on=/Reconnect/.test(document.getElementById("view").textContent); SHOW_RECONNECT=false; render(); return on; }));
   await p.context().close();
 
