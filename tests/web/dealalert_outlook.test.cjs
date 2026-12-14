@@ -55,7 +55,7 @@ const calls=[];
   // fn.mode: "none" (Supabase's 404 for a missing function), "down" (no answer at all), "noresend" (deployed, Resend
   // not set up), "ready" (deployed and set up)
   async function pg(opts={}){
-    const ctx=await b.newContext({viewport:opts.vp||{width:1440,height:900}, timezoneId:"Europe/London"});
+    const ctx=await b.newContext({viewport:opts.vp||{width:1440,height:900}, timezoneId:"Europe/London", acceptDownloads:true});
     await ctx.grantPermissions(["clipboard-read","clipboard-write"],{origin:"http://localhost:8123"});
     const mode=opts.mode||"none";
     const p=await ctx.newPage(); p.on("pageerror",e=>errs.push(String(e)));
@@ -100,7 +100,7 @@ const calls=[];
   const panel=await txt(p,"#alertPanel");
   ok("no function: no error, no setup list, no deploy command, no Send button", !(await p.$("#alertPanel .alwarn")) && !/not set up|deploy|secrets|Resend|isn't deployed/i.test(panel) && !(await p.$("#alSend")) && !(await p.$("#alSite")), panel);
   ok("no function: the email-app route, as numbered steps in order", (await txt(p,"#alApp h3"))==="Send it from your own email app" && (await p.$$eval("#alSteps ol.alsteps > li",x=>x.length))===3
-    && (await p.$$eval("#alSteps ol.alsteps > li",x=>x.map(l=>[...l.querySelectorAll("button")].map(b=>b.textContent).join("+")).join(" | ")))==="Copy formatted email | Open in email app+Copy recipients+Open with plain text instead | Mark as sent",
+    && (await p.$$eval("#alSteps ol.alsteps > li",x=>x.map(l=>[...l.querySelectorAll("button")].map(b=>b.textContent).join("+")).join(" | ")))==="Copy formatted email | Open in Outlook+Open in email app+Copy recipients+Open with plain text instead | Mark as sent",
     await p.$$eval("#alSteps ol.alsteps > li",x=>x.map(l=>[...l.querySelectorAll("button")].map(b=>b.textContent).join("+")).join(" | ")));
   ok("no function: preview, empty list, ticks and count as before", !!(await p.$("#alFrame")) && !(await p.$("#alEmpty")) && (await txt(p,"#alertPanel")).includes("Nothing: every line of the email is filled in.") && (await txt(p,"#alCount"))==="8 of 8 ticked");
   const fr=await p.$("#alFrame"); const srcdoc=await fr.getAttribute("srcdoc");
@@ -147,6 +147,20 @@ const calls=[];
   ok("open: one recipient", (await p.evaluate(()=>S.lastMailto))===`mailto:p3@example.test?subject=${enc(SUBJ)}`, await p.evaluate(()=>S.lastMailto));
   ok("open: the step says who it's addressed to", (await txt(p,"#alSteps")).includes("addressed to the 1 person ticked"));
   await p.check("#al_r4"); await p.check("#al_r0"); await p.waitForTimeout(100);
+  // Open in Outlook: an .eml marked X-Unsent, addressed, with the subject and both versions of the email, nothing recorded
+  { const dl=p.waitForEvent("download",{timeout:5000}); await p.click("#alEml"); const d=await dl;
+    const raw=fs.readFileSync(await d.path(),"utf8"), mine=await p.evaluate(()=>S.lastEml), m=await p.evaluate(()=>({subject:S.drawer.mail.subject,text:S.drawer.mail.text,html:S.drawer.mail.html}));
+    const head=raw.split("\r\n\r\n")[0], bd=(head.match(/boundary="([^"]+)"/)||[])[1]||"";
+    const parts=raw.split("--"+bd).slice(1,-1).map(x=>{ const [h,...b]=x.replace(/^\r\n/,"").split("\r\n\r\n"); return {h, body:Buffer.from(b.join("").replace(/\s+/g,""),"base64").toString("utf8")}; });
+    ok("Outlook: a .eml file named after the subject, the same as the page built", raw===mine && /^[\w.-]+\.eml$/.test(d.suggestedFilename()), d.suggestedFilename());
+    ok("Outlook: marked unsent, so Outlook opens it as a new message to send", /^X-Unsent: 1$/m.test(head) && /^MIME-Version: 1\.0$/m.test(head) && /multipart\/alternative/.test(head));
+    ok("Outlook: addressed to the people ticked, in list order", (head.match(/^To: (.*)$/m)||[])[1]==="p1@example.test, p3@example.test, p5@example.test", head);
+    ok("Outlook: the subject as the email's", (head.match(/^Subject: (.*)$/m)||[])[1]===m.subject, head);
+    ok("Outlook: the plain text and the formatted email, each exactly as built", parts.length===2 && /text\/plain; charset=UTF-8/.test(parts[0].h) && parts[0].body===m.text && /text\/html; charset=UTF-8/.test(parts[1].h) && parts[1].body===m.html);
+    ok("Outlook: every line ends CRLF and none is longer than 998", !/[^\r]\n/.test(raw) && raw.split("\r\n").every(l=>l.length<=998));
+    ok("Outlook: the step says what to do next; nothing recorded", (await txt(p,"#alToMsg")).startsWith("Outlook message downloaded.") && (await alertNotes(p)).length===0 && await p.evaluate(()=>document.activeElement.id==="alEml")); }
+  ok("Outlook: a subject outside plain ASCII is encoded; line breaks never reach a header", await p.evaluate(()=>{ const e=alertEml(["a@example.test"],"Projet Été\r\nBcc: x@example.test","t","<p>h</p>"); return /^Subject: =\?UTF-8\?B\?[A-Za-z0-9+\/=]+\?=$/m.test(e) && !/^Bcc:/m.test(e) && new TextDecoder().decode(Uint8Array.from(atob(e.match(/\?B\?([^?]+)\?=/)[1]),c=>c.charCodeAt(0)))==="Projet Été Bcc: x@example.test"; }));
+  ok("Outlook: an address can't carry a second one or a header", await p.evaluate(()=>/^To: a@example\.testBcc: b@example\.test$/m.test(alertEml(["a@example.test\r\nBcc: b@example.test"],"s","t","h"))));
   // Copy recipients
   await clearClip(p); await p.click("#alCopyTo"); await p.waitForTimeout(200);
   ok("copy recipients: the ticked addresses, semicolons and spaces, in list order", (await p.evaluate(()=>navigator.clipboard.readText()))==="p1@example.test; p3@example.test; p5@example.test", await p.evaluate(()=>navigator.clipboard.readText()));
@@ -159,7 +173,7 @@ const calls=[];
 
   // Nobody ticked
   await p.click('button[data-act="alert-none"]'); await p.waitForTimeout(100);
-  ok("nobody ticked: open, copy recipients and mark as sent disabled; no plain-text link", await p.isDisabled("#alOpen") && await p.isDisabled("#alCopyTo") && await p.isDisabled("#alMark") && !(await p.$("#alOpenText")) && !(await p.isDisabled("#alCopy")) && (await txt(p,"#alSteps")).includes("Tick at least one person above first."));
+  ok("nobody ticked: open, copy recipients and mark as sent disabled; no plain-text link", await p.isDisabled("#alOpen") && await p.isDisabled("#alEml") && await p.isDisabled("#alCopyTo") && await p.isDisabled("#alMark") && !(await p.$("#alOpenText")) && !(await p.isDisabled("#alCopy")) && (await txt(p,"#alSteps")).includes("Tick at least one person above first."));
   await p.evaluate(()=>{ S.lastMailto=null; alertMailto(false); }); await p.evaluate(()=>alertMark(false)); await p.waitForTimeout(200);
   ok("nobody ticked: even called directly, nothing opens and nothing is recorded", (await p.evaluate(()=>S.lastMailto))===null && (await alertNotes(p)).length===0);
   await p.click('button[data-act="alert-all"]'); await p.uncheck("#al_r7"); await p.waitForTimeout(100);
