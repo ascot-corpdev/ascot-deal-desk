@@ -1,5 +1,6 @@
 // Randomised checks of the backup and the restore (scripts/backup-lib.mjs, scripts/restore-lib.mjs: the real code),
-// against made-up projects: every covered table, records in the trash and restored from it, weekly snapshots, a
+// against made-up projects: every covered table, records in the trash and restored from it, weekly snapshots (with
+// withdrawals and the weekly cutoff's history), a
 // change history with restore marks, removed logins, ids that aren't a login at all. Seeded, failures shrunk
 // (tests/prop/prop.cjs). The project is tests/scripts/sim-supabase.mjs, an in-process stand-in with the rules of
 // fake-supabase.mjs plus the trash (0012) and the snapshots (0013); a sample of cases also goes through
@@ -12,7 +13,7 @@
 //   3. A backup restored into an empty project, then backed up again, is the first backup apart from the stamps the
 //      README says a restore sets; planning again finds nothing to do.
 //   4. A restore never deletes without --remove-extra and never overwrites a newer record without --overwrite-newer;
-//      it never touches logins, the history, a saved snapshot or what is in the trash here.
+//      it never touches logins, the history, a saved snapshot, a withdrawal, a weekly cutoff or what is in the trash here.
 //   5. With any mapping of user ids, every id that is written is mapped, or the plan refuses.
 import P from "../prop/prop.cjs";
 import { createCipheriv, scryptSync, randomBytes } from "node:crypto";
@@ -20,7 +21,7 @@ import { createClient } from "@supabase/supabase-js";
 import { simProject } from "./sim-supabase.mjs";
 import { fakeProject } from "./fake-supabase.mjs";
 import { encrypt, decrypt, dump, dumpAuth, TABLES, RESTORE_TABLES, TRASH_TABLES, COVERAGE, FORMAT, ATTEMPTS } from "../../scripts/backup-lib.mjs";
-import { plan, apply, draftMap, readDestination, GONE, LOG_ID, RestoreStopped, UUID } from "../../scripts/restore-lib.mjs";
+import { plan, apply, draftMap, readDestination, GONE, LOG_ID, RestoreStopped, UUID, SNAP_TABLES } from "../../scripts/restore-lib.mjs";
 
 const S = P.suite("scripts/prop_backup_restore");
 const clone = (x) => JSON.parse(JSON.stringify(x));
@@ -29,7 +30,10 @@ const T0 = Date.parse("2026-11-02T09:00:00.000Z"), DAY = 86400000;
 const iso = (ms) => new Date(ms).toISOString();
 const allStrings = (x, acc = []) => { if (typeof x === "string") acc.push(x); else if (x && typeof x === "object") for (const v of Object.values(x)) allStrings(v, acc); return acc; };
 const LIVE = ["deals", "bankers", "notes"], ARCH = { deals: "archived_deals", bankers: "archived_bankers", notes: "archived_notes" };
-const EMPTY = () => ({ deals: [], bankers: [], notes: [], history: [], settings: [], archives: [], archived_deals: [], archived_bankers: [], archived_notes: [], archived_history: [], snapshots: [] });
+const EMPTY = () => ({ deals: [], bankers: [], notes: [], history: [], settings: [], archives: [], archived_deals: [], archived_bankers: [], archived_notes: [], archived_history: [], snapshots: [], snapshot_withdrawals: [], snapshot_schedules: [] });
+// who wrote each row of the 0013 tables (a login, one since removed, or nobody known)
+const SNAP_BY = { snapshots: "created_by", snapshot_withdrawals: "withdrawn_by", snapshot_schedules: "set_by" };
+const ZONES = ["America/New_York", "Europe/London", "Asia/Tokyo", "Australia/Sydney"];
 
 /* ---------- a made-up project ---------- */
 const uidA = (n) => `aaaaaaaa-0000-4000-8000-${String(n).padStart(12, "0")}`, uidB = (n) => `bbbbbbbb-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -73,6 +77,9 @@ function genProject(t, opt = {}) {
   for (const d of deals) if (t.chance(1, 4)) { const aid = sim.ops.archive("deal", d.id, mover(t)); if (aid && t.chance(1, 3)) sim.ops.unarchive(aid, mover(t)); }
   for (const b of bankers) if (t.chance(1, 5)) { const aid = sim.ops.archive("banker", b.id, mover(t)); if (aid && t.chance(1, 3)) sim.ops.unarchive(aid, mover(t)); }
   for (let k = t.weighted([[50, 0], [30, 1], [20, 3]]); k > 0; k--) sim.ops.snapshot(t.chance(2, 3) ? `wk-2026-1${t.int(0, 2)}-${String(t.int(1, 28)).padStart(2, "0")}` : "bl-" + String(t.int(10000000, 99999999)), { v: 1, kind: "weekly", capturedByName: t.pick(NAMES), deals: [], totals: {} }, t.chance(2, 3) ? who(t) : null);
+  // some withdrawn (never undone), and the weekly cutoff set, perhaps changed since
+  for (const sn of sim.db.snapshots.slice()) if (t.chance(1, 3)) sim.ops.withdraw(sn.id, t.pick(["Captured early", "Wrong week", "Tracker was mid-edit"]), t.chance(2, 3) ? who(t) : null);
+  for (let k = t.weighted([[40, 0], [40, 1], [20, 2]]); k > 0; k--) { const by = t.chance(2, 3) ? who(t) : null; sim.ops.schedule(t.int(0, 6), `${String(t.int(0, 23)).padStart(2, "0")}:${t.pick(["00", "30", "45"])}`, t.pick(ZONES), by, by ? (people.find((p) => p.id === by) || {}).name || null : null); }
   return { sim, people, users };
 }
 /* What `npm run backup` puts in the file (scripts/backup.mjs), read through the real dump() */
@@ -141,7 +148,7 @@ const tally = { tried: 0, opened: 0 };
 const TRASHY = ["archive", "unarchive"];
 function changeNow(t, sim, people, state) {
   const db = sim.db, cd = people.filter((p) => p.role === "corpdev" && p.kind === "login"), by = t.pick(cd).id;
-  const how = t.weighted([[30, "save"], [15, "note"], [8, "deal"], [6, "dealAndNote"], [5, "banker"], [8, "unnote"], [9, "archive"], [5, "unarchive"], [4, "snapshot"]]);
+  const how = t.weighted([[30, "save"], [15, "note"], [8, "deal"], [6, "dealAndNote"], [5, "banker"], [8, "unnote"], [9, "archive"], [5, "unarchive"], [4, "snapshot"], [3, "withdraw"], [2, "schedule"]]);
   const pick = (rows) => (rows.length ? t.pick(rows) : null);
   if (how === "save") { const tb = t.pick(["deals", "bankers", "notes", "settings"]), r = pick(db[tb]); if (!r) return null; sim.ops.save(tb, r.id, { edited: ++state.n }, by); return how; }
   if (how === "note") { const d = pick(db.deals); if (!d) return null; sim.ops.add("notes", { id: "nx" + ++state.n, doc: { kind: "Update", dealId: d.id, text: "added while the backup reads", authorId: by } }, by); return how; }
@@ -151,6 +158,8 @@ function changeNow(t, sim, people, state) {
   if (how === "unnote") { const n = pick(db.notes); if (!n) return null; sim.ops.remove("notes", n.id); state.gone.add(n.id); return how; }
   if (how === "archive") { const kind = t.pick(["deal", "deal", "banker"]), r = pick(db[kind + "s"]); if (!r) return null; sim.ops.archive(kind, r.id, by); return how; }
   if (how === "unarchive") { const e = pick(db.archives.filter((x) => !x.restored_at)); if (!e) return null; sim.ops.unarchive(e.id, by); return how; }
+  if (how === "withdraw") { const sn = pick(db.snapshots || []); if (!sn) return null; return sim.ops.withdraw(sn.id, "Withdrawn while the backup reads " + ++state.n, by) ? how : null; }
+  if (how === "schedule") { sim.ops.schedule(t.int(0, 6), "17:00", t.pick(ZONES), by, "Changed " + ++state.n); return how; }
   sim.ops.snapshot("bl-" + String(10000000 + ++state.n), { v: 1, kind: "manual", label: "Board", deals: [], totals: {} }, by); return how;
 }
 const dumpProp = (theDump, opt = {}) => async (t) => {
@@ -244,17 +253,17 @@ const roundTripProp = (lib) => async (t) => {
   }
   // the trash: as it was, stamps and all (people mapped); its history stays in the file; snapshots as they were
   for (const tb of TRASH_TABLES) t.assert(canon(want(tb).map((r) => (tb === "archives" ? r : { ...r, updated_by: r.updated_by || null })).sort((x, y) => (x.id < y.id ? -1 : 1))) === canon(B2.tables[tb].slice().sort((x, y) => (x.id < y.id ? -1 : 1))), `${tb}: the trash differs in the second backup`, () => ({ first: want(tb), second: B2.tables[tb] }));
-  t.assert(canon(want("snapshots").map((r) => ({ ...r, created_by: r.created_by || null })).sort((x, y) => (x.id < y.id ? -1 : 1))) === canon(B2.tables.snapshots.slice().sort((x, y) => (x.id < y.id ? -1 : 1))), "snapshots differ in the second backup", () => ({ first: want("snapshots"), second: B2.tables.snapshots }));
+  for (const tb of SNAP_TABLES) t.assert(canon(want(tb).map((r) => ({ ...r, [SNAP_BY[tb]]: r[SNAP_BY[tb]] || null })).sort((x, y) => (x.id < y.id ? -1 : 1))) === canon(B2.tables[tb].slice().sort((x, y) => (x.id < y.id ? -1 : 1))), `${tb} differ in the second backup`, () => ({ first: want(tb), second: B2.tables[tb] }));
   t.assert(B2.tables.archived_history.length === 0 && B2.tables.history.every((h) => h.changed_by === null && h.op === "insert") && canon(B2.tables.profiles) === canon(dest.profiles), "the history or the logins: not as the README says (the file's history is kept in the file; logins are never written)");
   const logRow = B2.tables.settings.find((r) => r.id === LOG_ID);
   t.assert(logRow && logRow.doc.entries[0].status === "finished" && logRow.doc.entries[0].operator === "Drill operator" && logRow.doc.entries.length === 1, "the restore's own record (settings row restore_log)", () => logRow);
   // no id of someone who is someone else here is left anywhere that was written
-  if (replacement) { const old = new Set(people.filter((x) => to.get(x.id) !== x.id).map((x) => x.id)), left = allStrings([RESTORE_TABLES, TRASH_TABLES, ["snapshots"]].flat().map((tb) => B2.tables[tb])).filter((s) => old.has(s));
+  if (replacement) { const old = new Set(people.filter((x) => to.get(x.id) !== x.id).map((x) => x.id)), left = allStrings([RESTORE_TABLES, TRASH_TABLES, SNAP_TABLES].flat().map((tb) => B2.tables[tb])).filter((s) => old.has(s));
     t.assert(left.length === 0, "an id from the old project is still stored after the restore", () => left.slice(0, 5)); }
   // planning again finds nothing to do, and applying again writes only its own record
   const again = lib.plan(B, await readDestination(dst.sb, dump), { map, file: "x.enc", destHost: "b.example.test" });
-  t.assert(again.errors.length === 0 && RESTORE_TABLES.every((tb) => again.rows[tb].add.length + again.rows[tb].change.length + again.rows[tb].conflict.length === 0) && again.trash.add.length === 0 && again.snapshots.add.length === 0 && again.historyAdd.length === 0,
-    "planning again after the restore found something to do", () => ({ errors: again.errors, rows: Object.fromEntries(RESTORE_TABLES.map((tb) => [tb, [again.rows[tb].add.length, again.rows[tb].change.length, again.rows[tb].conflict.length]])), trash: again.trash.add.length, snapshots: again.snapshots.add.length }));
+  t.assert(again.errors.length === 0 && RESTORE_TABLES.every((tb) => again.rows[tb].add.length + again.rows[tb].change.length + again.rows[tb].conflict.length === 0) && again.trash.add.length === 0 && SNAP_TABLES.every((tb) => again.snapshots[tb].add.length === 0) && again.historyAdd.length === 0,
+    "planning again after the restore found something to do", () => ({ errors: again.errors, rows: Object.fromEntries(RESTORE_TABLES.map((tb) => [tb, [again.rows[tb].add.length, again.rows[tb].change.length, again.rows[tb].conflict.length]])), trash: again.trash.add.length, snapshots: SNAP_TABLES.map((tb) => again.snapshots[tb].add.length) }));
   const n0 = dst.writes().length; await lib.apply(dst.sb, again, { operator: "Drill operator", now: () => new Date(dst.P.ms) });
   t.assert(dst.writes().slice(n0).every((w) => w.table === "settings" && w.ids.join() === LOG_ID), "restoring again wrote something other than its own record", () => dst.writes().slice(n0).map((w) => [w.method, w.table, w.ids]));
 };
@@ -301,13 +310,13 @@ const flagsProp = (lib) => async (t) => {
     else t.assert(now && canon(now.doc) === canon(f.doc), `${tb} ${h.id}, older here than in the backup, was not brought up to the backup`);
   }
   // what was in the trash here, saved snapshots and the logins: exactly as they were
-  for (const tb of [...TRASH_TABLES, "archived_history", "snapshots", "profiles"]) for (const h of before[tb] || []) t.assert(canon(after[tb].find((r) => r.id === h.id)) === canon(h), `${tb} ${h.id}, already here, was changed or removed`);
+  for (const tb of [...TRASH_TABLES, "archived_history", ...SNAP_TABLES, "profiles"]) for (const h of before[tb] || []) t.assert(canon(after[tb].find((r) => r.id === h.id)) === canon(h), `${tb} ${h.id}, already here, was changed or removed`);
   // nothing from the backup's tracker was written over a record that is in the trash here
   for (const tb of LIVE) for (const r of after[tb]) t.assert(!after[ARCH[tb]].some((a) => a.id === r.id), `${tb} ${r.id} is now in the tracker and in the trash`);
   // and afterwards there is nothing left to add or change
   const again = lib.plan(B, await readDestination(dst.sb, dump), { file: "x.enc" });
-  t.assert(RESTORE_TABLES.every((tb) => again.rows[tb].add.length + again.rows[tb].change.length === 0 && (flags.overwriteNewer ? again.rows[tb].conflict.length === 0 : true)) && again.trash.add.length === 0 && again.snapshots.add.length === 0, "planning again after the restore found something to do",
-    () => Object.fromEntries(RESTORE_TABLES.map((tb) => [tb, [again.rows[tb].add.map((r) => r.id), again.rows[tb].change.map((r) => r.id)]])));
+  t.assert(RESTORE_TABLES.every((tb) => again.rows[tb].add.length + again.rows[tb].change.length === 0 && (flags.overwriteNewer ? again.rows[tb].conflict.length === 0 : true)) && again.trash.add.length === 0 && SNAP_TABLES.every((tb) => again.snapshots[tb].add.length === 0), "planning again after the restore found something to do",
+    () => ({ ...Object.fromEntries(RESTORE_TABLES.map((tb) => [tb, [again.rows[tb].add.map((r) => r.id), again.rows[tb].change.map((r) => r.id)]])), ...Object.fromEntries(SNAP_TABLES.map((tb) => [tb, again.snapshots[tb].add])) }));
   if (flags.removeExtra) t.assert(LIVE.every((tb) => again.rows[tb].onlyHere.length === 0), "--remove-extra left records the backup doesn't have");
 };
 await S.prop("restore: onto a project that has moved on, nothing is deleted without --remove-extra, nothing newer is overwritten without --overwrite-newer, and logins, history, saved snapshots and this project's trash are never touched", flagsProp(LIB), { cases: 250, long: 20000 });
@@ -333,7 +342,7 @@ const mapProp = (lib) => async (t) => {
   const map = { ...draft, status, destination, users }, p = lib.plan(B, dest, { map, destHost: "b.example.test" });
   t.note("edit", edit); t.note("mapping", users.map((u) => [u.old.slice(-4), u.new === GONE ? GONE : u.new && u.new.slice(-4), u.acceptRoleChange, u.merge])); t.note("logins here", here.map((h) => [h.id.slice(-4), h.username, h.role])); t.note("errors", p.errors);
   // every user id the backup holds, found the simple way: any string anywhere that is one of the made-up people's ids
-  const known = new Set(people.map((x) => x.id)), written = [...RESTORE_TABLES, ...TRASH_TABLES, "snapshots"];
+  const known = new Set(people.map((x) => x.id)), written = [...RESTORE_TABLES, ...TRASH_TABLES, ...SNAP_TABLES];
   // (and every login and removed login the backup names, stored anywhere or not: the mapping must cover them all)
   const used = new Set([...allStrings(Object.values(B.tables)).filter((s) => known.has(s)), ...people.filter((x) => x.kind !== "unknown").map((x) => x.id)]);
   const hereBy = new Map(here.map((h) => [h.id, h])), line = new Map(users.map((u) => [u.old, u])), role = new Map(people.filter((x) => x.kind !== "unknown").map((x) => [x.id, x.role]));
@@ -367,7 +376,7 @@ await S.prop("mapping: whatever the mapping says, every user id that would be wr
   for (let i = 0; i < (S.long ? 25 : 4) && !bad; i++) {
     const { sim, people } = genProject(rnd, { noGone: true }), B = await backupOf(sim);
     // what fake-supabase.mjs knows: the tracker's tables (no trash, no snapshots)
-    for (const tb of [...TRASH_TABLES, "archived_history", "snapshots"]) B.tables[tb] = [];
+    for (const tb of [...TRASH_TABLES, "archived_history", ...SNAP_TABLES]) B.tables[tb] = [];
     const logins = B.tables.profiles, users = logins.map((p) => ({ id: p.id, email: p.username + "@deal-desk.local" })), base = { profiles: logins, deals: [], bankers: [], notes: [], history: [], settings: [] };
     const a = simProject({ users, tables: base }), b = fakeProject({ users, tables: base }), url = await b.start();
     try {

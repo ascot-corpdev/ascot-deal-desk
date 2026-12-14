@@ -11,11 +11,14 @@
 //     write); nothing may be inserted into deals, bankers or notes under an id that is in the trash (DD006), and no
 //     note may be written onto a deal or banker that is in the trash and not in the tracker (DD005: the trigger runs
 //     for an upsert's insert attempt too); the service key's deletes are real deletes;
-//   - weekly snapshots (0013): the service key reads and inserts; the id's shape and "doc is an object" are checked; a
-//     second insert of an id is 23505; nothing updates or deletes one (42501);
+//   - weekly snapshots (0013): snapshots, snapshot_withdrawals and snapshot_schedules are insert-only. The service key
+//     reads and inserts; a snapshot id's shape (wk-YYYY-MM-DD, a late replacement wk-YYYY-MM-DD-rN, bl-...), "doc is an
+//     object" and the not-null columns are checked; a second insert of an id is 23505, as is a second withdrawal of one
+//     snapshot; a withdrawal of a snapshot that isn't there is 23503; nothing updates or deletes a row (42501);
 //   - no migration 0010: no restore_runs table and no restore functions (PGRST202), as in fake-supabase.mjs.
 // Also here: the moves the product itself makes in one transaction (archive, restore from the trash, a save, a new
 // record, a snapshot), so a test can make them happen while a backup reads.
+import { createHash } from "node:crypto";
 const STAMPED = ["deals", "bankers", "notes", "settings"], LOGGED = ["deals", "bankers"];
 const COLUMNS = {
   profiles: ["id", "username", "display_name", "role", "created_at"],
@@ -27,12 +30,19 @@ const COLUMNS = {
   archived_deals: ["id", "doc", "created_at", "updated_at", "updated_by", "archive_id"], archived_bankers: ["id", "doc", "created_at", "updated_at", "updated_by", "archive_id"],
   archived_notes: ["id", "doc", "created_at", "updated_at", "updated_by", "archive_id"],
   archived_history: ["id", "tbl", "record_id", "op", "changes", "changed_at", "changed_by", "archive_id", "restored_from", "restored_source", "restored_id"],
-  snapshots: ["id", "doc", "created_at", "created_by"],
+  snapshots: ["id", "doc", "summary", "created_at", "created_by"],
+  snapshot_withdrawals: ["id", "snapshot_id", "reason", "withdrawn_at", "withdrawn_by"],
+  snapshot_schedules: ["id", "weekday", "at_time", "tz", "effective_from", "set_at", "set_by", "set_by_name"],
 };
+// 0013: never changed or removed once written, by anyone; these columns are not null
+const INSERT_ONLY = { snapshots: ["summary"], snapshot_withdrawals: ["snapshot_id", "reason", "withdrawn_at"], snapshot_schedules: ["weekday", "at_time", "tz", "effective_from", "set_at"] };
 const BOOKKEEPING = ["updatedAt", "updatedBy", "updatedByName", "stageSince"];
 const DOC_MAX = { deals: 262144, bankers: 262144, notes: 262144, settings: 65536 };
 const ARCH = { deals: "archived_deals", bankers: "archived_bankers", notes: "archived_notes" };
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, UUID_COLS = ["updated_by", "archived_by", "restored_by", "created_by", "changed_by"];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, UUID_COLS = ["updated_by", "archived_by", "restored_by", "created_by", "changed_by", "withdrawn_by", "set_by"];
+// gen_random_uuid() in the database: two projects never make the same id; here a hash of what was written and when, so a
+// seeded case runs the same way twice
+const uuidOf = (s) => { const h = createHash("sha256").update(s).digest("hex"); return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`; };
 const clone = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)));
 const canon = (x) => JSON.stringify(x, (k, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((key) => [key, v[key]])) : v));
 const cmp = (a, b) => (typeof a === "number" ? a - Number(b) : String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0);
@@ -66,7 +76,10 @@ export function simProject({ users = [], tables = {}, maxRows = 1000, start = Da
       // uuid columns take a uuid or null, never "" (PostgreSQL: 22P02)
       for (const c of UUID_COLS) if (cols.includes(c) && r[c] !== null && !UUID.test(String(r[c]))) return err(400, "22P02", `invalid input syntax for type uuid: "${r[c]}"`);
       for (const c of ["created_at", "updated_at", "archive_id", "archived_at"]) if (cols.includes(c) && r[c] === null && !(c === "updated_at" && STAMPED.includes(t))) return err(400, "23502", `null value in column "${c}" of relation "${t}" violates not-null constraint`);
-      if (t === "snapshots" && !/^(wk-[0-9]{4}-[0-9]{2}-[0-9]{2}|bl-[a-z0-9]{8,40})$/.test(r.id)) return err(400, "23514", 'new row for relation "snapshots" violates check constraint "snapshots_id_check"');
+      if (INSERT_ONLY[t]) for (const c of INSERT_ONLY[t]) if (r[c] == null) return err(400, "23502", `null value in column "${c}" of relation "${t}" violates not-null constraint`);
+      if (t === "snapshot_withdrawals" && !(db.snapshots || []).some((x) => x.id === r.snapshot_id)) return err(409, "23503", 'insert or update on table "snapshot_withdrawals" violates foreign key constraint "snapshot_withdrawals_snapshot_id_fkey"');
+      if (t === "snapshot_withdrawals" && next.some((x) => x.snapshot_id === r.snapshot_id && x.id !== r.id)) return err(409, "23505", 'duplicate key value violates unique constraint "snapshot_withdrawals_snapshot_id_key"');
+      if (t === "snapshots" && !/^(wk-[0-9]{4}-[0-9]{2}-[0-9]{2}(-r([2-9]|[1-9][0-9]))?|bl-[a-z0-9]{8,40})$/.test(r.id)) return err(400, "23514", 'new row for relation "snapshots" violates check constraint "snapshots_id_check"');
       if (t === "archives" && (!["deal", "banker"].includes(r.kind) || (cols.includes("via") && !["trash", "delete"].includes(r.via)))) return err(400, "23514", 'new row for relation "archives" violates check constraint');
       if (ARCH[t] === undefined && t.startsWith("archived_") && !(db.archives || []).some((e) => e.id === r.archive_id)) return err(409, "23503", `insert or update on table "${t}" violates foreign key constraint "${t}_archive_id_fkey"`);
       // 0012, trash_ids(): runs before the insert an upsert first attempts
@@ -76,7 +89,7 @@ export function simProject({ users = [], tables = {}, maxRows = 1000, start = Da
         if (parent != null && !(db[live] || []).some((x) => x.id === parent) && (db[arch] || []).some((x) => x.id === parent)) return err(400, "DD005", `This ${noun} is no longer in the tracker, so nothing was added.`);
       }
       const i = next.findIndex((x) => x.id === r.id);
-      if (i > -1 && (!upsert || t === "snapshots")) return t === "snapshots" && upsert ? err(403, "42501", "Snapshots can't be changed or removed.") : err(409, "23505", `duplicate key value violates unique constraint "${t}_pkey"`);
+      if (i > -1 && (!upsert || INSERT_ONLY[t])) return INSERT_ONLY[t] && upsert ? err(403, "42501", "Snapshots can't be changed or removed.") : err(409, "23505", `duplicate key value violates unique constraint "${t}_pkey"`);
       if (i > -1) {
         const before = next[i], after = { ...before };
         for (const c of cols) after[c] = r[c];
@@ -99,7 +112,7 @@ export function simProject({ users = [], tables = {}, maxRows = 1000, start = Da
   }
   function del(t, ids) {
     if (!(t in db)) return missing(t);
-    if (t === "snapshots") return (db[t].some((r) => ids.includes(r.id)) ? err(403, "42501", "Snapshots can't be changed or removed.") : { data: null, error: null, status: 204 });
+    if (INSERT_ONLY[t]) return (db[t].some((r) => ids.includes(r.id)) ? err(403, "42501", "Snapshots can't be changed or removed.") : { data: null, error: null, status: 204 });
     if (["history", "archived_history", "profiles"].includes(t)) return err(403, "42501", `permission denied for table ${t}`);
     now();
     const gone = db[t].filter((r) => ids.includes(r.id));
@@ -193,7 +206,18 @@ export function simProject({ users = [], tables = {}, maxRows = 1000, start = Da
       e.restored_at = at; e.restored_by = by; e.restore_note = {};
       return true;
     },
-    snapshot(id, doc, by = null) { if (!db.snapshots || db.snapshots.some((s) => s.id === id)) return false; db.snapshots.push({ id, doc: clone(doc), created_at: now(), created_by: by }); return true; },
+    snapshot(id, doc, by = null) { if (!db.snapshots || db.snapshots.some((s) => s.id === id)) return false; db.snapshots.push({ id, doc: clone(doc), summary: { kind: doc.kind || null, label: doc.label || null }, created_at: now(), created_by: by }); return true; },
+    /* snapshot_withdraw(): one withdrawal per snapshot, never undone */
+    withdraw(snapshotId, reason, by = null) {
+      if (!db.snapshot_withdrawals || !(db.snapshots || []).some((s) => s.id === snapshotId) || db.snapshot_withdrawals.some((w) => w.snapshot_id === snapshotId)) return false;
+      const at = now();
+      db.snapshot_withdrawals.push({ id: uuidOf(`w|${snapshotId}|${reason}|${at}`), snapshot_id: snapshotId, reason, withdrawn_at: at, withdrawn_by: by }); return true;
+    },
+    /* snapshot_schedule_set(): a new row each time the weekly cutoff is set or changed */
+    schedule(weekday, at_time, tz, by = null, name = null) {
+      if (!db.snapshot_schedules) return false; const at = now();
+      db.snapshot_schedules.push({ id: uuidOf(`s|${weekday}|${at_time}|${tz}|${at}`), weekday, at_time, tz, effective_from: at, set_at: at, set_by: by, set_by_name: name }); return true;
+    },
   };
   return { db, sb, ops, P, writes: () => P.log.filter((l) => l.method !== "select") };
 }
