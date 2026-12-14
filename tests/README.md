@@ -130,7 +130,7 @@ under Deno too when `DENO_BIN` (or `deno`) is there.
 
 **Pending tests.** A file named `*.pending.cjs` or `*.pending.mjs` is a defect's smallest reproduction, written as
 the test that should pass once it is fixed: it fails today, the runner ignores it, and its header says what goes
-wrong, how serious it is and the smallest fix. Run one directly (`node tests/web/prop_paging_stale.pending.cjs`); when
+wrong, how serious it is and the smallest fix. Run one directly (`node tests/web/prop_snapshot_rules.pending.cjs`); when
 the fix is in, rename it to `.test.cjs` (or `.test.mjs`) so it joins the suite.
 
 ## Database tests
