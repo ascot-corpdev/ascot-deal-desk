@@ -12,9 +12,9 @@
 "use strict";
 const P = require("../prop/prop.cjs"), page = require("../prop/page.cjs");
 
-const NAMES = ["STAGES", "ACTIVE", "STAGE_ALIAS", "money", "esc", "snapBuild", "snapReport", "snapTotals", "snapLate", "snapLatestCutoff", "snapCutoffs", "snapWeekId",
+const NAMES = ["STAGES", "ACTIVE", "STAGE_ALIAS", "money", "esc", "snapBuild", "snapReport", "snapTotals", "snapLate", "snapLatestCutoff", "snapCutoffsAll", "snapWeekId",
   "snapScheduleOf", "snapStepCutoff", "snapLocalDate", "snapStalled", "snapNum", "snapRound", "snapInstant", "snapOffset", "snapTzParts", "snapProblems", "snapRulesNow", "snapDealRow",
-  "snapReportHTML", "SNAP_V", "SNAP_LATE_MIN", "STALL_DAYS"];
+  "snapReportHTML", "snapDrawPrecision", "SNAP_V", "STALL_DAYS"];
 /* The page's code in its own realm. `patch` (text in, text out) is only for the copies broken on purpose at the end;
    `intl` swaps the platform's Intl for one that keeps its formatters (the cutoff checks, where the page makes one per
    call). Stand-ins, all of them listed here: Date (the test owns "now"; null means reading the clock throws), Math
@@ -28,7 +28,7 @@ function load(patch, intl) {
     "function D(){ return __tracker; }",                             // stand-in: the tracker in memory
     page.cut("function lastNoteAt(id)", "function isStalled"),       // lastNoteAt, lastActivity
     page.block("snapshot-report"),                                   // the pure block
-    page.cut("const SNAP_SETTINGS", "function snapState()"),         // snapRulesNow, snapDealRow, the decisions hook
+    page.cut("const SNAP_CEO", "function snapState()"),              // snapRulesNow, snapDealRow, the decisions hook
     page.cut("const SNAP_MON", "function snapWeeksHTML"),            // the report as HTML (strings only)
   ];
   const src = patch ? pieces.map((x) => patch(x)) : pieces;
@@ -160,7 +160,7 @@ function side(w, k) {
     const dc = decOf(w, e, s); if (dc == null) decKnown = false; else dec += dc;
     if (!inPipe(s)) continue; n++; if (s.ev.dollars == null) missing++; else dollars += s.ev.dollars;
     if (stalledDays(e, s, w.caps[k]) != null) stalled++; }
-  return { n, dollars, missing, known: n - missing, stalled, all, decisions: decKnown ? dec : null };
+  return { n, dollars, missing, known: n - missing, stalled, all, decisions: decKnown && all > 0 ? dec : null };   // no deals: not known (n/d)
 }
 function oracle(w, i, j) {
   const L = { newDeals: [], reopened: [], exits: [], advances: [], regressions: [], revisions: [], filled: [], cleared: [], newOutside: [] };
@@ -210,6 +210,7 @@ function compare(t, R, E, w, i, j) {
     t.assert(l.n === n, `bridge line "${k}": deals`, () => ({ got: l.n, want: n }));
     if (m !== undefined) t.assert(l.missing === m, `bridge line "${k}": deals with no EV`, () => ({ got: l.missing, want: m })); }
   t.assert(R.total === line(R, "close").ev && R.total === R.TB.pipelineEv, "the bridge doesn't come to the closing total", () => ({ total: R.total, close: R.TB.pipelineEv }));
+  t.assert(Number.isInteger(R.p) && R.p >= 0 && R.p <= 6, "the bridge has a precision at which it is drawn", () => R.p);
   // the oracle's own books must balance too (in whole dollars), or the oracle is wrong
   t.assert(E.A.dollars + E.sum.new + E.sum.reopened + E.sum.revisions + E.sum.filled + E.sum.cleared - E.sum.exits === E.B.dollars, "oracle: dollars");
   t.assert(E.A.n + E.L.newDeals.length + E.L.reopened.length - E.L.exits.length === E.B.n, "oracle: deals");
@@ -224,7 +225,7 @@ function compare(t, R, E, w, i, j) {
       if ("back" in x) t.assert(g.back === x.back, "back in the tracker", where);
       if ("reason" in x) t.assert(g.reason === x.reason, "exit reason", where); });
   }
-  t.assert(R.newCount === E.L.newDeals.length + E.L.newOutside.length, "new opportunities");
+  t.assert(R.newCount === E.L.newDeals.length, "new opportunities: one meaning, the deals in the bridge's new line");
   const gr = R.exitsByReason, er = [...E.reasons.values()];
   t.assert(gr.length === er.length && er.every((g) => { const x = gr.find((y) => y.reason === g.reason); return x && x.n === g.n && x.missing === g.missing && x.ev === usd(g.dollars) && x.items.length === g.n; }), "exits by reason", () => ({ got: gr.map((g) => [g.reason, g.n, g.ev, g.missing]), want: er }));
   t.assert(gr.every((g, q) => !q || gr[q - 1].n >= g.n), "exits by reason: most first");
@@ -234,19 +235,20 @@ function compare(t, R, E, w, i, j) {
   t.assert(R.decisionsOpen === E.A.decisions && R.decisionsClose === E.B.decisions, "outstanding decisions (null when any deal's is unknown)", () => ({ got: [R.decisionsOpen, R.decisionsClose], want: [E.A.decisions, E.B.decisions] }));
   if (E.B.decisions != null) t.assert(R.decisions.reduce((s, x) => s + x.n, 0) === E.B.decisions && R.decisions.every((x) => x.n > 0), "the decisions list adds up to the tile");
   // what makes a period incomplete
-  const a = w.meta[i], b = w.meta[j], late = (m) => m.kind === "weekly" && m.cap - m.cutoff > X.SNAP_LATE_MIN * MIN, inc = [];
-  if (late(a)) inc.push("opening snapshot was captured late"); if (late(b)) inc.push("closing snapshot was captured late");
+  const a = w.meta[i], b = w.meta[j], late = (m) => m.kind === "weekly" && m.cap - m.cutoff > X.snapRulesNow().lateAfterMinutes * MIN, inc = [];
+  if (late(a)) inc.push("late:opening"); if (late(b)) inc.push("late:closing");
   const weeks = a.kind === "weekly" && b.kind === "weekly" ? Math.round((b.cutoff - a.cutoff) / (7 * DAY)) : null;
-  if (weeks > 1) inc.push(`It covers ${weeks} weeks`);
-  if (E.B.decisions == null) inc.push("Outstanding decisions weren't recorded");
+  if (weeks > 1) inc.push("weeks:" + weeks);
+  if (E.B.decisions == null) inc.push("decisions");
+  const got = R.incomplete.map((x) => x.k === "late" ? "late:" + x.which : x.k === "weeks" ? "weeks:" + x.weeks : x.k);
   t.assert(R.weeks === weeks, "weeks covered", () => ({ got: R.weeks, want: weeks }));
-  t.assert(R.incomplete.length === inc.length && inc.every((x, q) => R.incomplete[q].includes(x)), "what makes the period incomplete", () => ({ got: R.incomplete, want: inc }));
+  t.assert(got.join() === inc.join(), "what makes the period incomplete (never the rules: both sides were captured under the same rules)", () => ({ got, want: inc }));
 }
 
 /* ---------- the report as shown: the page's HTML, read back ---------- */
 const text = (h) => h.replace(/<[^>]+>/g, "");
 function shown(R) {
-  clock.now = T0; let h; try { h = X.snapReportHTML(R); } finally { clock.now = null; }
+  clock.now = T0; let h; try { h = X.snapReportHTML(R, null, null); } finally { clock.now = null; }
   const tiles = [...h.matchAll(/<div class="snaptile"><b>(.*?)<\/b><span>(.*?)<\/span>(?:<small>(.*?)<\/small>)?<\/div>/g)].map((m) => ({ value: text(m[1]), label: text(m[2]), small: text(m[3] || "") }));
   const bridge = [...h.matchAll(/<tr class="[a-z]*" data-k="(\w+)"><td>(.*?)<\/td><td class="num">(\d+)<\/td><td class="num">(.*?)<\/td><\/tr>/g)].map((m) => ({ k: m[1], label: text(m[2]), n: +m[3], ev: text(m[4]) }));
   const lists = {};
@@ -275,7 +277,8 @@ function compareShown(t, R, E) {
   // every count on a tile is the length of its list, and the bridge's count
   const L = E.L, n = (title) => (V.lists[title] ? V.lists[title].n : 0), rows = (title) => (V.lists[title] ? V.lists[title].rows : []);
   const tnum = (label) => +tile(label).value;
-  t.assert(tnum("New opportunities") === L.newDeals.length + L.newOutside.length && n("New opportunities") === tnum("New opportunities") && rows("New opportunities").length === n("New opportunities"), "New opportunities: tile, list heading and rows", () => [tile("New opportunities"), V.lists["New opportunities"]]);
+  t.assert(tnum("New opportunities") === L.newDeals.length && n("New opportunities") === tnum("New opportunities") && rows("New opportunities").length === n("New opportunities"), "New opportunities: tile, list heading and rows", () => [tile("New opportunities"), V.lists["New opportunities"]]);
+  t.assert(n("Added and already out of the pipeline") === L.newOutside.length, "deals added and already out are listed apart");
   t.assert(row("new").n === L.newDeals.length, "New opportunities in the bridge are the ones in the pipeline");
   t.assert(tnum("Advances") === L.advances.length && n("Advances") === L.advances.length && rows("Advances").length === L.advances.length, "Advances: tile and list");
   t.assert(tnum("Regressions") === L.regressions.length && n("Regressions") === L.regressions.length && rows("Regressions").length === L.regressions.length, "Regressions: tile and list");
@@ -288,7 +291,8 @@ function compareShown(t, R, E) {
   t.assert(n("Changes in valuation") === L.revisions.length + L.filled.length + L.cleared.length && row("revisions").n === L.revisions.length && row("filled").n === L.filled.length && row("cleared").n === L.cleared.length, "Changes in valuation: list and bridge");
   t.assert(tile("Outstanding decisions").value === (E.B.decisions == null ? "n/d" : String(E.B.decisions)) && tile("Outstanding decisions").small === (E.B.decisions == null ? "not recorded" : ""), "Outstanding decisions: n/d when not recorded, never 0", () => tile("Outstanding decisions"));
   // each deal's amounts in the lists, in the report's own order
-  R.lists.newDeals.concat(R.lists.newOutside).forEach((x, q) => cell(t, rows("New opportunities")[q][2], [...L.newDeals, ...L.newOutside].find((y) => y.id === x.id).close, `New opportunities, ${x.id}`));
+  R.lists.newDeals.forEach((x, q) => cell(t, rows("New opportunities")[q][2], L.newDeals.find((y) => y.id === x.id).close, `New opportunities, ${x.id}`));
+  R.lists.newOutside.forEach((x, q) => cell(t, rows("Added and already out of the pipeline")[q][2], L.newOutside.find((y) => y.id === x.id).close, `Added and out, ${x.id}`));
   R.lists.reopened.forEach((x, q) => cell(t, rows("Reopened or back in the tracker")[q][2], L.reopened.find((y) => y.id === x.id).close, `Reopened, ${x.id}`));
   [...R.lists.revisions, ...R.lists.filled, ...R.lists.cleared].forEach((x, q) => { const y = [...L.revisions, ...L.filled, ...L.cleared].find((z) => z.id === x.id), r = rows("Changes in valuation")[q];
     cell(t, r[1], y.open, `Changes in valuation, ${x.id}, was`); cell(t, r[2], y.close, `Changes in valuation, ${x.id}, now`);
@@ -302,6 +306,11 @@ function compareShown(t, R, E) {
     cell(t, text(m[2].replace(/<div class="t2">.*?<\/div>/, "")), g.n === g.missing ? null : g.dollars, `Exits by reason, ${g.reason}`);
     t.assert((g.missing > 0) === m[2].includes(`${g.missing} with no EV, not counted`), `Exits by reason, ${g.reason}: the missing note`);
   }
+  // the bridge as drawn: the figures on screen add up to the closing figure on screen; a line with deals but no EV is n/d
+  const val = (sv) => { if (sv === "n/d") return 0; const m = /^([+-]?)\$([\d,]+(?:\.\d+)?)M$/.exec(sv); return m ? (m[1] === "-" ? -1 : 1) * Number(m[2].replace(/,/g, "")) : NaN; };
+  const dp = Math.max(0, ...V.bridge.map((x) => ((/\.(\d+)M$/.exec(x.ev) || ["", ""])[1].length))), f = 10 ** dp;
+  t.assert(V.bridge.every((x) => !isNaN(val(x.ev))) && Math.round(V.bridge.slice(0, -1).reduce((s2, x) => s2 + val(x.ev), 0) * f) === Math.round(val(V.bridge[V.bridge.length - 1].ev) * f), "the bridge as drawn doesn't add up", () => V.bridge.map((x) => [x.k, x.ev]));
+  for (const [k, m, nn] of [["new", E.miss.new, L.newDeals.length], ["reopened", E.miss.reopened, L.reopened.length], ["exits", E.miss.exits, L.exits.length]]) t.assert((nn > 0 && m === nn) === (row(k).ev === "n/d"), `bridge ${k}: n/d exactly when every deal in it has no EV`, () => row(k));
   // a line of the bridge that shows $0M over deals with no EV says so on the same line
   for (const [k, m] of [["new", E.miss.new], ["reopened", E.miss.reopened], ["exits", E.miss.exits]]) t.assert((m > 0) === row(k).label.includes(`${m} with no EV, not counted`), `bridge ${k}: says how many deals have no EV`, () => row(k));
 }
@@ -311,7 +320,9 @@ const EVLISTS = ["newDeals", "reopened", "exits", "revisions", "filled", "cleare
 function structure(t, R) {
   if (!R.ok) { t.assert(Array.isArray(R.why) && R.why.length > 0 && R.why.every((x) => typeof x === "string" && x), "a refused report says why", () => R.why); return; }
   const L = R.lists, b = (k) => line(R, k);
-  t.assert(R.total === R.TB.pipelineEv && b("close").ev === R.TB.pipelineEv && b("open").ev === R.TA.pipelineEv, "an accepted report's bridge comes to the closing total exactly", () => ({ total: R.total, close: R.TB.pipelineEv }));
+  const scale = Math.max(1, R.bridge.reduce((s2, x) => s2 + Math.abs(x.ev), 0));
+  t.assert(Math.abs(R.total - R.TB.pipelineEv) <= 1e-9 * scale && b("close").ev === R.TB.pipelineEv && b("open").ev === R.TA.pipelineEv, "an accepted report's bridge comes to the closing total (to a part in a thousand million of the amounts)", () => ({ total: R.total, close: R.TB.pipelineEv }));
+  t.assert(Number.isInteger(R.p), "an accepted report has a precision at which its drawn lines add up", () => R.p);
   t.assert(b("open").n + b("new").n + b("reopened").n - b("exits").n === b("close").n, "deal counts reconcile: opening + new + reopened - exits = closing", () => R.bridge.map((x) => [x.k, x.n]));
   t.assert(b("open").missing + b("new").missing + b("reopened").missing - b("exits").missing + b("cleared").n - b("filled").n === b("close").missing, "deals with no EV reconcile", () => R.bridge.map((x) => [x.k, x.n, x.missing]));
   // one bridge line at most for a deal; never twice in a list; the memo lists apart from the lines that change the count
@@ -322,7 +333,7 @@ function structure(t, R) {
   t.assert(L.advances.every((x) => !L.regressions.some((y) => y.id === x.id)), "a deal both advanced and regressed");
   for (const k of ["newDeals", "reopened", "exits"]) t.assert(L[k].every((x) => !moved.has(x.id)), `a deal in ${k} is also a stage move`);
   t.assert(L.newOutside.every((x) => !seen.has(x.id) && !moved.has(x.id)), "a new deal outside the pipeline is in a bridge line");
-  t.assert(R.exitsByReason.reduce((s, g) => s + g.n, 0) === L.exits.length && R.newCount === L.newDeals.length + L.newOutside.length && R.stalled.length === R.TB.stalled, "counts behind the tiles");
+  t.assert(R.exitsByReason.reduce((s, g) => s + g.n, 0) === L.exits.length && R.newCount === L.newDeals.length && R.stalled.length === R.TB.stalled, "counts behind the tiles");
 }
 
 /* ---------- any two stored docs (not from the tracker model): odd rules, stages, values and times ---------- */
@@ -346,7 +357,6 @@ function genDoc(t, at, pool) {
   return odd === "empty" ? t.pick([null, undefined, 0, "doc", []]) : doc;
 }
 const sameReport = (a, b) => P.stable(a) === P.stable(b);
-const KNOWN_RULES_LINE = /inclusion rules changed/;   // see prop_snapshot_rules.pending.cjs: said when only the order of the rules' keys differs
 
 /* ---------- week cutoffs: the platform's own clock arithmetic as the oracle ---------- */
 const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], fmts = new Map();
@@ -407,6 +417,12 @@ function weekChecks(t, C, sch, now, strict) {
   t.assert(C.snapWeekId(next, tz) === "wk-" + wn.date && C.snapWeekId(prev, tz) === "wk-" + wp.date && id !== C.snapWeekId(next, tz), "neighbouring weeks have their own ids");
   return { c, next, prev };
 }
+/* Does this wall-clock time happen on this date in this zone? (tries every offset the zone has within a day of it) */
+function happens(date, hm, tz) {
+  const g = Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8, 10), +hm.slice(0, 2), +hm.slice(3));
+  for (let x = g - 26 * 3600000; x <= g + 26 * 3600000; x += 1800000) { const o = wall(x, tz).asUtc - x; if (wall(g - o, tz).asUtc === g) return true; }
+  return false;
+}
 /* No clock change within `hours` either side of an instant */
 const quiet = (tz, ms, hours) => !clockChanges(tz).some((ch) => Math.abs(ch.at - ms) <= hours * 3600000);
 
@@ -450,8 +466,8 @@ const quiet = (tz, ms, hours) => !clockChanges(tz).some((ch) => Math.abs(ch.at -
     // the same docs as the capturing page holds them (its own key order, before the database's): the same report
     const Am = JSON.parse(JSON.stringify(capture(w, 0, true))), Bm = JSON.parse(JSON.stringify(capture(w, 1, true)));
     for (const [x, y, what] of [[Am, B, "opening as captured, closing as stored"], [A, Bm, "opening as stored, closing as captured"], [Am, Bm, "both as captured"]]) {
-      const R = X.snapReport(x, y), cut = (r) => ({ ...r, incomplete: r.incomplete.filter((l) => !KNOWN_RULES_LINE.test(l)) });
-      t.assert(sameReport(cut(R), cut(R1)), `the report differs with the ${what}`, () => ({ got: R.incomplete, want: R1.incomplete }));
+      const R = X.snapReport(x, y);   // (the exclusion for prop_snapshot_rules is lifted: key order is not content)
+      t.assert(sameReport(R, R1), `the report differs with the ${what}`, () => ({ got: R.incomplete, want: R1.incomplete }));
     }
     // the order the deals are stored in changes no figure
     const As = { ...A, deals: t.shuffle(A.deals) }, Bs = { ...B, deals: t.shuffle(B.deals) }, Rs = X.snapReport(As, Bs), fig = (r) => [r.ok, r.total, r.bridge.map((x) => [x.k, x.ev, x.n, x.missing]), Object.keys(r.lists).map((k) => r.lists[k].map((x) => x.id).sort())];
@@ -492,11 +508,12 @@ const quiet = (tz, ms, hours) => !clockChanges(tz).some((ch) => Math.abs(ch.at -
     const w = genWorld(t, { avg: 6 }); t.note("deals", w.deals);
     const docs = [capture(w, 0), capture(w, 1)], k = t.int(0, 1), which = k ? "closing" : "opening", d = docs[k], T = d.totals;
     const pipeRows = d.deals.filter((r) => PIPE.includes(r.stage));
-    const how = t.weighted([[25, "ev"], [20, "count"], [15, "blank"], [15, "rowEv"], [10, "rowOut"], [10, "rowIn"], [5, "text"]]);
+    const how = t.weighted([[20, "ev"], [15, "count"], [15, "other"], [12, "blank"], [15, "rowEv"], [10, "rowOut"], [8, "rowIn"], [5, "text"]]);
     let must = true;   // must the report notice?
     if (how === "ev") { const by = t.pick([0.000001, -0.000001, 1, -1, 1000, 0.5, 4e-7]); T.pipelineEv = T.pipelineEv + by; must = Math.round(T.pipelineEv * 1e6) !== Math.round((T.pipelineEv - by) * 1e6); t.note("changed", ["pipelineEv by", by]); }
     else if (how === "count") { T.pipelineDeals += t.pick([1, -1, 10]); t.note("changed", "pipelineDeals"); }
-    else if (how === "blank") { const v = t.pick([null, "", undefined]); must = Math.round(T.pipelineEv * 1e6) !== 0; T.pipelineEv = v; if (v === undefined) { delete T.pipelineEv; must = true; } t.note("changed", ["pipelineEv to", String(v)]); }
+    else if (how === "other") { const key = t.pick(["deals", "pipelineEvKnown", "pipelineEvMissing", "stalled", "decisionsOutstanding"]); const to = t.pick([0, 1, 99, null]); must = T[key] !== to; T[key] = to; t.note("changed", [key, "to", to]); }   // (prop_snapshot_totals: every total is checked)
+    else if (how === "blank") { const v = t.pick([null, "", undefined]); T.pipelineEv = v; if (v === undefined) delete T.pipelineEv; t.note("changed", ["pipelineEv to", String(v)]); }   // a blank is not 0: always flagged
     else if (how === "text") { T.pipelineEv = "about " + T.pipelineEv; t.note("changed", "pipelineEv to words"); }
     else if (how === "rowEv") { t.assume(pipeRows.length > 0); const r = t.pick(pipeRows); const was = r.ev; r.ev = (was == null ? 0 : was) + t.pick([1, -1, 0.000001, 250]); t.note("changed", ["a pipeline deal's EV", r.id]); }
     else if (how === "rowOut") { t.assume(pipeRows.length > 0); const r = t.pick(pipeRows); r.stage = "Dead"; t.note("changed", ["a pipeline deal marked dead", r.id]); }
@@ -505,7 +522,7 @@ const quiet = (tz, ms, hours) => !clockChanges(tz).some((ch) => Math.abs(ch.at -
     t.assert(said === must, must ? `a ${which} snapshot whose stored totals no longer match its deals was accepted` : "a change of less than a dollar was flagged", () => ({ ok: R.ok, why: R.why }));
     if (must) { const h = shown(R).h; t.assert(h.includes("This report doesn't add up, so its figures aren't shown.") && !h.includes("snaptile") && !h.includes("snapbridge"), "a refused report still shows figures", () => h.slice(0, 400)); }
   };
-  await S.prop("self-check: a stored pipeline EV or count that no longer matches the deals is flagged, and no figure is shown", tamperProp, { cases: 500, long: 30000 });
+  await S.prop("self-check: any stored total that no longer matches the deals is flagged, and no figure is shown", tamperProp, { cases: 500, long: 30000 });
 
   // ---- 7. any two stored docs
   const anyProp = (t) => {
@@ -546,7 +563,9 @@ const quiet = (tz, ms, hours) => !clockChanges(tz).some((ch) => Math.abs(ch.at -
     const mk = (deals, at) => page.jsonb(X.snapBuild({ kind: "weekly", label: "", tz: "UTC", cutoff: at, capturedAt: at, capturedByName: "Corp Dev 1", rules: X.snapRulesNow(), deals }));
     const R = X.snapReport(mk(vals.map((_, i) => row(i, i % 2 ? "Dead" : "LOI")).filter((x) => x.stage === "Dead"), T0), mk(vals.map((_, i) => row(i, "LOI")), T0 + 7 * DAY));
     const off = BigInt(Math.round(R.TB.pipelineEv * 1e6)) - exact;
-    S.ok("floating point: a worst case built on purpose (5,000 deals, about $10 trillion) is refused or exact, never shown wrong", R.ok ? off === 0n : R.why.some((x) => x.includes("The EV bridge comes to")), { ok: R.ok, why: R.why, off: String(off) });
+    // since the review (L1) the bridge check is relative, a part in a thousand million of the amounts: here, a few thousand
+    // dollars on $10 trillion, far below the $1M the figures are drawn to, and the drawn lines still add up (R.p)
+    S.ok("floating point: a worst case built on purpose (5,000 deals, about $10 trillion) is refused, or within a part in a thousand million and drawn so its lines add up", R.ok ? Math.abs(Number(off)) <= 1e-9 * Number(exact) * 2 + 1 && Number.isInteger(R.p) : R.why.length > 0, { ok: R.ok, why: R.why, off: String(off), p: R.p });
     if (process.env.PROP_VERBOSE || S.long) console.log(`     (that worst case: $${(Number(exact) / 1e12).toFixed(1)} trillion, the double sum is ${off} dollar(s) off, report ${R.ok ? "accepted" : "refused: " + R.why[0]})`);
   }
 
@@ -561,15 +580,16 @@ const quiet = (tz, ms, hours) => !clockChanges(tz).some((ch) => Math.abs(ch.at -
   const anyWeek = (C) => (t) => {
     const tz = genZone(t), time = t.weighted([[30, (t) => t.pick(["17:00", "09:00", "12:00", "00:00", "23:59"])], [70, (t) => String(t.int(0, 23)).padStart(2, "0") + ":" + String(t.int(0, 59)).padStart(2, "0")]]);
     const sch = C.snapScheduleOf({ weekday: t.int(0, 6), time, tz, since: "2020-01-01T00:00:00Z" }), now = genInstant(t, tz);
-    // any day and time, in weeks with no clock change within a day and a half of this cutoff or its neighbours (the
-    // weeks next to a clock change, for cutoffs other than the default: prop_snapshot_cutoff.pending.cjs)
-    const c = C.snapLatestCutoff(sch, now); t.assume(c != null && [c - 7 * DAY, c, c + 7 * DAY].every((x) => quiet(tz, x, 36)));
+    // any day and time, clock changes included (the exclusion for prop_snapshot_cutoff is lifted); only a time that
+    // doesn't happen on one of the three days (clocks gone forward through it) is left out, as it has no wall time to match
+    const c = C.snapLatestCutoff(sch, now), day = (k) => new Date((dayNo(wall(c, tz).date) + k) * DAY).toISOString().slice(0, 10);   // the cutoff's own date, and a calendar week either side
+    t.assume(c != null && [-7, 0, 7].every((k) => happens(day(k), time, tz)));
     weekChecks(t, C, sch, now, true);
   };
-  await S.prop("cutoff: any weekday and time, in weeks without a clock change next to the cutoff", anyWeek(fast.X), { cases: 300, long: 40000 });
+  await S.prop("cutoff: any weekday and time, across clock changes", anyWeek(fast.X), { cases: 300, long: 40000 });
   await S.prop("cutoff: the list of weeks since the schedule began is the chain of cutoffs, newest first, none before the start", (t) => {
     const tz = genZone(t), now = genInstant(t, tz), since = now - t.weighted([[60, (t) => t.int(0, 120) * DAY + t.int(0, DAY)], [20, 0], [20, (t) => -t.int(1, 10) * DAY]]), max = t.pick([undefined, 8, 1, 3, 520]);
-    const sch = fast.X.snapScheduleOf({ weekday: 5, time: "17:00", tz, since: new Date(since).toISOString() }), list = fast.X.snapCutoffs(sch, now, max), latest = fast.X.snapLatestCutoff(sch, now);
+    const sch = fast.X.snapScheduleOf({ weekday: 5, time: "17:00", tz, since: new Date(since).toISOString() }), list = fast.X.snapCutoffsAll([sch], now, max).map((x) => x.t), latest = fast.X.snapLatestCutoff(sch, now);
     t.note("zone, now, since, max", [tz, new Date(now).toISOString(), new Date(since).toISOString(), max]); t.note("weeks", list.map((x) => new Date(x).toISOString()));
     t.assert(list.length <= (max || 520) && list.every((x) => x >= since && x <= now), "a week before the start, after now, or too many");
     t.assert(list.length ? list[0] === latest : latest < since, "the newest week is not the latest cutoff");
@@ -594,34 +614,41 @@ const quiet = (tz, ms, hours) => !clockChanges(tz).some((ch) => Math.abs(ch.at -
   // ---- 10. the checks have teeth: the same properties against copies of the page code broken on purpose
   const swap = (from, to) => (src) => { if (!src.includes(from)) return src; return src.replace(from, to); };
   const BROKEN = [
-    ["exits leave at their closing EV", swap("ev:snapRound(-sum(L.exits,x=>x.evOpen))", "ev:snapRound(-sum(L.exits,x=>x.evClose))"), reportProp],
-    ["a blank EV counts as 0", swap('const snapNum = v => (v===""||v==null', 'const snapNum = v => (v==null'), reportProp],
-    ["back in the tracker decided by <=", swap("snapMs(c.createdAt) < openAt", "snapMs(c.createdAt) <= openAt"), reportProp],
+    ["exits leave at their closing EV", swap('line("exits","Exits",L.exits,x=>x.evOpen,-1)', 'line("exits","Exits",L.exits,x=>x.evClose,-1)'), reportProp],
+    ["a blank EV counts as 0", swap('if(typeof v!=="string" || !v.trim()) return null; const x=+v;', 'if(v==null) return null; const x=+v;'), reportProp],
+    ["back in the tracker decided by <=", swap("snapMs(c.createdAt) < atA", "snapMs(c.createdAt) <= atA"), reportProp],
     ["a reopened deal counted as new", swap("if(!oIn && cIn){ L.reopened.push({...base, back:false}); continue; }", "if(!oIn && cIn){ L.newDeals.push({...base, back:false}); continue; }"), reportProp],
     ["advances and regressions swapped", swap("(j>i ? L.advances : L.regressions)", "(j<i ? L.advances : L.regressions)"), reportProp],
     ["stalled a day late", swap("Math.floor((at-a)/SNAP_DAY_MS)>=n", "Math.floor((at-a)/SNAP_DAY_MS)>n"), reportProp],
     ["decisions summed when some are unknown", swap("dec.every(x=>Number.isInteger(x) && x>=0)", "dec.some(x=>Number.isInteger(x) && x>=0)"), reportProp],
     ["revisions not rounded to the dollar", swap("L.revisions.push({...base, delta:snapRound(b-a)})", "L.revisions.push({...base, delta:b-a})"), reportProp],
-    ["EV not rounded at capture", swap("ev:ev==null?null:snapRound(ev)", "ev:ev==null?null:ev"), reportProp],
-    ["a new deal already dropped not counted as new", swap("newCount:L.newDeals.length+L.newOutside.length", "newCount:L.newDeals.length"), reportProp],
+    ["EV not rounded at capture", swap("ev:ev==null||Math.abs(ev)>1e12?null:snapRound(ev)", "ev:ev==null?null:ev"), reportProp],
+    ["a deal added and already out counted as new", swap("newCount:L.newDeals.length}", "newCount:L.newDeals.length+L.newOutside.length}"), reportProp],
+    ["an empty tracker's decisions shown as 0", swap("decisionsOutstanding: dec.length && dec.every(", "decisionsOutstanding: dec.every("), reportProp],
+    ["the rules compared as text", swap("if(!snapSame(A.rules, B.rules)) incomplete.push", "if(JSON.stringify(A.rules)!==JSON.stringify(B.rules)) incomplete.push"), pureProp],
     ["late after 16 minutes", swap("a-c>g", "a-c>g+60000"), reportProp],
-    ["an empty pipeline shown as n/d", swap("return (n && !known) ?", "return (!known) ?"), shownProp],
-    ["a pipeline with no EV at all shown as $0M", swap("return (n && !known) ?", "return (false) ?"), shownProp],
+    ["an empty pipeline shown as n/d", swap("allMissing:TA.pipelineDeals>0 && TA.pipelineEvMissing===TA.pipelineDeals}", "allMissing:TA.pipelineEvMissing===TA.pipelineDeals}"), shownProp],
+    ["a pipeline with no EV at all shown as $0M", swap("allMissing:TB.pipelineDeals>0 && TB.pipelineEvMissing===TB.pipelineDeals}", "allMissing:false}"), shownProp],
+    ["a line whose deals all lack EV shown as $0M", swap("allMissing:n>0 && m===n}", "allMissing:false}"), shownProp],
+    ["the bridge drawn in whole $M whether or not it adds up", swap("if(lines.reduce((s,x)=>s+(x.allMissing?0:r(x.ev)),0)===(close.allMissing?0:r(close.ev))) return p; }", "return 0; }"), shownProp],
     ["a missing EV in a list shown as $0M", swap('const snapMoney = v => v==null ? "n/d" : money(v);', 'const snapMoney = v => money(v||0);'), shownProp],
     ["the exits tile counts reasons, not deals", swap("const exits=R.exitsByReason.reduce((s,g)=>s+g.n,0);", "const exits=R.exitsByReason.length;"), shownProp],
     ["the report sorts the stored deals in place", swap("const oBy=new Map(A.deals.map(r=>[r.id,r]))", "A.deals.sort((x,y)=>x.id<y.id?-1:1); const oBy=new Map(A.deals.map(r=>[r.id,r]))"), pureProp],
-    ["the report reads the clock", swap("const openAt=Date.parse(A.capturedAt);", "const openAt=Math.min(Date.now(), Date.parse(A.capturedAt));"), pureProp],
+    ["the report reads the clock", swap("const atA=Date.parse((mA&&mA.capturedAt)||A.capturedAt)", "const atA=Math.min(Date.now(), Date.parse((mA&&mA.capturedAt)||A.capturedAt))"), pureProp],
     ["a snapshot against itself lists every deal as an advance", swap("if(i!==j) (j>i ? L.advances : L.regressions).push(base);", "if(i>=j) (j>i ? L.advances : L.regressions).push(base);"), selfProp],
-    ["the bridge check is skipped", swap("if(snapRound(total-TB.pipelineEv)!==0) fails.push(", "if(false) fails.push("), anyProp],
+    // (the tooth "the bridge check is skipped" is gone: since stored totals are checked in full and an EV past $1 trillion is
+    // refused as unusable, no stored pair can make the bridge disagree with the closing total without failing those first;
+    // the check stays in the page as a last line of defence)
     ["the opening totals are not checked", swap("if(!stored(TA, A.totals)) fails.push(", "if(false) fails.push("), tamperProp],
-    ["stored totals checked on the EV only", swap("&& saved.pipelineDeals===T.pipelineDeals)", ")"), tamperProp],
-    ["a deal whose EV was removed is also listed as revised", swap("else if(a!=null && b==null) L.cleared.push({...base, delta:-a});", "else if(a!=null && b==null){ L.cleared.push({...base, delta:-a}); L.revisions.push({...base, delta:0}); }"), anyProp],
+    ["stored totals checked on the EV and the count only", swap("Object.keys(T).every(k=>", "[\"pipelineEv\",\"pipelineDeals\"].every(k=>"), tamperProp],
+    ["a deal whose EV was removed is also listed as revised", swap("else if(a!=null && b==null) L.cleared.push({...base, delta:a===0 ? 0 : -a});", "else if(a!=null && b==null){ L.cleared.push({...base, delta:-a}); L.revisions.push({...base, delta:0}); }"), anyProp],
     ["the closing total reads the opening rules", swap("oIn=snapInPipe(A,o), cIn=snapInPipe(B,c)", "oIn=snapInPipe(A,o), cIn=snapInPipe(A,c)"), anyProp],
     ["A to C misses a deal that left and came back", swap("const ids=[...new Set([...A.deals.map(r=>r.id), ...B.deals.map(r=>r.id)])];", "const ids=[...new Set(A.deals.map(r=>r.id))];"), chainProp],
   ];
   for (const [what, patch, prop] of BROKEN) { const e = load(patch); use(e); await S.caught(`teeth: caught when ${what}`, prop, { cases: 400 }); use(real); }
   const CUT_BROKEN = [
-    ["the cutoff ignores the zone's clock changes", swap("const t1=g-snapOffset(g,tz); const t2=g-snapOffset(t1,tz); return Math.min(t1,t2);", "return g-snapOffset(Date.UTC(y,0,1),tz);")],
+    ["the cutoff ignores the zone's clock changes", swap("if(fits.length) return Math.min(...fits);", "return g-snapOffset(Date.UTC(y,0,1),tz);")],
+    ["the cutoff takes the earlier guess (the old defect, prop_snapshot_cutoff)", swap("if(fits.length) return Math.min(...fits);", "return Math.min(...cands);")],
     ["a week is always 168 hours", swap("function snapStepCutoff(t, sch, n){ const p=snapTzParts(t, sch.tz); const u=new Date(Date.UTC(p.y,p.mo-1,p.d+7*n)); return snapCutoffOn(u.getUTCFullYear(), u.getUTCMonth()+1, u.getUTCDate(), sch); }", "function snapStepCutoff(t, sch, n){ return t+n*7*SNAP_DAY_MS; }")],
     ["the cutoff itself belongs to the week before", swap("if(t<=now) return t; }", "if(t<now) return t; }")],
     ["the weekly id is the UTC date", swap('const snapWeekId = (cutoffMs, tz) => "wk-"+snapLocalDate(cutoffMs, tz);', 'const snapWeekId = (cutoffMs, tz) => "wk-"+new Date(cutoffMs).toISOString().slice(0,10);')],

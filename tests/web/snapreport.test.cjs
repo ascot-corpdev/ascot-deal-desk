@@ -149,5 +149,12 @@ ok("a stored doc with a deal twice, or an EV that isn't a number, is refused, no
 { const d = snap([], { cutoff: T, captured: T + 60000 });
   ok("M3: the database's late flag decides", X.snapLate(d, { late: true }) === true && X.snapLate(d) === false); }
 ok("L4: the page's size measure is never below the JSON's own byte length", X.snapBytes({ a: "é", b: [1, 2] }) >= Buffer.byteLength(JSON.stringify({ a: "é", b: [1, 2] })));
+// ---- from the randomised review: an empty tracker's decisions, amounts beyond six decimals, rules by value
+ok("an empty tracker's snapshot: outstanding decisions not known (n/d), never 0", snap([]).totals.decisionsOutstanding === null && X.snapReport(snap([]), snap([], { cutoff: T + 7 * DAY })).decisionsClose === null);
+{ const third = [row("a", "LOI", 1 / 3), row("b", "LOI", 2 / 3), row("c", "Screening", 0.1 + 0.2)], R = X.snapReport(snap(third), snap([row("a", "LOI", 1 / 3), row("b", "Dead", 2 / 3), row("c", "Screening", 0.1 + 0.2), row("n", "LOI", 1e-7, { createdAt: T + DAY })], { cutoff: T + 7 * DAY }));
+  ok("amounts with more than six decimals, stored as they are but consistent: accepted, and drawn so the lines add up", R.ok && Number.isInteger(R.p), R.why); }
+{ const A = snap([row("a", "LOI", 1)]), B = snap([row("a", "LOI", 2)], { cutoff: T + 7 * DAY });
+  const reorder = (o) => Object.fromEntries(Object.keys(o).reverse().map((k) => [k, o[k]]));
+  ok("P1: the same rules with their keys in another order are the same rules", !X.snapReport({ ...A, rules: reorder(A.rules) }, B).incomplete.some((x) => x.k === "rules") && X.snapReport(A, { ...B, rules: { ...B.rules, stallDays: 7 } }).incomplete.some((x) => x.k === "rules")); }
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

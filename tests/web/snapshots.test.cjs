@@ -110,7 +110,7 @@ const T4=ms("2026-12-04T22:00:00Z");
   const D0=bl.doc;
   ok("the doc: version, kind, dates, zone, currency and unit, the rules as data", D0.v===1 && D0.kind==="manual" && D0.reportDate==="2026-12-02" && D0.tz===TZ && D0.currency==="USD" && D0.unit==="$M" && D0.rules.stallDays===30 && D0.rules.pipelineStages.join()==="Screening,NDA signed,LOI,Diligence");
   ok("missing EV is null, a real zero is 0; the stalled rule's dates kept", D0.deals.find(r=>r.id==="d3").ev===null && D0.deals.find(r=>r.id==="d6").ev===0 && D0.deals.find(r=>r.id==="d3").lastActivityAt===RECENT);
-  ok("totals at capture", JSON.stringify(D0.totals)===JSON.stringify({deals:12, pipelineDeals:10, pipelineEv:940, pipelineEvKnown:9, pipelineEvMissing:1, stalled:1, decisionsOutstanding:null}), D0.totals);
+  ok("totals at capture (stored in jsonb's key order: compared by value)", JSON.stringify(D0.totals, Object.keys(D0.totals).sort())===JSON.stringify({deals:12, pipelineDeals:10, pipelineEv:940, pipelineEvKnown:9, pipelineEvMissing:1, stalled:1, decisionsOutstanding:null}, Object.keys(D0.totals).sort()), D0.totals);
   const again=await p.evaluate(id=>snapCapture("manual",{id, label:"Other"}).then(r=>r.status), blId);
   ok("a repeat run of the same baseline id: exists, unchanged", again==="exists" && JSON.stringify(await store(p))===JSON.stringify(S1));
 
@@ -143,6 +143,8 @@ const T4=ms("2026-12-04T22:00:00Z");
   ok("lists: new, advances, regressions, reopened, valuation, exits by reason, stalled", (await list(p,"New opportunities")).join(",")==="Project Pine|Screening|$25M,Project Spruce|Screening|n/d" && (await list(p,"Advances")).join()==="Project Harbor|Screening to NDA signed" && (await list(p,"Regressions")).join()==="Project Fen|NDA signed to Screening"
     && (await list(p,"Reopened or back in the tracker")).join()==="Project Atlas|Dead to Screening|$80M" && (await list(p,"Changes in valuation")).join(",")==="Project Birch|$300M|$340M|+$40M,Project Summit|n/d|$90M|entered +$90M,Project Old|$60M|n/d|removed -$60M"
     && (await rows(p,"Exits by reason")).join(",")==="Closed Project Cedar 1 $50M,Dropped: Strategic fit Project Rowan 1 $70M" && (await list(p,"Stalled at close")).join()==="Project Tern|Diligence|54 days");
+  await p.evaluate(()=>{ delete S.snap.docs["wk-2026-12-04"]; render(); }); await p.waitForTimeout(500);   // last week's doc read back from the database, in jsonb's key order
+  ok("P1: a doc read back from the database (jsonb's key order) beside the page's own copy: no note that the rules changed", !!(await p.$("#snapReport .snapbridge")) && !(await txt(p,"#snapReport")).includes("inclusion rules changed"), await txt(p,"#snapReport .snapinc"));
   ok("L13: the address names the report", (await p.evaluate(()=>location.hash))==="#insights/wk-2026-12-04/wk-2026-12-11");
   await p.screenshot({path:path.join(OUTDIR,"snapshots-desktop.png"),fullPage:true});
   const report11=await p.$eval("#snapReport",e=>e.innerHTML);
