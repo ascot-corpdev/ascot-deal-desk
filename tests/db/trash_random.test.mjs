@@ -354,14 +354,16 @@ function raceOf(x, y, s) {
   const mx = moving(x), couldWrite = isCorp(y.who) || y.who === "service" || (y.who === "ceo" && y.table === "notes");
   if (mx && y.t === "put" && couldWrite && ((y.table === TABLE[mx[0]] && y.id === mx[1]) || (y.table === "notes" && goesWith(s, mx[0], mx[1]).includes(y.id)))) return "trash_recreate_race";
   // trash_reply_race: a note leaves a deal (moved to another, deleted, or taken to the trash by its banker or by the
-  // deal of the note it replies to) while the deal itself is moved: a reply to that note which is not on the deal
-  // itself (a shape the page never writes) goes to the trash with the deal anyway
+  // deal of the note it replies to) while the deal itself is moved. The move decides what replies to take from the
+  // notes as they were when it began, so a reply that hangs on the deal only through that note goes to the trash
+  // anyway: one that is not on the deal itself, or a note that "replies" to itself (shapes the page never writes).
+  // Steered round whenever the deal has such a reply and the first request changes or takes any note on the deal.
   const my = moving(y);
   if (my && my[0] === "deal") {
-    const writer = isCorp(x.who) || x.who === "service", on = (id) => s.live.notes[id] && s.live.notes[id].doc.dealId === my[1];
-    const leaving = mx ? goesWith(s, mx[0], mx[1]).filter(on)
-      : writer && x.table === "notes" && on(x.id) && ((x.t === "del" && !x.all) || (x.t === "edit" && ((x.drop || []).includes("dealId") || (x.patch && "dealId" in x.patch && x.patch.dealId !== my[1]))) || (x.t === "put" && x.mode === "upsert" && x.doc.dealId !== my[1])) ? [x.id] : [];
-    if (leaving.length && Object.values(s.live.notes).some((n) => leaving.includes(n.doc.replyTo) && n.doc.dealId !== my[1])) return "trash_reply_race";
+    const on = (id) => !!s.live.notes[id] && s.live.notes[id].doc.dealId === my[1];
+    const hangs = Object.entries(s.live.notes).some(([id, n]) => typeof n.doc.replyTo === "string" && on(n.doc.replyTo) && (n.doc.dealId !== my[1] || n.doc.replyTo === id));
+    const touches = mx ? goesWith(s, mx[0], mx[1]).some(on) : x.table === "notes" && (isCorp(x.who) || x.who === "service") && ["edit", "put", "del"].includes(x.t) && (x.all || on(x.id));
+    if (hangs && touches) return "trash_reply_race";
   }
   return null;
 }
