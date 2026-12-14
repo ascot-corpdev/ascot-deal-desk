@@ -39,6 +39,10 @@ try {
   const cell = (who, table) => cellOf(db, who, table);
   const tables = db.rows(`select tablename from pg_tables where schemaname = 'public' order by 1`).map((r) => r.tablename);
   ok("the matrix covers every table the migrations create", JSON.stringify([...tables].sort()) === JSON.stringify(Object.keys(EXPECT).sort()), tables);
+  // The house rule, table by table: no login is granted the trash's archived rows at all, so nothing in the matrix
+  // below would show row-level security missing there; it is the second lock, and this checks it is on.
+  const noRls = db.rows(`select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity order by 1`).map((r) => r.relname);
+  ok("row-level security is switched on for every table in public, the trash's archived rows included", tables.length >= 14 && noRls.length === 0, noRls);
   for (const table of Object.keys(EXPECT)) for (const who of ["corpdev", "ceo", "noprofile", "anon"]) {
     const got = cell(who, table), want = EXPECT[table][who];
     for (const op of ["select", "insert", "update", "delete"]) {
@@ -50,6 +54,12 @@ try {
   ok("snapshots (0013): the service key reads them and inserts (a restore adds missing ones) but can't change or remove one", svcSnap.select === "rows" && svcSnap.insert === "yes" && svcSnap.update === "no grant" && svcSnap.delete === "no grant", svcSnap);
   ok("the service role (functions, logins script) may do everything on every table, history and kensho_store included, except write archived_history", Object.entries(svc).every(([t, c]) => c.select === "rows" && (t === "archived_history" || (c.insert === "yes" && c.update === "yes" && (c.delete === "yes" || t === "archives")))), svc);
   ok("archived_history (0012): the service key reads it (the backup) but can't write it directly (only the trash functions and restore_trash_history do)", svc.archived_history.insert === "no grant" && svc.archived_history.update === "no grant" && svc.archived_history.delete === "no grant", svc.archived_history);
+  // The grants themselves, not only what a write answers: TRUNCATE isn't a write the cells above try, and on snapshots
+  // a trigger refuses an update or delete whoever asks, so a grant given by mistake would not show there.
+  const svcGrant = db.rows(`select has_table_privilege('service_role', 'public.archived_history', 'select') as ah_read, has_table_privilege('service_role', 'public.archived_history', 'insert,update,delete,truncate') as ah_write,
+    has_table_privilege('service_role', 'public.snapshots', 'select') as sn_read, has_table_privilege('service_role', 'public.snapshots', 'insert') as sn_insert, has_table_privilege('service_role', 'public.snapshots', 'update,delete,truncate') as sn_change`)[0];
+  ok("archived_history (0012): the service key is granted reading and none of insert, update, delete or TRUNCATE", svcGrant.ah_read && !svcGrant.ah_write, svcGrant);
+  ok("snapshots (0013): the service key is granted reading and inserting, and nothing that changes, removes or empties (the trigger is the second lock, not the only one)", svcGrant.sn_read && svcGrant.sn_insert && !svcGrant.sn_change, svcGrant);
   ok("0012: Corp Dev reads the seeded trash entries; the CEO and a login with no profile read none", db.q("corpdev").rows(`select id from public.archives`).rows.length === 2 && db.q("ceo").rows(`select id from public.archives`).rows.length === 0 && db.q("noprofile").rows(`select id from public.archives`).rows.length === 0);
   ok("the service role can't delete a trash entry that still holds records (foreign key from the archived rows): nothing in the trash is lost by deleting its entry", svc.archives.delete === "23503", svc.archives);
   const runs = cell("service", "restore_runs");
@@ -130,6 +140,16 @@ try {
   ok("CEO: text of exactly 4,000 characters is allowed", ceoTry.count(Q({ ...base, text: "x".repeat(4000) })).n === 1);
   const backdatedRow = ceoTry.count(`insert into public.notes (id, doc, created_at) values ('qold', ${lit(JSON.stringify(base))}, '2001-01-01')`);
   ok("CLOSED (0011): CEO: a question with a backdated created_at column is refused", backdatedRow.error?.code === "42501", backdatedRow);
+  // The column's leeway is a minute either side of the database's clock and no more (the page never sends created_at).
+  const colAt = (when) => ceoTry.count(`insert into public.notes (id, doc, created_at) values ('qc' || floor(random() * 1e9)::text, ${lit(JSON.stringify(base))}, ${when})`);
+  ok("CEO: a question whose created_at column is two minutes back, or two minutes ahead, is refused", colAt("now() - interval '2 minutes'").error?.code === "42501" && colAt("now() + interval '2 minutes'").error?.code === "42501");
+  ok("CEO: a question whose created_at column is half a minute either side of the database's clock is allowed", colAt("now() - interval '30 seconds'").n === 1 && colAt("now() + interval '30 seconds'").n === 1);
+  // The rule's own list of fields, as the database stores the policy. The refusals above try three fields the page
+  // never sends; this pins that no field at all has been added to the seven.
+  { const rule = db.rows(`select with_check from pg_policies where schemaname = 'public' and tablename = 'notes' and policyname = 'insert: questions from any login'`)[0]?.with_check || "";
+    const list = /ALL \(ARRAY\[([^\]]*)\]\)/.exec(rule);
+    const fields = list ? list[1].split(",").map((x) => x.trim().replace(/^'(.*)'::text$/, "$1")).sort() : null;
+    ok("CEO: the question rule lists exactly the seven fields the page sends (kind, text, dealId, createdAt, authorId, authorName, replyTo) and no other", JSON.stringify(fields) === JSON.stringify(["authorId", "authorName", "createdAt", "dealId", "kind", "replyTo", "text"]), fields || rule); }
   const ceo = db.q("ceo");
   ok("CEO: asks a question (committed)", ceo.count(`insert into public.notes (id, doc) values ('q1', ${lit(JSON.stringify(base))})`).n === 1);
   ok("CEO: a follow-up to their question on the same deal is allowed", ceoTry.count(Q({ ...base, replyTo: "q1" })).n === 1);
