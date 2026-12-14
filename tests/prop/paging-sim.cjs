@@ -4,6 +4,8 @@
 const page = require("./page.cjs");
 
 const DATA_COLS = page.constant("DATA_COLS"), REAL_PAGE = page.constant("DATA_PAGE"), REAL_TARGET_MAX = page.constant("DATA_TARGET_MAX");
+const TABLES = JSON.parse((/const TABLES = (\[[^\]]+\]);/.exec(page.html) || [])[1] || "null");   // the page's own list of tables
+if (!Array.isArray(TABLES)) throw new Error("web/index.html no longer sets TABLES");
 const WAIT = () => new Promise((r) => setImmediate(r));   // lets every promise the page is waiting on run
 
 /* ---------- the table ---------- */
@@ -70,7 +72,7 @@ function loadPage(dataPage, targetMax, patch) {
   const { X } = page.run([page.cut("const STAGES = ", "/* ---------- example data"), code],
     ["readPaged", "refetch", "refetchSoon", "rtChange", "dataBegin", "dataCatchUp", "dataRetry", "dataFresh", "rtStatus", "pgQuote"], {
       // the page's settings, handed in (DATA_PAGE so other page sizes can be tried)
-      TABLES: ["deals", "bankers", "notes"], DATA_COLS, DATA_PAGE: dataPage, DATA_TARGET_MAX: targetMax, CF_SIGNON: false,
+      TABLES, DATA_COLS, DATA_PAGE: dataPage, DATA_TARGET_MAX: targetMax, CF_SIGNON: false,
       // stand-ins for the page around this code: its state, the screen, and the sections that hang off a reload
       S, render: () => { renders++; }, trashSeen: () => {}, histKey: () => null, loadHistory: () => {}, openRoute: () => {}, snapTick: () => {}, cfChannelDown: () => {},
       startData: { timer: null }, document: { activeElement: null, getElementById: () => ({ contains: () => false }) },
@@ -79,6 +81,5 @@ function loadPage(dataPage, targetMax, patch) {
     });
   return { X, S, clock, timers, renders: () => renders };
 }
-
 
 module.exports = { Table, client, loadPage, stampText, stampOf, parseFilter, matches, DATA_COLS, REAL_PAGE, REAL_TARGET_MAX, WAIT };

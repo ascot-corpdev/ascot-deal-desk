@@ -102,9 +102,11 @@ const changedByte = (t, file) => { const i = t.below(file.length), was = file[i]
 const byteProp = (make) => (t) => {
   const pass = "a long synthetic passphrase", { payload, file } = sample(t, make, pass), c = changedByte(t, file), r = opened(c.text, pass);
   t.note("changed", { at: c.i, of: file.length, from: c.was, to: c.ch, around: file.slice(Math.max(0, c.i - 12), c.i + 12) });
+  tally.tried++;
   if (r.e !== undefined) t.assert(PLAIN.includes(r.e), "a changed file was refused, but not in one of the plain sentences", () => r.e);
-  else { t.assert(canon(r.v) === canon(payload), "a changed file opened to different content"); t.assert(sameEnvelope(c.text, file), "a changed file opened though its key material or ciphertext differ"); }
+  else { tally.opened++; t.assert(canon(r.v) === canon(payload), "a changed file opened to different content"); t.assert(sameEnvelope(c.text, file), "a changed file opened though its key material or ciphertext differ"); }
 };
+const tally = { tried: 0, opened: 0 };
 {
   const pass = "a long synthetic passphrase";
   await S.prop("file: encrypt then decrypt is the identity; another passphrase is refused (the real key stretching)", (t) => {
@@ -116,11 +118,21 @@ const byteProp = (make) => (t) => {
   }, { cases: 1, long: 12, shrink: false });
   await S.prop("file: one changed byte anywhere is refused in one plain sentence, or opens to exactly the same content (the real key stretching)", byteProp(encrypt), { cases: 2, long: 60, shrink: false });
   await S.prop("file: one changed byte anywhere, on a file with the lightest key stretching the format allows", byteProp(encryptLight), { cases: 40, long: 1500, shrink: false });
+  { // the changes that lose nothing, so the property above allows them: found here on purpose, since chance rarely lands on one
+    const payload = SAMPLES[0], file = encryptLight(payload, pass), f = JSON.parse(file), spare = (k) => { const b = f[k], i = b.indexOf("="), c = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", at = (i < 0 ? b.length : i) - 1;
+      return i < 0 ? null : file.replace(b, b.slice(0, at) + c[c.indexOf(b[at]) ^ 1] + b.slice(at + 1)); };
+    const space = opened(file.slice(0, -1) + " ", pass), bit = spare("salt") ? opened(spare("salt"), pass) : null;
+    S.ok("file: a space for the last newline, or a spare bit of base64 padding, opens to exactly the same content (nothing the passphrase protects has changed)", canon(space.v) === canon(payload) && (!bit || (canon(bit.v) === canon(payload) && sameEnvelope(spare("salt"), file))), { space: space.e, bit: bit && bit.e });
+  }
+  if (process.env.PROP_VERBOSE || S.long) console.log(`     (of ${tally.tried} files with one changed byte, ${tally.tried - tally.opened} were refused and ${tally.opened} opened to exactly the same content: a spare bit of base64, or a space for the last newline)`);
   await S.prop("file: one flipped bit in the salt, the IV, the tag or the ciphertext is always refused; so is a file cut short or with bytes added", (t) => {
     const { payload, file } = sample(t, encryptLight, pass), f = JSON.parse(file), k = t.pick(["salt", "iv", "tag", "data"]), b = Buffer.from(f[k], "base64"), i = t.below(b.length);
     b[i] ^= 1 << t.below(8);
     t.assert(opened(JSON.stringify({ ...f, [k]: b.toString("base64") }), pass).e === "Wrong passphrase, or the file has been changed.", `a flipped bit in ${k} was not refused`);
-    const cut = file.slice(0, t.below(file.length)), rc = opened(cut, pass); t.assert(rc.e !== undefined && PLAIN.includes(rc.e), "a file cut short was not refused plainly", () => rc);
+    // cut short anywhere: refused (losing only the newline at the very end loses nothing, and that opens)
+    const cut = file.slice(0, t.below(file.length)), rc = opened(cut, pass);
+    if (cut.trim() === file.trim()) t.assert(rc.e === undefined && canon(rc.v) === canon(payload), "a file missing only its last newline didn't open to the same content", () => rc);
+    else t.assert(rc.e !== undefined && PLAIN.includes(rc.e), "a file cut short was not refused plainly", () => rc);
     const longer = file.trimEnd() + t.pick(["x", "{}", "\n\n", " "]), rl = opened(longer, pass); t.assert(rl.e !== undefined ? PLAIN.includes(rl.e) : canon(rl.v) === canon(payload), "a file with bytes added opened to something else", () => rl);
   }, { cases: 10, long: 600, shrink: false });
 }
