@@ -174,6 +174,33 @@ const tbdOf = (deal: Record<string, unknown>, cor: unknown) => buildAlert({ deal
 { const lists = build({ ...FULL, stage: "Screening", business: "Specialty E&S casualty carrier.\nWrites contractors and small habitational risks.\nSold through wholesale brokers in 14 states.", opportunity: "Scale in E&S casualty.\nOwner wants a buyer before year end." });
   await Deno.writeTextFile(new URL("../out/dealalert_lists.html", import.meta.url), lists.html); }
 
+// ---- 5c. The update version
+const CHANGES = ["Stage: Teaser / NDA → LOI", "Valuation: $850M → $900M", "Next step: Management meeting"];
+const upd = (o: Record<string, unknown> = {}, deal: Record<string, unknown> = FULL) => buildAlert({ deal, id: "d1", siteUrl: SITE, now: NOW, sentBy: "Corp Dev 2", kind: "update", changes: CHANGES, ...o }) as any;
+{ const a = upd();
+  ok("update: subject Deal update: <codename>", a.subject === "Deal update: Project Lumen" && a.html.includes("<title>Deal update: Project Lumen</title>"), a.subject);
+  ok("update: subject uses the target without a codename, cut at 150", upd({}, { target: "Fable & Finch Re" }).subject === "Deal update: Fable & Finch Re" && Array.from(upd({}, { codename: "Z".repeat(300) }).subject).length === 150);
+  ok("update: the heading under Active Deals Forum reads Deal update", /Active Deals Forum<\/div>\s*<div[^>]*>Deal update<\/div>/.test(a.html) && !a.html.includes("New acquisition opportunity"));
+  ok("new version: no update parts", !full.html.includes("What's changed") && !full.text.includes("What's changed") && !full.html.includes(">Deal update<"));
+  const at = a.html.indexOf("What's changed"), tilesAt = a.html.indexOf('class="tile"'), nameAt = a.html.indexOf('class="name"');
+  ok("update: What's changed above the tiles, under the name, as a list", at > nameAt && at < tilesAt && JSON.stringify([...a.html.matchAll(/<li style="[^"]*">([^<]*)<\/li>/g)].map((m) => m[1])) === JSON.stringify(["Stage: Teaser / NDA → LOI", "Valuation: $850M → $900M", "Next step: Management meeting"]), [at, nameAt, tilesAt]);
+  ok("update: plain text has What's changed after the subject, then the usual lines", a.text.startsWith("Deal update: Project Lumen\nWhat's changed:\n- Stage: Teaser / NDA → LOI\n- Valuation: $850M → $900M\n- Next step: Management meeting\nTarget: Northwind Mutual Insurance Company\n"), a.text.slice(0, 300));
+  ok("update: the rest is the new email's", a.text.split("\n").slice(5).join("\n") === FULL_TEXT.split("\n").slice(1).join("\n") && a.html.replace(/\n<tr><td class="pad" style="padding:20px 32px 0">\n<table[^]*?What's changed[^]*?<\/td><\/tr><\/table><\/td><\/tr>/, "").replace(/Deal update: Project Lumen/g, "New Acquisition Opportunity Alert: Project Lumen").replace(">Deal update</div>", ">New acquisition opportunity</div>") === full.html);
+  const none = upd({ changes: [] }), cleared = upd({ changes: ["", "   ", "\n"] }), missing = upd({ changes: undefined });
+  ok("update with What's changed cleared: no section, still the update", [none, cleared, missing].every((x) => !x.html.includes("What's changed") && !x.text.includes("What's changed") && x.subject === "Deal update: Project Lumen" && x.html.includes(">Deal update</div>")));
+  const hostile = upd({ changes: [HOST, "<script>alert(1)</script>", "Line\r\nBcc: x@example.test", 42, { toString: () => "<b>obj</b>" }, "- Typed bullet", "• Another"] });
+  ok("update: hostile lines escaped, line breaks flattened, non-text dropped, typed bullets not doubled", hostile.html.includes(">&lt;img src=x onerror=&quot;alert(1)&quot;&gt;&amp;&quot;&#39;</li>") && hostile.html.includes(">&lt;script&gt;alert(1)&lt;/script&gt;</li>") && !hostile.html.includes("<script") && !hostile.html.includes("<img") && !hostile.html.includes("obj") && !hostile.text.includes("42")
+    && hostile.text.includes("\n- Line Bcc: x@example.test\n") && hostile.text.includes("\n- Typed bullet\n- Another\n") && !hostile.subject.includes("Bcc"), hostile.text.slice(0, 400));
+  const many = upd({ changes: Array.from({ length: 30 }, (_, i) => `Item ${i + 1} ` + "x".repeat(400)) });
+  ok("update: at most 15 lines of 300 characters", (many.text.match(/^- Item /gm) || []).length === 15 && many.text.split("\n").filter((l: string) => l.startsWith("- Item")).every((l: string) => Array.from(l).length <= 302));
+  const kinds = buildAlert({ deal: FULL, id: "d1", siteUrl: SITE, now: NOW, sentBy: "Corp Dev 2", kind: "new", changes: CHANGES }) as any;
+  const junk = buildAlert({ deal: FULL, id: "d1", siteUrl: SITE, now: NOW, sentBy: "Corp Dev 2", kind: "UPDATE", changes: CHANGES }) as any;
+  ok("the new version (or an unknown kind) ignores What's changed lines", kinds.html === full.html && kinds.text === full.text && junk.html === full.html);
+  const both = upd({ cor: "tbd" });
+  ok("update with COR as TBD", both.html.includes(">TBD</div>") && /COR TBD/.test(both.text) && !/94\.5/.test(both.html + both.text));
+  await Deno.writeTextFile(new URL("../out/dealalert_update.html", import.meta.url), a.html);
+  await Deno.writeTextFile(new URL("../out/dealalert_update.txt", import.meta.url), a.text); }
+
 // ---- 6. No SITE_URL (or a bad one)
 for (const s of ["", "not a site", "javascript:alert(1)"]) {
   const a = build(FULL, { site: s });
@@ -375,6 +402,41 @@ mails = []; logs = [];
   const s1 = await call({ action: "send", dealId: "d1", to: ["p1@example.test"], cor: "tbd" }, { db });
   ok("send with COR as TBD: Resend gets that email; the note as usual", s1.status === 200 && mails[0].body.html === want.html && mails[0].body.text === want.text && db.writes[0].row.doc.text === "New opportunity alert sent to 1 person", s1.json); }
 
+// the update version through the function
+mails = []; logs = [];
+{ const db = baseDb();
+  for (const [name, extra] of [["kind", { kind: "blast" }], ["kind an object", { kind: {} }], ["changes not a list", { changes: "Stage moved" }],
+    ["too many changes", { changes: Array.from({ length: 16 }, (_, i) => "x" + i) }], ["a change not text", { changes: ["ok", 5] }], ["a change too long", { changes: ["x".repeat(1001)] }]] as [string, Record<string, unknown>][]) {
+    const r = await call({ action: "preview", dealId: "d1", ...extra }, { db });
+    const r2 = await call({ action: "send", dealId: "d1", to: ["p1@example.test"], ...extra }, { db });
+    ok("choices checked: bad " + name + " refused (preview and send)", r.status === 400 && r2.status === 400 && /kind|changes/.test(r.json.message), r.json);
+  }
+  ok("bad choices send and record nothing", mails.length === 0 && db.writes.length === 0);
+  const want = upd({ cor: "tbd" });
+  const p = await call({ action: "preview", dealId: "d1", kind: "update", cor: "tbd", changes: CHANGES }, { db });
+  ok("preview of an update with COR as TBD: exactly as built", p.status === 200 && p.json.subject === "Deal update: Project Lumen" && p.json.html === want.html && p.json.text === want.text, p.json.subject);
+  const p2 = await call({ action: "preview", dealId: "d1", kind: "new" }, { db });
+  ok("preview with kind new spelt out: the new email; nothing sent of either version", p2.json.html === FULL_HTML && p2.json.sent === null && p2.json.sentByType.new === null && p2.json.sentByType.update === null);
+  const s1 = await call({ action: "send", dealId: "d1", to: ["p1@example.test", "p2@example.test"], kind: "update", cor: "tbd", changes: CHANGES }, { db });
+  ok("send an update: Resend gets the update email", s1.status === 200 && mails.length === 1 && mails[0].body.subject === "Deal update: Project Lumen" && mails[0].body.html === want.html && mails[0].body.text === want.text, s1.json);
+  ok("send an update: the note says so, alertType update", db.writes.length === 1 && db.writes[0].row.doc.alertType === "update" && db.writes[0].row.doc.text === "Deal update sent to 2 people", db.writes[0]?.row?.doc);
+  const pv = await call({ action: "preview", dealId: "d1" }, { db });
+  ok("preview after: sent and sentByType tell the versions apart", pv.json.sent.type === "update" && pv.json.sentByType.update.count === 2 && pv.json.sentByType.new === null, pv.json); }
+{ // sent before, per version: a new alert sent before doesn't stop the first update; an update sent before asks
+  const old = alertNote("d1", NOW - 2 * DAY, 6), upNote = { ...alertNote("d1", NOW - DAY, 2), id: "nup" }; upNote.doc = { ...upNote.doc, alertType: "update", text: "Deal update sent to 2 people" };
+  let db = baseDb({ notes: [old] }); mails = [];
+  const a = await call({ action: "send", dealId: "d1", to: ["p1@example.test"], kind: "update", changes: ["x"] }, { db });
+  ok("sent before (new only): the first update goes without again", a.status === 200 && mails.length === 1 && db.writes[0].row.doc.alertType === "update", a.json);
+  const n1 = await call({ action: "send", dealId: "d1", to: ["p1@example.test"] }, { db: baseDb({ notes: [old] }) });
+  ok("sent before (new): another new alert still asks (an old note without alertType is a new alert)", n1.status === 409 && n1.json.alertType === "new" && n1.json.sentAt === NOW - 2 * DAY, n1.json);
+  db = baseDb({ notes: [old, upNote] }); mails = [];
+  const b = await call({ action: "send", dealId: "d1", to: ["p1@example.test"], kind: "update", changes: ["x"] }, { db });
+  ok("sent before (update): asks, says it's an update, sends nothing", b.status === 409 && b.json.alertType === "update" && /deal update was sent before/.test(b.json.message) && b.json.sentAt === NOW - DAY && b.json.count === 2 && mails.length === 0, b.json);
+  const c = await call({ action: "send", dealId: "d1", to: ["p1@example.test"], kind: "update", changes: ["x"], again: true }, { db });
+  ok("sent before (update): sent with again", c.status === 200 && mails.length === 1, c.json);
+  const p = await call({ action: "preview", dealId: "d1" }, { db: baseDb({ notes: [old, upNote] }) });
+  ok("preview: the latest of each version", p.json.sentByType.new.at === NOW - 2 * DAY && p.json.sentByType.new.times === 1 && p.json.sentByType.update.at === NOW - DAY && p.json.sent.type === "update", p.json.sentByType); }
+
 // Resend errors in plain words; nothing recorded
 for (const [status, body, re] of [[403, '{"statusCode":403,"message":"The example.test domain is not verified.","name":"validation_error"}', /sending domain isn't verified/], [401, '{"message":"API key is invalid"}', /check RESEND_API_KEY/],
   [422, '{"message":"Invalid `from` field."}', /sender address/], [429, '{"message":"Too many requests"}', /sending limit/], [500, "<html>oops</html>", /Resend had a problem/]] as [number, string, RegExp][]) {
@@ -449,7 +511,11 @@ for (const w of ["data:text/html,hi", "ftp://x.example.test/", "https://user:pw@
   const LISTS = { ...FULL, business: "One.\n- Two & <b>three</b>\n\n• Four", opportunity: HOST + "\nsecond" };
   for (const [name, deal] of [["full", FULL], ["lists", LISTS], ["sparse Screening", SPARSE], ["no COR", { ...FULL, cor: "" }]] as [string, Record<string, unknown>][]) {
     for (const cor of ["show", "tbd", "junk"]) { const [f, p] = both2(deal, { cor });
-      ok(`page builder = function builder: ${name}, COR ${cor}`, f === p, f === p ? "" : { f: f.slice(0, 200), p: p.slice(0, 200) }); } }
+      ok(`page builder = function builder: ${name}, COR ${cor}`, f === p, f === p ? "" : { f: f.slice(0, 200), p: p.slice(0, 200) }); }
+    for (const cor of ["show", "tbd"]) { const [f, p] = both2(deal, { kind: "update", cor, changes: [...CHANGES, HOST, "<script>x</script>\r\nBcc: y@example.test"] });
+      ok(`page builder = function builder: ${name}, update, COR ${cor}`, f === p, f === p ? "" : { f: f.slice(0, 200), p: p.slice(0, 200) }); } }
+  for (const ch of [undefined, [], "text", [1, 2], Array.from({ length: 40 }, (_, i) => "line " + i)]) { const [f, p] = both2(FULL, { kind: "update", changes: ch }); ok("page builder = function builder: update, changes " + JSON.stringify(ch)?.slice(0, 30), f === p); }
+  ok("page exports the same limits", PAGE.CHANGES_MAX === core.CHANGES_MAX && PAGE.CHANGE_LEN === core.CHANGE_LEN);
   ok("page exports the same stage wording", PAGE.stageLabel("Screening") === "Teaser / NDA" && PAGE.stageLabel("LOI") === "LOI" && PAGE.hasCor({ cor: 94 }) && !PAGE.hasCor({ cor: "" })); }
 { let bad = 0, first: unknown = null;
   for (let mask = 0; mask < 1 << GROUPS.length; mask++) {

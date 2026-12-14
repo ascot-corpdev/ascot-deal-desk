@@ -999,7 +999,7 @@ Needs the settings table (`supabase/migrations/0004_settings.sql`, step 1 of sec
 
 ### 12. Opportunity alerts by email
 
-When a deal is added, Corp Dev can email a short alert about it to a chosen group of people, from their own email app. No email service, secret or function is needed. It reads:
+When a deal is added, Corp Dev can email a short alert about it to a chosen group of people, from their own email app, and later a **Deal update** on the same deal. No email service, secret or function is needed. The new-opportunity version reads:
 
 ```
 New Acquisition Opportunity Alert: Project Name
@@ -1018,6 +1018,18 @@ Key Dates: NDA 5 Nov | IOI 20 Nov | LOI 9 Dec | Bid deadline 15 Jan 2027
 For the latest deal information, materials, status, and next steps, view the Active Deals Portal.
 ```
 
+The update version has the subject `Deal update: Project Name`, the heading "Deal update" instead of "New acquisition opportunity", and a **What's changed** list above the figures (in the plain text, after the subject):
+
+```
+Deal update: Project Name
+What's changed:
+- Stage: Teaser / NDA → LOI
+- Valuation: $850M → $900M
+- Next step: Call → Management meeting
+Target: Company name
+...
+```
+
 The first line is the subject (the codename, or the target when there's no codename). The email has a formatted version in Ascot colours ("Active Deals Forum" at the top, the figures as tiles, a button to the deal) and a plain-text version as above. Your browser builds it from the deal as saved (save your edits first): Website, Business description, COR, Strategic rationale, Process and the four key dates are fields in the deal editor (**Process and key dates**, and two boxes under the CEO summary); GWP, book value (equity), net income, ownership, sell-side advisor and stage are the existing fields. When Business description or Strategic rationale has several lines, the email shows them as bullet points ("- " lines in the plain text); one line stays a paragraph. The tracker's stage Screening reads "Teaser / NDA" in the email only (the stages the email words differently are one small table in the page and in `supabase/functions/deal-alert/core.ts`). ROE is net income / equity, marked "(derived)". A line whose field is empty is left out. "Active Deals Portal" links to the deal's own page on the site you're using. The footer says who's sending it and when, in your own time zone.
 
 **Set up (once):**
@@ -1025,17 +1037,22 @@ The first line is the subject (the codename, or the target when there's no coden
 1. **SQL editor:** run `supabase/migrations/0009_alerts.sql` once (needs 0004 and 0005). It keeps the recipient list and the record of sent alerts to Corp Dev logins. Running 0001 or 0004 again later no longer undoes this.
 2. On the site, a Corp Dev login opens **Deals**, clicks **Alert recipients** and enters the list, one person a line (`Name <email>` or just the email, up to 50). Alerts can only go to people on this list.
 
-**Each alert:** open it from the prompt after saving a new deal, or from **Opportunity alert** in the deal's drawer. When the deal has a COR, choose at the top **Combined ratio: Show the figure** or **Show as TBD**: TBD shows in the COR tile and in Key Financials, for this email only (nothing is stored on the deal; Copy, Open in Outlook and Send from the site all use it). Check the preview and who's ticked. Then:
+**Each alert:** open it from the prompt after saving a new deal, or from **Opportunity alert** in the deal's drawer. At the top of the panel choose:
+
+- **Email: New opportunity** (the first alert about a deal) or **Deal update**. For an update, the **What's changed** box is filled in from the deal's change history since the last alert recorded on that deal (or the last 30 days if there's none): stage moves, valuation, GWP, book value, COR, the next step and its date, key dates, process and advisor, in the history's own words. Edit it or clear it before you copy or download; one item a line, up to 15, text only. Cleared, the update goes without the list. Without the change history (example data, or migration 0003 not run) the box starts empty and says so.
+- **Combined ratio: Show the figure** or **Show as TBD** (only when the deal has a COR). TBD shows in the COR tile and in Key Financials, for this email only: nothing is stored on the deal, and Copy, Open in Outlook and Send from the site all use it.
+
+Then check the preview and who's ticked, and:
 
 1. **Copy formatted email.** It goes on your clipboard formatted, with the plain text alongside. If your browser won't allow it, the panel offers **Copy plain text**, or selecting the email by hand.
 2. **Open in Outlook** (Outlook on Windows or Mac). It downloads the alert as a message ready to send; open the file and Outlook shows a new message, addressed to the people ticked, with the subject and the formatted email in it. Nothing is pasted, so Outlook keeps the sizes and colours (pasting can make it drop them, unless Outlook's paste setting is "Keep source formatting"). Check it and send it, then go to step 3. Step 1 isn't needed on this route.
 
    **Or Open in email app** (any other email app). A new message opens addressed to the people ticked, with the subject filled in. Paste the email into the body (Ctrl+V, or Cmd+V on a Mac) and send it. If your email app puts all the addresses in one (some versions of Outlook don't split them), use **Copy recipients** and paste them into To. **Open with plain text instead** puts the plain text in the message for you, when the email is short enough for a link.
-3. **Mark as sent.** The site can't see your mailbox, so the alert is recorded on the deal only when you press this ("New opportunity alert sent to 6 people from their own email app", with the addresses, who and when). That's how the deal shows "Sent 5 Nov to 6 people" and asks before an alert is recorded again.
+3. **Mark as sent.** The site can't see your mailbox, so the alert is recorded on the deal only when you press this ("New opportunity alert sent to 6 people from their own email app", or "Deal update sent to ...", with the addresses, who, when and which version). That's how the deal shows "Sent 5 Nov to 6 people" or "Update sent 14 Dec to 3 people", and asks before the same version is recorded again (the first update after the new alert doesn't ask).
 
 Example data can be previewed and copied, but nothing is recorded.
 
-**Optional: let the site send it.** With this set up, the panel also offers **Send from the site**: one email through Resend to the people ticked, recorded on the deal automatically. A deal's alert can't be sent this way twice within two minutes, and the site sends at most 30 alerts in 24 hours (alerts marked as sent from an email app count towards both). The site's email uses `SITE_URL` for the deal link and shows the time in UTC, so the preview then has two versions, **As the site sends it** and **For your email app**, and says which one it's showing.
+**Optional: let the site send it.** With this set up, the panel also offers **Send from the site**: one email through Resend to the people ticked, recorded on the deal automatically. The panel's choices (the version, COR as TBD and the What's changed lines) go to the function, which checks them and builds the same email. A deal's alert can't be sent this way twice within two minutes, and the site sends at most 30 alerts in 24 hours (alerts marked as sent from an email app count towards both). The site's email uses `SITE_URL` for the deal link and shows the time in UTC, so the preview then has two versions, **As the site sends it** and **For your email app**, and says which one it's showing.
 
 1. Create a Resend account and verify your sending domain (section 6, step 1), then set the secrets. It uses the digest's Resend key and `SITE_URL` (section 6) if you've set them. `ALERT_FROM` is the sender on your verified Resend domain (without it, `DIGEST_FROM` is used); `ALERT_REPLY_TO` is optional.
 

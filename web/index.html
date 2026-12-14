@@ -6237,6 +6237,27 @@ function icsAllKeyDates(){
   Object.assign(x("xd2"), {loiDate:t(-6), exclusivityDate:t(30)});
   Object.assign(x("xd5"), {ioiDate:t(-3)}); })();
 
+/* ---------- alert update: What's changed, from a deal's change history ----------
+   The deal update's pre-filled list: for each field Corp Dev reports on (stage moves, valuation, GWP, book value, COR,
+   next step and its date, key dates, process and advisor), the net change across the history rows given (the first
+   "from" to the last "to"), skipping fields that ended where they started. fmt gives each field's label and how a
+   value reads (the page passes the history's labels). Pure: no DOM, no page state, no network. */
+// alert-changes-begin
+const ALERT_CHANGE_FIELDS = ["stage","ev","gwp","equity","cor","nextStep","nextStepDate","ndaDate","ioiDate","loiDate","bidDeadline",
+  "exclusivityDate","signingDate","regulatoryDate","closingDate","process","sellsideAdvisor"];
+function alertChangeItems(rows, fmt, skip){
+  const sorted=(Array.isArray(rows)?rows:[]).filter(r=>r && r.op==="update" && r.changes && typeof r.changes==="object")
+    .sort((a,b)=>String(a.changed_at)<String(b.changed_at)?-1:String(a.changed_at)>String(b.changed_at)?1:(+a.id||0)-(+b.id||0));
+  const net=new Map();
+  for(const r of sorted) for(const k of ALERT_CHANGE_FIELDS){ const c=r.changes[k]; if(!c || typeof c!=="object") continue;
+    if(!net.has(k)) net.set(k,{from:c.from}); net.get(k).to=c.to; }
+  const out=[];
+  for(const k of ALERT_CHANGE_FIELDS){ const c=net.get(k); if(!c || (skip||[]).includes(k)) continue;
+    const f=fmt.value(k,c.from), t=fmt.value(k,c.to); if(f!==t) out.push(`${fmt.label(k)}: ${f} → ${t}`); }
+  return out;
+}
+// alert-changes-end
+
 /* ---------- alert email: the page's copy of the deal-alert function's builder ----------
    The same subject, plain text and HTML as buildAlert in supabase/functions/deal-alert/core.ts, built in the browser
    from the deal as saved, so the alert works with no function deployed. The two copies must not drift:
@@ -6246,6 +6267,9 @@ function icsAllKeyDates(){
 // alert-email-begin
 const ALERT_MAIL = (() => {
 const SUBJECT_PREFIX = "New Acquisition Opportunity Alert: ";
+const UPDATE_PREFIX = "Deal update: ";
+const CHANGES_MAX = 15;
+const CHANGE_LEN = 300;
 const SUBJECT_MAX = 150;
 const MAX_RECIPIENTS = 50;
 const PROCESSES = ["Bank-led auction", "Bilateral", "Proprietary", "Other"];
@@ -6293,8 +6317,8 @@ const dealLink = (site, id) => (site ? `${site}/#deal/${encodeURIComponent(id)}`
 
 const alertName = (d) => oneLine(d.codename, 200) || oneLine(d.target, 200);
 
-function subjectFor(d) {
-  const s = Array.from(SUBJECT_PREFIX + alertName(d));
+function subjectFor(d, update = false) {
+  const s = Array.from((update ? UPDATE_PREFIX : SUBJECT_PREFIX) + alertName(d));
   return (s.length > SUBJECT_MAX ? s.slice(0, SUBJECT_MAX).join("") : s.join("")).trimEnd();
 }
 
@@ -6332,6 +6356,10 @@ function textLines(v, max) {
   const lines = (s.length > max ? s.slice(0, max).join("").trimEnd() : s.join("")).split("\n").filter(Boolean);
   return lines.length > 1 ? lines.map((l) => l.replace(/^[-*\u2022\u00B7]\s+/, "").trim()).filter(Boolean) : lines;
 }
+function changeList(v) {
+  return (Array.isArray(v) ? v : []).filter((x) => typeof x === "string").map((x) => oneLine(x, CHANGE_LEN).replace(/^[-*\u2022\u00B7]\s+/, "").trim())
+    .filter(Boolean).slice(0, CHANGES_MAX);
+}
 function when(now) {
   const d = new Date(now);
   return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) + " at " + d.toISOString().slice(11, 16) + " UTC";
@@ -6345,7 +6373,7 @@ function buildAlert(input) {
   const { deal: d, id, now } = input;
   const name = alertName(d);
   if (!name) return { error: "This deal has no target or codename, so the alert has nothing to name it by. Add one in the editor and save first." };
-  const corTbd = input.cor === "tbd" && has(d.cor);
+  const update = input.kind === "update", corTbd = input.cor === "tbd" && has(d.cor), changes = update ? changeList(input.changes) : [];
   const target = oneLine(d.target, 200);
   const websiteRaw = oneLine(d.website, 300), website = webAddress(websiteRaw);
   const process = PROCESSES.includes(String(d.process ?? "")) ? String(d.process) : "";
@@ -6378,10 +6406,16 @@ function buildAlert(input) {
   const shown = lines.filter((l) => l.value);
 
   const site = siteBase(input.siteUrl), link = dealLink(site, id);
-  const subject = subjectFor(d);
+  const subject = subjectFor(d, update);
   const bullets = (xs) => xs.map((x) => `- ${x}`).join("\n");
-  const text = [subject, ...shown.map((l) => (l.list ? `${l.label}:\n${bullets(l.list)}` : `${l.label}: ${l.value}`)), CLOSING + (link ? `\n${link}` : "")].join("\n") + "\n";
+  const text = [subject, ...(changes.length ? [`What's changed:\n${bullets(changes)}`] : []), ...shown.map((l) => (l.list ? `${l.label}:\n${bullets(l.list)}` : `${l.label}: ${l.value}`)), CLOSING + (link ? `\n${link}` : "")].join("\n") + "\n";
 
+  const changeBox = changes.length ? `
+<tr><td class="pad" style="padding:20px 32px 0">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%"><tr><td bgcolor="${C.alt}" style="${td(`background-color:${C.alt};border-left:4px solid ${C.magenta};padding:12px 16px;color:${C.ink}`)}">
+<div style="${td(`font-size:13px;line-height:20px;font-weight:bold;color:${C.ink};padding-bottom:6px`)}">What's changed</div>
+${ul(changes)}
+</td></tr></table></td></tr>` : "";
   const tiles = financialTiles(d, corTbd);
   const tw = tiles.length ? Math.floor((100 - (tiles.length - 1) * 2) / tiles.length) : 0;
   const tileRow = tiles.length ? `
@@ -6441,10 +6475,10 @@ ${tiles.map((t, i) => `${i ? `<td class="tgap" width="2%" style="width:2%;font-s
 </td></tr>
 <tr><td class="pad" style="${td(`padding:26px 32px 6px;color:${C.ink}`)}">
 <div style="${td(`font-size:12px;line-height:16px;font-weight:bold;letter-spacing:0.06em;text-transform:uppercase;color:${C.ink}`)}">Active Deals Forum</div>
-<div style="${td(`font-size:20px;line-height:26px;font-weight:bold;color:${C.magenta};padding-top:8px`)}">New acquisition opportunity</div>
+<div style="${td(`font-size:20px;line-height:26px;font-weight:bold;color:${C.magenta};padding-top:8px`)}">${update ? "Deal update" : "New acquisition opportunity"}</div>
 <div class="name" style="${td(`font-size:28px;line-height:34px;font-weight:bold;color:${C.ink};padding-top:4px;word-wrap:break-word;overflow-wrap:anywhere`)}">${esc(name)}</div>
 ${subName}${pill}
-</td></tr>${tileRow}
+</td></tr>${changeBox}${tileRow}
 <tr><td class="pad" style="padding:18px 32px 0">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;table-layout:fixed">
 ${rows}
@@ -6497,7 +6531,7 @@ function pasteFragment(html) {
   return h.slice(start, j + "</table>".length).replace(/ class="[^"]*"/g, "");
 }
 
-return { buildAlert, cleanRecipients, isEmail, siteBase, localStamp, pasteFragment, MAX_RECIPIENTS, stageLabel, hasCor };
+return { buildAlert, cleanRecipients, isEmail, siteBase, localStamp, pasteFragment, MAX_RECIPIENTS, CHANGES_MAX, CHANGE_LEN, stageLabel, hasCor };
 })();
 // alert-email-end
 /* ---------- opportunity alert ----------
@@ -6519,11 +6553,17 @@ const alertLive = () => !demoMode() && !S.dbMissing;
 const alertNotesOf = id => S.notes.filter(n=>n.dealId===id && n.kind==="Alert").sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
 const people = n => `${n} ${n===1?"person":"people"}`;
 const dayOf = ms => fmtDate(iso(new Date(ms)));
+/* An alert note's version: "update", or "new" (notes recorded before updates existed have no alertType) */
+const alertTypeOf = n => n && n.alertType==="update" ? "update" : "new";
 function alertSentLine(id){
   const ns=alertNotesOf(id), n=ns[ns.length-1]; if(!n) return "Not sent yet";
-  const c=+n.count||(Array.isArray(n.to)?n.to.length:0), all=ns.length>1?` (${ns.length} times in all)`:"";
-  return n.via==="email-app" ? `Sent ${dayOf(n.createdAt)} to ${people(c)}, marked as sent by ${nameOf(n.authorId,n.authorName)}${all}`
-    : `Sent ${dayOf(n.createdAt)} to ${people(c)} by ${nameOf(n.authorId,n.authorName)}${all}`;
+  const t=alertTypeOf(n), same=ns.filter(x=>alertTypeOf(x)===t), c=+n.count||(Array.isArray(n.to)?n.to.length:0);
+  const all=same.length>1?` (${same.length} ${t==="update"?"updates":"times"} in all)`:"";
+  const what=t==="update"?"Update sent":"Sent", by=nameOf(n.authorId,n.authorName);
+  const line=n.via==="email-app" ? `${what} ${dayOf(n.createdAt)} to ${people(c)}, marked as sent by ${by}${all}` : `${what} ${dayOf(n.createdAt)} to ${people(c)} by ${by}${all}`;
+  // the other version's latest, briefly: whether the new-opportunity alert went out before the updates, and when
+  const o=ns.filter(x=>alertTypeOf(x)!==t).pop();
+  return o ? `${line}. ${t==="update"?"New opportunity alert":"Last update"} sent ${dayOf(o.createdAt)}` : line;
 }
 function alertBoxInner(id){ return `<div class="alrow"><p id="alertSent">${esc(alertSentLine(id))}</p><button type="button" class="btn sm" data-act="alert-open" data-id="${esc(id)}">Preview alert</button></div>`; }
 function alertBoxHTML(id){
@@ -6534,28 +6574,31 @@ function refreshAlertBox(){ const el=document.getElementById("alertBox"); if(el)
 /* The site the reader is on, as the base for the Active Deals Portal link: no #..., ?... or index.html */
 function alertSiteUrl(){ try{ const u=new URL(location.href); u.hash=""; u.search=""; u.pathname=u.pathname.replace(/\/index\.html$/i,"/"); return u.href; }catch{ return ""; } }
 /* The email for the deal as saved (never the form): built here, the footer signed by this login in local time. The
-   panel's choice (dr.cor): the combined ratio as its figure ("show") or as "tbd", for this email only. */
+   panel's choices (dr): the version (atype "new" or "update"), the combined ratio (cor "show" or "tbd") and, for an
+   update, the What's changed box (one item a line, text only: the builder escapes it like any value). */
 function alertMail(id, o){
   const deal=D().deals.find(x=>x.id===id); if(!deal) return {error:"That deal isn't in the tracker. It may have been deleted."};
   const now=Date.now(); o=o||{};
   return ALERT_MAIL.buildAlert({deal, id, siteUrl:alertSiteUrl(), now, sentBy:(S.session&&S.session.name)||"", stamp:ALERT_MAIL.localStamp(now),
-    cor:o.cor==="tbd"?"tbd":"show"});
+    kind:o.atype==="update"?"update":"new", cor:o.cor==="tbd"?"tbd":"show", changes:o.atype==="update"?alertChangeLines(o.changes):[]});
 }
-/* What the function is told about the panel's choices: nothing for the default (the figure) */
-const alertOpts = dr => (dr.cor==="tbd"?{cor:"tbd"}:{});
+/* The box's lines as the email and the function take them: trimmed, blank lines dropped, 15 at most */
+const alertChangeLines = t => String(t||"").split(/\r?\n/).map(l=>l.trim()).filter(Boolean).slice(0,ALERT_MAIL.CHANGES_MAX).map(l=>l.slice(0,1000));
+/* What the function is told about the panel's choices: nothing for the default (a new alert with the figure) */
+const alertOpts = dr => ({...(dr.atype==="update"?{kind:"update", changes:alertChangeLines(dr.changes)}:{}), ...(dr.cor==="tbd"?{cor:"tbd"}:{})});
 const alertRecipients = () => ALERT_MAIL.cleanRecipients({recipients:recipientsOf()});
 const alertTo = dr => (dr.rc||[]).map(x=>x.email).filter(e=>dr.ticks.has(e));
 const alertSiteReady = dr => !!(dr.site && dr.site.ready);
 const alertShowsSite = dr => alertSiteReady(dr) && dr.src!=="app";
-/* The last alert for this deal: from the deal's notes, or the function's answer when that's newer. */
+/* The last alert of the version chosen for this deal: from the deal's notes, or the function's answer when that's newer. */
 function alertSent(dr){
-  const ns=alertNotesOf(dr.id), n=ns[ns.length-1];
+  const t=dr.atype==="update"?"update":"new", ns=alertNotesOf(dr.id).filter(x=>alertTypeOf(x)===t), n=ns[ns.length-1];
   const mine=n ? {at:n.createdAt, count:+n.count||(Array.isArray(n.to)?n.to.length:0), by:nameOf(n.authorId,n.authorName), times:ns.length, app:n.via==="email-app"} : null;
-  const fn=(dr.site&&dr.site.data&&dr.site.data.sent)||null;
+  const sd=dr.site&&dr.site.data, fn=(sd && (sd.sentByType ? sd.sentByType[t] : t==="new" ? sd.sent : null))||null;
   return !fn ? mine : !mine ? fn : (+mine.at>=+fn.at ? mine : fn);
 }
 function prepAlert(dr){ dr.mail=alertMail(dr.id, dr); dr.rc=alertRecipients(); dr.ticks=new Set(dr.rc.map(x=>x.email)); }
-/* The email again after a choice; what was copied or downloaded is now older */
+/* The email again after a choice or an edit in the What's changed box; what was copied or downloaded is now older */
 function alertRebuild(dr){ if(!dr.mail || dr.mail.error) return; dr.mail=alertMail(dr.id, dr); dr.copy=null; dr.toMsg=null; dr.toShow=false; }
 /* Opens the panel. From the editor, unsaved edits are kept (Back returns to them) but not previewed. */
 function openAlert(id){
@@ -6565,12 +6608,14 @@ function openAlert(id){
     const now=dealFormValues(); dirty=!!dr.conflicts || Object.keys(now).some(k=>!same(now[k],dr.base[k]));
     captureForm(); prev=dr; }
   else if(dr && dr.kind==="view-deal" && dr.id===id) prev={kind:"view-deal", id};
-  const nd=S.drawer={kind:"alert", id, prev, dirty, ticks:new Set(), site:null, cor:"show"};
+  const nd=S.drawer={kind:"alert", id, prev, dirty, ticks:new Set(), site:null, atype:"new", cor:"show", changes:"", changesTouched:false, chg:null};
   if(!dirty) prepAlert(nd);
   renderDrawer();
   if(!dirty && alertLive() && nd.mail && !nd.mail.error) checkAlertSite();
 }
-function rerenderAlert(){ const dr=S.drawer; if(!dr||dr.kind!=="alert") return; dr.rendered=false; renderDrawer(); }
+function rerenderAlert(){ const dr=S.drawer; if(!dr||dr.kind!=="alert") return; dr.rendered=false;
+  const t=document.getElementById("alChanges"); if(t && dr.changes!=null) t.value=dr.changes;   // the redraw keeps the box's text: make it the panel's (a pre-fill may have changed it)
+  renderDrawer(); }
 /* Back to the deal (or to one field in the editor, from the list of empty fields). */
 function alertBack(field){
   const dr=S.drawer; if(!dr||dr.kind!=="alert") return; const p=dr.prev;
@@ -6620,7 +6665,8 @@ async function alertSend(again){
   dr.sending=true; dr.confirmAgain=false; dr.sendErr=null; dr.src="site"; rerenderAlert();
   const r=await alertCall({action:"send", dealId:dr.id, to, ...(sent?{again:true}:{}), ...alertOpts(dr)});
   dr.sending=false;
-  if(r.err==="sent_before"){ dr.site.data.sent={...(dr.site.data.sent||{}), at:r.body.sentAt, count:r.body.count}; dr.confirmAgain=true; }
+  if(r.err==="sent_before"){ const t=dr.atype==="update"?"update":"new", sd=dr.site.data, prior=(sd.sentByType&&sd.sentByType[t])||(t==="new"&&sd.sent)||{};
+    sd.sentByType={...(sd.sentByType||{}), [t]:{...prior, at:r.body.sentAt, count:r.body.count}}; dr.confirmAgain=true; }
   else if(r.err) dr.sendErr = r.err==="not_deployed" ? NOT_DEPLOYED : r.msg;
   else { dr.done=r.data; const id=dr.id; await refetchWhere("notes", q=>q.eq("doc->>dealId",id).eq("doc->>kind","Alert"), n=>n.dealId===id && n.kind==="Alert"); }   // the note the function wrote
   if(S.drawer===dr){ rerenderAlert(); document.getElementById(dr.done?"alDone":dr.sendErr?"alErr":"alAgain")?.focus(); }
@@ -6721,8 +6767,8 @@ async function alertMark(again){
   if(!alertLive()){ dr.markMsg="Nothing was recorded: these are example deals. Alerts are recorded on the live tracker."; refreshAlertSteps(); return; }
   if(alertSent(dr) && !again){ dr.confirmMark=true; dr.confirmAgain=false; rerenderAlert(); document.getElementById("alMarkAgain")?.focus(); return; }
   dr.marking=true; dr.confirmMark=false; dr.markErr=null; rerenderAlert();
-  const n=to.length, me=(S.session&&S.session.name)||"";
-  const note={kind:"Alert", dealId:dr.id, text:`New opportunity alert sent to ${people(n)} from their own email app (marked as sent)`, to, count:n, via:"email-app",
+  const n=to.length, me=(S.session&&S.session.name)||"", t=dr.atype==="update"?"update":"new";
+  const note={kind:"Alert", alertType:t, dealId:dr.id, text:`${t==="update"?"Deal update":"New opportunity alert"} sent to ${people(n)} from their own email app (marked as sent)`, to, count:n, via:"email-app",
     createdAt:Date.now(), authorId:S.meId||"", authorName:me};
   const ok=await guard(()=>S.db.collection("notes").doc("n"+uid()).set(note));
   dr.marking=false;
@@ -6730,16 +6776,70 @@ async function alertMark(again){
   if(S.drawer===dr){ rerenderAlert(); document.getElementById(ok?"alMarked":"alMark")?.focus(); }
 }
 
-/* The panel's choices, at the top: the combined ratio (only when the deal has one). It applies to this email only:
-   nothing is stored on the deal. */
+/* The panel's choices, at the top: which email (new opportunity or deal update), the combined ratio (only when the deal
+   has one) and, for an update, the What's changed box. They apply to this email only: nothing is stored on the deal. */
 function alertChoicesHTML(dr, deal, fin){
   const seg=(label, act, cur, opts)=>`<div class="alchoice"><span class="t2">${label}</span><div class="seg" role="group" aria-label="${label}">${opts.map(([k,l])=>`<button type="button" class="btn sm" data-act="${act}" data-v="${k}" aria-pressed="${cur===k}"${fin?" disabled":""}>${l}</button>`).join("")}</div></div>`;
-  const parts=[ALERT_MAIL.hasCor(deal)?seg("Combined ratio","alert-cor",dr.cor==="tbd"?"tbd":"show",[["show","Show the figure"],["tbd","Show as TBD"]]):""].filter(Boolean);
-  return parts.length ? `<div class="alchoices" id="alChoices">${parts.join("")}</div>` : "";
+  const upd=dr.atype==="update";
+  return `<div class="alchoices" id="alChoices">${seg("Email","alert-kind",upd?"update":"new",[["new","New opportunity"],["update","Deal update"]])}
+    ${ALERT_MAIL.hasCor(deal)?seg("Combined ratio","alert-cor",dr.cor==="tbd"?"tbd":"show",[["show","Show the figure"],["tbd","Show as TBD"]]):""}
+    ${upd?`<label class="f" id="alChgWrap">What's changed <em>(one item a line, as it reads in the email; edit or clear it before you copy or download)</em><textarea id="alChanges" rows="5" maxlength="3000" spellcheck="true"${fin?" disabled":""}>${esc(dr.changes||"")}</textarea></label>
+      <p class="t2 almsg" id="alChgHint">${esc(alertChgHint(dr))}</p>`:""}</div>`;
+}
+function alertChgHint(dr){
+  const c=dr.chg||{state:"loading"}, since=c.fromAlert ? `since the last alert on ${dayOf(c.since)}` : "in the last 30 days (no alert recorded on this deal yet)";
+  let h = c.state==="loading" ? "Reading the deal's change history…"
+    : c.state==="none" ? (c.demo ? "Example deals have no change history: write what's changed, one item a line." : "The change history isn't available: write what's changed, one item a line.")
+    : c.n ? `Filled in from the deal's change history ${since}.` : `No tracked changes ${since}: write what's changed, one item a line.`;
+  const lines=String(dr.changes||"").split(/\r?\n/).filter(l=>l.trim()).length;
+  if(lines>ALERT_MAIL.CHANGES_MAX) h+=` Only the first ${ALERT_MAIL.CHANGES_MAX} lines go in the email.`;
+  if(dr.cor==="tbd" && /combined ratio|\bCOR\b/i.test(dr.changes||"")) h+=" Check the combined ratio line: the email shows COR as TBD.";
+  return h;
+}
+/* Pre-fills What's changed, once per panel, from the deal's change history since the last alert recorded on it (of
+   either version), or the last 30 days. Read in pages (readPaged). With no history (example data, 0003 not run, an
+   error) the box stays empty with a hint. Text typed in the box is never replaced. */
+const ALERT_CHG_FMT = {
+  label: k => labelOf("deal",k),
+  value: (k,v) => { v=normV(v); if(v==="" || v==null) return "n/d";
+    if(k==="stage") return ALERT_MAIL.stageLabel(STAGE_ALIAS[v]||v);
+    if(["ev","gwp","equity"].includes(k)) return moneyM(v)||"n/d";
+    return showVal(k,v); } };
+async function loadAlertChanges(dr){
+  if(dr.chg) return;
+  const last=alertNotesOf(dr.id).filter(n=>+n.createdAt).pop();
+  const at={since:last?+last.createdAt:Date.now()-30*DAY_MS, fromAlert:!!last};
+  if(demoMode() || !S.sb || S.dbMissing){ dr.chg={state:"none", demo:demoMode(), ...at}; return; }
+  dr.chg={state:"loading", ...at};
+  let rows=null;
+  try{ rows=(await readPaged(()=>S.sb.from("history").select("id,op,changes,changed_at").eq("tbl","deals").eq("record_id",dr.id).gte("changed_at",new Date(at.since).toISOString()), "changed_at")).rows; }catch{ rows=null; }
+  if(S.drawer!==dr) return;
+  dr.chgRows=rows;
+  if(!rows) dr.chg={state:"none", ...at};
+  else { dr.chg={state:"ok", n:0, ...at}; alertPrefill(dr); }
+  alertRebuild(dr); rerenderAlert(); alertSiteRefresh(dr);
+}
+function alertPrefill(dr){
+  if(!dr.chgRows || dr.changesTouched) return;
+  const items=alertChangeItems(dr.chgRows, ALERT_CHG_FMT, dr.cor==="tbd"?["cor"]:[]);
+  dr.chg.n=items.length; dr.changes=items.join("\n");
+}
+function alertSetKind(v){
+  const dr=S.drawer; if(!dr||dr.kind!=="alert"||dr.done||dr.marked||dr.sending||dr.marking||!dr.mail||dr.mail.error) return;
+  dr.atype = v==="update" ? "update" : "new"; dr.confirmAgain=false; dr.confirmMark=false; dr.markMsg=null;
+  if(dr.atype==="update") loadAlertChanges(dr);   // sets its state (reading, or no history) before it waits
+  alertRebuild(dr); rerenderAlert(); document.querySelector(`[data-act="alert-kind"][data-v="${dr.atype}"]`)?.focus();
+  alertSiteRefresh(dr);
+}
+function alertChangesInput(el){
+  const dr=S.drawer; if(!dr||dr.kind!=="alert"||dr.atype!=="update"||dr.done||dr.marked) return;
+  dr.changes=String(el.value||"").slice(0,3000); dr.changesTouched=true; alertRebuild(dr);   // Copy and Open in Outlook use it at once
+  clearTimeout(alertChangesInput.t); alertChangesInput.t=setTimeout(()=>{ if(S.drawer===dr) rerenderAlert(); }, 300);
+  alertSiteRefresh(dr, 700);
 }
 function alertSetCor(v){
   const dr=S.drawer; if(!dr||dr.kind!=="alert"||dr.done||dr.marked||dr.sending||dr.marking||!dr.mail||dr.mail.error) return;
-  dr.cor = v==="tbd" ? "tbd" : "show";
+  dr.cor = v==="tbd" ? "tbd" : "show"; alertPrefill(dr);
   alertRebuild(dr); rerenderAlert(); document.querySelector(`[data-act="alert-cor"][data-v="${dr.cor}"]`)?.focus();
   alertSiteRefresh(dr);
 }
@@ -6756,9 +6856,10 @@ function alertPanelHTML(dr){
     const siteV=alertShowsSite(dr), v=siteV ? site.data : m;
     const which=site.ready ? `<div class="alwhich"><div class="seg" role="group" aria-label="Which version">${[["site","As the site sends it"],["app","For your email app"]].map(([k,l])=>`<button type="button" class="btn sm" data-act="alert-src" data-v="${k}" aria-pressed="${(siteV?"site":"app")===k}">${l}</button>`).join("")}</div>
       <p class="t2" id="alWhich">${siteV?"Showing the email exactly as <b>Send from the site</b> sends it (its link is the site address set for the function, and the time is in UTC).":"Showing the email you copy into your own email app (its link is this page's address, and the time is yours)."}</p></div>` : "";
+    const upd=dr.atype==="update";
     body=`${alertChoicesHTML(dr, deal, fin)}
     ${alertLive()?"":box("","<b>These are example deals.</b> You can preview and copy the email, but nothing is recorded. Alerts are recorded on the live tracker.")}
-    ${sent?`<p class="alsent">This alert was sent on ${esc(dayOf(sent.at))} to ${esc(people(+sent.count||0))}${sent.by?` by ${esc(sent.by)}`:""}${sent.app?" (marked as sent from their own email app)":""}${sent.times>1?` (${sent.times} times in all)`:""}.</p>`:""}
+    ${sent?`<p class="alsent">${upd?"An update was sent":"This alert was sent"} on ${esc(dayOf(sent.at))} to ${esc(people(+sent.count||0))}${sent.by?` by ${esc(sent.by)}`:""}${sent.app?" (marked as sent from their own email app)":""}${sent.times>1?` (${sent.times} ${upd?"updates":"times"} in all)`:""}.</p>`:""}
     <div><div class="alhead"><h3 class="sec">The email</h3><div class="seg" role="group" aria-label="Show the email as">${[["html","Email"],["text","Plain text"]].map(([v,l])=>`<button type="button" class="btn sm" data-act="alert-view" data-v="${v}" aria-pressed="${(dr.view||"html")===v}">${l}</button>`).join("")}</div></div>
       ${which}<div class="almail"><div class="alsub"><span class="t2">Subject</span><br><b id="alSubject">${esc(v.subject)}</b></div>
       ${dr.view==="text"?`<pre class="albody" id="alText">${esc(v.text)}</pre>`
@@ -6773,8 +6874,8 @@ function alertPanelHTML(dr){
     <div class="alroute" id="alApp"><h3 class="sec">${site.ready?"Or send it from your own email app":"Send it from your own email app"}</h3>
       <div id="alSteps">${alertStepsHTML(dr)}</div>
       ${site.fn&&!site.ready?`<p class="t2 almsg" id="alSiteNote">The site can also send alerts itself once its email service is set up (optional: README section 12).</p>`:""}</div>
-    ${dr.confirmAgain&&sent?box("",`<b>This alert was sent on ${esc(dayOf(sent.at))}. Send it again?</b><div class="acts"><button type="button" class="btn sm primary" id="alAgain" data-act="alert-again">Send again to ${esc(people(n))}</button><button type="button" class="btn sm" data-act="alert-again-no">Cancel</button></div>`):""}
-    ${dr.confirmMark&&sent?box("",`<b>This alert was sent on ${esc(dayOf(sent.at))}. Mark it as sent again?</b><div class="acts"><button type="button" class="btn sm primary" id="alMarkAgain" data-act="alert-mark-again">Mark as sent again to ${esc(people(n))}</button><button type="button" class="btn sm" data-act="alert-mark-no">Cancel</button></div>`):""}
+    ${dr.confirmAgain&&sent?box("",`<b>${upd?`An update was sent on ${esc(dayOf(sent.at))}. Send another update?`:`This alert was sent on ${esc(dayOf(sent.at))}. Send it again?`}</b><div class="acts"><button type="button" class="btn sm primary" id="alAgain" data-act="alert-again">${upd?"Send the update":"Send again"} to ${esc(people(n))}</button><button type="button" class="btn sm" data-act="alert-again-no">Cancel</button></div>`):""}
+    ${dr.confirmMark&&sent?box("",`<b>${upd?`An update was sent on ${esc(dayOf(sent.at))}. Mark this update as sent too?`:`This alert was sent on ${esc(dayOf(sent.at))}. Mark it as sent again?`}</b><div class="acts"><button type="button" class="btn sm primary" id="alMarkAgain" data-act="alert-mark-again">${upd?"Mark the update as sent":"Mark as sent again"} to ${esc(people(n))}</button><button type="button" class="btn sm" data-act="alert-mark-no">Cancel</button></div>`):""}
     ${dr.sendErr?box("",`<b>Not sent.</b> ${esc(dr.sendErr)}`,"alErr"):""}
     ${dr.markErr?box("",`<b>${esc(dr.markErr)}</b>`,"alMarkErr"):""}
     ${dr.done?box("alok",`<b>Sent to ${esc(people(dr.done.count))}.</b> ${dr.done.noted===false?esc(dr.done.message||""):"It's recorded in the deal's notes."}`,"alDone"):""}
@@ -7572,6 +7673,7 @@ document.addEventListener("change", e=>{
    tests/web/whatsnew.test.cjs runs it; an entry it faults is left out of the panel. Nothing is stored: no unread
    marker, badge or "seen" flag. */
 const WHATS_NEW = [
+  {date:"2026-12-14", title:"Deal updates by email", text:"The opportunity alert now has two versions: New opportunity, and Deal update, with its own subject and a What's changed list filled in from the deal's history since its last alert (edit or clear it before you copy or download). Mark as sent records which version went out, and the deal says when each was sent.", where:"Opportunity alert, in a deal's drawer: Email, at the top.", roles:["corpdev"]},
   {date:"2026-12-14", title:"Alert email wording", text:"The opportunity alert now says Active Deals Forum, shows the stage Screening as Teaser / NDA, and has Business description and Strategic rationale rows, with several lines as bullet points. You can also show the combined ratio as TBD for one email, without changing the deal.", where:"Opportunity alert, in a deal's drawer: Combined ratio, at the top.", roles:["corpdev"]},
   {date:"2026-12-14", title:"Meeting mode", text:"Start meeting walks through the meeting full screen, straight from the tracker: the decisions waiting for you, the next 30 days, then each active deal. Tick what to follow up and copy the wrap-up as text; nothing is saved.", where:"Start meeting, at the top of your dashboard.", roles:["ceo"], show:"meeting"},
   {date:"2026-12-14", title:"Meeting mode", text:"Start meeting walks through the meeting with the CEO full screen, straight from the tracker: decisions waiting, what changed since the last baseline or weekly snapshot, the next 30 days, then each active deal. Tick what to follow up and copy the wrap-up as text; nothing is saved.", where:"Start meeting, at the top of the CEO view and on the Deals tab.", roles:["corpdev"], show:"meeting"},
@@ -10342,6 +10444,7 @@ document.addEventListener("click", async e=>{
     case "alert-send": await alertSend(false); break;
     case "alert-again": await alertSend(true); break;
     case "alert-again-no": if(S.drawer&&S.drawer.kind==="alert"){ S.drawer.confirmAgain=false; rerenderAlert(); document.getElementById("alSend")?.focus(); } break;
+    case "alert-kind": alertSetKind(t.dataset.v); break;
     case "alert-cor": alertSetCor(t.dataset.v); break;
     case "alert-src": if(S.drawer&&S.drawer.kind==="alert"){ S.drawer.src=t.dataset.v; rerenderAlert(); document.querySelector(`[data-act="alert-src"][data-v="${t.dataset.v}"]`)?.focus(); } break;
     case "alert-copy": await alertCopy(); break;
@@ -10474,6 +10577,7 @@ document.addEventListener("submit", e=>{ e.preventDefault();
   if(e.target.id==="cpForm") cpSubmit(); });
 document.addEventListener("input", e=>{
   pdTouched(e.target);
+  if(e.target.id==="alChanges"){ alertChangesInput(e.target); return; }
   if(e.target.closest && e.target.closest("#dcBox")) dcCapture();   // a decision form keeps what is typed across any redraw
   if(e.target.dataset && e.target.dataset.vi){ S.valIn=S.valIn||{}; S.valIn[e.target.dataset.vi]=e.target.value.slice(0,60); const o=document.getElementById("valOut"); if(o) o.innerHTML=valOutHTML(); return; }
   if(e.target.closest && e.target.closest("#kdBox")) kdChanged();

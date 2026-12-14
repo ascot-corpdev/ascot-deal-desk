@@ -48,7 +48,7 @@ const calls=[];
         if(fn.send){ const s=fn.send(body); return r.fulfill({status:s.status,contentType:"application/json",body:JSON.stringify(s.json)}); }
         const n=body.to.length;
         // what the real function records on success
-        await p.evaluate(([id,doc])=>window.__mock.seed("notes",id,doc),["nAlert"+calls.length,{kind:"Alert",dealId:body.dealId,text:`New opportunity alert sent to ${n} ${n===1?"person":"people"}`,to:body.to,count:n,createdAt:Date.now(),authorId:"u1",authorName:"Corp Dev 2"}]);
+        await p.evaluate(([id,doc])=>window.__mock.seed("notes",id,doc),["nAlert"+calls.length,{kind:"Alert",alertType:body.kind==="update"?"update":"new",dealId:body.dealId,text:`${body.kind==="update"?"Deal update":"New opportunity alert"} sent to ${n} ${n===1?"person":"people"}`,to:body.to,count:n,createdAt:Date.now(),authorId:"u1",authorName:"Corp Dev 2"}]);
         return r.fulfill({status:200,contentType:"application/json",body:JSON.stringify({sent:true,count:n,at:Date.now(),noteId:"nAlert",noted:true})});
       }
       if(u.includes("/functions/v1/")) return r.fulfill({status:404,contentType:"application/json",body:'{"code":"NOT_FOUND"}'});
@@ -63,7 +63,7 @@ const calls=[];
   function preview(body,fn){
     return {dealId:body.dealId, subject:fn.subject||"New Acquisition Opportunity Alert: Project Lumen", text:FULL_TEXT, html:FULL_HTML,
       empty:fn.empty||[{field:"business",label:"Business"},{field:"ioiDate",label:"IOI date"},{field:"website",label:"Website"}], linkMissing:!!fn.linkMissing, linkHelp:fn.linkMissing?"The owner sets the site's address with: supabase secrets set SITE_URL=https://...":"",
-      recipients:fn.recipients||PEOPLE, setup:fn.setup||{ready:true,missing:[]}, sent:fn.sent||null, limits:{perDay:30,sentToday:0}};
+      recipients:fn.recipients||PEOPLE, setup:fn.setup||{ready:true,missing:[]}, sent:fn.sent||null, ...(fn.sentByType?{sentByType:fn.sentByType}:{}), limits:{perDay:30,sentToday:0}};
   }
   const txt=(p,sel)=>p.textContent(sel).then(t=>(t||"").replace(/\s+/g," ").trim()).catch(()=>"");
   const doc=(p,id)=>p.evaluate(id=>window.__mock.doc("deals",id),id);
@@ -263,6 +263,38 @@ const calls=[];
   ok("site route, COR as TBD: the site's version asked for again with cor tbd", calls.slice(c0).some(c=>JSON.stringify(c.body)===JSON.stringify({action:"preview",dealId:"dA",cor:"tbd"})), calls.slice(c0).map(c=>c.body));
   c0=n0(); await p.click("#alSend"); await p.waitForTimeout(500);
   ok("site route: Send carries the COR choice (never email text)", n0()===c0+1 && JSON.stringify(calls.at(-1).body)===JSON.stringify({action:"send",dealId:"dA",to:PEOPLE.map(x=>x.email),cor:"tbd"}), calls.at(-1).body);
+  await p.close();
+
+  // the update through the site: asked for again with kind update; typing asks once it pauses; Send carries it all
+  p=await pg();
+  await openView(p,"dA"); await p.click('#alertBox button[data-act="alert-open"]'); await p.waitForSelector("#alSend"); await p.waitForTimeout(300);
+  c0=n0(); await p.click('[data-act="alert-kind"][data-v="update"]'); await p.waitForTimeout(500);
+  ok("site route, update chosen: the site's version asked for again with kind update", calls.slice(c0).some(c=>c.body.action==="preview" && c.body.kind==="update" && Array.isArray(c.body.changes) && !("cor" in c.body)), calls.slice(c0).map(c=>c.body));
+  c0=n0(); await p.click('[data-act="alert-cor"][data-v="tbd"]'); await p.waitForTimeout(300);
+  await p.fill("#alChanges","Signing expected in January\n<b>bold?</b>"); await p.waitForTimeout(1100);
+  const lastPv=calls.slice(c0).filter(c=>c.body.action==="preview").at(-1);
+  ok("site route: typing in What's changed asks once it pauses, with the lines and COR as TBD", lastPv && JSON.stringify(lastPv.body)===JSON.stringify({action:"preview",dealId:"dA",kind:"update",changes:["Signing expected in January","<b>bold?</b>"],cor:"tbd"}) && calls.slice(c0).filter(c=>c.body.action==="preview").length<=3, calls.slice(c0).map(c=>c.body));
+  c0=n0(); await p.click("#alSend"); await p.waitForTimeout(500);
+  ok("site route: Send carries the version, the lines and the COR choice (never email text)", n0()===c0+1 && JSON.stringify(calls.at(-1).body)===JSON.stringify({action:"send",dealId:"dA",to:PEOPLE.map(x=>x.email),kind:"update",changes:["Signing expected in January","<b>bold?</b>"],cor:"tbd"}), calls.at(-1).body);
+  await p.click('button[data-act="alert-back"]'); await p.waitForTimeout(250);
+  ok("site route: the deal's line says Update sent", (await txt(p,"#alertSent")).startsWith("Update sent ") && (await txt(p,"#alertSent")).includes("to 8 people by Corp Dev 2"), await txt(p,"#alertSent"));
+  await p.close();
+  // an older function (no sentByType): its "sent" is the new alert; the first update doesn't ask
+  p=await pg({fn:{sent:SENT}});
+  await openView(p,"dA"); await p.click('#alertBox button[data-act="alert-open"]'); await p.waitForSelector("#alSend"); await p.waitForTimeout(200);
+  await p.click('[data-act="alert-kind"][data-v="update"]'); await p.waitForTimeout(400);
+  c0=n0(); await p.click("#alSend"); await p.waitForTimeout(400);
+  ok("sent before (new only): the update isn't asked about, it's sent", !(await p.$("#alAgain")) && calls.slice(c0).some(c=>c.body.action==="send" && c.body.kind==="update" && !c.body.again), calls.slice(c0).map(c=>c.body));
+  await p.close();
+  p=await pg({fn:{sent:SENT, sentByType:{new:SENT, update:{...SENT, at:Date.parse("2026-12-01T09:00:00Z"), count:3}}}});
+  await openView(p,"dA"); await p.click('#alertBox button[data-act="alert-open"]'); await p.waitForSelector("#alSend"); await p.waitForTimeout(200);
+  await p.click('[data-act="alert-kind"][data-v="update"]'); await p.waitForTimeout(400);
+  const upDay=await p.evaluate(()=>fmtDate("2026-12-01"));
+  ok("sent before (update, from the function): the panel says so", (await txt(p,".alsent"))===`An update was sent on ${upDay} to 3 people by Corp Dev 1.`, await txt(p,".alsent"));
+  c0=n0(); await p.click("#alSend"); await p.waitForTimeout(150);
+  ok("sent before (update): Send asks, naming the update, and sends nothing", (await txt(p,".alwarn"))===`An update was sent on ${upDay}. Send another update?Send the update to 8 peopleCancel` && n0()===c0, await txt(p,".alwarn"));
+  await p.click("#alAgain"); await p.waitForTimeout(400);
+  ok("sent before (update): confirmed with again: true and kind update", calls.at(-1).body.again===true && calls.at(-1).body.kind==="update");
   await p.close();
 
   // failure
