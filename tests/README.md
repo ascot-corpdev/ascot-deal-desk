@@ -77,6 +77,14 @@ npm test
 | `db/restore_provenance.test.mjs` | Migration 0010 (`supabase/migrations/0010_restore_provenance.sql`): applied twice, its header's rollback block run as written and every function, trigger and grant compared with before; that Corp Dev, the CEO, a login with no profile and anon can't reach the restore functions directly or through PostgREST's RPC, can't use the restore mark, and get nothing from setting a setting or a crafted insert, and that even the service key gets the exception only through the functions; the drill with 0010 (original stamps, mapped people, the history back once and marked, `restore_runs`, ids, permissions, Realtime's change stream); what `loadChanges`, the digest, Insights and `loadHistory` read afterwards; compare-and-set against a page opened before a restore; in place (stamped now, as before); and a restore cut after every request. |
 | `db/bridge_vs_postgrest.test.mjs` | Needs `POSTGREST_BIN` (a PostgREST 12 binary; skipped with one line without it, nothing is downloaded). The same requests to a real PostgREST and to `db/rest-bridge.mjs`, each in front of its own database: status, body bytes, Content-Range, rows and history afterwards, the restore functions through RPC (and a Corp Dev or anon token refused by the real PostgREST); then the real backup and restore scripts through the real PostgREST (the bridge answering only Auth) and through the bridge, which must leave the same project. |
 | `db/fake_vs_db.test.mjs` | The same requests to `scripts/fake-supabase.mjs` and, through `db/rest-bridge.mjs`, to the database: status, body and side effects, every request shape the scripts make, and the differences that remain (listed below). |
+| `web/prop_snapshot.test.cjs` | Randomised (see [Randomised tests](#randomised-tests)). The weekly snapshot report under Node: a made-up tracker moved through two or three captures (deals added, removed, put back, renamed, moved between every pair of stages, valuations entered, removed, revised, exactly 0, very large, to the dollar), each capture built by the page's own code and read back in the key order PostgreSQL returns, against an oracle that never calls the report and counts in whole dollars. Every figure, list and count; what is drawn (a real 0 as $0M, a missing value as n/d, counts in the lists equal to the tiles); the same docs, the same report, nothing changed, no clock read; a snapshot against itself; A to B to C; tampered stored totals; any stored docs; 5,000 deals and a $1 trillion pipeline; the weekly cutoff in every time zone across every clock change. |
+| `web/prop_activity.test.cjs` | Randomised. The activity rule's two copies (the page's block and `supabase/functions/digest/core.ts`, imported as it is under Node and run again under Deno when it is there) on notes and deals of every shape: the same answer or the same failure; both against the rule as its comment states it; the CEO's page without Alert notes; the digest's stalled deals against the page's. |
+| `web/prop_paging.test.cjs` | Randomised. The page's paged loading under Node against a simulated table that changes while it is read (`prop/paging-sim.cjs`): `readPaged` alone (page sizes 1 to 1,000, a lower server Max rows, a failed page), then the whole follow-up (Realtime events, targeted reads, answers late and out of order, a dropped socket) until the page holds the table row for row. |
+| `web/prop_paging_digest.test.cjs` | Randomised. The weekly digest's own copy of the paged reader (`supabase/functions/digest/index.ts`, cut from the file, its types taken off by Node) against the same simulated table: the same properties as the page's reader, and a failed page stops it. |
+| `web/prop_dates.test.cjs` | Randomised. `realDay`, today and days until in twenty time zones either side of local midnight, follow-up dates and lists, the key dates on a deal and their order, the 90-day timeline, and every way of sorting deals as a consistent order. |
+| `scripts/prop_backup_restore.test.mjs` | Randomised. The backup and the restore on made-up projects (every covered table, the trash, snapshots, restore marks, removed logins): the encrypted file with one changed byte or another passphrase; a backup read while the project changes; a restore into an empty project and a second backup; a restore onto a project that has moved on, with every combination of flags; any mapping of user ids. Against `scripts/sim-supabase.mjs`, an in-process stand-in with `fake-supabase.mjs`'s rules plus the trash (0012) and snapshots (0013), held against `fake-supabase.mjs` on the same restores. |
+| `scripts/prop_kit.test.mjs` | The randomised suites' own kit (`prop/prop.cjs`): seeds reproduce, failures shrink, shrunk cases replay. |
+| `prop/` | The kit (`prop.cjs`), the cutter that takes the page's code out of `web/index.html` by its own text (`page.cjs`), the simulated table (`paging-sim.cjs`) and the Deno helper for the digest's copy (`activity_deno.ts`). Not suites. |
 | `fixtures/` | Test data. **Every person, email and deal codename in it is made up**; firm names are real (the import tests check firm matching and logos). |
 | `out/` | Screenshots, board packs and calendar files from the last run. Not committed. |
 
@@ -87,6 +95,30 @@ The repository is public. Never put real people, real email addresses, deal code
 ## Adding a test
 
 Copy the nearest suite in `web/`, keep its `ok(name, condition, detail)` checks, and end with `console.log(`${pass} passed, ${fail} failed`)` and a non-zero exit code on failure; `run.mjs` picks up any `*.test.cjs` file. When a change is meant to alter behaviour that a test checks, update the test in the same pull request.
+
+## Randomised tests
+
+The `prop_*` suites make up their inputs from a seed, check a property that must hold for all of them, and, when a
+case fails, shrink it to a small one and print the line that runs it again. The page's code is cut out of
+`web/index.html` by its own text (never copied), and each suite also runs its properties against copies broken on
+purpose, which must be caught ("teeth").
+
+```bash
+node tests/web/prop_snapshot.test.cjs                 # the default: a fixed seed, a few seconds
+PROP_SEED=7 node tests/web/prop_snapshot.test.cjs     # another seed (PROP_SEED=random picks one and prints it)
+PROP_LONG=1 node tests/web/prop_snapshot.test.cjs     # the long mode: minutes, hundreds of thousands of cases
+PROP_ONLY="bridge" PROP_CASE=4711 node ...            # one case again, as a failure's message spells out
+PROP_TAPE=3,0,17 PROP_ONLY="bridge" node ...          # the shrunk case again
+```
+
+`npm test` runs the default mode (all of them together take well under a minute). The long mode is for a change to the
+code they cover: `PROP_LONG=1` on the suite nearest the change. `web/prop_activity.test.cjs` runs the digest's copy
+under Deno too when `DENO_BIN` (or `deno`) is there.
+
+**Pending tests.** A file named `*.pending.cjs` or `*.pending.mjs` is a defect's smallest reproduction, written as
+the test that should pass once it is fixed: it fails today, the runner ignores it, and its header says what goes
+wrong, how serious it is and the smallest fix. Run one directly (`node tests/web/prop_paging_stale.pending.cjs`); when
+the fix is in, rename it to `.test.cjs` (or `.test.mjs`) so it joins the suite.
 
 ## Database tests
 
