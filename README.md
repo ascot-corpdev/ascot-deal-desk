@@ -871,7 +871,7 @@ Proves a backup can be brought back on a new project, without touching the live 
    ```
 
 2. In Supabase, create a new project named `deal-desk-drill` (free tier). Note its Project URL and secret key.
-3. In its **SQL editor**, run every file in `supabase/migrations/` in number order (0002 is optional). The last, `0010_restore_provenance.sql`, is what lets the restore bring back the history and each record's original "last saved" time and person; without it the restore still works, and its preview says what it leaves out.
+3. In its **SQL editor**, run every file in `supabase/migrations/` in number order, from 0001 to the last one in the folder (0002 is optional), each pasted whole as in section 5e. `0010_restore_provenance.sql` is what lets the restore bring back the history and each record's original "last saved" time and person. `0012_archive.sql` and `0013_snapshots.sql` are needed when the backup holds records in the trash or weekly snapshots: without them the restore stops before writing anything and names the file to run.
 4. Point the commands at the drill project, not the live one:
 
    ```bash
