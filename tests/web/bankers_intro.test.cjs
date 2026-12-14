@@ -221,16 +221,18 @@ const LEAGUE={asOf:NOW,since:"2023-06-15",years:3,source:"S&P Global Capital IQ 
   D1=await drillAll(p,"#view"); ok("no history: every list equals its count", !D1.bad.length, D1.bad);
   await p.context().close();
 
-  // ---- the CEO login: the same sections, read only, no follow-ups
+  // ---- the CEO login: Introductions and coverage gaps are Corp Dev only for now (BX_CEO off); the CEO's Bankers tab and
+  // league table are as they were before the feature (an Introductions mode stored by Corp Dev in this browser falls back)
   p=await pg({ceo:true});
-  ok("CEO: Introductions shown", (await txt(p,"#bxH")).startsWith("15 deals in the tracker") && JSON.stringify(await rows(p,"#bxFirms table.bxtbl"))===JSON.stringify(FIRMS));
-  const cdue=await txt(p,"#bxDue");
-  ok("CEO: due list without follow-ups, nothing opens an editor", !/Follow-up|follow-up due/.test(cdue) && !(await p.$('#bxDue [data-act="edit-banker"]')) && cdue.includes("Tess Four"), cdue);
-  D1=await drillAll(p,"#view"); ok("CEO: every list equals its count", !D1.bad.length, D1.bad);
-  await p.click('[data-act="bmode"][data-v="list"]'); await p.waitForTimeout(200);
-  ok("CEO: the Bankers list as before (no Add, Import or follow-ups; Reconnect kept)", !(await p.$('[data-act="new-banker"]')) && !(await p.$('[data-act="import-open"]')) && !(await p.$("#fuBankers")) && (await txt(p,"#view")).includes("Reconnect") && !(await txt(p,"#view")).includes("Introduced"));
+  ok("CEO: the page constant is off", await p.evaluate(()=>typeof BX_CEO!=="undefined" && BX_CEO===false && bxOk()===false));
+  ok("CEO: two views only (Bankers, League table); a stored Introductions mode shows the Bankers list", JSON.stringify(await p.$$eval('[data-act="bmode"]',bs=>bs.map(b=>b.textContent+":"+b.getAttribute("aria-pressed"))))==='["Bankers:true","League table:false"]' && !(await p.$("#bxH")) && !!(await p.$("#bq")));
+  ok("CEO: the Bankers list as before (no Add, Import or follow-ups; Reconnect kept; no new words)", !(await p.$('[data-act="new-banker"]')) && !(await p.$('[data-act="import-open"]')) && !(await p.$("#fuBankers")) && (await txt(p,"#view")).includes("Reconnect") && !/Introduc|coverage gap/i.test(await txt(p,"#view")));
+  ok("CEO: the Bankers tab reads no change history", await p.evaluate(()=>!(window.__mock.reads||[]).some(r=>r.table==="history")));
   await p.click('[data-act="bmode"][data-v="league"]'); await p.waitForTimeout(400);
-  ok("CEO: league table and gaps, names without links", (await rows(p,"#bxGaps table")).length===1 && !(await p.$('#bxGaps a')) && !(await p.$('[data-act="lg-edit"]')));
+  ok("CEO: league table without the gaps section", (await p.$$("table.lgtbl tr.lgrow")).length>0 && !(await p.$("#bxGaps")) && !(await p.$('[data-act="lg-edit"]')));
+  ok("CEO: What's new has no entry for introductions or gaps", await p.evaluate(()=>wnGroups("ceo").flatMap(g=>g.items||g.entries||g[1]||[]).every(e=>!/introduc|coverage/i.test(JSON.stringify(e)))) && await p.evaluate(()=>!WHATS_NEW.some(e=>e.roles.includes("ceo") && /introduc|coverage/i.test(e.title))));
+  ok("CEO: the deal view has no Introduced by", await (async()=>{ await p.evaluate(()=>{ S.drawer={kind:"view-deal",id:"m1"}; renderDrawer(); }); await p.waitForTimeout(150); const t=await txt(p,"#drawerRoot"); await p.evaluate(()=>closeDrawer()); return !/Introduced by/.test(t); })());
+  ok("CEO: history words the field as any field (label, stored value)", await p.evaluate(()=>showVal("introducedBy","a1")==="a1" && showVal("introducedBy","none")==="none" && showVal("introducedBy","")==="blank"));
   ok("CEO: nothing written", await p.evaluate(()=>window.__mock.log.filter(l=>l.op!=="select").length===0));
   await p.context().close();
 

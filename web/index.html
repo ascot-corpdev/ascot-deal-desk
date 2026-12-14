@@ -1797,7 +1797,7 @@ const LEAGUE_YEARS=[1,3,5];
 const BMODE_KEY="dealdesk.bankerMode";
 function bankerMode(){
   if(!S.bmode){ let v=null; try{ v=localStorage.getItem(BMODE_KEY); }catch{} S.bmode = v==="league"||v==="intro" ? v : "list"; }
-  return S.bmode;
+  return S.bmode==="intro" && !bxOk() ? "list" : S.bmode;   // Introductions is Corp Dev's only (BX_CEO, section "banker effectiveness")
 }
 function setBankerMode(v){ S.bmode = v==="league"||v==="intro" ? v : "list"; try{ localStorage.setItem(BMODE_KEY,S.bmode); }catch{} }
 const LEAGUE_MAX=40;
@@ -2918,10 +2918,10 @@ function renderTeam(){
 
 function bankerModeHTML(){
   const m=bankerMode();
-  return `<section class="bmode"><div class="seg" role="group" aria-label="Banker CRM view">${[["list","Bankers"],["intro","Introductions"],["league","League table"]].map(([v,l])=>`<button type="button" class="btn sm" data-act="bmode" data-v="${v}" aria-pressed="${m===v}">${l}</button>`).join("")}</div></section>`;
+  return `<section class="bmode"><div class="seg" role="group" aria-label="Banker CRM view">${[["list","Bankers"],["intro","Introductions"],["league","League table"]].filter(([v])=>v!=="intro"||bxOk()).map(([v,l])=>`<button type="button" class="btn sm" data-act="bmode" data-v="${v}" aria-pressed="${m===v}">${l}</button>`).join("")}</div></section>`;
 }
 function renderBankers(){
-  if(bankerMode()==="league") return bankerModeHTML()+renderLeague()+bxGapsHTML();
+  if(bankerMode()==="league") return bankerModeHTML()+renderLeague()+(bxOk()?bxGapsHTML():"");
   if(bankerMode()==="intro") return bankerModeHTML()+renderBankerMeasures();   // section "banker effectiveness"
   loadLeague(false);
   const {bankers,deals}=D(); const ex=demoMode()||S.dbMissing; const edit=canEditNow();
@@ -3149,6 +3149,11 @@ function bxGaps(input, rules){
 // banker-measures-end
 
 /* ---------- the page side of banker effectiveness ---------- */
+/* Who sees Introductions, relationships due and the coverage gaps: Corp Dev only for now. BX_CEO switches the CEO
+   login's view on; it is off (the owner's decision is pending), so the CEO's Bankers tab and league table are exactly
+   as they were. The field itself is in the deal record, which the CEO login can read through the database. */
+const BX_CEO=false;
+const bxOk = () => !!S.session && (BX_CEO || !isCEO());
 function bxS(){ if(S.bx && S.bx.me!==S.meId) S.bx=null; return S.bx || (S.bx={me:S.meId, drill:null, gapsAny:false, dueAll:false}); }
 const BX_DUE_SHOW=12;
 /* Example data: the example deals (and Insights' made-up past deals and history) with made-up sources, this view only */
@@ -7084,8 +7089,7 @@ document.addEventListener("change", e=>{
    marker, badge or "seen" flag. */
 const WHATS_NEW = [
   {date:"2026-12-13", title:"Banker introductions", text:"Record who introduced each deal (Introduced by, under the bankers on a deal). Introductions in the Banker CRM then shows, by person and by firm, the deals introduced and how many reached NDA, LOI and closing, the deals advised but not introduced, and relationships due for attention with the reason.", where:"Banker CRM, Introductions; the source is set in the deal editor.", roles:["corpdev"], show:"bankers-intro"},
-  {date:"2026-12-13", title:"Banker introductions", text:"See, by person and by firm, the deals each banker introduced and how many reached NDA, LOI and closing, the deals they advised on, and relationships due for attention with the reason. Corp Dev records who introduced each deal.", where:"The Bankers tab, under Introductions.", roles:["ceo"], show:"bankers-intro"},
-  {date:"2026-12-13", title:"Possible coverage gaps", text:"Under the league table, deals involving the companies we track where a bank advised the seller and the tracker has no record. Each is a deal to ask about: no record here doesn't show the bank didn't approach us. Nothing shows when the market data is unavailable or out of date.", where:"The Bankers tab, at the foot of the League table.", roles:["ceo","corpdev"], show:"coverage-gaps"},
+  {date:"2026-12-13", title:"Possible coverage gaps", text:"Under the league table, deals involving the companies we track where a bank advised the seller and the tracker has no record. Each is a deal to ask about: no record here doesn't show the bank didn't approach us. Nothing shows when the market data is unavailable or out of date.", where:"Banker CRM, League table, at the foot.", roles:["corpdev"], show:"coverage-gaps"},
   {date:"2026-12-13", title:"Weekly pipeline snapshots", text:"The pipeline is saved each week while the tracker is open, and Capture baseline saves it for a meeting. The report shows opening and closing EV, new deals, stage moves, valuation changes, exits by reason and stalled deals, and stays the same after later edits.", where:"The Insights tab, under Weekly pipeline snapshots.", roles:["corpdev"], show:"snapshots"},
   {date:"2026-12-13", title:"Weekly pipeline snapshots", text:"Corp Dev now saves the pipeline each week. The report shows opening and closing EV, new deals, stage moves, valuation changes, exits by reason and stalled deals, and stays the same after later edits.", where:"The Insights tab, once the first snapshot is saved.", roles:["ceo"], show:"snapshots"},
   {date:"2026-12-13", title:"Which version you're using", text:"The account menu now ends with the version of the tracker you're using, when it was published and which copy it is (GitHub Pages or Cloudflare), so it's easy to tell whether a copy is up to date.", where:"The account menu, behind your initials.", roles:["ceo","corpdev"]},
@@ -7125,8 +7129,8 @@ const WN_SHOW = {
   compare:    {roles:["corpdev"], hash:"#deals", prep:()=>{ bd().mode="table"; }, focus:["#view .cmptick","#view h2"]},
   keydates:   {roles:["corpdev"], hash:"#deals", prep:()=>{ bd().mode="table"; }, focus:['#view [data-act="ics-all"]',"#view h2"]},
   followups:  {roles:["corpdev"], hash:"#bankers", prep:()=>{ S.bmode="list"; }, focus:["#fuBankersH","#fuDue","#view h2"]},
-  "bankers-intro": {roles:["ceo","corpdev"], hash:"#bankers", prep:()=>{ S.bmode="intro"; }, focus:["#bxH","#view h2"]},
-  "coverage-gaps": {roles:["ceo","corpdev"], hash:"#bankers", prep:()=>{ S.bmode="league"; }, focus:["#bxGapsH","#view h2"]},
+  "bankers-intro": {roles:["corpdev"], ok:()=>bxOk(), hash:"#bankers", prep:()=>{ S.bmode="intro"; }, focus:["#bxH","#view h2"]},
+  "coverage-gaps": {roles:["corpdev"], ok:()=>bxOk(), hash:"#bankers", prep:()=>{ S.bmode="league"; }, focus:["#bxGapsH","#view h2"]},
   watchlist:  {roles:["corpdev"], ok:()=>wlOk(), hash:"#watchlist", focus:["#wlTitle"]},
   "ceo-next": {roles:["ceo"], hash:"#ceo", prep:()=>{ S.ceoMode="dash"; S.ceoFold.next=true; }, focus:[()=>wnSecHead("next")]},
   "ceo-deals":{roles:["ceo"], hash:"#ceo", prep:()=>{ S.ceoMode="dash"; S.ceoFold.deals=true; }, focus:[()=>wnSecHead("deals")]}
@@ -7711,7 +7715,7 @@ function changeItems(){
 function showVal(k,v){
   if(k==="bankerIds"){ const a=Array.isArray(v)?v:[]; return a.map(i=>(S.bankers.find(b=>b.id===i)||{}).name||trashName("banker",i)||"a removed banker").join(", ")||"none"; }
   if(k==="teamIds"){ const a=Array.isArray(v)?v:[]; return a.map(i=>nameOf(i)).join(", ")||"none"; }
-  if(k==="introducedBy") return bxIntroName(v);
+  if(k==="introducedBy" && bxOk()) return bxIntroName(v);   // the CEO's history words it as any field
   if(k==="links"){ const a=Array.isArray(v)?v:[]; return a.map(l=>l.label||l.url).join(", ")||"none"; }
   if(k==="workstreams"){ const a=wsList({workstreams:v}); return a.length ? `${a.length} workstream${a.length===1?"":"s"}, ${wsSummary(a)}` : "none"; }
   if(k==="datesDone"||k==="otherDates") return kdShowVal(k,v);
