@@ -51,7 +51,7 @@ try {
   const db = startDb(); dbs.push(db);
   const before = startDb(); dbs.push(before);   // the same project without 0013
   ok("every migration applies", db.applyMigrations().every((r) => r.ok));
-  ok("a project without 0013: every other migration applies", before.applyMigrations({ upTo: 12 }).every((r) => r.ok));
+  ok("a project without 0013: every other migration applies (those after it too, such as 0014)", before.migrationFiles().filter((f) => !/[\\/]0013_[^\\/]*$/.test(f)).map((f) => before.applyFile(f)).every((r) => r.ok));
   const ref12 = before.schemaDump();
   db.seedLogins(); before.seedLogins();
   const v = db.rows(VERIFY.trim().replace(/;$/, ""))[0];

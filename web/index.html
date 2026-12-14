@@ -419,6 +419,29 @@ table.wltbl td .t1{overflow-wrap:anywhere}
 .trasht{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}.trashw{font-size:13px}
 .trashbk{margin-top:6px}.trashbk .btn{align-self:center}
 @media print{#trashBtn{display:none!important}}
+/* Decisions (the CEO decision queue: section "the decision queue") */
+.dclist li{grid-template-columns:72px minmax(0,1fr)}
+.dclist li>div{min-width:0;overflow-wrap:anywhere}
+.dclist .pill{margin-left:4px;vertical-align:1px}
+.dclink{font-weight:bold;color:var(--ink);text-decoration:underline;text-decoration-color:var(--grid);text-underline-offset:2px}
+.dclink:hover{color:var(--magenta)}
+.dcover{color:var(--magenta)}
+.dcsum{margin:0 0 4px}.dcnone{margin:4px 0 0}.dcsetup{margin:0}
+#dcDeals,#ceoDecisions{scroll-margin-top:12px}
+.dcitem{border:1px solid var(--grid);padding:10px 12px;margin:8px 0;min-width:0;overflow-wrap:anywhere}
+.dcitem:focus{outline:2px solid var(--blue);outline-offset:2px}
+.dch{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:baseline;margin-bottom:6px}
+.dckv{margin:6px 0}
+@media (max-width:560px){.dckv{grid-template-columns:1fr}.dckv dd{margin-bottom:4px}}
+.dcth{font-size:12px;margin:10px 0 2px}
+.dctl li{grid-template-columns:118px minmax(0,1fr)}
+@media (max-width:560px){.dctl li{grid-template-columns:1fr;gap:2px}}
+.dcform{border-left:4px solid var(--blue);padding:8px 12px;margin:8px 0;background:var(--tile)}
+.dcform h4{margin:0 0 8px}
+.dcform .err:empty{display:none}
+.dcout{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px}.dcout legend{font-size:12px;font-weight:bold;padding:0;margin-bottom:4px}
+.dcresp{flex:1 1 100%}
+@media print{.dcacts,.dcform,#dcDeals{display:none!important}}
 .mailbox{display:flex;flex-direction:column;gap:10px}
 .mailbox .to{font-size:13px}
 .mailbox .acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -1209,6 +1232,7 @@ function isCEO(){ return S.session && S.session.role==="ceo"; }
 function parseHash(){ let h=(location.hash||"").replace(/^#/,""); try{ h=decodeURIComponent(h); }catch{} const m=h.match(/^(deal|banker)\/(.+)$/); return m?{kind:m[1],id:m[2]}:{view:h}; }
 function route(){
   const r=parseHash();
+  if(/^decision\/./.test(r.view||"")){ dcRoute(r.view.slice(9)); return; }   // #decision/<id>: its deal (section "the decision queue")
   if(r.kind){
     S.view = r.kind==="banker" ? "bankers" : (S.routed && ["ceo","team","valuation","insights","compare","watchlist","trash"].includes(S.view)) ? S.view : isCEO() ? "ceo" : "deals";
     S.routed=true; render(); openRoute(r); return;
@@ -1421,7 +1445,7 @@ function ceoDrill(){ const k=S.ceoDrill; if(!k) return null;
    headline numbers come first. Wider screens and print show everything. */
 const PHONE_MQ = window.matchMedia("(max-width:700px)");
 PHONE_MQ.addEventListener("change", ()=>{ if(S.session && S.view==="ceo") render(); if(S.session) pcRefresh(); });
-const CEO_FOLD_OPEN = {next:true};
+const CEO_FOLD_OPEN = {next:true, decisions:true};
 function ceoSec(key, title, body){
   if(!PHONE_MQ.matches) return `<h3 class="sec">${esc(title)}</h3>${body}`;
   const open = S.ceoFold[key]!=null ? S.ceoFold[key] : !!CEO_FOLD_OPEN[key];
@@ -1496,6 +1520,7 @@ function renderCEO(){
     ${tileBtn("active",`<b class="c-blue">${money(ev)}</b><span>Active pipeline EV</span><small>Total GWP ${withGwp.length?money(gwp):"n/d"}</small><small>Acquire ${money(evAcq)} · Add ${money(evAdd)} (derived)</small>`)}
     ${tileBtn("attention",`<b class="${attention.length?"c-mag":"c-teal"}">${attention.length}</b><span>Need${attention.length===1?"s":""} attention</span><small>${attnParts.length?attnParts.join(" · "):"Nothing overdue, stalled or awaiting an answer"}</small>`)}
   </section>
+  ${dcCeoSectionHTML()}
   <section class="cols">
     <div>${ceoSec("stage","Pipeline by stage",`
       <div class="pipe" role="table" aria-label="Active pipeline by stage">
@@ -1576,6 +1601,7 @@ function renderDeals(){
   </section>
   ${tdPanelHTML()}
   ${dealChipsHTML()}
+  ${dcStripHTML()}
   ${fuDealsHTML()}
   ${bdSwitchHTML()}${bdOn() ? bdBoardHTML(rows)+cmpBarHTML() : `<section>
     ${rows.length ? `<div class="tbl-wrap cardwrap"><table class="cards${cmpIdle()}"><thead><tr>${sortTh("Deal","deal")}${sortTh("Stage","stage")}${sortTh("Priority","priority")}${sortTh("EV ($M)","ev","num")}${sortTh("Next step","next")}${sortTh("Next date","nextdate","opt")}<th>Bankers</th>${sortTh("Lead","lead","opt")}${sortTh("Updated","updated","opt")}<th><span class="sr">Actions</span></th></tr></thead><tbody>
@@ -4511,6 +4537,9 @@ async function snapEnsureSchedule(){
 }
 /* Saves one snapshot. Returns {status:"saved"|"exists", row} or {error}. */
 async function snapSave(kind, {id, label, cutoff}){
+  // a snapshot never changes, so wait for the decision queue's first read (section "the decision queue") rather than
+  // record its counts as unknown for good because the page had only just opened
+  if(typeof window.decisionsSettled==="function") await window.decisionsSettled();
   const st=snapState(), now=Date.now(), sch=snapSchedule();
   const tz = sch ? sch.tz : (()=>{ try{ return Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC"; }catch{ return "UTC"; } })();
   const doc=snapBuild({kind, label, tz, cutoff:kind==="weekly"?cutoff:now, capturedAt:now, capturedByName:S.session&&S.session.name, rules:snapRulesNow(), deals:D().deals.map(snapDealRow)});
@@ -4705,7 +4734,9 @@ function renderDrawer(){
     if(keep.act){ const a=document.getElementById(keep.act); if(a){ a.focus({preventScroll:true}); if(keep.sel!=null&&a.setSelectionRange) try{ a.setSelectionRange(keep.sel,keep.sel); }catch{} } } }
   renderDrAlert(); renderPresence(); renderHistory(); loadHistory(histKey(dr));
   if(dr.kind==="alert") sizeAlertFrame();
-  const f=root.querySelector("input,textarea,select"); if(f && !["view-deal","alert","alert-prompt"].includes(dr.kind) && !same) f.focus();
+  if((dr.kind==="deal"||dr.kind==="view-deal") && !same && dr.id) dcLoadSoon();   // section "the decision queue"
+  const f=root.querySelector("input,textarea,select"); if(f && !["view-deal","alert","alert-prompt"].includes(dr.kind) && !same && !S.dcFocus) f.focus();
+  if(dr.kind==="deal"||dr.kind==="view-deal") dcFocusNow();   // a link to a request: it, in view and focused, rather than the form's first box (M1)
   if(!same && ["alert","alert-prompt"].includes(dr.kind)){ const h=root.querySelector(".drawer-h h2"); if(h){ h.tabIndex=-1; h.focus({preventScroll:true}); } }
 }
 
@@ -4861,8 +4892,8 @@ function qfBodyHTML(){
     .sort((a,b)=>a.r-b.r || defaultDealOrder(a.d,b.d));
   const bs=bankers.filter(b=>qfHas(qfHay(b,QF_BANKER_FIELDS),words)).map(b=>({b, r:qfRank([b.name],words,phrase)}))
     .sort((a,b)=>a.r-b.r || defaultBankerOrder(a.b,b.b));
-  const ns=qfNotesShown().filter(x=>qfHas(qfHay(x.n,["text"]),words)), ws=wlQfHits(words, phrase);
-  if(!ds.length && !bs.length && !ns.length && !ws.length)
+  const ns=qfNotesShown().filter(x=>qfHas(qfHay(x.n,["text"]),words)), ws=wlQfHits(words, phrase), cs=dcQfHits(words, phrase);
+  if(!ds.length && !bs.length && !ns.length && !ws.length && !cs.length)
     return {html:loading+`<div class="qf-none"><p><b>Nothing found for “${esc(st.q.trim())}”.</b></p><p class="t2">${esc(qfSearched())} Every word typed has to appear in the same deal, banker or note.</p></div>`, say:"Nothing found."};
   const cap=(key,list)=>st.all[key] ? list : list.slice(0,QF_MAX);
   const more=(key,n,noun)=>n>QF_MAX && !st.all[key] ? opt({more:key}, `<span class="qf-more">Show all ${n} ${noun}</span>`) : "";
@@ -4882,7 +4913,8 @@ function qfBodyHTML(){
     return opt({kind:d?"deal":"banker", id:(d||b).id, label:d?(d.codename||"this deal"):(b.name||"this banker")},
       `<div class="t2"><span>${n.createdAt?esc(fmtDate(iso(new Date(n.createdAt)))):"n/d"}</span> · <b>${esc(n.kind||"Update")}</b> · ${d?"Deal":"Banker"}: ${esc(whose)}${X}</div><div class="qf-w">${qfSnip(n.text,words)}</div>`); }), ns.length, more("notes",ns.length,"notes")));
   if(ws.length) out.push(wlQfGroup(ws, words, {opt, group, cap, more}));   // section "watchlist"
-  const parts=[ds.length&&qfN(ds.length,"deal"), bs.length&&qfN(bs.length,"banker"), ns.length&&qfN(ns.length,"note"), ws.length&&`${ws.length} on the watchlist`].filter(Boolean);
+  if(cs.length) out.push(dcQfGroup(cs, words, {opt, group, cap, more}));   // section "the decision queue"
+  const parts=[ds.length&&qfN(ds.length,"deal"), bs.length&&qfN(bs.length,"banker"), ns.length&&qfN(ns.length,"note"), ws.length&&`${ws.length} on the watchlist`, cs.length&&qfN(cs.length,"decision request")].filter(Boolean);
   return {html:loading+`<div id="qfList" role="listbox" aria-label="Results">${out.join("")}</div>`, say:`Found ${parts.length>1?parts.slice(0,-1).join(", ")+" and "+parts[parts.length-1]:parts[0]}.`};
 }
 function qfMark(scroll){
@@ -4957,6 +4989,7 @@ function qfGo(i){
   const fb=document.getElementById("findBtn"), drRoot=document.getElementById("drawerRoot");
   const back = ret && ret.isConnected && !drRoot.contains(ret) ? ret : (fb && !fb.hidden ? fb : null);
   if(o.watch){ wlGoto(o.watch); S.lastFocusEl=back; return; }   // section "watchlist"
+  if(o.decision){ S.lastFocusEl=back; dcGoto(o.decision); return; }   // section "the decision queue"
   if(o.kind==="banker" && !qfEditor()){ qfToBanker(o.id); return; }
   S.lastFocusEl=back;
   const h="#"+o.kind+"/"+encodeURIComponent(o.id), now=!!parseHash().kind || location.hash===h;
@@ -6483,6 +6516,7 @@ function viewDealHTML(id){
     ${kdViewHTML(d)}
     ${d.business?`<div><h3 class="sec">Business</h3><p class="prose">${esc(d.business)}</p></div>`:""}
     ${d.opportunity?`<div><h3 class="sec">Opportunity</h3><p class="prose">${esc(d.opportunity)}</p></div>`:""}
+    ${dcDealHTML(d.id)}
     ${questionsSectionHTML(d.id, "Questions")}
     <div><h3 class="sec">Profile</h3>${links(profileLinks(d.links),"No profile yet")}</div>
     <div><h3 class="sec">Other docs</h3>${links(otherLinks(d.links),"None")}</div>
@@ -6591,6 +6625,7 @@ function dealFormHTML(dr){
       ${bxIntroFormHTML(d)}
     </div>
     ${isNew?"":wsEditHTML(dr)}
+    ${isNew?"":dcDealHTML(dr.id)}
     ${isNew?"":questionsSectionHTML(d.id, "Questions")}
     ${isNew?"":`<div><h3 class="sec">Context and notes</h3>
       <div class="addnote">${sel("n_kind",NOTE_KINDS,"Update")}<textarea id="n_text" rows="2" placeholder="Call notes, diligence findings, IC feedback"></textarea><button type="button" class="btn sm primary" data-act="add-note">Add note</button></div>
@@ -6642,7 +6677,7 @@ function bankerFormHTML(dr){
 }
 
 function refreshNotes(){
-  refreshQuestions(); refreshAlertBox();
+  refreshQuestions(); refreshAlertBox(); dcRefreshBox();
   const dr=S.drawer; const el=document.getElementById("noteList"); if(!dr||!el) return;
   const key = dr.kind==="deal" ? "dealId" : "bankerId";
   const ns = S.notes.filter(n=>n[key]===dr.id && !isQA(n)).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
@@ -7171,6 +7206,8 @@ document.addEventListener("change", e=>{
    tests/web/whatsnew.test.cjs runs it; an entry it faults is left out of the panel. Nothing is stored: no unread
    marker, badge or "seen" flag. */
 const WHATS_NEW = [
+  {date:"2026-12-13", title:"Decisions needed", text:"Decisions Corp Dev needs from you are listed near the top of your dashboard, overdue first, with Corp Dev's recommendation, the owner and the deadline, and below them what was recently decided. Open one to see the deal, the supporting material and the request's full timeline.", where:"Decisions needed, under the headline numbers on your dashboard.", roles:["ceo"], show:"ceo-decisions"},
+  {date:"2026-12-13", title:"Decision requests for the CEO", text:"Ask the CEO for a decision on a deal, with your recommendation, an owner, a deadline and supporting material, then record the decision (Approve or Decline: by whom, why, what next) or a discussion, which keeps it waiting. Each request keeps its whole timeline; reopening or replacing one keeps earlier outcomes.", where:"Decisions in a deal's drawer; open requests are listed above the Deals table.", roles:["corpdev"]},
   {date:"2026-12-13", title:"Banker introductions", text:"Record who introduced each deal (Introduced by, under the bankers on a deal). Introductions in the Banker CRM then shows, by person and by firm, the deals introduced and how many reached NDA, LOI and closing, the deals advised but not introduced, and relationships due for attention with the reason.", where:"Banker CRM, Introductions; the source is set in the deal editor.", roles:["corpdev"], show:"bankers-intro"},
   {date:"2026-12-13", title:"Possible coverage gaps", text:"Under the league table, deals involving the companies we track where a bank advised the seller and the tracker has no record. Each is a deal to ask about: no record here doesn't show the bank didn't approach us. Nothing shows when the market data is unavailable or out of date.", where:"Banker CRM, League table, at the foot.", roles:["corpdev"], show:"coverage-gaps"},
   {date:"2026-12-13", title:"Weekly pipeline snapshots", text:"The pipeline is saved each week while the tracker is open, and Capture baseline saves it for a meeting. The report shows opening and closing EV, new deals, stage moves, valuation changes, exits by reason and stalled deals, and stays the same after later edits.", where:"The Insights tab, under Weekly pipeline snapshots.", roles:["corpdev"], show:"snapshots"},
@@ -7202,6 +7239,7 @@ const WN_ROLES = ["ceo","corpdev"], WN_KEYS = ["date","title","text","where","ro
    (or a function giving one): the route; prep: in-memory state set first (never a stored preference, so
    setCeoMode() and setBankerMode() are not used); after: once there; focus: selectors (or functions), first visible wins. */
 const wnSecHead = key => { const b=document.querySelector(`#view button[data-act="ceo-fold"][data-k="${key}"]`); if(b) return b;
+  if(key==="decisions") return document.querySelector("#ceoDecisions h3.sec");
   return key==="deals" ? document.querySelector("#ceoDeals h3.sec") : [...document.querySelectorAll("#view h3.sec")].find(h=>h.textContent.trim()===`Next ${NEXT_DAYS} days`); };
 const WN_SHOW = {
   find:       {roles:["ceo","corpdev"], go:()=>qfOpen()},
@@ -7216,7 +7254,8 @@ const WN_SHOW = {
   "coverage-gaps": {roles:["corpdev"], ok:()=>bxOk(), hash:"#bankers", prep:()=>{ S.bmode="league"; }, focus:["#bxGapsH","#view h2"]},
   watchlist:  {roles:["corpdev"], ok:()=>wlOk(), hash:"#watchlist", focus:["#wlTitle"]},
   "ceo-next": {roles:["ceo"], hash:"#ceo", prep:()=>{ S.ceoMode="dash"; S.ceoFold.next=true; }, focus:[()=>wnSecHead("next")]},
-  "ceo-deals":{roles:["ceo"], hash:"#ceo", prep:()=>{ S.ceoMode="dash"; S.ceoFold.deals=true; }, focus:[()=>wnSecHead("deals")]}
+  "ceo-deals":{roles:["ceo"], hash:"#ceo", prep:()=>{ S.ceoMode="dash"; S.ceoFold.deals=true; }, focus:[()=>wnSecHead("deals")]},
+  "ceo-decisions":{roles:["ceo"], ok:()=>dcReady(), hash:"#ceo", prep:()=>{ S.ceoMode="dash"; S.ceoFold.decisions=true; }, focus:[()=>wnSecHead("decisions")]}
 };
 const wnRole = () => S.session && S.session.role==="ceo" ? "ceo" : "corpdev";
 const wnRealDate = s => typeof s==="string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s+"T00:00:00Z")) && new Date(s+"T00:00:00Z").toISOString().slice(0,10)===s;
@@ -7296,6 +7335,432 @@ function wnSync(){
     else queueMicrotask(()=>{ const a=document.activeElement; if(S.wnKeep===K && (!a || a===document.body)) wnFocus(K.k, false); }); }
 }
 
+/* ---------- the decision queue: decisions Corp Dev needs from the CEO (supabase/migrations/0014_decisions.sql) ----------
+   A request (public.decisions) holds the deal, the decision asked, Corp Dev's recommendation, the owner, a deadline,
+   supporting material and its status (open, decided, reopened, superseded, withdrawn); its timeline
+   (public.decision_events) is only ever added to, by the database. Every change is one rpc (decision_request,
+   decision_edit, decision_record, decision_reopen, decision_supersede, decision_withdraw) that sends the version this
+   page read (updated_at): if someone else changed it since, nothing is saved (DD010, worded by the database: who and
+   what), the page reads the queue again and keeps the form. Corp Dev records the decision maker as a name (they need
+   no login). The CEO reads only: CEO_DECISIONS (below) builds Approve / Decline / Discuss for the CEO, but it is off,
+   and the database refuses decision_respond until the owner switches it on there too (README section 5e). A decision
+   never changes a deal, sends anything or touches another table.
+   Where: "Decisions needed" near the top of the CEO dashboard (dcCeoSectionHTML; overdue first, then the nearest
+   deadline, then none), the Decisions block in both deal drawers (dcDealHTML, #dcBox), and for Corp Dev "Decisions
+   waiting" above the Deals table (dcStripHTML). Deep link #decision/<id> (dcRoute) and Quick find open the deal with
+   the block in view. The queue is read whole (readPaged) after the tracker has loaded, when the tab comes back into
+   focus, when a deal drawer opens, after each change, and when deals come or go (the trash takes a deal's decisions
+   with it). window.decisionsOutstanding(dealId) is the count the weekly snapshot reads. Before 0014 is run
+   (dcMissingErr) Corp Dev sees one line saying so and the CEO nothing. Nothing goes in the board pack, the digest, the
+   CSV or the Copilot brief. State: S.dc, S.dcFocus, S.dcPending (cleared by forgetSession). */
+const CEO_DECISIONS=false;   // the CEO's Approve / Decline / Discuss: leave off until the owner decides (README section 5e)
+const DC_MIG="supabase/migrations/0014_decisions.sql";
+const dcMissingErr = e => !!e && (/^(PGRST202|PGRST205|42P01|42883)$/.test(String(e.code||"")) || /could not find the (function|table) .*decision|relation "public\.decision/i.test(String(e.message||"")));
+const DC_COLS="id,deal_id,status,doc,created_at,created_by,updated_at,updated_by", DCE_COLS="id,decision_id,kind,doc,created_at,created_by";
+const DC_OUTCOMES=[["approve","Approve"],["decline","Decline"],["discuss","Discuss"]];
+const DC_STATUS={open:["Waiting","qopen"], reopened:["Reopened","qopen"], decided:["Decided","qdone"], superseded:["Replaced","qclosed"], withdrawn:["Withdrawn","qclosed"]};
+const DC_FIELDS=[["ask","Decision needed"],["recommendation","Corp Dev recommendation"],["owner","Owner"],["deadline","Deadline"],["material","Supporting material"]];
+const DC_MAX={ask:500, recommendation:2000, owner:120, text:2000, reason:500, why:2000, next:500, maker:120, comment:2000};
+function dcS(){ return S.dc || (S.dc={list:[], events:[], loaded:false, ok:false, missing:false, err:null, form:null, msg:{}}); }
+const dcReady = () => !!S.dc && S.dc.loaded && S.dc.ok && !S.dc.missing;
+const dcOutcomeWord = o => (DC_OUTCOMES.find(x=>x[0]===o)||[0,o?String(o):"n/d"])[1];
+const dcWaiting = x => x.status==="open" || x.status==="reopened";
+const dcDoc = x => (x && x.doc && typeof x.doc==="object") ? x.doc : {};
+const dcText = v => typeof v==="string" ? v : "";
+const dcDeadline = x => realDay(dcDoc(x).deadline);
+// decision-queue-begin
+/* The queue's order and overdue arithmetic, pure: no page state, no DOM (tests/web/decisions_review.test.cjs runs this
+   block as it is). today is the reader's own date, "YYYY-MM-DD" in their time zone: overdue is by the reader's date,
+   as every other due date on the page is, so a request due on the 13th is overdue from the reader's 14th. */
+function dcDayOf(s){ const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s||"")); if(!m) return null; const t=Date.UTC(+m[1], +m[2]-1, +m[3]), d=new Date(t);
+  return d.getUTCFullYear()===+m[1] && d.getUTCMonth()===+m[2]-1 && d.getUTCDate()===+m[3] ? t : null; }
+const dcWaitingIs = x => !!x && (x.status==="open" || x.status==="reopened");
+function dcDeadlineOf(x){ const d=x && x.doc && typeof x.doc==="object" ? x.doc.deadline : ""; return dcDayOf(d)==null ? "" : d; }
+/* Whole days past the deadline on the reader's date; 0 when not overdue, not waiting or no deadline */
+function dcOverdueDays(x, today){ const d=dcDayOf(dcDeadlineOf(x)), t=dcDayOf(today); if(d==null || t==null || !dcWaitingIs(x)) return 0; const n=Math.round((t-d)/86400000); return n>0 ? n : 0; }
+/* Waiting requests in queue order: overdue first (longest overdue first), then the nearest deadline, then none (oldest first) */
+function dcQueueOrder(list, today){
+  const key=x=>dcDeadlineOf(x) ? (dcOverdueDays(x, today) ? 0 : 1) : 2;
+  return list.filter(dcWaitingIs).sort((a,b)=>key(a)-key(b) || dcDeadlineOf(a).localeCompare(dcDeadlineOf(b)) || String(a.created_at).localeCompare(String(b.created_at)) || (a.id<b.id?-1:1));
+}
+// decision-queue-end
+const dcOverdue = x => dcOverdueDays(x, TODAY());
+const dcQueue = list => dcQueueOrder(list, TODAY());
+const dcOf = id => S.dc ? S.dc.list.find(x=>x.id===id) || null : null;
+function dcEvents(id){ return S.dc ? S.dc.events.filter(e=>e.decision_id===id).sort((a,b)=>String(a.created_at).localeCompare(String(b.created_at)) || (a.id<b.id?-1:1)) : []; }
+/* Requests on deals in the tracker (a deal in the trash has taken its requests with it; this is only belt and braces) */
+function dcLive(){ if(!dcReady()) return []; const ids=new Set(S.deals.map(d=>d.id)); return S.dc.list.filter(x=>ids.has(x.deal_id)); }
+/* The weekly snapshot reads this: open or reopened requests on one deal (dealId), or on every deal in the tracker (no
+   argument); null until the queue has loaded, and when 0014 isn't installed. Assigned outright, whatever loads first. */
+window.decisionsOutstanding = function(dealId){
+  if(!S.session || !dataReady() || S.dbMissing || !dcReady()) return null;
+  const live=dcLive().filter(dcWaiting);
+  return dealId===undefined ? live.length : live.filter(x=>x.deal_id===String(dealId)).length;
+};
+/* For the weekly snapshot: resolves once the queue's first read is done (or at once when there is nothing to wait for),
+   so decisionsOutstanding() then answers a number, or null when 0014 isn't installed or the read failed. */
+window.decisionsSettled = function(){
+  if(!S.session || !S.sb || S.dbMissing) return Promise.resolve();
+  const T=S.dc; if(T && T.inflight) return T.inflight.catch(()=>{});
+  if(!T && dataReady()) return dcLoad().catch(()=>{});
+  return Promise.resolve();
+};
+/* The whole queue and every timeline, read in pages (never cut at 1,000 rows). One read at a time; a call meanwhile reads again after. */
+function dcLoad(){
+  if(!S.session || !S.sb || S.dbMissing || !S.sync) return Promise.resolve();
+  const T=dcS(), Y=S.sync;
+  if(T.inflight){ T.again=true; return T.inflight; }
+  // the in-flight mark is always cleared (finally), whatever happens meanwhile (a sign-out, a failed read): a later
+  // read is never left waiting on one that ended
+  T.inflight=(async()=>{
+    try{
+      do{ T.again=false;
+        try{ const [a,b]=await Promise.all([readPaged(()=>S.sb.from("decisions").select(DC_COLS), "updated_at"), readPaged(()=>S.sb.from("decision_events").select(DCE_COLS), "created_at")]);
+          if(S.dc!==T || S.sync!==Y) return;
+          const m=new Map(); for(const r of a.rows) m.set(r.id, r);   // a row read twice (changed mid-read): the later copy
+          const e=new Map(); for(const r of b.rows) e.set(r.id, r);
+          T.list=[...m.values()]; T.events=[...e.values()]; T.ok=true; T.missing=false; T.err=null; }
+        catch(e){ if(S.dc!==T || S.sync!==Y) return; if(dcMissingErr(e)) T.missing=true; else { T.ok=false; T.err=String(e&&e.message||e&&e.code||"error"); } }
+        T.loaded=true;
+      } while(T.again);
+    } finally { T.inflight=null; }
+    if(S.dc===T && S.sync===Y) dcShown();
+  })();
+  return T.inflight;
+}
+const dcLoadSoon = (()=>{ let t=null; return ()=>{ clearTimeout(t); t=setTimeout(()=>dcLoad(), 300); }; })();
+/* From dataSet(): the first read once the tracker is in; again when deals come or go (the trash moves their requests) */
+function dcSeen(table, was){
+  if(!S.session || !dataReady() || S.dbMissing) return;
+  if(!S.dc){ dcLoad(); return; }
+  if(table==="deals" && S.dc.loaded){ const now=new Set(S.deals.map(r=>r.id)); if((was||[]).length!==now.size || (was||[]).some(r=>!now.has(r.id))) dcLoadSoon(); }
+}
+window.addEventListener("focus", ()=>{ if(S.session && S.dc && S.dc.loaded) dcLoadSoon(); });
+/* After the queue changed: the views that show it, a deep link waiting for it, and the drawer's block */
+function dcShown(){
+  if(S.dcPending && dcReady()){ const id=S.dcPending; S.dcPending=null; dcRoute(id); }
+  else if(S.dcPending && S.dc && S.dc.loaded){ S.dcPending=null; toast(S.dc.missing ? "Decision requests aren't set up in this tracker yet." : "Couldn't load the decision requests. Try again in a moment."); history.replaceState(null,"",viewHash()); }
+  const sig=dcSig(null); if(["ceo","deals"].includes(S.view) && sig!==dcShown.sig){ dcShown.sig=sig; render(); }
+  dcRefreshBox();
+}
+function dcSig(dealId){ const T=S.dc; if(!T) return "none";
+  const list=dealId ? T.list.filter(x=>x.deal_id===dealId) : T.list;
+  return [T.loaded, T.missing, T.err, ...list.map(x=>x.id+":"+x.updated_at), T.events.length, dealId ? list.map(x=>dcEvents(x.id).length).join() : ""].join("|"); }
+/* What every rpc answers: the requests it touched and their whole timelines. In memory at once; read again after. */
+function dcApply(data){
+  const T=dcS(); if(!data) return;
+  for(const r of data.decisions||[]){ const i=T.list.findIndex(x=>x.id===r.id); if(i<0) T.list.push(r); else T.list[i]=r; }
+  const ids=new Set((data.decisions||[]).map(r=>r.id));
+  T.events=T.events.filter(e=>!ids.has(e.decision_id)).concat(data.events||[]);
+}
+
+/* ----- the CEO dashboard: Decisions needed ----- */
+/* Who recorded an event (the database's stamp), never the decision maker named in it */
+const dcRecorder = e => dcText(e && e.doc && e.doc.byName) || nameOf(e && e.created_by);
+/* Since when a request has waited: its last reopening, else when it was made */
+function dcWaitingSince(x){ const r=dcEvents(x.id).filter(e=>e.kind==="reopened").pop(); return Date.parse(r ? r.created_at : x.created_at); }
+function dcWaitedHTML(x){ const t=dcWaitingSince(x); if(isNaN(t)) return ""; const n=Math.max(0, -daysUntil(iso(new Date(t))));
+  return n ? `Waiting ${n} day${n===1?"":"s"}` : "Waiting since today"; }
+function dcRowHTML(x, d, {waited=false}={}){
+  const doc=dcDoc(x), over=dcOverdue(x), dl=dcDeadline(x), nm=d.codename||"Untitled deal", disc=doc.lastDiscussed && realDay(doc.lastDiscussed.on);
+  return `<li class="dcq${over?" over":""}" id="dcq_${esc(x.id)}"><span class="d${over?" over":""}">${dl?esc(fmtDate(dl)):"No date"}</span><div>
+    <p><a class="dclink" href="#decision/${encodeURIComponent(x.id)}">${esc(nm)}</a>: ${esc(clip(dcText(doc.ask),220))}${x.status==="reopened"?` <span class="pill qopen">Reopened</span>`:""}</p>
+    <p class="meta">${over?`<b class="dcover">Overdue by ${over} day${over===1?"":"s"}</b> · `:""}Corp Dev recommends: ${esc(clip(dcText(doc.recommendation),160)||"n/d")} · Owner: ${esc(dcText(doc.owner)||"n/d")}${dl&&!over?` · Due ${esc(fmtDate(dl))}`:""}${disc?` · Discussed on ${esc(fmtDate(disc))}`:""}${waited?` · ${dcWaitedHTML(x)}`:""}</p></div></li>`;
+}
+/* What happened to a request that left the queue: its last deciding, withdrawing or replacing event */
+function dcEndOf(x){ const k={decided:"decided", withdrawn:"withdrawn", superseded:"superseded"}[x.status]; return k ? dcEvents(x.id).filter(e=>e.kind===k).pop()||null : null; }
+const DC_RECENT_DAYS=30, DC_CEO_SHOW=8, DC_RECENT_SHOW=5;
+function dcRecentHTML(x, d, e){
+  const ed=e.doc||{}, rec=`recorded by ${esc(dcRecorder(e))}, ${esc(dcWhen(e.created_at))}`;
+  const what = x.status==="decided" ? `<b>${esc(dcOutcomeWord(ed.outcome))}</b>, by ${esc(dcText(ed.decisionMaker)||"n/d")}${realDay(ed.decidedOn)?` on ${esc(fmtDate(ed.decidedOn))}`:""}${ed.via==="ceo-response"?" (the CEO's own response)":""}`
+    : x.status==="withdrawn" ? `Withdrawn${dcText(ed.reason)?`: ${esc(clip(ed.reason,120))}`:""}` : `Replaced by a new request${dcText(ed.reason)?`: ${esc(clip(ed.reason,120))}`:""}`;
+  return `<li class="dcr" id="dcr_${esc(x.id)}"><span class="d">${esc(fmtDate(iso(new Date(Date.parse(e.created_at)))))}</span><div>
+    <p><a class="dclink" href="#decision/${encodeURIComponent(x.id)}">${esc(d.codename||"Untitled deal")}</a>: ${esc(clip(dcText(dcDoc(x).ask),160))}</p><p class="meta">${what} · ${rec}</p></div></li>`;
+}
+/* The CEO dashboard: what waits (every deal, whatever the Acquire / Add filter shows), then what was recently minuted */
+function dcCeoSectionHTML(){
+  if(!S.dc || !S.dc.loaded || S.dc.missing) return "";
+  if(!S.dc.ok) return `<section id="ceoDecisions" aria-label="Decisions needed">${ceoSec("decisions","Decisions needed",`<p class="t2 dcnone">Couldn't load the decisions waiting for you. <button type="button" class="fulink" data-act="dc-reload">Try again</button></p>`)}</section>`;
+  const byId=new Map(D().deals.map(d=>[d.id,d])), live=dcLive().filter(x=>byId.has(x.deal_id)), q=dcQueue(live);
+  const nOver=q.filter(dcOverdue).length, allQ=!!S.dcCeoAll, shownQ=allQ?q:q.slice(0,DC_CEO_SHOW);
+  const since=Date.now()-DC_RECENT_DAYS*DAY_MS;
+  const recent=live.map(x=>({x, e:dcEndOf(x)})).filter(r=>r.e && Date.parse(r.e.created_at)>=since).sort((a,b)=>String(b.e.created_at).localeCompare(String(a.e.created_at)));
+  const allR=!!S.dcRecentAll, shownR=allR?recent:recent.slice(0,DC_RECENT_SHOW);
+  const more=(n,shown,all,act,noun)=>n>shown?`<p class="source"><button type="button" class="btn sm ghost" data-act="${act}">${all?"Show fewer":`Show all ${n}${noun}`}</button></p>`:"";
+  const body = (q.length ? `<p class="t2 dcsum">${q.length} waiting${nOver?`, ${nOver} overdue`:""}, on every deal whatever the filter above. Decided requests leave this list and stay on the deal.</p><ul class="mlist dclist">${shownQ.map(x=>dcRowHTML(x, byId.get(x.deal_id))).join("")}</ul>${more(q.length,DC_CEO_SHOW,allQ,"dc-ceo-all","")}`
+      : `<p class="t2 dcnone">Nothing is waiting for a decision.</p>`)
+    + (recent.length ? `<div id="dcRecent"><h4 class="dcth">Recently decided <span class="t2">(last ${DC_RECENT_DAYS} days)</span></h4><ul class="mlist dclist" id="dcRecentList">${shownR.map(r=>dcRecentHTML(r.x, byId.get(r.x.deal_id), r.e)).join("")}</ul>${more(recent.length,DC_RECENT_SHOW,allR,"dc-recent-all"," recently decided")}</div>` : "");
+  return `<section id="ceoDecisions" aria-label="Decisions needed">${ceoSec("decisions", q.length?`Decisions needed (${q.length})`:"Decisions needed", body)}</section>`;
+}
+
+/* ----- the Deals tab (Corp Dev): every open request, above the table ----- */
+function dcStripHTML(){
+  if(!S.session || !canEditNow() || demoMode() || S.dbMissing || !S.dc || !S.dc.loaded) return "";
+  if(S.dc.missing) return `<p class="t2 dcsetup" id="dcSetup">Decision requests for the CEO aren't set up yet: run ${esc(DC_MIG)} in Supabase (README, section 5e).</p>`;
+  if(!S.dc.ok) return `<p class="t2 dcsetup" id="dcSetup">Couldn't load the decision requests. <button type="button" class="fulink" data-act="dc-reload">Try again</button></p>`;
+  const byId=new Map(S.deals.map(d=>[d.id,d])), q=dcQueue(dcLive());
+  if(!q.length) return "";
+  const nOver=q.filter(dcOverdue).length, all=!!S.dcAll, shown=all?q:q.slice(0,FU_SHOW);
+  return `<section class="fustrip dcstrip" id="dcDeals" aria-labelledby="dcDealsH"><h3 class="sec" id="dcDealsH" tabindex="-1">Decisions waiting on the CEO (${q.length}${nOver?`, ${nOver} overdue`:""})</h3>
+    <ul class="mlist fulist dclist">${shown.map(x=>dcRowHTML(x, byId.get(x.deal_id), {waited:true})).join("")}</ul>
+    ${q.length>FU_SHOW?`<p class="source"><button type="button" class="btn sm ghost" data-act="dc-all">${all?"Show fewer":`Show all ${q.length}`}</button></p>`:""}</section>`;
+}
+
+/* ----- the deal drawers: the Decisions block ----- */
+function dcWhen(t){ const ms=Date.parse(t); return isNaN(ms) ? "" : fmtWhen(ms); }
+function dcLinksHTML(m){
+  const ls=(m && Array.isArray(m.links) ? m.links : []).map(l=>({label:dcText(l&&l.label), u:safeUrl(dcText(l&&l.url))})).filter(l=>l.u);
+  return ls.map(l=>`<a href="${esc(l.u)}" target="_blank" rel="noopener noreferrer">${esc(l.label||l.u)}</a>`).join(" · ");
+}
+/* One value of a request's field, as text for the timeline's full before and after (supporting material included) */
+function dcValueHTML(k, v){
+  if(v==null || v==="") return `<i class="t2">nothing</i>`;
+  if(k==="deadline" && realDay(v)) return esc(fmtDate(v));
+  if(k==="material" && typeof v==="object"){ const ls=Array.isArray(v.links)?v.links:[];
+    return [dcText(v.text) ? esc(v.text) : "", ...ls.map(l=>esc([dcText(l&&l.label), dcText(l&&l.url)].filter(Boolean).join(" ")))].filter(Boolean).join("<br>") || `<i class="t2">nothing</i>`; }
+  return esc(typeof v==="string" ? v : JSON.stringify(v));
+}
+/* A timeline line: what happened, and who recorded it (the database's stamp), apart from any decision maker it names */
+function dcEventHTML(e){
+  const d=e.doc && typeof e.doc==="object" ? e.doc : {}, rec=`<span class="t2 dcrec"> · Recorded by ${esc(dcRecorder(e))}</span>`, why=t=>dcText(t)?`: ${esc(dcText(t))}`:"";
+  const lab=k=>esc(((DC_FIELDS.find(f=>f[0]===k)||[k,k])[1]).toLowerCase());
+  let what;
+  if(e.kind==="requested") what=`Requested${dcText(d.dealCodename)?` on ${esc(d.dealCodename)}`:""}${d.supersedes?", replacing an earlier request":""}${why(d.reason)}${rec}`;
+  else if(e.kind==="edited"){ const ch=d.changes&&typeof d.changes==="object"&&!Array.isArray(d.changes)?d.changes:{}, ks=Object.keys(ch);
+    const cleared=d.clearedResponse&&typeof d.clearedResponse==="object" ? `; set aside the CEO's own response (${esc(dcOutcomeWord(d.clearedResponse.outcome).toLowerCase())}) to the earlier wording` : "";
+    return `<li><span class="d">${esc(dcWhen(e.created_at))}</span><details class="dcedit"><summary>Changed ${ks.map(lab).join(", ")||"it"}${cleared}${rec}</summary>
+      <dl class="kv dckv">${ks.map(k=>{ const c=ch[k]&&typeof ch[k]==="object"?ch[k]:{}; return `<dt>${lab(k)}, before</dt><dd>${dcValueHTML(k,c.from)}</dd><dt>${lab(k)}, after</dt><dd>${dcValueHTML(k,c.to)}</dd>`; }).join("")}</dl></details></li>`; }
+  else if(e.kind==="decided") what=`Decided: <b>${esc(dcOutcomeWord(d.outcome))}</b>, by ${esc(dcText(d.decisionMaker)||"n/d")}${realDay(d.decidedOn)?` on ${esc(fmtDate(d.decidedOn))}`:""}${d.via==="ceo-response"?" (the CEO's own response, binding)":""}${dcText(d.rationale)?`. Why: ${esc(d.rationale)}`:""}${dcText(d.nextAction)?`. Next: ${esc(d.nextAction)}`:""}${rec}`;
+  else if(e.kind==="discussed") what=`Discussed with ${esc(dcText(d.discussedWith)||"n/d")}${realDay(d.discussedOn)?` on ${esc(fmtDate(d.discussedOn))}`:""}${dcText(d.note)?`: ${esc(d.note)}`:""}${dcText(d.nextAction)?`. Next: ${esc(d.nextAction)}`:""}; still waiting for a decision${rec}`;
+  else if(e.kind==="reopened") what=`Reopened${why(d.reason)}${d.previousOutcome&&d.previousOutcome.outcome?` (it was ${esc(dcOutcomeWord(d.previousOutcome.outcome))})`:d.previousStatus==="withdrawn"?" (it was withdrawn)":""}${rec}`;
+  else if(e.kind==="superseded") what=`Replaced with a new request${why(d.reason)}${rec}`;
+  else if(e.kind==="withdrawn") what=`Withdrawn${why(d.reason)}${rec}`;
+  else if(e.kind==="response"){ const an=d.answered&&typeof d.answered==="object"?dcText(d.answered.ask):"";
+    what=`The CEO's own response: <b>${esc(dcOutcomeWord(d.outcome).toLowerCase())}</b>${why(d.comment)}${an?` <span class="t2">(to "${esc(clip(an,120))}")</span>`:""}<span class="t2 dcrec"> · given in the tracker by ${esc(dcRecorder(e))}</span>`; }
+  else what=`${esc(String(e.kind))}${rec}`;
+  return `<li><span class="d">${esc(dcWhen(e.created_at))}</span><p>${what}</p></li>`;
+}
+const dcCanEdit = () => canEditNow() && !demoMode() && !S.dbMissing;
+const dcCeoCan = () => CEO_DECISIONS && isCEO() && !demoMode() && !S.dbMissing;
+function dcItemHTML(x){
+  const doc=dcDoc(x), st=DC_STATUS[x.status]||[x.status,"qclosed"], over=dcOverdue(x), dl=dcDeadline(x), m=doc.material||{}, F=S.dc.form, o=doc.outcome&&typeof doc.outcome==="object"?doc.outcome:null;
+  const lr=doc.lastResponse&&typeof doc.lastResponse==="object"?doc.lastResponse:null, ld=doc.lastDiscussed&&typeof doc.lastDiscussed==="object"?doc.lastDiscussed:null;
+  const acts=[];
+  if(dcCanEdit()){
+    if(dcWaiting(x)) acts.push(["record","Record decision","primary"],["edit","Edit"],["supersede","Replace"],["withdraw","Withdraw"]);
+    else if(x.status==="decided") acts.push(["reopen","Reopen"],["supersede","Replace"]);
+    else if(x.status==="withdrawn") acts.push(["reopen","Reopen"]);
+  }
+  const ceoActs = dcCeoCan() && dcWaiting(x) && !(F && F.id===x.id);
+  const rel=id=>{ const y=dcOf(id); return y ? `<a href="#decision/${encodeURIComponent(id)}">${esc(clip(dcText(dcDoc(y).ask),80)||"another request")}</a>` : "an earlier request"; };
+  const differs = x.status==="decided" && o && lr && lr.outcome && o.outcome && lr.outcome!==o.outcome;
+  return `<div class="dcitem" id="dc_${esc(x.id)}" tabindex="-1">
+    <div class="dch"><span class="pill ${st[1]}">${esc(st[0])}</span><b>${esc(dcText(doc.ask)||"Decision request")}</b></div>
+    ${S.dc.msg[x.id]?`<div class="alwarn" role="alert">${esc(S.dc.msg[x.id])}</div>`:""}
+    ${differs?`<p class="alwarn dcdiff" role="note">The recorded decision (${esc(dcOutcomeWord(o.outcome))}) differs from the CEO's own response (${esc(dcOutcomeWord(lr.outcome))}).</p>`:""}
+    <dl class="kv dckv"><dt>Corp Dev recommends</dt><dd>${esc(dcText(doc.recommendation)||"n/d")}</dd><dt>Owner</dt><dd>${esc(dcText(doc.owner)||"n/d")}</dd>
+      <dt>Deadline</dt><dd>${dl?esc(fmtDate(dl)):"None"}${over?` <b class="dcover">Overdue by ${over} day${over===1?"":"s"}</b>`:""}</dd>
+      ${dcText(m.text)||dcLinksHTML(m)?`<dt>Supporting material</dt><dd>${esc(dcText(m.text))}${dcText(m.text)&&dcLinksHTML(m)?"<br>":""}${dcLinksHTML(m)}</dd>`:""}
+      ${x.status==="decided"&&o?`<dt>Decision</dt><dd><b>${esc(dcOutcomeWord(o.outcome))}</b>, decided by ${esc(dcText(o.decisionMaker)||"n/d")}${realDay(o.decidedOn)?` on ${esc(fmtDate(o.decidedOn))}`:""}${o.via==="ceo-response"?" (the CEO's own response, binding)":""}${dcText(o.nextAction)?`. Next: ${esc(o.nextAction)}`:""}<span class="t2"> · recorded by ${esc(dcText(o.byName)||"n/d")}</span></dd>`:""}
+      ${dcWaiting(x)&&ld?`<dt>Last discussed</dt><dd>Discussed on ${esc(fmtDate(realDay(ld.on)||""))||"n/d"}${dcText(ld.discussedWith)?` with ${esc(ld.discussedWith)}`:""}${dcText(ld.nextAction)?`. Next: ${esc(ld.nextAction)}`:""}</dd>`:""}
+      ${lr?`<dt>The CEO's own response</dt><dd>${esc(dcOutcomeWord(lr.outcome))}${dcText(lr.comment)?`: ${esc(lr.comment)}`:""}</dd>`:""}
+      ${doc.supersedes?`<dt>Replaces</dt><dd>${rel(doc.supersedes)}</dd>`:""}${doc.supersededBy?`<dt>Replaced by</dt><dd>${rel(doc.supersededBy)}</dd>`:""}</dl>
+    <h4 class="dcth">Timeline</h4><ol class="mlist hist dctl">${dcEvents(x.id).map(dcEventHTML).join("")||`<li><span class="d"></span><p class="t2">Not loaded yet.</p></li>`}</ol>
+    ${F && F.id===x.id ? dcFormHTML(F, x) : ""}
+    ${acts.length||ceoActs?`<div class="fuacts dcacts">${acts.map(([k,l,c])=>`<button type="button" class="btn sm${c?" "+c:""}" data-act="dc-form" data-k="${k}" data-id="${esc(x.id)}">${l}</button>`).join("")}${ceoActs?dcCeoActsHTML(x):""}<button type="button" class="btn sm ghost" data-act="dc-copy" data-id="${esc(x.id)}">Copy link</button></div>`:""}
+  </div>`;
+}
+/* The CEO's proposed actions: built, and shown only when CEO_DECISIONS is on (and the database's switch decides) */
+function dcCeoActsHTML(x){
+  return `<label class="f dcresp">Comment <em>(optional)</em><textarea id="dc_comment" rows="2" maxlength="${DC_MAX.comment}"></textarea></label>${DC_OUTCOMES.map(([v,l])=>`<button type="button" class="btn sm${v==="approve"?" primary":""}" data-act="dc-respond" data-v="${v}" data-id="${esc(x.id)}">${l}</button>`).join("")}`;
+}
+function dcDealHTML(dealId){
+  const T=S.dc, corp=dcCanEdit();
+  if(!S.session || S.dbMissing || demoMode()) return "";
+  const head=`<h3 class="sec" id="dcH" tabindex="-1">Decisions</h3>`;
+  if(!T || !T.loaded) return corp ? `<div id="dcBox" data-sig="loading">${head}<p class="t2">Loading decision requests…</p></div>` : `<div id="dcBox" data-sig="loading"></div>`;
+  if(T.missing) return corp ? `<div id="dcBox" data-sig="missing">${head}<p class="t2">Decision requests for the CEO aren't set up yet: run ${esc(DC_MIG)} in Supabase (README, section 5e).</p></div>` : `<div id="dcBox" data-sig="missing"></div>`;
+  if(!T.ok) return `<div id="dcBox" data-sig="err">${head}<p class="t2">Couldn't load the decision requests. <button type="button" class="fulink" data-act="dc-reload">Try again</button></p></div>`;
+  const mine=T.list.filter(x=>x.deal_id===dealId), order=x=>dcWaiting(x)?0:x.status==="decided"?1:2;
+  mine.sort((a,b)=>order(a)-order(b) || String(b.created_at).localeCompare(String(a.created_at)));
+  const F=T.form, newForm = F && F.kind==="new" && F.deal===dealId;
+  if(!mine.length && !corp) return `<div id="dcBox" data-sig="${esc(dcSig(dealId))}"></div>`;
+  return `<div id="dcBox" data-sig="${esc(dcSig(dealId))}">${head}
+    ${corp&&!newForm?`<p><button type="button" class="btn sm" data-act="dc-form" data-k="new" data-id="${esc(dealId)}">New decision request</button></p>`:""}
+    ${newForm?dcFormHTML(F, null):""}
+    ${mine.length?mine.map(dcItemHTML).join(""):`<p class="t2">No decision requests on this deal.</p>`}</div>`;
+}
+/* Keep what is half-typed in the block's boxes when it is drawn again */
+function dcRefreshBox(){
+  const el=document.getElementById("dcBox"), dr=S.drawer; if(!el || !dr || !dr.id) return;
+  const html=dcDealHTML(dr.id), sig=/data-sig="([^"]*)"/.exec(html)?.[1];
+  if(el.dataset.sig===sig && !dcRefreshBox.force) { dcFocusNow(); return; }
+  dcRefreshBox.force=false;
+  const typed={}; el.querySelectorAll("input,textarea,select").forEach(t=>{ typed[t.id||t.name+"="+t.value]=t.type==="radio"||t.type==="checkbox"?t.checked:t.value; });
+  const a=document.activeElement&&el.contains(document.activeElement)&&document.activeElement.id;
+  el.outerHTML=html;
+  const n=document.getElementById("dcBox"); if(!n) return;
+  n.querySelectorAll("input,textarea,select").forEach(t=>{ const k=t.id||t.name+"="+t.value; if(k in typed){ if(t.type==="radio"||t.type==="checkbox") t.checked=typed[k]; else t.value=typed[k]; } });
+  if(a){ const f=document.getElementById(a); if(f) f.focus({preventScroll:true}); }
+  dcFocusNow();
+}
+/* A deep link or Quick find result: the request in view, once the drawer and the queue are there */
+function dcFocusNow(){
+  const id=S.dcFocus; if(!id) return; const el=document.getElementById("dc_"+id); if(!el) return;
+  S.dcFocus=null; el.scrollIntoView({block:"start"}); el.focus({preventScroll:true});
+}
+
+/* ----- the forms ----- */
+function dcLinesOf(m){ return (m && Array.isArray(m.links) ? m.links : []).map(l=>[dcText(l.label), dcText(l.url)].filter(Boolean).join(" ")).join("\n"); }
+function dcFormHTML(F, x){
+  const doc=x?dcDoc(x):{}, v=F.vals||{}, val=(k,d)=>esc(v[k]!=null?v[k]:d??"");
+  const title={new:"New decision request", edit:"Edit the request", supersede:"Replace with a new request", record:"Record the decision", reopen:"Reopen", withdraw:"Withdraw the request", respond:"Respond"}[F.kind];
+  const team=teamMembers();
+  let body="";
+  if(["new","edit","supersede"].includes(F.kind)){
+    const base=F.kind==="new"?{}:doc;
+    body=`<label class="f full">Decision needed<textarea id="dc_ask" rows="2" maxlength="${DC_MAX.ask}" placeholder="Approve a non-binding LOI at the low end of the range">${val("ask",dcText(base.ask))}</textarea></label>
+      <label class="f full">Corp Dev recommendation<textarea id="dc_rec" rows="2" maxlength="${DC_MAX.recommendation}">${val("rec",dcText(base.recommendation))}</textarea></label>
+      <label class="f">Owner<input type="text" id="dc_owner" maxlength="${DC_MAX.owner}" list="dcOwners" autocomplete="off" value="${val("owner",dcText(base.owner))}"><datalist id="dcOwners">${team.map(m=>`<option value="${esc(m.name)}">`).join("")}</datalist></label>
+      <label class="f">Deadline <em>(optional)</em><input type="date" id="dc_deadline" value="${val("deadline",realDay(base.deadline))}"></label>
+      <label class="f full">Supporting material <em>(optional)</em><textarea id="dc_mtext" rows="2" maxlength="${DC_MAX.text}">${val("mtext",dcText((base.material||{}).text))}</textarea></label>
+      <label class="f full">Links <em>(one a line: a label, then the address)</em><textarea id="dc_links" rows="2" placeholder="IC memo https://yourco.sharepoint.com/...">${val("links",dcLinesOf(base.material))}</textarea></label>
+      ${F.kind==="supersede"?`<label class="f full">Why it is being replaced <em>(optional)</em><input type="text" id="dc_reason" maxlength="${DC_MAX.reason}" value="${val("reason","")}"></label>`:""}`;
+  } else if(F.kind==="record"){
+    const oc=v.outcome||"", talk=oc==="discuss";
+    // never filled in for you: who decided is what Corp Dev minutes (D3)
+    body=`<fieldset class="f full dcout"><legend>Outcome</legend>${DC_OUTCOMES.map(([k,l])=>`<label><input type="radio" name="dc_outcome" value="${k}"${oc===k?" checked":""}> ${l}</label>`).join("")}</fieldset>
+      <p class="t2 full">Approve or Decline records the decision and takes the request out of the queue. Discuss records the discussion; the request stays waiting.</p>
+      <label class="f">${talk?"Who discussed it":"Who decided"} <em>(a name; they need no login)</em><input type="text" id="dc_maker" maxlength="${DC_MAX.maker}" list="dcMakers" autocomplete="off" value="${val("maker","")}"><datalist id="dcMakers">${Object.values(S.profiles).map(p=>`<option value="${esc(p.name)}">`).join("")}</datalist></label>
+      <label class="f">${talk?"Discussed on":"Decided on"}<input type="date" id="dc_on" max="${TODAY()}" value="${val("on",TODAY())}"></label>
+      <label class="f full">${talk?"What was discussed":"Rationale"}<textarea id="dc_why" rows="2" maxlength="${DC_MAX.why}">${val("why","")}</textarea></label>
+      <label class="f full">Next action <em>(optional)</em><input type="text" id="dc_next" maxlength="${DC_MAX.next}" value="${val("next","")}"></label>
+      <p class="t2 full">Recording it changes nothing else: not the deal's stage, and nothing is sent.</p>`;
+  } else body=`<label class="f full">${F.kind==="reopen"?"Why it is being reopened":"Why it is being withdrawn"}<input type="text" id="dc_reason" maxlength="${DC_MAX.reason}" value="${val("reason","")}"></label>`;
+  return `<div class="dcform" id="dcForm" role="group" aria-labelledby="dcFormH"><h4 id="dcFormH">${esc(title)}</h4><div class="fgrid">${body}</div>
+    <p class="err" id="dcErr" role="alert" tabindex="-1">${esc(F.err||"")}</p>
+    <div class="fuacts"><button type="button" class="btn sm primary" data-act="dc-save"${F.busy?" disabled":""}>${F.busy?"Saving…":F.kind==="new"?"Add request":F.kind==="record"?"Record decision":"Save"}</button><button type="button" class="btn sm" data-act="dc-cancel">Cancel</button></div></div>`;
+}
+function dcCapture(){ const F=S.dc&&S.dc.form; if(!F) return;
+  const g=id=>{ const e=document.getElementById(id); return e ? e.value : undefined; }, v={};
+  for(const [k,id] of [["ask","dc_ask"],["rec","dc_rec"],["owner","dc_owner"],["deadline","dc_deadline"],["mtext","dc_mtext"],["links","dc_links"],["reason","dc_reason"],["maker","dc_maker"],["on","dc_on"],["why","dc_why"],["next","dc_next"]]){ const x=g(id); if(x!==undefined) v[k]=x; }
+  const r=document.querySelector('input[name="dc_outcome"]:checked'); if(r) v.outcome=r.value; else if(F.vals && F.vals.outcome) v.outcome=F.vals.outcome;
+  F.vals=v; }
+/* Links typed one a line, "label address": every line needs an address starting https:// (or http://) */
+function dcParseLinks(text){
+  const out=[];
+  for(const line of String(text||"").split(/\n/).map(l=>l.trim()).filter(Boolean)){
+    const m=/(https?:\/\/\S+)\s*$/i.exec(line); if(!m || !safeUrl(m[1])) return {err:`"${clip(line,40)}" needs an address starting https://.`};
+    out.push({label:line.slice(0,m.index).replace(/[\s|:,-]+$/,"").trim().slice(0,120), url:m[1]}); }
+  if(out.length>10) return {err:"Add at most 10 links."};
+  return {links:out};
+}
+/* The request's fields from the form. With base (the request as it was when the form opened): only the fields this
+   person changed from it, so saving again after someone else's change never undoes theirs (M2). */
+function dcFieldsFromForm(v, base){
+  const ask=(v.ask||"").trim(); if(!ask) return {err:"Say what decision is needed."};
+  const L=dcParseLinks(v.links); if(L.err) return L;
+  if(v.deadline && !realDay(v.deadline)) return {err:"The deadline isn't a real date."};
+  const f={ask, recommendation:(v.rec||"").trim(), owner:(v.owner||"").trim(), deadline:v.deadline||"", material:{text:(v.mtext||"").trim(), links:L.links}};
+  if(!base) return {f};
+  const d=base, cur={ask:dcText(d.ask), recommendation:dcText(d.recommendation), owner:dcText(d.owner), deadline:dcText(d.deadline), material:{text:dcText((d.material||{}).text), links:(d.material&&Array.isArray(d.material.links)?d.material.links:[]).map(l=>({label:dcText(l.label), url:dcText(l.url)}))}};
+  const changed={}; for(const k of Object.keys(f)) if(JSON.stringify(f[k])!==JSON.stringify(cur[k])) changed[k]=f[k];
+  return {f:changed};
+}
+async function dcSave(){
+  const T=S.dc, F=T&&T.form; if(!F || F.busy) return;
+  dcCapture(); const v=F.vals||{}, x=F.id?dcOf(F.id):null;
+  const fail=m=>{ F.err=m; dcRefreshBox.force=true; dcRefreshBox(); document.getElementById("dcErr")?.focus(); };
+  let fn, args, done;
+  if(F.kind==="new"){ const r=dcFieldsFromForm(v,null); if(r.err) return fail(r.err); fn="decision_request"; args={p_deal:F.deal, p_fields:r.f}; done="Decision request added"; }
+  else {
+    if(!x) return fail("That request isn't in the tracker any more.");
+    const base={p_id:x.id, p_expected:x.updated_at};
+    if(F.kind==="edit"){ const r=dcFieldsFromForm(v, F.base||dcDoc(x)); if(r.err) return fail(r.err); if(!Object.keys(r.f).length){ T.form=null; dcRefreshBox.force=true; dcRefreshBox(); toast("Nothing changed"); return; } fn="decision_edit"; args={...base, p_fields:r.f}; done="Request saved"; }
+    else if(F.kind==="supersede"){ const r=dcFieldsFromForm(v,null); if(r.err) return fail(r.err); fn="decision_supersede"; args={...base, p_fields:r.f, p_reason:(v.reason||"").trim()}; done="Replaced with a new request"; }
+    else if(F.kind==="record"){ const talk=v.outcome==="discuss", real=t=>/[\p{L}\p{N}]/u.test(t||"");
+      if(!v.outcome) return fail("Choose Approve, Decline or Discuss.");
+      if(!real(v.maker)) return fail(talk ? "Say who discussed it." : "Say who made the decision.");
+      if(!real(v.why)) return fail(talk ? "Say what was discussed." : "Say why it was decided.");
+      if(v.on && (!realDay(v.on) || v.on>TODAY())) return fail("The day decided can't be in the future.");
+      fn="decision_record"; args={...base, p_outcome:{outcome:v.outcome, decisionMaker:v.maker.trim(), decidedOn:v.on||"", rationale:(v.why||"").trim(), nextAction:(v.next||"").trim()}}; done="Decision recorded"; }
+    else { if(!(v.reason||"").trim()) return fail(F.kind==="reopen"?"Say why it is being reopened.":"Say why it is being withdrawn.");
+      fn=F.kind==="reopen"?"decision_reopen":"decision_withdraw"; args={...base, p_reason:v.reason.trim()}; done=F.kind==="reopen"?"Reopened":"Withdrawn"; }
+    if(fn==="decision_record") done=v.outcome==="discuss" ? "Discussion recorded; still waiting for a decision" : "Decision recorded";
+  }
+  F.busy=true; F.err=""; dcRefreshBox.force=true; dcRefreshBox();
+  let res; try{ res=await S.sb.rpc(fn, args); }catch(e){ res={error:e}; }
+  F.busy=false;
+  if(S.dc!==T) return;
+  if(res.error){ dcRefused(res.error, F, x); return; }
+  dcApply(res.data); T.form=null; if(x) delete T.msg[x.id];
+  // the focus goes to the request (the new one, for a request made or replaced)
+  S.dcFocus = x ? x.id : null;
+  if(res.data && res.data.decisions) for(const d of res.data.decisions) if(d.id!==(x&&x.id)) S.dcFocus=d.id;
+  dcRefreshBox.force=true; dcShown(); toast(done); dcLoadSoon();
+}
+/* What a refusal means, in the page's words where the database's aren't enough; the form stays as typed */
+function dcRefused(error, F, x){
+  const T=S.dc, c=String(error&&error.code||"");
+  if(c==="DD010" && x){ T.msg[x.id]=`${error.message} What they did is on the timeline below; your form is kept, so check it and try again.`; F.err=""; dcLoad().then(()=>{ dcRefreshBox.force=true; dcRefreshBox(); }); toast("Someone else changed this request first. Nothing was saved."); return; }
+  F.err = dcMissingErr(error) ? `Decision requests aren't set up yet: run ${DC_MIG} in Supabase.` : c==="42501" ? (error.message||"Your login can't change decision requests.")
+    : ["DD011","DD012","22023"].includes(c) ? error.message : `Couldn't save it: ${error.message||"try again"}.`;
+  if(c==="DD011"||c==="DD012") dcLoadSoon();
+  dcRefreshBox.force=true; dcRefreshBox(); document.getElementById("dcErr")?.focus();
+}
+/* The CEO's response (only with CEO_DECISIONS on; the database refuses it until the owner switches it on there) */
+async function dcRespond(id, outcome){
+  const x=dcOf(id); if(!x || !S.sb) return false;
+  const c=document.getElementById("dc_comment"), comment=c?c.value.trim():"";
+  let res; try{ res=await S.sb.rpc("decision_respond", {p_id:x.id, p_expected:x.updated_at, p_outcome:outcome, p_comment:comment}); }catch(e){ res={error:e}; }
+  if(res.error){ const code=String(res.error.code||"");
+    S.dc.msg[x.id] = code==="42501" ? "Responding here isn't switched on: the owner hasn't decided yet who may approve. Nothing was saved; tell Corp Dev your decision instead."
+      : code==="DD010" ? `${res.error.message} Their change is shown below.` : dcMissingErr(res.error) ? "Decision requests aren't set up yet." : `Couldn't send it: ${res.error.message||"try again"}.`;
+    if(code==="DD010") dcLoad(); dcRefreshBox.force=true; dcRefreshBox(); toast("Nothing was saved."); return false; }
+  dcApply(res.data); delete S.dc.msg[x.id]; dcRefreshBox.force=true; dcShown(); toast(`Your response is recorded: ${dcOutcomeWord(outcome)}`); return true;
+}
+function dcAct(a, t){
+  const T=dcS(), id=t.dataset.id;
+  if(a==="dc-reload"){ dcLoad(); return; }
+  if(a==="dc-all"){ S.dcAll=!S.dcAll; render(); return; }
+  if(a==="dc-ceo-all"){ S.dcCeoAll=!S.dcCeoAll; render(); return; }
+  if(a==="dc-recent-all"){ S.dcRecentAll=!S.dcRecentAll; render(); return; }
+  if(a==="dc-copy"){ const url=location.origin+location.pathname+"#decision/"+encodeURIComponent(id); navigator.clipboard.writeText(url).then(()=>toast("Link copied"),()=>toast("Copy this link: "+url)); return; }
+  if(a==="dc-respond"){ if(dcCeoCan()) dcRespond(id, t.dataset.v); return; }
+  if(!dcCanEdit()) return;
+  if(a==="dc-form"){ const k=t.dataset.k, x=dcOf(id);
+    // base: the request as it was when the form opened, so a save sends only what this person changed (M2)
+    T.form = k==="new" ? {kind:"new", deal:id} : {kind:k, id, base:x?JSON.parse(JSON.stringify(dcDoc(x))):null}; if(k!=="new") delete T.msg[id];
+    dcRefreshBox.force=true; dcRefreshBox(); document.querySelector("#dcForm input:not([type=radio]),#dcForm textarea,#dcForm input")?.focus(); return; }
+  if(a==="dc-cancel"){ const was=T.form; T.form=null; dcRefreshBox.force=true; dcRefreshBox(); (was&&was.id ? document.querySelector(`#dc_${CSS.escape(was.id)} [data-act="dc-form"]`) : document.querySelector('#dcBox [data-k="new"]'))?.focus(); return; }
+  if(a==="dc-save") dcSave();
+}
+/* #decision/<id>: the deal, with the request in view (once the tracker and the queue are in) */
+function dcRoute(id){
+  if(!S.session){ return; }
+  if(!dataReady() || !S.dc || !S.dc.loaded){ S.dcPending=id; if(dataReady() && !S.dc) dcLoad(); return; }
+  const x=dcReady() ? dcLive().find(y=>y.id===id) : null;
+  if(!x){ toast("That decision request isn't in the tracker. Its deal may have been moved to the trash."); history.replaceState(null,"",viewHash()); route(); return; }
+  S.dcFocus=id; history.replaceState(null,"","#deal/"+encodeURIComponent(x.deal_id)); S.pushed=false; route();
+  setTimeout(dcFocusNow, 0);
+}
+/* Quick find: decision requests, for every login that can read them (what the drawer shows) */
+const DC_QF=[["ask","Decision needed"],["recommendation","Recommendation"],["owner","Owner"],["material","Material"]];
+function dcQfHits(words, phrase){
+  if(!words.length || !dcReady()) return [];
+  const byId=new Map(D().deals.map(d=>[d.id,d]));
+  return dcLive().filter(x=>byId.has(x.deal_id)).map(x=>{ const d=dcDoc(x), rec={ask:dcText(d.ask), recommendation:dcText(d.recommendation), owner:dcText(d.owner), material:dcText((d.material||{}).text)};
+    return {x, d:byId.get(x.deal_id), rec}; }).filter(h=>qfHas(qfFold([h.rec.ask,h.rec.recommendation,h.rec.owner,h.rec.material,h.d.codename].join(" \u0001 ")),words))
+    .map(h=>({...h, r:qfRank([h.rec.ask],words,phrase)})).sort((a,b)=>(dcWaiting(b.x)-dcWaiting(a.x)) || a.r-b.r);
+}
+function dcQfGroup(cs, words, {opt, group, cap, more}){
+  return group("decisions","Decision requests",cap("decisions",cs).map(({x,d,rec})=>{ const st=DC_STATUS[x.status]||[x.status,"qclosed"];
+    const k=qfWhere(rec,["recommendation","owner","material"],words), lab=k&&DC_QF.find(f=>f[0]===k)[1];
+    return opt({decision:x.id, label:d.codename||"this deal"}, `<div class="qf-t"><b>${qfMarks(clip(rec.ask,120)||"Decision request",words)}</b><span class="pill ${st[1]}">${esc(st[0])}</span></div><div class="t2">Deal: ${esc(d.codename||"Untitled deal")}</div>${k&&!words.every(w=>qfFold(rec.ask).includes(w))?`<div class="t2 qf-w">${esc(lab)}: ${qfSnip(rec[k],words)}</div>`:""}`); }),
+    cs.length, more("decisions",cs.length,"decision requests"));
+}
+function dcGoto(id){ const h="#decision/"+encodeURIComponent(id); if(location.hash===h) route(); else location.hash=h; }
+
 /* ---------- the trash: Move to trash, Restore and Undo (supabase/migrations/0012_archive.sql) ----------
    Corp Dev's "Move to trash" on a deal or banker is one database transaction (rpc archive_deal / archive_banker):
    the record, every note on it (found by the database) and its history leave the tables every view reads, so it is
@@ -7335,6 +7800,7 @@ function trashWhat(e){
   const c=e.counts||{}, out=[e.kind==="deal"?"1 deal":"1 banker", +c.notes ? trashN(c.notes,"note","notes") : "no notes"];
   if(+c.questions) out.push(trashN(c.questions,"question thread","question threads"));
   if(+c.alerts) out.push(trashN(c.alerts,"alert record","alert records"));
+  if(+c.decisions) out.push(trashN(c.decisions,"decision request","decision requests"));   // 0014 counts them
   if(e.kind==="banker" && +c.linkedDeals) out.push(`linked to ${trashN(c.linkedDeals,"deal","deals")} (the links are kept)`);
   return out.join(", ");
 }
@@ -7429,7 +7895,7 @@ function trashFootHTML(dr, kind, name){
   if(dr.trashStale) return `<span class="over" role="alert">${esc(dr.trashStale.who)} saved this ${n} after you opened it, so nothing was moved.</span><button class="btn sm" data-act="trash-reopen">Reopen with their changes</button>`;
   if(dr.confirmDelete) return missing
     ? `<span class="over">Delete ${esc(name)}${kind==="deal"?" and its notes":""} for good? This can't be undone until ${TRASH_MIG} is run.</span><button class="btn danger sm" data-act="del-${kind}-yes">Delete for good</button><button class="btn sm" data-act="del-deal-no">Keep</button>`
-    : `<span class="over">Move ${esc(name)} to the trash${kind==="deal"?" with its notes and questions":" with their notes"}? You can restore it.</span><button class="btn danger sm" data-act="del-${kind}-yes">Move to trash</button><button class="btn sm" data-act="del-deal-no">Keep</button>`;
+    : `<span class="over">Move ${esc(name)} to the trash${kind==="deal"?" with its notes, questions and decision requests":" with their notes"}? You can restore it.</span><button class="btn danger sm" data-act="del-${kind}-yes">Move to trash</button><button class="btn sm" data-act="del-deal-no">Keep</button>`;
   return `<button class="btn danger" data-act="del-${kind}">${missing ? (kind==="deal"?"Delete deal":"Delete") : "Move to trash"}</button>`;
 }
 /* Move to trash (or, before 0012, delete for good) from the open editor */
@@ -9020,6 +9486,7 @@ document.addEventListener("click", async e=>{
     case "change-pw": if(CF_SIGNON) break; S.drawer={kind:"password"}; renderDrawer(); break;
     case "save-pw": t.disabled=true; await savePassword(); t.disabled=false; break;
     case "view-deal": goRecord("deal",id,"view"); break;
+    case "dc-reload": case "dc-all": case "dc-copy": case "dc-respond": case "dc-form": case "dc-cancel": case "dc-save": dcAct(a,t); break;
     case "edit-deal": if(!canEditNow()||demoMode()) return; if(S.drawer&&S.drawer.kind==="view-deal"&&S.drawer.id===id) openEditor("deal",id); else goRecord("deal",id,"edit"); break;
     case "copy-link": await copyLink(t.dataset.k, id); break;
     case "bsort": setSort("b",t.dataset.k); break;
@@ -9216,6 +9683,7 @@ document.addEventListener("submit", e=>{ e.preventDefault();
   if(e.target.id==="cpForm") cpSubmit(); });
 document.addEventListener("input", e=>{
   pdTouched(e.target);
+  if(e.target.closest && e.target.closest("#dcBox")) dcCapture();   // a decision form keeps what is typed across any redraw
   if(e.target.dataset && e.target.dataset.vi){ S.valIn=S.valIn||{}; S.valIn[e.target.dataset.vi]=e.target.value.slice(0,60); const o=document.getElementById("valOut"); if(o) o.innerHTML=valOutHTML(); return; }
   if(e.target.closest && e.target.closest("#kdBox")) kdChanged();
   if(["f_ev","f_equity","f_netIncome"].includes(e.target.id)){ const el=document.getElementById("f_multiples"); if(el) el.textContent=multiplesLine({ev:val("f_ev"),equity:val("f_equity"),netIncome:val("f_netIncome")}); pcRefresh(); }
@@ -9225,6 +9693,7 @@ document.addEventListener("input", e=>{
 });
 document.addEventListener("change", e=>{
   pdTouched(e.target);
+  if(e.target.closest && e.target.closest("#dcBox")){ dcCapture(); if(e.target.name==="dc_outcome"){ dcRefreshBox.force=true; dcRefreshBox(); document.querySelector(`input[name="dc_outcome"][value="${CSS.escape(e.target.value)}"]`)?.focus(); } }
   if(e.target.id==="im_file"){ importFile(e.target); return; }
   if(e.target.id==="vi_file"){ valInOpen(e.target); return; }
   if(e.target.id==="pc_mark"){ pcState().mark=e.target.value; pcRefresh(); return; }
@@ -9365,6 +9834,7 @@ function dataSet(table, list, ids){
   if(S.sync[table].base>0) S.loaded[table]=true;
   if(dataReady()) clearTimeout(startData.timer);
   trashSeen(table, was);   // section "the trash": a drawer whose record left, and the trash list
+  dcSeen(table, was);   // section "the decision queue": its first read, and again when deals come or go
   if(table==="deals"||table==="bankers"){ if(S.changes && !S.changes.loading) S.changes=null; const hk=histKey(S.drawer); if(hk && (!ids || ids.includes(hk.slice(hk.indexOf(":")+1)))) setTimeout(()=>loadHistory(hk),0); }
   if(S.drawer && S.drawer.kind==="view-deal" && !S.drawer.trashGone) S.drawer.rendered=false;   // a deal gone from under it stays as it was (trashWatch)
   const a=document.activeElement, keep=a && a!==document.body && a.dataset && a.dataset.id && document.getElementById("view").contains(a) ? [a.tagName, a.dataset.id, a.dataset.act||"", a.dataset.v||""] : null;
@@ -9487,7 +9957,7 @@ function forgetSession(){
   stopData(); S.session=null; S.drawer=null; S.ai.open=false; S.ai.msgs=[]; S.ai.api=[]; S.sample=null;
   if(S.cp.ctrl) S.cp.ctrl.abort(); if(S.cp.cancelSignIn) S.cp.cancelSignIn(); S.cp=cpFresh(); S.tc=tcFresh(); S.league=null; S.leagueCache=null; S.leagueDefault=null; S.lgEdit=false; S.lgOpen=null; S.storeMissing=false; S.compsMoved=false; S.valIn={}; S.valuation=null; S.valuationCache=null; S.valIdx=null; S.pc=null;
   // the newer views' state and caches hold the last login's deals, bankers, searches and picks: all of it goes
-  S.ins=null; S.td=null; S.wl=null; S.cmp=null; S.bd=null; S.fuUndo=null; S.qf=null; S.cs=null; S.trash=null; S.trashUndo=null; S.snap=null; S.bx=null; tdItems.m=null; lastNoteAt.src=null; lastNoteAt.m={};
+  S.ins=null; S.td=null; S.wl=null; S.cmp=null; S.bd=null; S.fuUndo=null; S.qf=null; S.cs=null; S.trash=null; S.trashUndo=null; S.snap=null; S.bx=null; S.dc=null; S.dcFocus=null; S.dcPending=null; S.dcAll=null; S.dcCeoAll=null; S.dcRecentAll=null; dcShown.sig=undefined; tdItems.m=null; lastNoteAt.src=null; lastNoteAt.m={};
   // and the settings rows (the watchlist, Tidy up's dismissals, Corp Dev's alert list), the last calendar event and alert
   // email copied, and records still waiting to be focused
   S.settings=undefined; S.qfRow=null; S.qfFlash=null; S.qfLand=false; S.fuJump=null; S.fuStage=null; S.wnLand=null; S.wnKeep=null; S.lastIcs=null; S.lastAlertCopy=null;
@@ -9721,7 +10191,7 @@ async function boot(){
   const {data:{session}}=await S.sb.auth.getSession();
   S.authChecked=true;
   if(session) await onSignedIn(session); else render();
-  S.sb.auth.onAuthStateChange((event)=>{ if(event==="SIGNED_OUT" && S.session){ stopData(); S.session=null; S.loginErr="You were signed out. Sign in again."; render(); } });
+  S.sb.auth.onAuthStateChange((event)=>{ if(event==="SIGNED_OUT" && S.session){ forgetSession(); S.loginErr="You were signed out. Sign in again."; render(); } });
 }
 boot();
 </script>

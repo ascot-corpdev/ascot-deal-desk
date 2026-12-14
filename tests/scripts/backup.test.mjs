@@ -60,7 +60,7 @@ let sb = fakeSb({ deals: [{ id: "d1" }], bankers: [{ id: "b1" }], notes: many, p
 const d = await dump(sb);
 ok("dump: every table, paged 1,000 at a time", d.tables.notes.length === 2500 && sb.log.filter((l) => l[1] === "notes").length === 3 && d.tables.deals.length === 1);
 ok("dump: tables not set up yet are skipped and named", JSON.stringify(d.skipped) === '["history","settings","restore_runs"]' && !("history" in d.tables));
-ok("counts (the trash tables from 0012 and the snapshots from 0013 are read too, empty here)", JSON.stringify(counts(d.tables)) === '{"profiles":1,"deals":1,"bankers":1,"notes":2500,"archives":0,"archived_deals":0,"archived_bankers":0,"archived_notes":0,"archived_history":0,"snapshots":0}', counts(d.tables));
+ok("counts (the trash tables from 0012, the snapshots from 0013 and the decision queue's from 0014 are read too, empty here)", JSON.stringify(counts(d.tables)) === '{"profiles":1,"deals":1,"bankers":1,"notes":2500,"archives":0,"archived_deals":0,"archived_bankers":0,"archived_notes":0,"archived_history":0,"snapshots":0,"decisions":0,"decision_events":0,"archived_decisions":0,"archived_decision_events":0}', counts(d.tables));
 let err = null; try { await dump(fakeSb({}, { failOn: "deals" })); } catch (e) { err = e.message; }
 ok("dump: a real error stops the backup", err === "Couldn't read deals: permission denied", err);
 

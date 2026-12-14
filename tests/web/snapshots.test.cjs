@@ -50,7 +50,9 @@ const SEED=[
       if(/config\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:'window.DEALDESK_CONFIG={supabaseUrl:"https://a.supabase.co",supabaseAnonKey:"sb_publishable_k"};'});
       if(u.startsWith(BASE)) return r.fulfill({contentType:"text/html",body:fs.readFileSync(WEB+"/index.html","utf8")});
       return r.fulfill({status:404,body:""}); });
-    await p.addInitScript(([s,on,snaps,sets])=>{ window.__seed=s; if(on) window.__snapshots=true; window.__snapSeed=snaps; window.__setSeed=sets; },
+    // This suite models a project without the decision queue (0014): its decisions are n/d. tests/web/decisions.test.cjs
+    // checks the snapshot with 0014 installed (real counts).
+    await p.addInitScript(([s,on,snaps,sets])=>{ window.__seed=s; if(on) window.__snapshots=true; window.__snapSeed=snaps; window.__setSeed=sets; window.__noDecisions=true; },
       [opts.seed||SEED, opts.off?false:true, opts.snaps||[], opts.settings||[]]);
     await p.goto(BASE+(opts.hash||"#insights")); await p.waitForTimeout(700); return p; }
   const txt=async (p,sel)=>((await p.textContent(sel).catch(()=>""))||"").replace(/\s+/g," ").trim();
