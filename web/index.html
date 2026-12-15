@@ -675,6 +675,13 @@ textarea{resize:vertical;min-height:64px}
 .drawer-b{flex:1;overflow:auto;padding:18px 20px;display:flex;flex-direction:column;gap:20px}
 .drawer-f{display:flex;flex-wrap:wrap;gap:8px;padding:12px 20px;border-top:1px solid var(--grid);align-items:center}
 .drawer-f .sp{flex:1}
+.ttbox{border:1px solid var(--grid);border-left:4px solid var(--blue);border-radius:8px;padding:10px 14px 12px;display:flex;flex-direction:column;gap:10px;overflow-wrap:anywhere;min-width:0}
+.ttbox:focus{outline:2px solid var(--blue);outline-offset:2px}
+.tthead{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}.tthead .sec{margin:0}.tthead .sp{flex:1}
+.ttblk h4{margin:0 0 4px;font-size:13px;color:var(--ink)}
+.ttblk ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:2px;font-size:14px;line-height:1.45}
+.ttdeal{display:flex;flex-direction:column;gap:10px;padding-bottom:16px;border-bottom:1px solid var(--grid);overflow-wrap:anywhere;min-width:0}
+.ttdeal:last-child{border-bottom:0}.ttdeal h3{margin:0;font-size:16px}
 .fgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 14px}
 .fgrid .full{grid-column:1/-1}
 @media (max-width:560px){.fgrid{grid-template-columns:1fr}}
@@ -1766,7 +1773,7 @@ function renderDeals(){
   <section><h2 class="action-title">Deal tracker</h2><p class="sub">${edit?"Add, edit and close out deals. Changes save to the shared tracker and show in the CEO view straight away.":"You have view access. Ask the tracker owner for Contributor access to edit."}</p></section>
   <section class="toolbar">
     <div class="grow"><input type="search" id="q" placeholder="Search deals and their notes" aria-label="Search deals and their notes"></div>
-    ${tdBtnHTML()}${wlBtnHTML()}${trashBtnHTML()}${mtBtnHTML("mtStartDeals","btn")}
+    ${tdBtnHTML()}${wlBtnHTML()}${trashBtnHTML()}${mtBtnHTML("mtStartDeals","btn")}${ttDealsBtnHTML()}
     ${S.downloads?`<button class="btn" data-act="export">Export CSV</button>`:""}
     ${edit&&S.downloads?`<button class="btn" data-act="ics-all" title="Every coming key date and next step of the active deals, for Outlook">All key dates (.ics)</button>`:""}
     ${edit?`<button class="btn" data-act="lookup-settings" title="Set the addresses of SNL lookup, Performance Benchmarking and the AGL financials">Site links</button>`:""}
@@ -5138,6 +5145,7 @@ function renderDrawer(){
   else if(dr.kind==="ceo-sections") body=cvPanelHTML(dr);
   else if(dr.kind==="watch") body=wlDrawerHTML(dr);
   else if(dr.kind==="whatsnew") body=wnHTML(dr);
+  else if(dr.kind==="talk") body=ttAllHTML(dr);
   else if(dr.kind==="trashed") body=trashedHTML(dr);
   else body=bankerFormHTML(dr);
   // The read-only deal drawer is rebuilt when data changes: keep the scroll position, anything half-typed
@@ -6374,6 +6382,166 @@ function alertChangeItems(rows, fmt, skip){
 }
 // alert-changes-end
 
+/* ---------- talk track: a deal's key takeaways, for Corp Dev's own use ----------
+   Assembled by rule from what the tracker holds: no AI and no wording beyond the fixed headings and field labels.
+   Every line comes from one field (or a figure the page already derives); a field that is empty is left out, and a
+   block with no lines is left out with its heading. The page gathers the facts (ttFacts: dates and money already
+   written the page's way) and renders the blocks; this part only turns facts into lines and plain text. Pure: no DOM,
+   no page state, no network (tests/web/talktrack.test.cjs runs it under Node). */
+// talk-track-begin
+const TT_BLOCKS = [["headline","Headline"],["why","Why it matters"],["numbers","Key numbers"],["watch","Watch-outs"],
+  ["where","Where we are"],["asks","Open asks"],["changed","What changed recently"],["coming","Coming up"]];
+const TT_LINES = 3, TT_CHANGE_DAYS = 14, TT_COMING_DAYS = 30, TT_TEXT_MAX = 300;
+/* One line of text: control characters and runs of white space become one space; cut at TT_TEXT_MAX characters */
+function ttClean(v){
+  const s = Array.from((typeof v==="string" || (typeof v==="number" && isFinite(v)) ? String(v) : "").replace(/[\u0000-\u001F\u007F-\u009F\u2028\u2029]/g, " ").replace(/\s+/g, " ").trim());
+  return s.length>TT_TEXT_MAX ? s.slice(0, TT_TEXT_MAX).join("").trimEnd()+"…" : s.join("");
+}
+/* The first n lines of a long field that have words in them, without a bullet someone typed at the start */
+function ttFirstLines(v, n){
+  if(typeof v!=="string") return [];
+  return v.replace(/\r\n?/g, "\n").split(/[\n\u2028\u2029]/).map(l=>ttClean(l).replace(/^[-*•·]+\s*/, "")).filter(Boolean).slice(0, n);
+}
+const ttDays = n => `${n} day${n===1?"":"s"}`;
+const ttAgo = n => n===0 ? "today" : n===1 ? "yesterday" : `${n} days ago`;
+const ttNum = v => typeof v==="number" && isFinite(v) ? v : null;
+/* The blocks for one deal, in order: [{key, title, lines}], only those with lines. f: the facts (see ttFacts). */
+function ttBuild(f){
+  f = f && typeof f==="object" ? f : {};
+  const C = ttClean, out = {};
+  const name = C(f.name), target = C(f.target), sd = ttNum(f.stageDays);
+  out.headline = [
+    name && target ? `${name}: ${target}` : name || target,
+    C(f.stage) && `Stage: ${C(f.stage)}${sd!=null && sd>=0 ? ` (${sd}${f.stageExact===false?"+":""} day${sd===1?"":"s"} in stage)` : ""}`,
+    [C(f.ev) && `Valuation ${C(f.ev)}`, C(f.gwp) && `Target GWP ${C(f.gwp)}`].filter(Boolean).join(", "),
+    C(f.v2030) && `V2030 category: ${C(f.v2030)}`,
+    C(f.lead) && `Deal lead: ${C(f.lead)}`,
+    C(f.activity) && `Activity: ${C(f.activity)}${f.activityHand ? " (set by hand)" : ""}`];
+  const why = ttFirstLines(f.opportunity, TT_LINES);
+  out.why = why.length ? why : ttFirstLines(f.ceoSummary, TT_LINES);
+  const tiles = (Array.isArray(f.tiles) ? f.tiles : []).filter(t=>t && C(t.label) && C(t.figure)).map(t=>`${C(t.label)}: ${C(t.figure)}`);
+  out.numbers = [C(f.keyStats) && `Key stats: ${C(f.keyStats)}`, tiles.join("; ")];
+  out.watch = ttFirstLines(f.keyRisks, TT_LINES);
+  const ns = C(f.nextStep), nd = C(f.nextDate), od = ttNum(f.nextOverdue), la = C(f.lastActivity), lad = ttNum(f.lastActivityDays);
+  out.where = [
+    ns || nd ? `Next step: ${[ns, nd].filter(Boolean).join(", ")}${od!=null && od>0 ? ` (overdue by ${ttDays(od)})` : ""}` : "",
+    la ? `Last activity: ${la}${lad!=null && lad>=0 ? ` (${ttAgo(lad)})` : ""}` : "",
+    ...(Array.isArray(f.ws) ? f.ws : []).filter(w=>w && typeof w==="object").map(w=>{
+      const bits = [C(w.status), w.late ? `late${C(w.due) ? `, due ${C(w.due)}` : ""}` : ""].filter(Boolean);
+      return `Diligence: ${C(w.name) || "Untitled workstream"}${bits.length ? ` (${bits.join(", ")})` : ""}`; })];
+  const q = f.questions && typeof f.questions==="object" ? f.questions : {}, qn = ttNum(q.open);
+  out.asks = [
+    qn>0 ? `Open questions: ${qn}` : "",
+    qn>0 && C(q.latest) ? `Latest question: ${C(q.latest)}` : "",
+    ...(Array.isArray(f.decisions) ? f.decisions : []).filter(x=>x && C(x.ask)).map(x=>{ const o = ttNum(x.overdue);
+      return `Decision waiting on the CEO: ${C(x.ask)}${C(x.due) ? ` (deadline ${C(x.due)}${o>0 ? `, overdue by ${ttDays(o)}` : ""})` : ""}`; })];
+  out.changed = (Array.isArray(f.changes) ? f.changes : []).map(C);
+  out.coming = (Array.isArray(f.coming) ? f.coming : []).filter(x=>x && C(x.label) && C(x.date)).map(x=>`${C(x.label)}: ${C(x.date)}${C(x.rel) ? ` (${C(x.rel)})` : ""}`);
+  return TT_BLOCKS.map(([key, title])=>({key, title, lines:(out[key]||[]).filter(l=>typeof l==="string" && l)})).filter(b=>b.lines.length);
+}
+/* Plain text, ready for Teams or an email: each deal's name, then each block's heading and its lines as "- " bullets.
+   tracks: [{name, blocks}]; head: an optional first line (the list's). Blank lines only between parts that are there. */
+function ttText(tracks, head){
+  const one = t => [ttClean(t && t.name) || "Deal", ...((t && t.blocks) || []).filter(b=>b && b.lines && b.lines.length).map(b=>[b.title, ...b.lines.map(l=>"- "+l)].join("\n"))].join("\n\n");
+  return [ttClean(head), ...(Array.isArray(tracks) ? tracks : []).map(one)].filter(Boolean).join("\n\n\n")+"\n";
+}
+// talk-track-end
+/* The page's side of the talk track (Corp Dev only; the CEO login never sees it): the facts from a deal, the panel in
+   both deal drawers (dr.tt, #ttBox), Talk track on the Deals toolbar (drawer kind "talk": every deal in the current
+   filter, in the table's order) and Copy as text. What changed recently is the Deal update alert's own pre-fill
+   (alertChangeItems) over the change history of the last TT_CHANGE_DAYS days, read in pages; example data and a
+   tracker without history have none, so the block is left out. State: S.tt (the history read; forgetSession clears it). */
+const ttCorp = () => !!S.session && S.session.role==="corpdev";
+function ttFacts(d, rows){
+  const live=isActive(d), age=live ? stageAge(d) : null, nd=wsDate(d.nextStepDate), la=lastActivity(d);
+  const open=qThreads(d.id).filter(t=>t.open).sort((a,b)=>b.lastAt-a.lastAt);
+  const lastQ=open.length ? [open[0].q, ...open[0].replies].filter(n=>n.kind==="Question").pop() : null;
+  const since=Date.now()-TT_CHANGE_DAYS*DAY_MS;
+  const recent=(rows||[]).filter(r=>r && r.record_id===d.id && Date.parse(r.changed_at)>=since);
+  const coming=kdItems(d).filter(it=>{ const n=daysUntil(it.date); return !it.done && n!=null && n>=0 && n<=TT_COMING_DAYS; }).sort((a,b)=>a.date.localeCompare(b.date));
+  return {
+    name:d.codename, target:d.target, stage:STAGE_ALIAS[d.stage]||d.stage, stageDays:age&&age.n, stageExact:age?age.exact:true,
+    ev:moneyM(d.ev), gwp:moneyM(d.gwp), v2030:d.vision2030, lead:SHOW_DEAL_LEAD ? d.lead : "",
+    activity:live ? (isInactive(d) ? "Inactive" : "Active") : "", activityHand:live && actByHand(d),
+    opportunity:d.opportunity, ceoSummary:d.ceoSummary, keyStats:d.keyStats, tiles:ALERT_MAIL.financialTiles(d), keyRisks:d.keyRisks,
+    nextStep:d.nextStep, nextDate:nd ? fmtDate(nd) : "", nextOverdue:nd && isOverdue(d) ? -daysUntil(nd) : 0,
+    lastActivity:la ? fmtDate(iso(new Date(la))) : "", lastActivityDays:la ? daysSince(la) : null,
+    ws:wsList(d).filter(w=>{ const s=wsStatus(w.status); return s!=="Done" && (s==="At risk" || s==="Blocked" || wsLate(w)); })
+      .map(w=>({name:wsText(w.name,WS_NAME_MAX), status:["At risk","Blocked"].includes(wsStatus(w.status)) ? wsStatus(w.status) : "", late:wsLate(w), due:wsDate(w.due) ? fmtDate(wsDate(w.due)) : ""})),
+    questions:{open:open.length, latest:lastQ ? lastQ.text : ""},
+    decisions:dcReady() ? dcQueue(S.dc.list.filter(x=>x.deal_id===d.id)).map(x=>({ask:dcText(dcDoc(x).ask), due:dcDeadline(x) ? fmtDate(dcDeadline(x)) : "", overdue:dcOverdue(x)})) : [],
+    changes:recent.length ? alertChangeItems(recent, ALERT_CHG_FMT) : [],
+    coming:coming.map(it=>({label:it.label, date:fmtDate(it.date), rel:kdRel(it.date)}))};
+}
+const ttTrack = d => ({id:d.id, name:String(d.codename||"").trim() || String(d.target||"").trim() || "Deal", blocks:ttBuild(ttFacts(d, S.tt && S.tt.rows))});
+/* The change history of the last TT_CHANGE_DAYS days: one deal's (id) or every deal's, in pages */
+async function ttLoad(id){
+  const T=S.tt={key:id||"*", state:"none", rows:null};
+  if(demoMode() || !S.sb || S.dbMissing) return;
+  T.state="loading";
+  const since=new Date(Date.now()-TT_CHANGE_DAYS*DAY_MS).toISOString();
+  let rows=null;
+  try{ rows=(await readPaged(()=>{ const q=S.sb.from("history").select("id,op,changes,changed_at,record_id").eq("tbl","deals").gte("changed_at",since); return id ? q.eq("record_id",id) : q; }, "changed_at")).rows; }catch{ rows=null; }
+  if(S.tt!==T) return;
+  T.rows=rows; T.state=rows ? "ok" : "none"; ttRefresh();
+}
+const ttLoadingHTML = () => S.tt && S.tt.state==="loading" ? `<p class="t2 ttload" role="status">Reading the change history…</p>` : "";
+const ttBlocksHTML = blocks => blocks.map(b=>`<div class="ttblk" data-k="${esc(b.key)}"><h4>${esc(b.title)}</h4><ul>${b.lines.map(l=>`<li>${esc(l)}</li>`).join("")}</ul></div>`).join("");
+/* The panel in a deal's drawer (editor and read-only view), from the deal as saved */
+function ttPanelHTML(id){
+  const d=D().deals.find(x=>x.id===id); if(!d) return "";
+  const t=ttTrack(d);
+  return `<section class="ttbox" id="ttPanel" tabindex="-1" aria-labelledby="ttH"><div class="tthead"><h3 class="sec" id="ttH">Talk track</h3><span class="t2">Internal. Built from the deal as saved.</span><span class="sp"></span>
+    <button type="button" class="btn sm" data-act="tt-copy" data-id="${esc(d.id)}">Copy as text</button><button type="button" class="btn sm ghost" data-act="tt-hide" data-id="${esc(d.id)}">Hide</button></div>
+    ${ttLoadingHTML()}${ttBlocksHTML(t.blocks)}</section>`;
+}
+const ttBoxHTML = (dr, id) => ttCorp() && id ? `<div id="ttBox">${dr && dr.tt ? ttPanelHTML(id) : ""}</div>` : "";
+const ttBtnHTML = (dr, id) => ttCorp() && id ? `<button type="button" class="btn" data-act="tt-open" data-id="${esc(id)}" aria-expanded="${!!(dr && dr.tt)}" aria-controls="ttBox">Talk track</button>` : "";
+const ttDealsBtnHTML = () => ttCorp() ? `<button type="button" class="btn" data-act="tt-all" title="The talk track of every deal in the current filter">Talk track</button>` : "";
+function ttToggle(id, show){
+  const dr=S.drawer; if(!ttCorp() || !dr || dr.id!==id || !["deal","view-deal"].includes(dr.kind)) return;
+  dr.tt = show==null ? !dr.tt : !!show;
+  if(dr.tt) ttLoad(id);
+  const box=document.getElementById("ttBox"); if(box) box.innerHTML = dr.tt ? ttPanelHTML(id) : "";
+  document.querySelectorAll('[data-act="tt-open"]').forEach(b=>b.setAttribute("aria-expanded", String(dr.tt)));
+  if(dr.tt){ const p=document.getElementById("ttPanel"); if(p){ p.scrollIntoView({block:"start"}); p.focus({preventScroll:true}); } }
+  else document.querySelector('.drawer [data-act="tt-open"]')?.focus();
+}
+/* Toolbar: every deal in the current filter (and search), in the table's order, fixed when it opens */
+const ttFilterLabel = f => (DEAL_FILTERS.find(x=>x[0]===f)||DEAL_FILTERS[0])[1];
+function ttOpenAll(t){
+  if(!ttCorp()) return;
+  S.lastFocusEl=t; S.drawer={kind:"talk", ids:filteredDeals().map(d=>d.id), filter:S.stageFilter, q:S.q.trim()};
+  ttLoad(null); renderDrawer();
+  const h=document.querySelector(".drawer-h h2"); if(h){ h.tabIndex=-1; h.focus({preventScroll:true}); }
+}
+function ttAllTracks(dr){ const {deals}=D(); return dr.ids.map(id=>deals.find(d=>d.id===id)).filter(Boolean).map(ttTrack); }
+function ttAllHead(dr, n){ return `${ttFilterLabel(dr.filter)}${dr.q?`, search "${dr.q}"`:""}: ${n} deal${n===1?"":"s"}`; }
+function ttAllInnerHTML(dr){
+  const ts=ttAllTracks(dr);
+  return `${ttLoadingHTML()}${ts.length ? ts.map(t=>`<section class="ttdeal" aria-label="${esc(t.name)}"><h3><a href="#deal/${esc(encodeURIComponent(t.id))}">${esc(t.name)}</a></h3>${ttBlocksHTML(t.blocks)}</section>`).join("") : `<p class="t2">No deals in this filter.</p>`}`;
+}
+function ttAllHTML(dr){
+  const n=ttAllTracks(dr).length;
+  return `<div class="drawer-h"><div style="flex:1;min-width:0"><div class="kicker">Deals: internal</div><h2 id="drTitle">Talk track</h2><p class="t2" id="ttAllSub">${esc(ttAllHead(dr, n))}</p></div><button class="btn ghost" data-act="close" aria-label="Close">Close</button></div>
+  <div class="drawer-b"><div id="ttAll">${ttAllInnerHTML(dr)}</div></div>
+  <div class="drawer-f"><button type="button" class="btn primary" data-act="tt-copy-all"${n?"":" disabled"}>Copy as text</button><span class="sp"></span><button class="btn" data-act="close">Close</button></div>`;
+}
+/* The history arrived: redraw the panel or the list in place (the editor's form is never rebuilt), keeping focus */
+function ttRefresh(){
+  const dr=S.drawer; if(!dr) return; const a=document.activeElement, act=a && a.dataset && a.dataset.act, aid=a && a.id;
+  if(dr.kind==="talk"){ const el=document.getElementById("ttAll"); if(el) el.innerHTML=ttAllInnerHTML(dr); }
+  else if(dr.tt){ const box=document.getElementById("ttBox"); if(box) box.innerHTML=ttPanelHTML(dr.id); }
+  if(a && !document.contains(a)) (aid ? document.getElementById(aid) : act ? document.querySelector(`.drawer [data-act="${CSS.escape(act)}"]`) : null)?.focus({preventScroll:true});
+}
+async function ttCopy(id){
+  if(!ttCorp()) return;
+  const dr=S.drawer; let text, n;
+  if(id){ const d=D().deals.find(x=>x.id===id); if(!d) return; text=ttText([ttTrack(d)]); n=1; }
+  else { if(!dr || dr.kind!=="talk") return; const ts=ttAllTracks(dr); n=ts.length; if(!n) return; text=ttText(ts, "Talk track, "+ttAllHead(dr, n)); }
+  toast(await copyText(text) ? (id ? "Talk track copied as text" : `Talk tracks copied as text: ${n} deal${n===1?"":"s"}`) : "Couldn't copy. Select the text in the panel instead.");
+}
+
 /* ---------- alert email: the page's copy of the deal-alert function's builder ----------
    The same subject, plain text and HTML as buildAlert in supabase/functions/deal-alert/core.ts, built in the browser
    from the deal as saved, so the alert works with no function deployed. The two copies must not drift:
@@ -6662,7 +6830,7 @@ function pasteFragment(html) {
   return h.slice(start, j + "</table>".length).replace(/ class="[^"]*"/g, "");
 }
 
-return { buildAlert, cleanRecipients, isEmail, siteBase, localStamp, pasteFragment, MAX_RECIPIENTS, CHANGES_MAX, CHANGE_LEN, stageLabel, hasCor, V2030, v2030Colour };
+return { buildAlert, cleanRecipients, isEmail, siteBase, localStamp, pasteFragment, financialTiles, MAX_RECIPIENTS, CHANGES_MAX, CHANGE_LEN, stageLabel, hasCor, V2030, v2030Colour };
 })();
 // alert-email-end
 /* The V2030 category (deal field vision2030): the choices and colours are ALERT_MAIL's V2030 table. A coloured choice
@@ -7111,6 +7279,7 @@ function viewDealHTML(id){
   const ns=notes.filter(n=>n.dealId===id && !isQA(n) && !(n.kind==="Alert" && !alertAllowed())).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)).slice(0,8);
   return `<div class="drawer-h"><div style="flex:1;min-width:0"><div class="kicker">${esc([d.type||"Deal",d.sector].filter(Boolean).join(" · "))}</div><h2 id="drTitle">${esc(d.codename)}${d.target?`: ${esc(d.target)}`:""}</h2>${lookupDealBox(d)}</div>${linkBtn("deal",d.id)}<button class="btn ghost" data-act="close" aria-label="Close">Close</button></div>
   <div class="drawer-b">
+    ${ttBoxHTML(S.drawer, d.id)}
     <div class="stagerow">${trackPill(d)}${stagePill(d.stage)}${visionColour(d.vision2030)?v2Tag(d.vision2030):""}${activityViewHTML(d)}${ageHTML(d).replace('class="t2 age"','class="t2"')}</div>
     <div class="tiles dealtiles">${[[money(d.ev),"Valuation"+(stakeNote(d)?` <em>(100%; ${esc(stakeNote(d))})</em>`:"")],[money(d.gwp),"GWP"],[money(d.equity),"Equity"],[money(d.netIncome),"Net income <em>(LTM)</em>"],
       [multS(dealPB(d),2),"P/BV <em>(calculated)</em>"],[multS(dealPE(d),1),"P/E <em>(calculated)</em>"]].map(([v,l])=>`<div class="tile"><b style="font-size:22px">${esc(v)}</b><span>${l}</span></div>`).join("")}</div>
@@ -7131,7 +7300,7 @@ function viewDealHTML(id){
     <div><h3 class="sec">Recent context</h3>${ns.length?`<div class="notes">${ns.map(noteHTML).join("")}</div>`:`<p class="t2">No notes yet.</p>`}</div>
     <div><h3 class="sec">History</h3><ul class="mlist hist" id="histList"></ul></div>
   </div>
-  <div class="drawer-f">${canEditNow()&&!demoMode()&&!S.dbMissing?`<button class="btn primary" data-act="edit-deal" data-id="${esc(d.id)}">Edit in production view</button>`:""}${opBtn(d.id)}<span class="sp"></span><button class="btn" data-act="close">Close</button></div>`;
+  <div class="drawer-f">${canEditNow()&&!demoMode()&&!S.dbMissing?`<button class="btn primary" data-act="edit-deal" data-id="${esc(d.id)}">Edit in production view</button>`:""}${ttBtnHTML(S.drawer, d.id)}${opBtn(d.id)}<span class="sp"></span><button class="btn" data-act="close">Close</button></div>`;
 }
 
 function websiteKV(d){ const u=safeUrl(d.website||""); return `<dt>Website</dt><dd>${u?`<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(u)}</a>`:"n/d"}</dd>`; }
@@ -7179,6 +7348,7 @@ function dealFormHTML(dr){
   <form class="drawer-b" id="dealForm" novalidate>
     ${isNew&&canEditNow()?pdWrapHTML():""}
     <div id="drAlert" role="alert"></div>
+    ${isNew?"":ttBoxHTML(dr, dr.id)}
     <div><h3 class="sec">Basics</h3><div class="fgrid">
       <label class="f">Codename<input type="text" id="f_codename" required value="${esc(d.codename||"")}" placeholder="Project Harbor"></label>
       <label class="f">Target<input type="text" id="f_target" value="${esc(d.target||"")}" placeholder="Company or description"></label>
@@ -7249,7 +7419,7 @@ function dealFormHTML(dr){
   </form>
   <div class="drawer-f">
     ${isNew?"":trashFootHTML(dr, "deal", d.codename)}
-    ${isNew?"":opBtn(dr.id)}<span class="sp"></span><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="save-deal">${isNew?"Create deal":"Save changes"}</button>
+    ${isNew?"":ttBtnHTML(dr, dr.id)}${isNew?"":opBtn(dr.id)}<span class="sp"></span><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="save-deal">${isNew?"Create deal":"Save changes"}</button>
   </div>`;
 }
 function linkRowsHTML(ls){ return (ls||[]).map((l,i)=>`<div class="linkrow"><select data-li="${i}" data-lf="type" aria-label="Link type"><option value="profile"${isProfile(l)?" selected":""}>Profile</option><option value="other"${isProfile(l)?"":" selected"}>Other doc</option></select><input type="text" data-li="${i}" data-lf="label" value="${esc(l.label||"")}" placeholder="Label (IC memo v2)" aria-label="Link label"><input type="url" data-li="${i}" data-lf="url" value="${esc(l.url||"")}" placeholder="https://yourco.sharepoint.com/..." aria-label="Link URL"><button type="button" class="btn sm ghost" data-act="rm-link" data-i="${i}">Remove</button></div>`).join("") || `<p class="t2">No links yet.</p>`; }
@@ -7822,6 +7992,7 @@ document.addEventListener("change", e=>{
    tests/web/whatsnew.test.cjs runs it; an entry it faults is left out of the panel. Nothing is stored: no unread
    marker, badge or "seen" flag. */
 const WHATS_NEW = [
+  {date:"2026-12-15", title:"Talk track", text:"Talk track puts a deal's key takeaways on one screen for internal use: headline, why it matters, key numbers, watch-outs, where we are, open asks, what changed in the last 14 days and what's coming in the next 30. Every line comes from the tracker; anything not filled in is left out. Copy as text pastes it into Teams or an email.", where:"Talk track, at the foot of a deal's drawer, and on the Deals tab toolbar for every deal in the current filter.", roles:["corpdev"]},
   {date:"2026-12-14", title:"CEO view sections", text:"Choose which sections of the CEO view show, such as the headline numbers or Next 90 days, with a Show or Hide switch for each. It saves straight away and applies to everyone who opens the CEO view, the CEO included; nothing else changes. While any are hidden, a line at the top of the CEO view says how many.", where:"Deals tab: CEO view sections, in the toolbar.", roles:["corpdev"]},
   {date:"2026-12-14", title:"Stalled is now Inactive", text:"Stalled is now Inactive, and Corp Dev can set a deal Active or Inactive by hand. Deals in the active pipeline with no real activity in 30 days show Inactive, the others a small Active tag; a pencil mark means it was set by hand.", where:"Deal tags on the Deals tab, Board and Team tab, Activity status in the deal editor, the Inactive filter, Needs attention and the weekly digest.", roles:["corpdev"]},
   {date:"2026-12-14", title:"Stalled is now Inactive", text:"Stalled is now Inactive, and Corp Dev can set a deal Active or Inactive by hand. Deals in the active pipeline with no real activity in 30 days show Inactive, the others a small Active tag; a pencil mark, or (set by hand) on a deal, means Corp Dev chose it.", where:"Deal tags on your view, a deal's view and Needs attention.", roles:["ceo"]},
@@ -10523,6 +10694,11 @@ document.addEventListener("click", async e=>{
   if(t.tagName==="TR" && e.target.closest("button,a")) return;
   switch(a){
     case "close": closeDrawer(); break;
+    case "tt-open": ttToggle(id); break;
+    case "tt-hide": ttToggle(id, false); break;
+    case "tt-all": ttOpenAll(t); break;
+    case "tt-copy": ttCopy(id); break;
+    case "tt-copy-all": ttCopy(null); break;
     case "who-menu": setMenu(!S.menuOpen); break;
     case "dsort": setSort("d",t.dataset.k); break;
     case "dfilter": S.stageFilter=t.dataset.v; render(); document.querySelector(`.fchip[data-v="${CSS.escape(t.dataset.v)}"]`)?.focus(); break;
@@ -11022,7 +11198,7 @@ function forgetSession(){
   S.ins=null; S.td=null; S.wl=null; S.cmp=null; S.bd=null; S.fuUndo=null; S.qf=null; S.cs=null; S.trash=null; S.trashUndo=null; S.snap=null; S.bx=null; S.dc=null; S.dcFocus=null; S.dcPending=null; S.dcAll=null; S.dcCeoAll=null; S.dcRecentAll=null; dcShown.sig=undefined; mtLeave({quiet:true}); S.mtPending=null; tdItems.m=null; lastNoteAt.src=null; lastNoteAt.m={};
   // and the settings rows (the watchlist, Tidy up's dismissals, Corp Dev's alert list, the CEO view sections), the last calendar event and alert
   // email copied, and records still waiting to be focused
-  S.settings=undefined; S.qfRow=null; S.qfFlash=null; S.qfLand=false; S.fuJump=null; S.fuStage=null; S.wnLand=null; S.wnKeep=null; S.lastIcs=null; S.lastAlertCopy=null;
+  S.settings=undefined; S.qfRow=null; S.qfFlash=null; S.qfLand=false; S.fuJump=null; S.fuStage=null; S.wnLand=null; S.wnKeep=null; S.lastIcs=null; S.lastAlertCopy=null; S.tt=null;
   for(const id of ["qfRoot","csRoot","cmpLive","toastRoot"]){ const el=document.getElementById(id); if(el) el.innerHTML=""; } clearTimeout(toast.t); document.getElementById("bdGhost")?.remove(); document.body.classList.remove("cs-on","bd-dragging");
   document.getElementById("whoDot").hidden=true; history.replaceState(null,"",location.pathname); render();
 }

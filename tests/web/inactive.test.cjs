@@ -171,7 +171,7 @@ const INACTIVE=["i1","i3","i7"], ACTIVE=["i2","i4","i6","i9","j1"], HAND=["i1","
   ok("CEO: the deal opens read-only with the tag and (set by hand), and no Activity status box", (await txt(c,"#drawerRoot .actview"))==="Inactive (set by hand)" && !(await c.$("#f_activityStatus")) && !(await c.$("#dealForm")), await txt(c,"#drawerRoot .stagerow"));
   ok("CEO: hostile stored value: nothing runs or is injected", JSON.stringify(await inj(c))==='{"pwn":0,"img":0}');
   ok("CEO: nothing written", await c.evaluate(()=>window.__mock.log.filter(l=>l.op!=="select").length===0));
-  ok("What's new: Stalled is now Inactive, for both logins, well formed", await c.evaluate(()=>WHATS_NEW.filter(e=>e.title==="Stalled is now Inactive").map(e=>e.roles.join("+")).join()==="corpdev,ceo" && WHATS_NEW.filter(e=>e.title==="Stalled is now Inactive").every(e=>e.date===WHATS_NEW[0].date)
+  ok("What's new: Stalled is now Inactive, for both logins, well formed", await c.evaluate(()=>WHATS_NEW.filter(e=>e.title==="Stalled is now Inactive").map(e=>e.roles.join("+")).join()==="corpdev,ceo" && WHATS_NEW.filter(e=>e.title==="Stalled is now Inactive").every(e=>e.date==="2026-12-14")
     && WHATS_NEW.filter(e=>e.title==="Stalled is now Inactive").every(e=>e.text.startsWith("Stalled is now Inactive, and Corp Dev can set a deal Active or Inactive by hand")) && !wnCheck(WHATS_NEW).length));
   await c.context().close();
 
