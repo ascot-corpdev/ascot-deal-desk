@@ -79,7 +79,7 @@ const HOSTILE=`<img src=x onerror="window.__xss=1">`;
   const find=labels=>p.evaluate(ls=>{ const F=pdFields(); return ls.map(l=>(F.find(l)||{}).key||null); },labels);
   const L=await find(["Valuation ($M, 100%)","Equity ($M, book value)","Add or acquire","NDA date","Target GWP ($M)","Net income ($M, LTM)","Combined ratio (%)","Stake (%)","Sector / line","Due date","Key risks and open diligence items","CEO summary","Bid deadline","Deal lead","Deal team","Website","Vision 2030 type","Sell-side advisor","Why it was dropped","Date closed or dropped","Outcome note","Bankers on this deal","Profile","Other docs","IOI date","LOI date","Business","Opportunity","Process","Origin","Priority","Stage","HQ","Ownership","Key stats","Codename","Target","Deal type"]);
   ok("labels: every form field by its form label, ignoring units and brackets", JSON.stringify(L)===JSON.stringify(["ev","equity","track","ndaDate","gwp","netIncome","cor","stake","sector","nextStepDate","keyRisks","ceoSummary","bidDeadline","lead","teamIds","website","vision2030","sellsideAdvisor","deadReason","outcomeDate","outcomeNote","bankerIds","profile","links","ioiDate","loiDate","business","opportunity","process","origin","priority","stage","hq","ownership","keyStats","codename","target","type"]), L);
-  const L2=await find(["valuation","VALUATION $M","Net income LTM","EV","Book value","Headquarters","COR","GWP","Next step date","Add / Acquire","Reason dropped","Project name","Shareholders' equity","Company","Board sponsor","Field"]);
+  const L2=await find(["valuation","VALUATION $M","Net income LTM","EV","Book value","Headquarters","COR","GWP","Next step date","Internal / External","Reason dropped","Project name","Shareholders' equity","Company","Board sponsor","Field"]);
   ok("labels: case, units, the form's other names and the alternatives; unknown labels match nothing", JSON.stringify(L2)===JSON.stringify(["ev","ev","netIncome","ev","equity","hq","cor","gwp","nextStepDate","track","deadReason","codename","equity","target",null,null]), L2);
   const parse=text=>p.evaluate(t=>{ const F=pdFields(); const r=pdParse(t,F.find,F.headings); return {rows:r.rows.map(x=>[x.field.key,x.entry]), unknown:r.unknown}; },text);
   const want=[["codename","Lumen"],["target","Northwind Mutual"],["gwp","410.2"],["stage","LOI"]];
@@ -119,7 +119,7 @@ const HOSTILE=`<img src=x onerror="window.__xss=1">`;
     ["03/04/2027",null,"ambiguous:03/04/2027"],["31 Feb 2027",null,"baddate:31 Feb 2027"],["15 Jan",null,"nodate:15 Jan"],["week of 15 Jan 2027",null,"nodate:week of 15 Jan 2027"]]){
     const r=await conv("bidDeadline",e); ok(`date: "${e}"`, r.v===want && (why?r.rem.join("|")===why:r.rem.length===0), r); }
   for(const [k,e,want,rest,sug] of [
-    ["type","Acquisition, 100%","Acquisition","100%"],["type","acquisition","Acquisition"],["type","MGA/program carrier","MGA / program","carrier"],["track","Acquire","Acquire"],["track","add","Add"],
+    ["type","Acquisition, 100%","Acquisition","100%"],["type","acquisition","Acquisition"],["type","MGA/program carrier","MGA / program","carrier"],["track","Acquire","Acquire"],["track","add","Add"],["track","External","Acquire"],["track","internal","Add"],["track","INTERNAL (program carrier)","Add","(program carrier)"],
     ["stage","LOI submitted","LOI","submitted"],["stage","NDA signed","NDA signed"],["priority","High","High"],["origin","Inbound (via the CEO)","Inbound","(via the CEO)"],
     ["process","Bank-led auction, two rounds","Bank-led auction","two rounds"],["vision2030","TBC","TBC"],["deadReason","Price / valuation","Price / valuation"],
     ["stage","Preliminary analysis, pre-NDA",null,null,"Screening"],["process","Banker-run sale of 100%; competitive",null,null,"Bank-led auction"],["origin","Banker teaser, sell-side process (December 2026)",null,null,"Banker-led"],
@@ -235,7 +235,7 @@ const HOSTILE=`<img src=x onerror="window.__xss=1">`;
     bankerIds:["bJ"],introducedBy:"bJ",activityStatus:"inactive",teamIds:["u1","u2"],links:[{label:"Profile",url:"https://example.sharepoint.com/sites/CorpDev/kestrel-profile.pptx",type:"profile"},{label:"Other doc",url:"https://example.sharepoint.com/sites/CorpDev/kestrel-memo.docx",type:"other"}]};
   const gdiff=Object.keys(gexp).filter(k=>JSON.stringify(G[k])!==JSON.stringify(gexp[k]));
   ok("every field: filled from the paste, the outcome fields too", gdiff.length===0, gdiff.map(k=>[k,G[k]]));
-  ok("every field: Add or Acquire is Add", (await v(p,"f_track"))==="Add");
+  ok("every field: Internal / External is Internal (stored Add)", (await v(p,"f_track"))==="Add");
   ok("every field: each control in the form is marked, except what the reader typed first", await p.evaluate(()=>[...document.querySelectorAll("#dealForm input[id^=f_],#dealForm select[id^=f_],#dealForm textarea[id^=f_]")].filter(e=>!e.closest(".f").classList.contains("pdf")).map(e=>e.id).join(","))==="f_hq");
   ok("every field: the team, bankers and links sections are marked", (await p.$$eval("#dealForm .pdf .checks",x=>x.length))===2 && (await p.$$eval("#dealForm .pdf #linkRows",x=>x.length))===1);
   ok("typed before the paste: kept, and the paste's HQ listed", (await txt(p,"#pdRem")).includes("HQ You'd already entered something here, so your entry was kept. The paste says:Hartford, CT") && (await txt(p,"#pdReport .pdtop p")).startsWith("Filled 46 fields."), await txt(p,"#pdReport"));
@@ -315,6 +315,22 @@ const HOSTILE=`<img src=x onerror="window.__xss=1">`;
   await p.evaluate(()=>{ S.drawer=null; renderDrawer(); }); await openNew(p);
   await paste(p,"Codename\tProject Vy\nV2030\tThe white elephant in the room");
   ok("paste V2030: wording that names a choice is suggested, never applied", (await v(p,"f_vision2030"))==="" && (await p.$$eval('#pdNeed button.sug[data-act="pd-pick"]',x=>x.map(e=>e.dataset.v))).join()==="White Elephant");
+  await p.close();
+  // ---- Internal / External: the words people read, in any case, under the new heading or the old ones; stored as Add / Acquire
+  p=await pg();
+  const trk=[["Internal / External","External","Acquire"],["Internal / External","internal","Add"],["Add / Acquire","EXTERNAL","Acquire"],["Add or acquire","Internal","Add"],["internal / external","Add","Add"],["Add / Acquire","acquire","Acquire"]];
+  for(const [h,e,want] of trk){ await p.evaluate(()=>{ S.drawer=null; renderDrawer(); }); await openNew(p);
+    await paste(p,`Codename\tProject T\n${h}\t${e}`);
+    ok(`paste track: "${h}" with "${e}" stores ${want}`, (await v(p,"f_track"))===want && await count(p,"pdNeed")===0 && !(await p.$("#pdUnk")), [await v(p,"f_track"), await txt(p,"#pdReport")]); }
+  await p.evaluate(()=>{ S.drawer=null; renderDrawer(); }); await openNew(p);
+  ok("form: the field reads Internal / External, its choices External and Internal, stored as Acquire and Add",
+    (await p.$eval("#f_track",e=>e.closest("label").firstChild.textContent.trim()))==="Internal / External"
+    && JSON.stringify(await p.$$eval("#f_track option",o=>o.map(x=>x.value+"="+x.textContent)))==='["Acquire=External","Add=Internal"]');
+  await paste(p,"Codename\tProject Tb\nInternal / External\tA purchase of the whole company");
+  const tb=await p.$$eval('#pdNeed button[data-act="pd-pick"]',x=>x.map(e=>e.dataset.v+"|"+e.textContent));
+  ok("paste track: wording that isn't a choice waits, its buttons read External and Internal (suggested External)", JSON.stringify(tb)==='["Acquire|External (suggested)","Add|Internal"]', tb);
+  await p.click('#pdNeed button[data-act="pd-pick"][data-v="Add"]'); await p.waitForTimeout(80);
+  ok("paste track: clicking Internal stores Add", (await v(p,"f_track"))==="Add" && await count(p,"pdNeed")===0);
   await p.close();
   ok("no page errors", errs.length===0, errs);
   console.log(`${pass} passed, ${fail} failed`); await b.close(); process.exit(fail?1:0);

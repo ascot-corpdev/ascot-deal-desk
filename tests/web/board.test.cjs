@@ -107,7 +107,7 @@ const many=()=>{ const st=["Screening","NDA signed","LOI","Diligence","On hold",
   await p.evaluate(()=>{ SHOW_DEAL_LEAD=false; render(); }); await p.waitForTimeout(100);
   ok("card: late next step marked as the table marks it", c3.includes("Overdue: ") && !!(await p.$('li.bdcard[data-id="d3"].late .t2.over')));
   ok("card: stage age", c3.includes("40 days in stage"));
-  ok("card: Add / Acquire tag and stake", (await txt(p,'li.bdcard[data-id="d2"] .trk'))==="Add" && (await txt(p,'li.bdcard[data-id="d2"]')).includes("25% stake") && (await txt(p,'li.bdcard[data-id="d1"] .trk'))==="Acquire");
+  ok("card: Internal / External tag and stake", (await txt(p,'li.bdcard[data-id="d2"] .trk'))==="Internal" && (await txt(p,'li.bdcard[data-id="d2"]')).includes("25% stake") && (await txt(p,'li.bdcard[data-id="d1"] .trk'))==="External");
   ok("card: Inactive tag and diligence line", (await txt(p,'li.bdcard[data-id="d5"] .stall'))==="Inactive" && (await txt(p,'li.bdcard[data-id="d5"] .wsline'))==="Diligence 1 of 2 done, 1 at risk");
   ok("card: no diligence line without workstreams; n/d valuation", !(await p.$('li.bdcard[data-id="d4"] .wsline')) && (await txt(p,'li.bdcard[data-id="d4"]')).includes("Valuation n/d"));
   ok("card: old row shows without errors, no stage age", (await txt(p,'li.bdcard[data-id="d9"]')).includes("Project Quarry") && !(await p.$('li.bdcard[data-id="d9"] .age')));
