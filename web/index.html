@@ -1710,7 +1710,9 @@ function renderCEO(){
 }
 
 const PRIORITY_ORDER=["High","Medium","Low"];
-const DEAL_FILTERS = [["active","Active",isActive],["acquire","Acquire",d=>isActive(d)&&trackOf(d)==="Acquire"],["add","Add",d=>isActive(d)&&trackOf(d)==="Add"],["mine","Mine",d=>isActive(d)&&!!S.meId&&!!roleOn(d,S.meId)],["overdue","Overdue",isOverdue],["stalled","Inactive",isInactive],["questions","Open questions",d=>openQs(d)>0]].concat(STAGES.map(st=>[st,st,d=>d.stage===st])).concat([["all","All",()=>true]]);
+/* "Pipeline" (key "active", the default, kept so a remembered choice still works) is every deal in an active stage;
+   "Active" and "Inactive" split it by the deal's activity tag (activityTag: the 30-day rule or the status set by hand). */
+const DEAL_FILTERS = [["active","Pipeline",isActive],["actnow","Active",d=>isActive(d)&&!isInactive(d)],["stalled","Inactive",isInactive],["acquire","Acquire",d=>isActive(d)&&trackOf(d)==="Acquire"],["add","Add",d=>isActive(d)&&trackOf(d)==="Add"],["mine","Mine",d=>isActive(d)&&!!S.meId&&!!roleOn(d,S.meId)],["overdue","Overdue",isOverdue],["questions","Open questions",d=>openQs(d)>0]].concat(STAGES.map(st=>[st,st,d=>d.stage===st])).concat([["all","All",()=>true]]);
 const DEAL_SORTS = {
   deal:{cmp:(a,b)=>String(a.codename||"").localeCompare(String(b.codename||"")), dir:1},
   stage:{cmp:(a,b)=>STAGES.indexOf(a.stage)-STAGES.indexOf(b.stage), dir:1},

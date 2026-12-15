@@ -71,6 +71,11 @@ const INACTIVE=["i1","i3","i7"], ACTIVE=["i2","i4","i6","i9","j1"], HAND=["i1","
   ok("the filter is called Inactive and lists the inactive deals", (await txt(p,'[data-act="dfilter"][data-v="stalled"]'))==="Inactive3", await txt(p,'[data-act="dfilter"][data-v="stalled"]'));
   await p.click('[data-act="dfilter"][data-v="stalled"]'); await p.waitForTimeout(100);
   ok("the Inactive filter shows exactly those deals", JSON.stringify((await tagsOf(p,"#view tr[data-id]")).map(t=>t[0]))===JSON.stringify(want(INACTIVE)));
+  ok("filters: Pipeline, then Active and Inactive side by side, splitting it", JSON.stringify(await p.$$eval('[data-act="dfilter"]',x=>x.slice(0,3).map(e=>e.dataset.v)))==='["active","actnow","stalled"]' && /^Pipeline/.test(await txt(p,'[data-act="dfilter"][data-v="active"]')) && /^Active/.test(await txt(p,'[data-act="dfilter"][data-v="actnow"]')));
+  await p.click('[data-act="dfilter"][data-v="actnow"]'); await p.waitForTimeout(100);
+  ok("the Active filter shows exactly the deals tagged Active, hand-set ones included", JSON.stringify((await tagsOf(p,"#view tr[data-id]")).map(t=>t[0]))===JSON.stringify(want(ACTIVE)), await tagsOf(p,"#view tr[data-id]"));
+  await p.click('[data-act="dfilter"][data-v="active"]'); await p.waitForTimeout(100);
+  ok("the Pipeline filter shows both, and nothing outside the pipeline", JSON.stringify((await tagsOf(p,"#view tr[data-id]")).map(t=>t[0]).sort())===JSON.stringify([...want(ACTIVE),...want(INACTIVE)].sort()));
   await p.evaluate(()=>{ S.stageFilter="all"; location.hash="#deals/board"; }); await p.waitForTimeout(300);
   const B=await tagsOf(p,"#view .bdcard[data-id]");
   ok("Board cards carry the same tags and hand marks", JSON.stringify(B.filter(t=>t[1]==="Inactive").map(t=>t[0]))===JSON.stringify(want(INACTIVE)) && JSON.stringify(B.filter(t=>t[1]==="Active").map(t=>t[0]))===JSON.stringify(want(ACTIVE)) && JSON.stringify(B.filter(t=>t[2]).map(t=>t[0]))===JSON.stringify(HAND), B);
