@@ -418,6 +418,23 @@ table.wltbl td .t1{overflow-wrap:anywhere}
 .wldup p{margin:0}.wldup:empty{display:none}
 .wlrev span{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.wlrev input{flex:1 1 140px;min-width:0}.wlrev label{font-size:12px;font-weight:bold}
 .addnote.wladd{display:flex;flex-direction:column;align-items:stretch}.addnote.wladd .btn{align-self:flex-start}
+/* Other active deals in the market (Deals > Market deals, Corp Dev; section "market deals") */
+#mkBtn{text-decoration:none}
+.mksec{display:flex;flex-direction:column;gap:10px;min-width:0}
+.mkpaste textarea{width:100%;min-height:110px;box-sizing:border-box;font:inherit;font-size:13px}
+.mkrow{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end}.mkrow .f{min-width:0;flex:1 1 200px}
+.mkcand{list-style:none;margin:0;padding:0}
+.mkcand li{display:flex;flex-direction:column;gap:4px;padding:8px 0;border-bottom:1px solid var(--grid);font-size:13px;min-width:0;overflow-wrap:anywhere}
+.mkcand label.mkt{display:flex;gap:8px;align-items:flex-start;font-weight:bold}.mkcand label.mkt input{margin-top:3px;flex:none}
+.mkcand .mkkw{font-size:11px;color:var(--muted)}.mkcand .mkkw b{color:var(--ink)}
+.mkcand .mkin{display:flex;flex-wrap:wrap;gap:6px 10px;padding-left:24px}.mkcand .mkin input{flex:1 1 180px;min-width:0;font-size:12px}
+.mklist{list-style:none;margin:0;padding:0}
+.mklist li{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--grid);font-size:13px;min-width:0;overflow-wrap:anywhere}
+.mklist .mkd{flex:0 0 76px;color:var(--muted);font-variant-numeric:tabular-nums}
+.mklist .mkh{flex:1 1 260px;min-width:0}.mklist .mkh a{font-weight:bold;color:var(--ink)}.mklist .mkh .t1{font-weight:bold}
+.mklist .mks{font-size:12px;color:var(--muted)}
+.mkin-t{display:inline-block;font-size:10px;font-weight:bold;letter-spacing:.05em;text-transform:uppercase;color:var(--magenta);border:1px solid var(--magenta);padding:0 5px;margin-left:6px;vertical-align:1px;text-decoration:none}
+.mknote{font-size:12px;color:var(--muted);margin-top:2px}
 .wlolder summary{cursor:pointer;font-size:12px;font-weight:bold;padding:8px 0}
 .wlbecame{margin:0;padding:8px 12px;border-left:4px solid var(--teal);background:var(--tile);font-size:13px}
 @media print{#wlBtn{display:none!important}}
@@ -1330,7 +1347,7 @@ function route(){
   if(S.mt && !r.kind && !/^decision\//.test(r.view||"")) mtLeave({keepHash:true});   // another view: the meeting ends (a record opens over it)
   if(/^decision\/./.test(r.view||"")){ dcRoute(r.view.slice(9)); return; }   // #decision/<id>: its deal (section "the decision queue")
   if(r.kind){
-    S.view = r.kind==="banker" ? "bankers" : (S.routed && ["ceo","team","valuation","insights","compare","watchlist","trash"].includes(S.view)) ? S.view : isCEO() ? "ceo" : "deals";
+    S.view = r.kind==="banker" ? "bankers" : (S.routed && ["ceo","team","valuation","insights","compare","watchlist","market","trash"].includes(S.view)) ? S.view : isCEO() ? "ceo" : "deals";
     S.routed=true; render(); openRoute(r); return;
   }
   S.pushed=false;
@@ -1338,6 +1355,7 @@ function route(){
   if(S.drawer && S.drawer.id && ["deal","view-deal","banker","alert","watch","trashed"].includes(S.drawer.kind)) S.drawer=null;
   if(/^compare(\/|$)/.test(r.view||"")){ S.compsMoved=false; cmpRoute(); return; }   // section "compare deals"
   if(/^watchlist(\/|$)/.test(r.view||"")){ S.compsMoved=false; wlRoute(r.view); return; }   // section "watchlist"
+  if(r.view==="market"){ S.compsMoved=false; mkRoute(); return; }   // section "market deals"
   if(r.view==="trash"){ S.compsMoved=false; trashRoute(); return; }   // section "the trash"
   if(/^insights\//.test(r.view||"")){ snapRoute(r.view); r.view="insights"; }   // a report's own address (section "weekly pipeline snapshots")
   if(r.view==="comps"){ S.compsMoved=true; r.view="valuation"; history.replaceState(null,"","#valuation"); }
@@ -1423,7 +1441,7 @@ function render(){
   if(CF_SIGNON) document.querySelectorAll('#whoMenu [data-act="change-pw"]').forEach(b=>{ b.hidden=true; });   // Cloudflare signs people in: no password here
   document.getElementById("tabDeals").hidden = isCEO();
   // Corp Dev only (the weekly snapshots would give the CEO a tab holding only them, behind SNAP_CEO, which is off)
-  document.getElementById("tabInsights").hidden = isCEO() && !snapCeoOk(); if(((S.view==="insights" && !snapCeoOk())||S.view==="watchlist"||S.view==="trash") && isCEO()) S.view="ceo";
+  document.getElementById("tabInsights").hidden = isCEO() && !snapCeoOk(); if(((S.view==="insights" && !snapCeoOk())||S.view==="watchlist"||S.view==="market"||S.view==="trash") && isCEO()) S.view="ceo";
   const who = S.session ? (S.session.email||S.session.username||"") : "";   // the email address on the Cloudflare route
   const wn=document.getElementById("whoName"); wn.textContent = S.session ? S.session.name : ""; wn.title = S.session ? `${who} · ${ROLES[S.session.role]||""}` : "";
   document.getElementById("whoMenuName").innerHTML = S.session ? `<b>${esc(S.session.name)}</b><span>${esc(who)} · ${esc(ROLES[S.session.role]||"")}</span>` : "";
@@ -1436,13 +1454,13 @@ function render(){
   wnSync();   // what's new: the footer link, and the open panel for the login's role
   mtSync();   // meeting mode: the open meeting redrawn in place with live data, closed on sign-out
   if(!S.session){ const keep=keepInputs(["li_user","li_pw"]); v0.innerHTML = loginHTML(); keep(); renderDrawer(); renderAI(); renderCP(); return; }
-  document.querySelectorAll("nav.tabs a[data-view]").forEach(a => a.setAttribute("aria-current", a.dataset.view===(S.view==="watchlist"||S.view==="trash"?"deals":S.view) ? "page" : "false"));   // the Watchlist and the Trash are part of Deals
+  document.querySelectorAll("nav.tabs a[data-view]").forEach(a => a.setAttribute("aria-current", a.dataset.view===(S.view==="watchlist"||S.view==="market"||S.view==="trash"?"deals":S.view) ? "page" : "false"));   // the Watchlist and the Trash are part of Deals
   document.getElementById("tagDeals").textContent = canEditNow() ? "production" : "view only";
   const v=document.getElementById("view");
   // Nothing is drawn from the tables until all three have loaded once: a count from half the data would be wrong
   if(!dataReady()){ v.classList.remove("dated"); v.innerHTML=statusBanner(); renderDrawer(); renderAI(); renderCP(); return; }
   v.classList.toggle("dated", dataDated());   // a later refresh failed: counts may be out of date (statusBanner says so)
-  const html = S.view==="ceo" ? renderCEO() : S.view==="deals" ? renderDeals() : S.view==="team" ? renderTeam() : S.view==="insights" ? renderInsights() : S.view==="watchlist" ? renderWatchlist() : S.view==="trash" ? renderTrash() : S.view==="valuation" ? renderValuation() : S.view==="compare" ? renderCompare() : renderBankers();
+  const html = S.view==="ceo" ? renderCEO() : S.view==="deals" ? renderDeals() : S.view==="team" ? renderTeam() : S.view==="insights" ? renderInsights() : S.view==="watchlist" ? renderWatchlist() : S.view==="market" ? renderMarket() : S.view==="trash" ? renderTrash() : S.view==="valuation" ? renderValuation() : S.view==="compare" ? renderCompare() : renderBankers();
   const keepSnap=snapKeep();
   v.innerHTML = statusBanner() + (S.view==="valuation" ? compsMovedHTML() : "") + html;
   keepSnap();
@@ -1778,7 +1796,7 @@ function renderDeals(){
   <section><h2 class="action-title">Deal tracker</h2><p class="sub">${edit?"Add, edit and close out deals. Changes save to the shared tracker and show in the CEO view straight away.":"You have view access. Ask the tracker owner for Contributor access to edit."}</p></section>
   <section class="toolbar">
     <div class="grow"><input type="search" id="q" placeholder="Search deals and their notes" aria-label="Search deals and their notes"></div>
-    ${tdBtnHTML()}${wlBtnHTML()}${trashBtnHTML()}${mtBtnHTML("mtStartDeals","btn")}${ttDealsBtnHTML()}
+    ${tdBtnHTML()}${wlBtnHTML()}${mkBtnHTML()}${trashBtnHTML()}${mtBtnHTML("mtStartDeals","btn")}${ttDealsBtnHTML()}
     ${S.downloads?`<button class="btn" data-act="export">Export CSV</button>`:""}
     ${edit&&S.downloads?`<button class="btn" data-act="ics-all" title="Every coming key date and next step of the active deals, for Outlook">All key dates (.ics)</button>`:""}
     ${edit?`<button class="btn" data-act="lookup-settings" title="Set the addresses of SNL lookup, Performance Benchmarking and the AGL financials">Site links</button>`:""}
@@ -1846,7 +1864,7 @@ async function loadSettings(){
       if(!S.session || S.session.role!=="corpdev") delete S.settings.alerts; } }   // the alert list is Corp Dev's (and RLS, 0009)
   catch{ S.settingsMissing=true; }
   renderLookupBtn(); refreshLookupDeal();
-  if(["ceo","valuation","bankers","watchlist"].includes(S.view) && S.session){ render(); wlOpenPending(); }
+  if(["ceo","valuation","bankers","watchlist","market"].includes(S.view) && S.session){ render(); wlOpenPending(); }
 }
 /* Saved Kensho results (table kensho_store, migration 0007): the league table and Valuation tab open from the
    last fetch, which every login can read. Kensho is asked only when someone clicks Refresh, when nothing is saved yet,
@@ -4137,6 +4155,280 @@ document.addEventListener("input", e=>{
 });
 document.addEventListener("change", e=>{ if(e.target && e.target.id==="wl_sort"){ wlState().sort=e.target.value; wlListRefresh(); } });
 
+/* ---------- other active deals in the market (Corp Dev only; section "market deals") ----------
+   The Market deals view (#market, opened from Market deals on the Deals toolbar or the link at the top of Insights; the
+   Deals tab stays marked as current, as for the Watchlist). Corp Dev only: the CEO login gets no link and no view, and
+   #market falls back to the CEO view. Two sources, one list, newest first:
+   - Business Insurance's public mergers and acquisitions headlines, from the Worker's /market-feed (worker/index.js),
+     so only on the Cloudflare copy (config.js's build.host "cloudflare", or Cloudflare sign-on). Headlines and links
+     only; nothing is saved. On the GitHub Pages copy the view says the feed is only on the Cloudflare link.
+   - Pasted items: Corp Dev pastes text they already receive (an Insurance Insider daily email, say); the page keeps the
+     lines that look like deal news (mkPasteLines, keyword rules), each shown with the keyword it matched, to tick. The
+     pasted text is read once from the box and dropped (never kept, saved or sent); only the ticked lines are saved, in
+     one settings row "market_deals" = {items:[{id, d: day pasted, t: headline, s: source when not Insurance Insider,
+     u: link, n: note}]}, newest first, at most MK_MAX (the oldest dropped, and the page says so), within the row's size
+     (WL_BYTES, as the watchlist). Written with the compare-and-set settings write (mkWrite, as wlWrite).
+   "In the tracker": a headline naming a tracked deal's target or codename (mkMatch: the coverage gaps' name rule). */
+// market-deals-begin
+const MK_ID="market_deals", MK_MAX=300, MK_SRC="Insurance Insider", MK_FEED_HOST="businessinsurance.com";
+const MK_CAP={t:300, s:60, u:500, n:300};
+/* The keyword rule: words that mark a line as deal news. The match is shown with the line. */
+const MK_RE=/\b(acquir(?:e|es|ed|ing|er|ers)|acquisitions?|buy(?:s|ing|out|outs)?|bought|sell(?:s|ing)?|sold|sale|for sale|mergers?|merg(?:e|es|ed|ing)|stakes?|deals?|bids?|bidders?|bidding|auctions?|IPOs?|investments?|invest(?:s|ed|ing)?|capital raise|rais(?:e|es|ed|ing) (?:\$|capital|funding|equity|money)|funding|takeovers?|divest(?:s|ed|ing|iture|itures|ment)?|recapitali[sz](?:e|es|ed|ation)|spin-?offs?|carve-?outs?|tie-up|combination|private equity|PE-backed|backed by|joins? forces)\b/i;
+const MK_NOISE=/unsubscribe|privacy policy|terms of use|manage (?:your )?(?:preferences|subscription)|view (?:this email )?in (?:your )?browser|all rights reserved|copyright|\u00a9|forward to a friend|click here/i;
+/* The keyword a line matched ("acquires"), or "" */
+function mkKeyword(line){ const m=MK_RE.exec(String(line||"")); return m ? m[1].replace(/\s+/g," ") : ""; }
+/* Pasted text to candidate lines: one per line, bullets and numbering trimmed, a link in the line taken out as its link
+   (http or https only), email boilerplate and lines too short or too long to be a headline left out, repeats once,
+   at most 200. Each: {t, kw, u}. */
+function mkPasteLines(text){
+  const out=[], seen=new Set();
+  for(let raw of String(text||"").split(/\r\n|\r|\n|\u2028|\u2029/)){
+    let line=raw.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g," ");
+    let u=""; const lm=/\b(https?:\/\/[^\s<>"']+)/i.exec(line);
+    if(lm){ let x=lm[1].replace(/[).,;:!?\]]+$/,""); u=safeUrl(x)||""; line=line.replace(lm[1]," "); }
+    line=line.replace(/^[\s\-\u2013\u2014*\u2022\u00b7>|#]+/,"").replace(/^\(?\d{1,3}[.)]\s+/,"").replace(/[<>]/g," ").replace(/\s+/g," ").trim();
+    if(line.length<12 || line.length>600 || MK_NOISE.test(line)) continue;
+    const kw=mkKeyword(line); if(!kw) continue;
+    const key=line.toLowerCase(); if(seen.has(key)) continue; seen.add(key);
+    out.push({t:line.length>MK_CAP.t ? line.slice(0,MK_CAP.t-1).trimEnd()+"\u2026" : line, kw, u:u.length<=MK_CAP.u?u:""});
+    if(out.length>=200) break;
+  }
+  return out;
+}
+/* The tracker's names to look for: each deal's target and codename in the coverage gaps' normal form */
+function mkKeys(deals){
+  return (Array.isArray(deals)?deals:[]).filter(d=>d && typeof d==="object" && typeof d.id==="string").map(d=>({d,
+    k:[bxNameKey(tdNorm(typeof d.target==="string"?d.target:"", false)), bxNameKey(tdNorm(typeof d.codename==="string"?d.codename:"", true))].filter(Boolean)}));
+}
+/* The first tracked deal a headline names: a one-word name only as an exact word of the headline; a longer name (of
+   five letters or more) held whole, as words, in it (bxSameName, the coverage gaps' rule). Else null. */
+function mkMatch(text, keys){
+  const h=bxNameKey(tdNorm(String(text||""), false)); if(!h) return null;
+  const words=new Set(h.split(" "));
+  for(const x of keys) for(const k of x.k){ if(k.includes(" ") ? bxSameName(k, h.includes(" ")?h:h+" ~") : words.has(k)) return x.d; }
+  return null;
+}
+/* A saved doc read safely: items with an id and a headline, fields as strings */
+function mkDocOf(doc){
+  const d=doc && typeof doc==="object" && !Array.isArray(doc) ? doc : {};
+  const items=(Array.isArray(d.items)?d.items:[]).filter(e=>e && typeof e==="object" && !Array.isArray(e) && typeof e.id==="string" && e.id && typeof e.t==="string" && e.t.trim());
+  return {...d, items};
+}
+/* New items on top, then the cap: at most MK_MAX, and within the row's size (oldest dropped first). {doc, dropped} */
+function mkCap(doc, bytes, limit){
+  const out={...doc, items:doc.items.slice(0,MK_MAX)}; let dropped=doc.items.length-out.items.length;
+  while(out.items.length && bytes(out)>limit){ out.items=out.items.slice(0,-1); dropped++; }
+  return {doc:out, dropped};
+}
+/* The combined list: feed items and pasted items, newest first (a pasted item by its day) */
+function mkCombined(feed, pasted){
+  const f=(feed||[]).map((x,i)=>({kind:"feed", key:"f"+i, date:x.date||"", day:String(x.date||"").slice(0,10), t:x.title, src:x.source||"Business Insurance", u:x.link, n:x.summary||""}));
+  const p=(pasted||[]).map(e=>({kind:"paste", key:e.id, id:e.id, date:typeof e.d==="string"?e.d:"", day:typeof e.d==="string"?e.d.slice(0,10):"", t:e.t, src:typeof e.s==="string"&&e.s.trim()?e.s:MK_SRC, u:typeof e.u==="string"?e.u:"", n:typeof e.n==="string"?e.n:""}));
+  return [...f, ...p].map((x,i)=>({x,i})).sort((a,b)=>b.x.date.localeCompare(a.x.date) || a.i-b.i).map(o=>o.x);
+}
+/* A feed item from /market-feed checked again here: text fields, and links only on businessinsurance.com */
+function mkFeedItem(x){
+  if(!x || typeof x!=="object") return null;
+  const t=typeof x.title==="string" ? x.title.trim().slice(0,MK_CAP.t) : ""; if(!t) return null;
+  let u=""; try{ const v=new URL(String(x.link||"")); const h=v.hostname.toLowerCase(); if((v.protocol==="https:"||v.protocol==="http:") && (h===MK_FEED_HOST || h.endsWith("."+MK_FEED_HOST))) u=v.href; }catch{}
+  if(!u) return null;
+  const tm=typeof x.date==="string" ? Date.parse(x.date) : NaN;
+  return {source:"Business Insurance", title:t, link:u, date:Number.isFinite(tm)?new Date(tm).toISOString():"", summary:typeof x.summary==="string"?x.summary.trim().slice(0,500):""};
+}
+// market-deals-end
+
+const mkOk = () => !!S.session && !isCEO();   // who sees Market deals: Corp Dev
+const mkEdit = () => mkOk() && canEditNow() && !!S.settings && !S.settingsMissing;
+const mkOnWorker = () => CF_SIGNON || (versionBuild()||{}).host==="cloudflare";
+const mkDoc = () => mkDocOf((S.settings||{})[MK_ID]);
+function mkState(){
+  if(S.mk && S.mk.me!==S.meId) S.mk=null;
+  return S.mk || (S.mk={me:S.meId, q:"", filter:"all", cand:null, src:MK_SRC, undo:null, live:"", busy:false, feed:{state:"idle", items:[], at:0, msg:""}});
+}
+async function mkLoadFeed(force){
+  const st=mkState(), F=st.feed;
+  if(!mkOnWorker() || !mkOk() || F.state==="loading") return;
+  if(!force && F.state==="ok" && Date.now()-F.at<10*60e3) return;
+  F.state="loading"; mkRefresh();
+  try{
+    const r=await fetch("market-feed", {credentials:"same-origin", headers:{Accept:"application/json"}, cache:"no-store"});
+    let j=null; try{ j=await r.json(); }catch{}
+    if(S.mk!==st) return;
+    if(r.ok && j && Array.isArray(j.items)){ F.items=j.items.map(mkFeedItem).filter(Boolean); F.state="ok"; F.at=Date.now(); F.msg=""; }
+    else { F.state="error"; F.msg=j && typeof j.message==="string" ? j.message.slice(0,300) : r.status===403 ? "Your Cloudflare sign-in has ended. Reload the page to sign in again." : "Try again later."; }
+  }catch{ if(S.mk!==st) return; F.state="error"; F.msg="The deal desk couldn't be reached. Reload the page and try again."; }
+  mkRefresh();
+}
+/* One write: read the row, apply the change, compare-and-set on updated_at (insert when missing); again on a miss */
+async function mkWrite(change){
+  for(let i=0;i<4;i++){
+    const {data,error}=await S.sb.from("settings").select("doc,updated_at").eq("id",MK_ID).maybeSingle(); if(error) throw error;
+    const r=change(mkDocOf(JSON.parse(JSON.stringify((data&&data.doc)||{})))); if(!r || r.stop) return r||{stop:true};
+    const {doc:out, dropped}=mkCap(r.doc, d=>wlBytes(d,true), WL_BYTES);
+    let done=false;
+    if(!data){ const {error:e}=await S.sb.from("settings").insert({id:MK_ID, doc:out}); if(e && e.code!=="23505") throw e; done=!e; }
+    else { const {data:u,error:e}=await S.sb.from("settings").update({doc:out}).eq("id",MK_ID).eq("updated_at",data.updated_at).select("id"); if(e) throw e; done=!!(u && u.length); }
+    if(done){ if(S.settings) S.settings[MK_ID]=out; return {...r, ok:true, dropped}; }
+  }
+  throw {message:"someone else keeps changing the list. Wait a moment and try again"};
+}
+async function mkRun(change){
+  const st=mkState();
+  if(!mkEdit()){ toast(S.settingsMissing?"Saving needs the settings table: run supabase/migrations/0004_settings.sql in Supabase first.":"Your login can't change this list."); return null; }
+  if(st.busy){ toast("Still saving. Try again in a moment."); return null; }
+  st.busy=true;
+  try{ const r=await mkWrite(change); return r && !r.stop ? r : null; }
+  catch(e){ toast(e&&e.code==="42501" ? "Your login can't change this list." : "Couldn't save: "+((e&&e.message)||"try again")); return null; }
+  finally{ st.busy=false; }
+}
+const mkDropNote = n => n ? ` The list keeps the newest ${MK_MAX} pasted items within its space, so the ${n===1?"oldest was":`${n} oldest were`} dropped.` : "";
+function mkFind(){
+  const st=mkState(), box=document.getElementById("mk_paste"); if(!box) return;
+  const text=box.value; box.value="";   // the pasted text goes no further than this
+  st.cand=mkPasteLines(text).map((c,i)=>({...c, k:"c"+i, on:false, n:""}));
+  st.live = !text.trim() ? "Paste some text first." : st.cand.length ? `${st.cand.length} ${st.cand.length===1?"line looks":"lines look"} like deal news. Tick the ones to keep.` : "No lines looked like deal news.";
+  mkRender('#mkReview input[type=checkbox], #mk_paste');
+}
+async function mkSaveTicked(){
+  const st=mkState(); if(!st.cand) return;
+  mkReadCand();
+  const pick=st.cand.filter(c=>c.on); if(!pick.length){ toast("Tick at least one line to save."); return; }
+  const src=(st.src||"").trim().slice(0,MK_CAP.s)||MK_SRC, day=TODAY();
+  const add=pick.map(c=>{ const e={id:uid(), d:day, t:c.t.slice(0,MK_CAP.t)}; if(src!==MK_SRC) e.s=src; const u=safeUrl(c.u||""); if(u && u.length<=MK_CAP.u) e.u=u; const n=String(c.n||"").trim().slice(0,MK_CAP.n); if(n) e.n=n; return e; });
+  const r=await mkRun(doc=>({doc:{...doc, items:[...add, ...doc.items]}}));
+  if(!r) return;
+  const kept=new Set(mkDoc().items.map(e=>e.id)), saved=add.filter(e=>kept.has(e.id)).length;
+  st.cand=null; st.undo=null; st.live=`Saved ${saved} ${saved===1?"item":"items"}.`+mkDropNote(r.dropped);
+  mkRender("#mkLive");
+}
+async function mkRemove(id){
+  const st=mkState(); let gone=null, at=0;
+  const r=await mkRun(doc=>{ at=doc.items.findIndex(e=>e.id===id); if(at<0) return {stop:true}; gone=doc.items[at]; return {doc:{...doc, items:doc.items.filter(e=>e.id!==id)}}; });
+  if(!r){ if(!mkDoc().items.some(e=>e.id===id)) mkRender(); return; }
+  st.undo={item:gone, at}; st.live="";
+  mkRender("#mkUndo");
+}
+async function mkUndo(){
+  const st=mkState(), u=st.undo; if(!u) return;
+  const r=await mkRun(doc=>{ if(doc.items.some(e=>e.id===u.item.id)) return {stop:true}; const items=[...doc.items]; items.splice(Math.min(u.at,items.length),0,u.item); return {doc:{...doc, items}}; });
+  st.undo=null; st.live=r ? "Put back."+mkDropNote(r.dropped) : st.live;
+  mkRender("#mkLive");
+}
+/* The review list's ticks, links and notes as typed (kept in memory only, so a redraw doesn't lose them) */
+function mkReadCand(){
+  const st=mkState(); if(!st.cand) return;
+  for(const c of st.cand){ const tick=document.getElementById("mkc_"+c.k), u=document.getElementById("mku_"+c.k), n=document.getElementById("mkn_"+c.k);
+    if(tick) c.on=tick.checked; if(u) c.u=u.value.trim(); if(n) c.n=n.value; }
+  const s=document.getElementById("mk_src"); if(s) st.src=s.value;
+}
+
+/* ----- the view ----- */
+const MK_FILTERS=[["all","All"],["feed","Business Insurance"],["paste","Pasted"]];
+function mkShown(){
+  const st=mkState(), F=st.feed, all=mkCombined(F.state==="ok"?F.items:[], mkDoc().items), words=qfWords(st.q);
+  const found=words.length ? all.filter(x=>{ const h=qfFold([x.t,x.src,x.n].join(" \u0001 ")); return words.every(w=>h.includes(w)); }) : all;
+  return {all, found, rows:st.filter==="all" ? found : found.filter(x=>x.kind===st.filter)};
+}
+function mkChipsHTML(sh){
+  const st=mkState();
+  return `<div class="fchips" id="mkChips" role="group" aria-label="Filter the list">${MK_FILTERS.map(([v,l])=>{ const n=v==="all"?sh.found.length:sh.found.filter(x=>x.kind===v).length;
+    return `<button type="button" class="fchip" data-act="mk-filter" data-v="${v}" aria-pressed="${st.filter===v}">${esc(l)}<b>${n}</b></button>`; }).join("")}</div>`;
+}
+function mkListHTML(sh){
+  if(!sh.rows.length) return `<div class="empty"><p>${sh.all.length?"Nothing matches this search or filter.":"Nothing here yet."}</p></div>`;
+  const keys=mkKeys(D().deals), edit=mkEdit();
+  return `<ul class="mklist">${sh.rows.map(x=>{ const u=safeUrl(x.u||""), hit=mkMatch(x.t, keys), day=realDay(x.day);
+    const head = u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(x.t)}<span class="sr"> (opens in a new tab)</span></a>` : `<span class="t1">${esc(x.t)}</span>`;
+    const tag = hit ? `<a class="mkin-t" href="#deal/${esc(encodeURIComponent(hit.id))}" title="${esc(hit.codename||hit.target||"")}">In the tracker<span class="sr">: ${esc(hit.codename||hit.target||"")}</span></a>` : "";
+    return `<li data-k="${esc(x.key)}"><span class="mkd">${day?esc(fmtDate(day)):"n/d"}</span><span class="mkh">${head}${tag}<div class="mks">${esc(x.src)}${x.kind==="paste"?" \u00b7 pasted":""}</div>${x.n?`<div class="mknote">${esc(x.n)}</div>`:""}</span>${x.kind==="paste"&&edit?`<button type="button" class="btn sm ghost" data-act="mk-rm" data-id="${esc(x.id)}" aria-label="Remove ${esc(x.t)}">Remove</button>`:""}</li>`; }).join("")}</ul>`;
+}
+function mkFeedHTML(){
+  const F=mkState().feed;
+  if(!mkOnWorker()) return `<p class="lknote" id="mkFeedNote">Business Insurance headlines are only on the Cloudflare link of the deal desk (the copy you sign in to through Cloudflare). This copy shows pasted items only.</p>`;
+  if(F.state==="loading" || F.state==="idle") return `<p class="lknote" id="mkFeedNote">Loading Business Insurance headlines\u2026</p>`;
+  if(F.state==="error") return `<p class="lknote" id="mkFeedNote">Couldn't load Business Insurance headlines. ${esc(F.msg)} <button type="button" class="btn sm" data-act="mk-feed">Try again</button></p>`;
+  return `<p class="lknote" id="mkFeedNote">${F.items.length} Business Insurance ${F.items.length===1?"headline":"headlines"} from its public mergers and acquisitions feed, checked ${esc(fmtWhen(F.at))}. <button type="button" class="btn sm ghost" data-act="mk-feed">Check again</button></p>`;
+}
+function mkReviewHTML(){
+  const st=mkState(), c=st.cand; if(!c || !c.length) return "";
+  return `<ul class="mkcand">${c.map(x=>`<li><label class="mkt"><input type="checkbox" id="mkc_${x.k}"${x.on?" checked":""}><span>${esc(x.t)}</span></label>
+    <span class="mkkw" style="padding-left:24px">Matched <b>${esc(x.kw)}</b></span>
+    <span class="mkin"><input type="url" id="mku_${x.k}" value="${esc(x.u||"")}" placeholder="Link (optional)" aria-label="Link for: ${esc(x.t)}" maxlength="${MK_CAP.u}" autocomplete="off"><input type="text" id="mkn_${x.k}" value="${esc(x.n||"")}" placeholder="Note (optional)" aria-label="Note for: ${esc(x.t)}" maxlength="${MK_CAP.n}" autocomplete="off"></span></li>`).join("")}</ul>
+    <div class="mkrow"><div class="f"><label for="mk_src">Source</label><input type="text" id="mk_src" value="${esc(st.src||MK_SRC)}" maxlength="${MK_CAP.s}" autocomplete="off"></div>
+    <button type="button" class="btn" data-act="mk-tick-all">Tick all</button><button type="button" class="btn primary" data-act="mk-save">Save ticked lines</button><button type="button" class="btn ghost" data-act="mk-clear">Clear</button></div>`;
+}
+function mkLiveHTML(){
+  const st=mkState(), u=st.undo;
+  return u ? `Removed ${esc(clip(u.item.t,80))}. <button type="button" class="btn sm" id="mkUndo" data-act="mk-undo">Undo</button>` : esc(st.live||"");
+}
+function mkSourceText(sh){
+  const n=mkDoc().items.length;
+  return `Source: Business Insurance's public feed (headlines and links only, not saved) and lines Corp Dev pasted. ${sh.rows.length} of ${sh.all.length} shown. ${n} of ${MK_MAX} pasted items kept; the oldest are dropped past that.`;
+}
+function renderMarket(){
+  const st=mkState(), edit=mkEdit(), sh=mkShown();
+  return `<section><p class="kicker"><a href="#deals">Deals</a></p><h2 class="action-title" id="mkTitle" tabindex="-1">Other active deals in the market</h2>
+    <p class="sub">Deals in the wider market: Business Insurance's mergers and acquisitions headlines, and lines you paste from newsletters you already receive, such as Insurance Insider. Kept apart from the tracker; nothing here counts in the pipeline or the CEO view.</p></section>
+  <section class="mksec" aria-labelledby="mkPasteH"><h3 class="sec" id="mkPasteH">Paste headlines</h3>
+    ${edit?`<div class="mkpaste"><label for="mk_paste" class="sr">Pasted text</label><textarea id="mk_paste" maxlength="200000" placeholder="Paste a newsletter, for example an Insurance Insider daily email. Only the lines you tick are saved; the pasted text itself is never saved or sent."></textarea></div>
+    <div class="mkrow"><button type="button" class="btn" data-act="mk-find">Find deal lines</button></div>`
+    : `<p class="lknote">${S.settingsMissing?"Saving pasted items needs the settings table: run supabase/migrations/0004_settings.sql in Supabase first.":"Your login can't add to this list."}</p>`}
+    <p class="lknote">Insurance Insider has no public feed, so its news comes in by pasting. A line is offered when it has a deal word such as acquire, sale, merger, stake, bid, auction, IPO or investment.</p>
+    <section id="mkReview">${mkReviewHTML()}</section>
+  </section>
+  <p class="wllive" id="mkLive" role="status" aria-live="polite">${mkLiveHTML()}</p>
+  <section class="mksec" aria-labelledby="mkListH"><h3 class="sec" id="mkListH">Market deals</h3>
+    ${mkFeedHTML()}
+    <section class="toolbar"><div class="grow"><input type="search" id="mk_q" value="${esc(st.q)}" placeholder="Search headlines, sources and notes" aria-label="Search market deals" maxlength="200" autocomplete="off"></div></section>
+    ${mkChipsHTML(sh)}
+    <section id="mkList">${mkListHTML(sh)}</section>
+    <p class="source" id="mkSource">${esc(mkSourceText(sh))}</p>
+  </section>`;
+}
+/* Draw the list again in place (typing in the search box or the paste box is left alone) */
+function mkRefresh(){
+  if(S.view!=="market") return;
+  const sh=mkShown(), l=document.getElementById("mkList"), c=document.getElementById("mkChips"), s=document.getElementById("mkSource"), f=document.getElementById("mkFeedNote");
+  if(l) l.innerHTML=mkListHTML(sh); if(c) c.outerHTML=mkChipsHTML(sh); if(s) s.textContent=mkSourceText(sh); if(f) f.outerHTML=mkFeedHTML();
+}
+function mkRender(prefer){
+  if(S.view!=="market") return;
+  mkReadCand();
+  const box=document.getElementById("mk_paste"), keep=box ? box.value : "";
+  render();
+  const nb=document.getElementById("mk_paste"); if(nb && keep) nb.value=keep;
+  for(const s of [].concat(prefer||[])){ const el=s && document.querySelector("#view "+s); if(el){ el.focus({preventScroll:true}); return; } }
+}
+function mkBtnHTML(){ return mkOk() ? `<a class="btn" href="#market" id="mkBtn" title="Other active deals in the market: Business Insurance headlines and pasted newsletter lines">Market deals</a>` : ""; }
+function mkRoute(){
+  if(isCEO()){ S.view="ceo"; S.routed=true; render(); return; }
+  S.view="market"; S.routed=true; render();
+  if(!S.session) return;
+  if(!S.drawer) focusBack();
+  mkLoad(); mkLoadFeed(false);
+}
+/* Read the row again (opening the view, coming back to the tab): other people's saves show without a reload */
+async function mkLoad(){
+  if(!S.sb || !mkOk() || !S.settings || S.settingsMissing) return;
+  try{ const {data,error}=await S.sb.from("settings").select("doc").eq("id",MK_ID).maybeSingle(); if(error || !S.settings) return;
+    const doc=data&&data.doc||null, cur=S.settings[MK_ID]||null; if(JSON.stringify(doc)===JSON.stringify(cur)) return;
+    if(doc) S.settings[MK_ID]=doc; else delete S.settings[MK_ID];
+    mkRefresh(); }catch{}
+}
+window.addEventListener("focus", ()=>{ if(S.view==="market") mkLoad(); });
+async function mkAct(a, t){
+  const st=mkState();
+  if(a==="mk-filter"){ st.filter=MK_FILTERS.some(([v])=>v===t.dataset.v)?t.dataset.v:"all"; mkRefresh(); document.querySelector(`#mkChips [data-v="${CSS.escape(st.filter)}"]`)?.focus(); }
+  else if(a==="mk-find") mkFind();
+  else if(a==="mk-tick-all"){ document.querySelectorAll("#mkReview input[type=checkbox]").forEach(x=>{ x.checked=true; }); mkReadCand(); document.querySelector('#view [data-act="mk-save"]')?.focus(); }
+  else if(a==="mk-clear"){ st.cand=null; st.live=""; mkRender("#mk_paste"); }
+  else if(a==="mk-save") return mkSaveTicked();
+  else if(a==="mk-rm") return mkRemove(t.dataset.id);
+  else if(a==="mk-undo") return mkUndo();
+  else if(a==="mk-feed") return mkLoadFeed(true);
+}
+document.addEventListener("input", e=>{ if(e.target && e.target.id==="mk_q"){ mkState().q=e.target.value; mkRefresh(); } });
+
 /* ---------- pipeline insights: how the pipeline behaves (Corp Dev only) ----------
    The Insights tab (#insights, tab link #tabInsights). Corp Dev only: the CEO login has no tab, and #insights falls back
    to the CEO view (route() and render()). Everything is worked out in the browser from the deals and bankers already
@@ -4441,7 +4733,7 @@ function renderInsights(){
   const yearsNote = `Added: when the deal was created in the tracker${M.hasHist||M.ex?" (or first recorded in the change history)":""}. Closed and dropped: the date on the deal, else when its stage last changed, else its last save.`;
   const pressed = (v,cur) => `aria-pressed="${v===cur}"`;
   return `
-  <section class="inshead"><div><h2 class="action-title">Pipeline insights</h2><p class="sub">How far deals get, how long they take, where they come from and why they're dropped. The weekly snapshots are saved copies kept in the database; everything below them is worked out in your browser from the tracker, and nothing of it is saved or sent.</p></div></section>
+  <section class="inshead"><div><h2 class="action-title">Pipeline insights</h2><p class="sub">How far deals get, how long they take, where they come from and why they're dropped. The weekly snapshots are saved copies kept in the database; everything below them is worked out in your browser from the tracker, and nothing of it is saved or sent.</p><p class="lknote"><a href="#market" id="mkInsLink">Other active deals in the market</a>: Business Insurance headlines and lines pasted from newsletters.</p></div></section>
   ${snapSectionHTML()}
   <section class="insctl" aria-label="Insight filters">
     <div class="seg" role="group" aria-label="Period">${INS_PERIODS.map(([v,l])=>`<button type="button" class="btn sm" data-act="ins-period" data-v="${v}" ${pressed(v,I.period)}>${l}</button>`).join("")}</div>
@@ -7997,6 +8289,7 @@ document.addEventListener("change", e=>{
    tests/web/whatsnew.test.cjs runs it; an entry it faults is left out of the panel. Nothing is stored: no unread
    marker, badge or "seen" flag. */
 const WHATS_NEW = [
+  {date:"2026-12-15", title:"Other active deals in the market", text:"Business Insurance's mergers and acquisitions headlines, on the Cloudflare link, with lines you paste from newsletters such as Insurance Insider. Paste the text, tick the deal lines worth keeping and add a link or note. A headline naming a deal in the tracker is marked In the tracker.", where:"Market deals on the Deals tab toolbar, or the link at the top of Insights.", roles:["corpdev"], show:"market"},
   {date:"2026-12-15", title:"Talk track", text:"Talk track puts a deal's key takeaways on one screen for internal use: headline, why it matters, key numbers, watch-outs, where we are, open asks, what changed in the last 14 days and what's coming in the next 30. Every line comes from the tracker; anything not filled in is left out. Copy as text pastes it into Teams or an email.", where:"Talk track, at the foot of a deal's drawer, and on the Deals tab toolbar for every deal in the current filter.", roles:["corpdev"]},
   {date:"2026-12-14", title:"CEO view sections", text:"Choose which sections of the CEO view show, such as the headline numbers or Next 90 days, with a Show or Hide switch for each. It saves straight away and applies to everyone who opens the CEO view, the CEO included; nothing else changes. While any are hidden, a line at the top of the CEO view says how many.", where:"Deals tab: CEO view sections, in the toolbar.", roles:["corpdev"]},
   {date:"2026-12-14", title:"Stalled is now Inactive", text:"Stalled is now Inactive, and Corp Dev can set a deal Active or Inactive by hand. Deals in the active pipeline with no real activity in 30 days show Inactive, the others a small Active tag; a pencil mark means it was set by hand.", where:"Deal tags on the Deals tab, Board and Team tab, Activity status in the deal editor, the Inactive filter, Needs attention and the weekly digest.", roles:["corpdev"]},
@@ -8054,6 +8347,7 @@ const WN_SHOW = {
   "bankers-intro": {roles:["corpdev"], ok:()=>bxOk(), hash:"#bankers", prep:()=>{ S.bmode="intro"; }, focus:["#bxH","#view h2"]},
   "coverage-gaps": {roles:["corpdev"], ok:()=>bxOk(), hash:"#bankers", prep:()=>{ S.bmode="league"; }, focus:["#bxGapsH","#view h2"]},
   watchlist:  {roles:["corpdev"], ok:()=>wlOk(), hash:"#watchlist", focus:["#wlTitle"]},
+  market:     {roles:["corpdev"], ok:()=>mkOk(), hash:"#market", focus:["#mkTitle"]},
   "ceo-next": {roles:["ceo"], hash:"#ceo", prep:()=>{ S.ceoMode="dash"; S.ceoFold.next=true; }, focus:[()=>wnSecHead("next")]},
   "ceo-deals":{roles:["ceo"], hash:"#ceo", prep:()=>{ S.ceoMode="dash"; S.ceoFold.deals=true; }, focus:[()=>wnSecHead("deals")]},
   "ceo-decisions":{roles:["ceo"], ok:()=>dcReady(), hash:"#ceo", prep:()=>{ S.ceoMode="dash"; S.ceoFold.decisions=true; }, focus:[()=>wnSecHead("decisions")]},
@@ -10768,6 +11062,7 @@ document.addEventListener("click", async e=>{
     case "wn-open": case "wn-show": wnAct(a,t); break;
     case "mt-start": case "mt-prev": case "mt-next": case "mt-leave": case "mt-deal": case "mt-copy": case "mt-snap-retry": mtAct(a,t); break;
     case "wl-new": case "wl-open": case "wl-filter": case "wl-fold": case "wl-today": case "wl-save": case "wl-note": case "wl-deal": case "wl-rm": case "wl-rm-no": case "wl-rm-yes": case "wl-undo": case "wl-restore": if(wlOk()){ t.disabled=t.tagName==="BUTTON"&&["wl-save","wl-note","wl-rm-yes","wl-undo","wl-restore"].includes(a); await wlAct(a,t); if(t.isConnected) t.disabled=false; } break;
+    case "mk-filter": case "mk-find": case "mk-tick-all": case "mk-clear": case "mk-save": case "mk-rm": case "mk-undo": case "mk-feed": if(mkOk()){ t.disabled=t.tagName==="BUTTON"&&["mk-save","mk-rm","mk-undo","mk-feed"].includes(a); await mkAct(a,t); if(t.isConnected) t.disabled=false; } break;
     case "td-toggle": case "td-fold": case "td-more": case "td-showdis": case "td-go": case "td-dismiss": case "td-back": if(tdOk()) tdAct(a,t); break;
     case "cmp-pick": case "cmp-go": case "cmp-clear": case "cmp-back": case "cmp-rm": case "cmp-diff": case "cmp-more": case "cmp-copy": case "cmp-pptx": await cmpAct(a,t); break;
     case "op-pptx": case "cs-open": case "cs-close": case "cs-print": case "cs-copy": await opAct(a,t); break;
@@ -11200,7 +11495,7 @@ function forgetSession(){
   stopData(); S.session=null; S.drawer=null; S.ai.open=false; S.ai.msgs=[]; S.ai.api=[]; S.sample=null;
   if(S.cp.ctrl) S.cp.ctrl.abort(); if(S.cp.cancelSignIn) S.cp.cancelSignIn(); S.cp=cpFresh(); S.tc=tcFresh(); S.league=null; S.leagueCache=null; S.leagueDefault=null; S.lgEdit=false; S.lgOpen=null; S.storeMissing=false; S.compsMoved=false; S.valIn={}; S.valuation=null; S.valuationCache=null; S.valIdx=null; S.pc=null;
   // the newer views' state and caches hold the last login's deals, bankers, searches and picks: all of it goes
-  S.ins=null; S.td=null; S.wl=null; S.cmp=null; S.bd=null; S.fuUndo=null; S.qf=null; S.cs=null; S.trash=null; S.trashUndo=null; S.snap=null; S.bx=null; S.dc=null; S.dcFocus=null; S.dcPending=null; S.dcAll=null; S.dcCeoAll=null; S.dcRecentAll=null; dcShown.sig=undefined; mtLeave({quiet:true}); S.mtPending=null; tdItems.m=null; lastNoteAt.src=null; lastNoteAt.m={};
+  S.ins=null; S.td=null; S.wl=null; S.mk=null; S.cmp=null; S.bd=null; S.fuUndo=null; S.qf=null; S.cs=null; S.trash=null; S.trashUndo=null; S.snap=null; S.bx=null; S.dc=null; S.dcFocus=null; S.dcPending=null; S.dcAll=null; S.dcCeoAll=null; S.dcRecentAll=null; dcShown.sig=undefined; mtLeave({quiet:true}); S.mtPending=null; tdItems.m=null; lastNoteAt.src=null; lastNoteAt.m={};
   // and the settings rows (the watchlist, Tidy up's dismissals, Corp Dev's alert list, the CEO view sections), the last calendar event and alert
   // email copied, and records still waiting to be focused
   S.settings=undefined; S.qfRow=null; S.qfFlash=null; S.qfLand=false; S.fuJump=null; S.fuStage=null; S.wnLand=null; S.wnKeep=null; S.lastIcs=null; S.lastAlertCopy=null; S.tt=null;

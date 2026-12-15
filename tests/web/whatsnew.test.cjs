@@ -19,7 +19,7 @@ const SEED=[
   ["bankers","b2",{name:"Old Banker"}],
   ["notes","n1",{dealId:"d1",kind:"Call",text:"Spoke to the seller.",createdAt:now-DAY}],
 ];
-const CORP=["Talk track","CEO view sections","Stalled is now Inactive","V2030 category","Deal updates by email","Alert email wording","Meeting mode","Open an alert in Outlook","Decision requests for the CEO","Banker introductions","Possible coverage gaps","Weekly pipeline snapshots","Which version you're using","Trash","Inactive means no real activity","Last contact follows real contact","Every note counts","Quick find","Diligence workstreams","Pipeline insights","Tidy up","Compare deals","Key dates","Board view","Follow-ups","One-pager and call sheet","Watchlist"];
+const CORP=["Other active deals in the market","Talk track","CEO view sections","Stalled is now Inactive","V2030 category","Deal updates by email","Alert email wording","Meeting mode","Open an alert in Outlook","Decision requests for the CEO","Banker introductions","Possible coverage gaps","Weekly pipeline snapshots","Which version you're using","Trash","Inactive means no real activity","Last contact follows real contact","Every note counts","Quick find","Diligence workstreams","Pipeline insights","Tidy up","Compare deals","Key dates","Board view","Follow-ups","One-pager and call sheet","Watchlist"];
 const CEO=["Stalled is now Inactive","V2030 category","Meeting mode","Decisions needed","Which version you're using","Inactive means no real activity","Every note counts","Quick find","Diligence workstreams","Compare deals","Key dates","Look again on parked deals","One-pager for a deal"];
 
 (async()=>{
@@ -69,7 +69,7 @@ const CEO=["Stalled is now Inactive","V2030 category","Meeting mode","Decisions 
   ok("each entry: text and Where", await p.$$eval("#wnBody .wnl li",l=>l.every(x=>x.querySelectorAll("p").length>=2 && /^Where: \S/.test(x.querySelector(".wnw").textContent.trim()))));
   ok("no em dash anywhere in the panel", !(await txt(p,"#wnBody")).includes("—"));
   const corpShow=await p.$$eval('#wnBody [data-act="wn-show"]',x=>x.map(e=>e.closest("li").querySelector("h4").textContent.trim()+":"+e.dataset.k));
-  ok("Show me where it's simple: meeting mode, banker introductions, coverage gaps, snapshots, find, insights, tidy, compare, key dates, board, follow-ups, watchlist", corpShow.join("|")==="Meeting mode:meeting|Banker introductions:bankers-intro|Possible coverage gaps:coverage-gaps|Weekly pipeline snapshots:snapshots|Quick find:find|Pipeline insights:insights|Tidy up:tidy|Compare deals:compare|Key dates:keydates|Board view:board|Follow-ups:followups|Watchlist:watchlist", corpShow);
+  ok("Show me where it's simple: market deals, meeting mode, banker introductions, coverage gaps, snapshots, find, insights, tidy, compare, key dates, board, follow-ups, watchlist", corpShow.join("|")==="Other active deals in the market:market|Meeting mode:meeting|Banker introductions:bankers-intro|Possible coverage gaps:coverage-gaps|Weekly pipeline snapshots:snapshots|Quick find:find|Pipeline insights:insights|Tidy up:tidy|Compare deals:compare|Key dates:keydates|Board view:board|Follow-ups:followups|Watchlist:watchlist", corpShow);
   ok("Show me buttons say which entry", await p.$$eval('#wnBody [data-act="wn-show"]',x=>x.every(e=>e.getAttribute("aria-label")==="Show me: "+e.closest("li").querySelector("h4").textContent.trim())));
   await p.waitForTimeout(500); await p.screenshot({path:OUTDIR+"/whatsnew-corpdev-desk.png"}); fs.copyFileSync(OUTDIR+"/whatsnew-corpdev-desk.png",SHOTS+"/whatsnew-corpdev-desk.png");
   // keyboard: Tab stays in the panel; Escape closes and returns focus to the initials
@@ -120,6 +120,8 @@ const CEO=["Stalled is now Inactive","V2030 category","Meeting mode","Decisions 
   await fromFoot(p); await show(p,"Watchlist");
   ok("Show me Watchlist: #watchlist, its heading focused", (await p.evaluate(()=>location.hash))==="#watchlist" && await activeIs(p,"#wlTitle") && await clean(b0));
   ok("Show me from the same place lands too", await (async()=>{ await fromFoot(p); await show(p,"Watchlist"); return (await p.evaluate(()=>location.hash))==="#watchlist" && await activeIs(p,"#wlTitle"); })());
+  await fromFoot(p); await show(p,"Other active deals in the market");
+  ok("Show me Other active deals in the market: #market, its heading focused", (await p.evaluate(()=>location.hash))==="#market" && await activeIs(p,"#mkTitle"));
   ok("Corp Dev Show me: nothing written, stored or requested from a function", (await writes(p))===b0.w && (await stored(p))===0 && fns.length===0);
 
   // a role change while open: the list follows (the CEO's)
