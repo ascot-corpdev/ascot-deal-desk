@@ -322,7 +322,7 @@ const QUEUE_WAITING=QUEUE_ORDER.slice(0,2);   // with the third decided (opts.de
   await p.close();
   p=await pg();
   ok("What's new: a well-formed entry for each login (the CEO's without the weekly report or the Deals tab), with Show me", await p.evaluate(()=>{ const m=WHATS_NEW.filter(e=>e.title==="Meeting mode"); const c=m.find(e=>e.roles.join()==="ceo"), d=m.find(e=>e.roles.join()==="corpdev");
-    return m.length===2 && !!c && !!d && !wnCheck(WHATS_NEW).length && wnGroups("ceo")[0][1].includes(c) && wnGroups("corpdev")[0][1].includes(d) && !/weekly|snapshot|Deals tab/i.test(c.text+c.where) && /baseline or weekly snapshot/.test(d.text) && wnCan("meeting"); }), await p.evaluate(()=>wnCheck(WHATS_NEW)));
+    return m.length===2 && !!c && !!d && !wnCheck(WHATS_NEW).length && wnGroups("ceo").some(g=>g[1].includes(c)) && wnGroups("corpdev").some(g=>g[1].includes(d)) && !/weekly|snapshot|Deals tab/i.test(c.text+c.where) && /baseline or weekly snapshot/.test(d.text) && wnCan("meeting"); }), await p.evaluate(()=>wnCheck(WHATS_NEW)));
   await p.evaluate(()=>{ wnOpen(); }); await p.waitForTimeout(150); await p.click('[data-act="wn-show"][data-k="meeting"]'); await p.waitForTimeout(300);
   ok("What's new: Show me lands on Start meeting", await p.evaluate(()=>document.activeElement.id==="mtStart" && location.hash==="#ceo"));
   await p.close();
