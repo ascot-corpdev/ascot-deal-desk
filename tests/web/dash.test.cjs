@@ -35,7 +35,7 @@ const seed=[
 
   // summaries table: metrics and Vision 2030
   const heads=await p.$$eval("#ceoDeals thead th",h=>h.map(x=>x.textContent).join("|"));
-  ok("columns", heads==="Deal|Stage|V2030 category|Valuation ($M)|GWP ($M)|P/BV|Summary|Profile|Other docs", heads);
+  ok("columns", heads==="Deal|Stage|Next step|V2030 category|Valuation ($M)|GWP ($M)|P/BV|Summary|Profile|Other docs", heads);
   const cells=id=>p.$$eval(`#ceoDeals tr[data-id="${id}"] td.num`,t=>t.map(x=>x.textContent.trim()).join("|"));
   ok("Harbor: 150, 260, 1.50x", (await cells("d1"))==="150|260|1.50x", await cells("d1"));
   ok("missing figures read n/d", (await cells("d4"))==="60|n/d|n/d", await cells("d4"));
@@ -95,5 +95,18 @@ const seed=[
     await p.close();
   }
   ok("no page errors", errs.length===0, errs);
+  // Next step on the CEO view's deal summaries
+  { const q=await pg(); await q.evaluate(()=>{ S.ceoDrill=null; render(); }); await q.waitForTimeout(150);
+    const head=await q.$$eval("#ceoDeals thead th",t=>t.map(x=>x.textContent.trim()));
+    ok("CEO deal summaries: a Next step column after Stage", head.indexOf("Next step")===head.indexOf("Stage")+1, head);
+    const cell=id=>q.$eval(`#ceoDeals tr[data-id="${id}"] td.cnext`,e=>e.textContent.replace(/\s+/g," ").trim()).catch(()=>null);
+    ok("Next step: the text and its date", /^QoE readout ?Due \d+ \w+/.test(await cell("d1")||""), await cell("d1"));
+    ok("Next step: overdue in magenta", /^LOI comments ?Overdue: \d+ \w+/.test(await cell("d2")||"") && await q.$eval('#ceoDeals tr[data-id="d2"] td.cnext b.c-mag',()=>true).catch(()=>false), await cell("d2"));
+    await q.evaluate(()=>{ S.deals.find(d=>d.id==="d3").nextStep='<img src=x onerror="window.__nx=1">'; render(); }); await q.waitForTimeout(100);
+    ok("Next step: text stays text", !(await q.evaluate(()=>window.__nx)) && (await cell("d3")||"").startsWith("<img"), await cell("d3"));
+    await q.context().close();
+    const m=await pg({width:390,height:844}); await m.waitForTimeout(150);
+    ok("Next step on a phone: a line under the deal, no sideways scroll", /Next step: QoE readout/.test(await m.$eval('#ceoDeals tr[data-id="d1"] .cnext.mob',e=>e.textContent).catch(()=>"")) && await m.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
+    await m.context().close(); }
   console.log(`${pass} passed, ${fail} failed`); await b.close(); process.exit(fail?1:0);
 })();
