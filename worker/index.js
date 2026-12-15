@@ -13,6 +13,9 @@
 //   POST /auth/session  passes the Access token on to the Supabase function signin, which checks it again itself
 //                       and returns a short Supabase session (the access token only) and the person's profile
 //   GET  /auth/signout  sends the browser to Access's own logout address
+//   GET  /market-feed   Business Insurance's public mergers and acquisitions headlines as JSON, for the page's "Other
+//                       active deals in the market" (Corp Dev). Fetched here, server side, at most once every 30
+//                       minutes per Worker instance (an in-memory copy), with a timeout; headlines and links only.
 //   GET  /auth/back     a small page for "Sign in again": opened in a new tab when the page's Cloudflare sign-in has
 //                       ended, so Access signs the person in there; it tells the deal desk tab, which then carries on
 //                       with what was on screen, and closes
@@ -169,6 +172,60 @@ export function backPage() {
 }
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", "Cache-Control": NO_STORE, ...SECURITY } });
 
+/* ---------- Other active deals in the market: Business Insurance's public M&A feed ----------
+   RSS 2.0 (title, link, pubDate, description per item). Only what the feed says publicly: headline, link, date and its
+   short summary, as plain text (markup stripped, entities decoded, lengths capped). An item whose link isn't http(s) on
+   businessinsurance.com is dropped. Nothing from the browser is sent on: no cookies, no Access token, no other header;
+   the request names the tool generically. Insurance Insider has no public feed: the page takes pasted lines instead. */
+export const MARKET_FEED = { url: "https://www.businessinsurance.com/topic/mergers-acquisitions/feed/", source: "Business Insurance",
+  host: "businessinsurance.com", userAgent: "deal-desk-market-feed/1.0", timeoutMs: 8000, cacheMs: 30 * 60e3, maxItems: 50, maxBytes: 2e6,
+  cap: { title: 300, summary: 500, link: 500 } };
+const ENT = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", hellip: "\u2026", rsquo: "\u2019", lsquo: "\u2018", rdquo: "\u201d", ldquo: "\u201c", ndash: "\u2013", mdash: "\u2014" };
+/** Entities decoded once: named (the common ones), decimal and hex; an unknown or invalid one is left as written. */
+export function decodeEntities(s) {
+  return String(s ?? "").replace(/&(#x[0-9a-f]{1,6}|#[0-9]{1,7}|[a-z]{2,8});/gi, (m, e) => {
+    if (e[0] === "#") { const n = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      return n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : ""; }
+    const v = ENT[e.toLowerCase()]; return v === undefined ? m : v;
+  });
+}
+const stripTags = (s) => s.replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/gi, " ").replace(/<!--[\s\S]*?-->/g, " ").replace(/<\/?[a-z!][^<>]*>/gi, " ");
+/** A feed field as plain text: CDATA unwrapped, entities decoded, tags stripped (twice, for HTML written as entities),
+    control characters and runs of space folded, capped. */
+export function plainText(raw, max) {
+  let s = String(raw ?? "").replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1");
+  s = stripTags(decodeEntities(stripTags(s)));
+  s = decodeEntities(s).replace(/<\/?[a-z!][^<>]*>/gi, " ");
+  s = s.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim();
+  return max && s.length > max ? s.slice(0, max - 1).trimEnd() + "\u2026" : s;
+}
+/** A link kept only when it is http(s) on the feed's own site (no user name or password in it); else "". */
+export function feedLink(raw, host = MARKET_FEED.host) {
+  const s = plainText(raw);
+  try { const u = new URL(s);
+    const h = u.hostname.toLowerCase();
+    if ((u.protocol === "https:" || u.protocol === "http:") && !u.username && !u.password && (h === host || h.endsWith("." + host)) && u.href.length <= MARKET_FEED.cap.link) return u.href;
+  } catch { /* not an address */ }
+  return "";
+}
+const field = (xml, tag) => { const m = new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)</${tag}\\s*>`, "i").exec(xml); return m ? m[1] : ""; };
+/** The feed's items, or null when it isn't an RSS feed that reads cleanly. */
+export function parseMarketFeed(xml) {
+  const s = String(xml ?? "");
+  if (!/<rss\b[^>]*>/i.test(s) || !/<channel\b[^>]*>/i.test(s) || !/<\/channel\s*>/i.test(s) || !/<\/rss\s*>\s*$/i.test(s)) return null;
+  const opens = (s.match(/<item\b[^>]*>/gi) || []).length, closes = (s.match(/<\/item\s*>/gi) || []).length;
+  if (opens !== closes) return null;
+  const out = [];
+  for (const m of s.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item\s*>/gi)) {
+    const it = m[1], title = plainText(field(it, "title"), MARKET_FEED.cap.title), link = feedLink(field(it, "link"));
+    if (!title || !link) continue;
+    const t = Date.parse(plainText(field(it, "pubDate")));
+    out.push({ source: MARKET_FEED.source, title, link, date: Number.isFinite(t) ? new Date(t).toISOString() : "", summary: plainText(field(it, "description"), MARKET_FEED.cap.summary) });
+    if (out.length >= MARKET_FEED.maxItems) break;
+  }
+  return out;
+}
+
 export const TEXT = {
   notSetUp: "This site's Cloudflare sign-in isn't set up yet, so nothing is served. If you run the site, set TEAM_DOMAIN and POLICY_AUD on the Worker (README, Cloudflare sign-on).",
   signIn: "You need to sign in through Cloudflare to use the deal desk. Open the site's address again to sign in. If this keeps happening, ask Corp Dev to check that your email address is on the list.",
@@ -179,6 +236,7 @@ export const TEXT = {
 /** A Worker with its own fetch and clock, so tests can run it under Node with stand-ins. */
 export function createWorker({ fetch: fetchFn, now = () => Date.now() } = {}) {
   let keys = null, keysAt = 0, keysTeam = "";
+  let feed = null, feedAt = 0, feedBusy = null;   // the market feed: the last good answer (in memory, this instance only)
   let stamp;   // web/worker-build.json, read once: the files can't change without a new deploy (a new Worker instance)
 
   /** The deploy's version stamp from the uploaded files, or null (missing, unreadable, not JSON). */
@@ -233,6 +291,39 @@ export function createWorker({ fetch: fetchFn, now = () => Date.now() } = {}) {
     } catch { return "refused"; }
   }
 
+  /** Business Insurance's headlines: the copy from the last 30 minutes, or a fresh fetch (one at a time). Failures
+      aren't kept, so the next request tries again. */
+  async function marketFeed() {
+    if (feed && now() - feedAt < MARKET_FEED.cacheMs) return json(200, { ...feed, cached: true });
+    if (!feedBusy) feedBusy = fetchFeed().finally(() => { feedBusy = null; });
+    const r = await feedBusy;
+    if (r.ok) { feed = r.body; feedAt = now(); return json(200, { ...feed, cached: false }); }
+    return json(r.status, { error: r.error, message: r.message });
+  }
+  async function fetchFeed() {
+    const ctrl = new AbortController();
+    let timer;
+    const late = new Promise((res) => { timer = setTimeout(() => { ctrl.abort(); res("timeout"); }, MARKET_FEED.timeoutMs); });
+    const down = { ok: false, status: 502, error: "feed_unavailable", message: "Business Insurance's headlines can't be fetched right now. Try again later." };
+    try {
+      // A plain request: none of the browser's cookies or tokens, nothing about who asked.
+      const got = fetchFn(MARKET_FEED.url, { method: "GET", headers: { "User-Agent": MARKET_FEED.userAgent, Accept: "application/rss+xml, application/xml;q=0.9, text/xml;q=0.8" }, redirect: "follow", signal: ctrl.signal })
+        .then(async (r) => {
+          if (!r.ok) return down;
+          if (r.url) { try { const h = new URL(r.url).hostname.toLowerCase(); if (h !== MARKET_FEED.host && !h.endsWith("." + MARKET_FEED.host)) return down; } catch { return down; } }
+          const text = await r.text();
+          if (text.length > MARKET_FEED.maxBytes) return down;
+          const items = parseMarketFeed(text);
+          if (!items) return { ok: false, status: 502, error: "feed_malformed", message: "Business Insurance's feed came back in a form the deal desk can't read. Try again later." };
+          return { ok: true, body: { source: MARKET_FEED.source, feed: MARKET_FEED.url, fetchedAt: new Date(now()).toISOString(), items } };
+        }, () => down);
+      const r = await Promise.race([got, late]);
+      if (r === "timeout") return { ok: false, status: 504, error: "feed_timeout", message: "Business Insurance's feed took too long to answer. Try again later." };
+      return r;
+    } catch { return down; }
+    finally { clearTimeout(timer); }
+  }
+
   async function session(token, env) {
     const { supabaseUrl: url, supabaseAnonKey: key } = pageSettings(env);
     if (!url || !key) return json(503, { error: "not_configured", message: "Cloudflare let you in, but the site isn't set up yet: the Worker doesn't know which Supabase project to use. Ask Corp Dev (README, Cloudflare sign-on)." });
@@ -265,7 +356,7 @@ export function createWorker({ fetch: fetchFn, now = () => Date.now() } = {}) {
       let path;
       try { path = decodeURIComponent(url.pathname); } catch { return json(400, { error: "bad_path", message: "Not found." }); }
       if (/[\u0000-\u001f\u007f\\]/.test(path)) return json(400, { error: "bad_path", message: "Not found." });
-      const isApi = path.startsWith("/auth/");
+      const isApi = path.startsWith("/auth/") || path === "/market-feed";
       if (!team || !want.length) { const why = `${TEXT.notSetUp} ${settingsProblem(env)}`.trim(); return isApi ? json(403, { error: "not_configured", message: why }) : page(403, "Not set up yet", why); }
       const token = req.headers.get("Cf-Access-Jwt-Assertion");
       const verdict = await check(token, team, want);
@@ -285,6 +376,7 @@ export function createWorker({ fetch: fetchFn, now = () => Date.now() } = {}) {
         if (req.headers.get("Origin") !== url.origin) return json(403, { error: "origin", message: "Sessions are only given to the deal desk's own page." });
         return session(token, env);
       }
+      if (path === "/market-feed") return req.method === "GET" ? marketFeed() : json(405, { error: "method", message: "Use GET." });
       if (path === "/auth/back") return req.method === "GET" ? backPage() : json(405, { error: "method", message: "Use GET." });
       if (path === "/auth/signout") return new Response(null, { status: 302, headers: { Location: "/cdn-cgi/access/logout", "Cache-Control": NO_STORE, ...SECURITY } });
       if (isApi) return json(404, { error: "not_found", message: "Not found." });

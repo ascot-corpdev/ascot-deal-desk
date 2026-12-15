@@ -696,6 +696,13 @@ Needs section 7 (the Kensho secrets) and 7c. Then:
 
 `--no-verify-jwt` is safe: the function checks the caller's login itself. A fetch takes a minute or two (ten years of daily market caps for about a dozen companies); after that it's saved for everyone until someone clicks **Refresh from Kensho**.
 
+### 7e. Other active deals in the market (optional)
+
+**Market deals** on the Deals tab toolbar (and the link at the top of Insights) opens **Other active deals in the market**, for Corp Dev only; the CEO login sees nothing of it. It lists deal news from outside the tracker, newest first, with filters (All, Business Insurance, Pasted) and a search box. A headline that names a tracked deal's target or codename is marked **In the tracker** and links to it.
+
+- **Business Insurance headlines** come from its public mergers and acquisitions RSS feed (`https://www.businessinsurance.com/topic/mergers-acquisitions/feed/`). The Cloudflare Worker fetches it for signed-in requests only (route `/market-feed`), keeps a copy for 30 minutes, and passes on headlines, links, dates and the feed's short summaries only, as plain text; nothing from the feed is saved. The browser's cookies and sign-in are never sent to the site. Because the Worker does the fetching, the headlines show only on the Cloudflare link; the GitHub Pages copy says so and shows pasted items only. After pulling this change, run `npx wrangler deploy` from the repository root (section 4a) to add the route.
+- **Insurance Insider has no public feed** (it is a paid subscription), so its news comes in by pasting: paste the text you already receive, such as the daily email, into **Paste headlines** and click **Find deal lines**. The page offers the lines with a deal word (acquire, sale, merger, stake, bid, auction, IPO, investment and similar), each showing the word it matched. Tick the ones to keep, add a link or note if you like, and save. The pasted text itself is never saved or sent; only the ticked lines are, in the settings row `market_deals` (`0004_settings.sql`), which every login can read. The list keeps the newest 300 pasted items, within the row's size; the page says when older ones are dropped. **Remove** takes one out, with **Undo**.
+
 ### 8. Copilot chat in the page (optional, switched off for now)
 
 **Switched off for now.** The Copilot and Teams panels are turned off in the page (`MS_PANELS=false` in `web/index.html`), so nothing of them shows and nothing is asked of Microsoft, whatever the settings below hold. Skip this step. To bring them back, set `MS_PANELS=true` in `web/index.html`; everything below then applies as written.
