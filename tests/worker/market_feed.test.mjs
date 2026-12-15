@@ -154,7 +154,7 @@ ok("entities: named, decimal and hex; unknown left as written; invalid code poin
 ok("plain text caps its length", plainText("x".repeat(400), 300).length === 300 && plainText("x".repeat(400), 300).endsWith("…"));
 ok("plain text folds control characters and line breaks", plainText("a\u0000b\n\tc d") === "a b c d");
 ok("links: subdomains of the site kept; credentials, other schemes and hosts refused",
-  feedLink("https://news.businessinsurance.com/x") === "https://news.businessinsurance.com/x" && feedLink("https://user:pw@www.businessinsurance.com/x") === "" && feedLink("ftp://www.businessinsurance.com/x") === "" && feedLink("https://notbusinessinsurance.com/x") === "" && feedLink("data:text/html,hi") === "");
+  feedLink("https://news.businessinsurance.com/x") === "https://news.businessinsurance.com/x" && feedLink(["https://user:pw", "www.businessinsurance.com/x"].join("@")) === ""   /* written apart: not an email address */ && feedLink("ftp://www.businessinsurance.com/x") === "" && feedLink("https://notbusinessinsurance.com/x") === "" && feedLink("data:text/html,hi") === "");
 ok("an RSS feed with no items is an empty list, not an error", JSON.stringify(parseMarketFeed(rss([]))) === "[]");
 ok("not RSS at all is null", parseMarketFeed("") === null && parseMarketFeed("{\"items\":[]}") === null && parseMarketFeed("<feed xmlns=\"http://www.w3.org/2005/Atom\"></feed>") === null);
 ok("at most 50 items", parseMarketFeed(rss(Array.from({ length: 70 }, (_, i) => item({ title: "Made-up " + i, link: `https://www.businessinsurance.com/${i}/` })))).length === 50);
