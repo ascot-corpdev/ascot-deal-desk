@@ -122,7 +122,7 @@ const lines=p=>p.evaluate(()=>Object.fromEntries([...document.querySelectorAll("
   ok("a deal line opens the editor with the field focused", await p.evaluate(()=>S.drawer.kind==="deal" && S.drawer.id==="d2" && document.activeElement.id==="f_lead" && location.hash==="#deal/d2"));
   await p.keyboard.press("Escape"); await p.waitForTimeout(200);
   ok("closing the editor puts the focus back on the line", await p.evaluate(k=>!S.drawer && document.activeElement.matches(`[data-act="td-go"][data-k="${k}"]`), leadKey));
-  for(const [re,field] of [[/^Project Lumen: at LOI with no equity or net income$/,"f_equity"],[/^Project Lumen: at LOI with no profile document linked$/,"add-link"],[/^Project Lumen: banker-led/,"bk"],[/^Project Kestrel: Dead with no reason/,"f_deadReason"],[/^Project Quill: no deal updates/,"n_text"],[/^Priya Nair/,"b_email"]]){
+  for(const [re,field] of [[/^Project Lumen: at LOI with no equity or net income$/,"f_equity"],[/^Project Lumen: at LOI with no profile document linked$/,"add-link"],[/^Project Lumen: banker-led/,"bkFirmPick"],[/^Project Kestrel: Dead with no reason/,"f_deadReason"],[/^Project Quill: no deal updates/,"n_text"],[/^Priya Nair/,"b_email"]]){
     const it=await item(p,re); await p.click(goBtn(it.key)); await p.waitForTimeout(250);
     const got=await p.evaluate(()=>{ const a=document.activeElement; return a.id||(a.dataset.lf)||a.name||a.dataset.act||""; });
     ok(`opens at the right field: ${re.source} -> ${field}`, got===field, got);

@@ -41,6 +41,8 @@ const drawerOpen = page => page.locator("#drawerRoot aside").count().then(n=>n>0
 async function openDeal(page, id="d1"){ await page.click(`button[data-act="edit-deal"][data-id="${id}"]`); await page.waitForSelector("#dealForm"); }
 async function save(page){ await page.click('.drawer-f button[data-act="save-deal"]'); await page.waitForTimeout(150); }
 
+const showBk=async(p,id)=>{ const sel=`#drawerRoot input[name=bk][value="${id}"]`; if(await p.isVisible(sel)) return;   // Bankers on this deal: add the banker's firm first
+  await p.selectOption("#bkFirmPick", await p.$eval(sel,e=>e.closest(".bkfirm").dataset.fk)); await p.click('[data-act="bk-firm-add"]'); };
 (async () => {
   const browser = await chromium.launch();
 
@@ -130,7 +132,7 @@ async function save(page){ await page.click('.drawer-f button[data-act="save-dea
   { const p = await freshPage(browser);
     await openDeal(p);
     await p.evaluate(()=>{ const r=window.__mock.store.deals.d1; r.doc={...r.doc, bankerIds:["b2"], updatedByName:"", updatedBy:""}; r.updated_at="2026-11-04T13:00:00.999+00:00"; r.updated_by="u2"; });
-    await p.check('input[name=bk][value="b2"]');   // mine: b1 + b2
+    await showBk(p,"b2"); await p.check('input[name=bk][value="b2"]');   // mine: b1 + b2
     await save(p);
     const panel = (await p.locator("#drAlert").innerText()).replace(/\s+/g," ");
     check("array conflict: names from profiles, banker names shown", /Corp Dev 1 changed Bankers to Lou Medway while you were editing; you have Ann Lee, Lou Medway\./.test(panel), panel);
