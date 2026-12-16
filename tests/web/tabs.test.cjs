@@ -1,5 +1,6 @@
-// Year in review and Market deals as tabs of their own: both shown to Corp Dev, Year in review to the CEO too, each
-// marked as the current tab on its view; the CEO can't reach Market deals; desktop and phone with no sideways scroll.
+// Year in review and Market deals as tabs of their own: both shown to Corp Dev and to the CEO (Market deals read only),
+// each marked as the current tab on its view; the CEO's other Corp Dev views still fall back to the CEO view; desktop
+// and phone with no sideways scroll.
 // Example data only.
 const { chromium } = require("playwright"); const fs=require("fs"), path=require("path");
 const WEB=path.join(__dirname,"../../web"); const MOCK=fs.readFileSync(__dirname+"/mock-supabase.js","utf8"); const BASE="http://localhost:8123/";
@@ -17,10 +18,14 @@ let pass=0, fail=0; const ok=(n,c,x)=>{ if(c) pass++; else { fail++; console.log
     await p.evaluate(()=>{ location.hash="#review"; }); await p.waitForTimeout(300);
     const r=await tabs();
     ok(tag+"Year in review is a tab of its own and the current one on its view", r.includes("review*") && !r.some(t=>t!=="review*" && t.endsWith("*")) && S_view(await p.evaluate(()=>S.view))==="review", r);
-    ok(tag+(role==="ceo"?"no Market deals tab for the CEO":"Market deals is a tab of its own"), role==="ceo" ? !r.some(t=>t.startsWith("market")) : r.includes("market"), r);
+    ok(tag+"Market deals is a tab of its own", r.includes("market"), r);
     await p.evaluate(()=>{ location.hash="#market"; }); await p.waitForTimeout(300);
     const m=await tabs(), v=await p.evaluate(()=>S.view);
-    ok(tag+(role==="ceo"?"#market takes the CEO to the CEO view":"Market deals is the current tab on its view"), role==="ceo" ? v==="ceo" && m.includes("ceo*") : v==="market" && m.includes("market*") && !m.includes("deals*"), {v,m});
+    ok(tag+"Market deals is the current tab on its view", v==="market" && m.includes("market*") && !m.includes("deals*") && !m.includes("ceo*"), {v,m});
+    if(role==="ceo") ok(tag+"the CEO's Market deals is read only: no paste box", (await p.$$("#mk_paste, #mkPasteH")).length===0 && await p.isVisible("#mkList"));
+    // a Corp Dev view the CEO lands on (a role change, a stale state) is drawn as the CEO view: render()'s own guard
+    if(role==="ceo") for(const view of ["watchlist","trash"]){ const got=await p.evaluate(v=>{ S.view=v; render(); return S.view; }, view);
+      ok(tag+`render() turns the CEO's ${view} into the CEO view`, got==="ceo", got); }
     ok(tag+"no sideways scroll", await p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
     ok(tag+"short tab names on a phone", vp.width>500 || await p.$eval("#tabReview",a=>getComputedStyle(a.querySelector(".tp")).display!=="none" && getComputedStyle(a.querySelector(".tx")).display==="none"));
     ok(tag+"no page errors", !errs.length, errs);
