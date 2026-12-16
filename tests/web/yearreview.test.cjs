@@ -280,7 +280,7 @@ const X=(()=>{ const ctx=vm.createContext({});
   ok("...and Nettle counts in the review again (10)", await tile0(p)==="10" && (await txt(p,"#yr_live")).includes("Project Nettle"), await tile0(p));
   ok("a live deal's editor shows no such line", await p.evaluate(()=>{ openEditor("deal","y1"); return !document.getElementById("nfrBox"); }));
   await p.keyboard.press("Escape"); await p.waitForTimeout(200);
-  ok("What's new: an entry for Corp Dev only", await p.evaluate(()=>{ const e=WHATS_NEW.find(x=>x.title==="Deleted deals in Year in review"); return !!e && e===WHATS_NEW.filter(x=>x.title!=="Brief descriptions in Year in review")[0] && e.roles.join()==="corpdev" && wnCheck(WHATS_NEW).length===0; }));
+  ok("What's new: an entry for Corp Dev only", await p.evaluate(()=>{ const e=WHATS_NEW.find(x=>x.title==="Deleted deals in Year in review"); return !!e && e.date==="2026-12-16" && e.roles.join()==="corpdev" && wnCheck(WHATS_NEW).length===0; }));
   await p.close();
   // the browser refuses storage: the switch still works (on by default), nothing breaks
   p=await pg({deals:[...DEALS, ...MORE], hash:"#review", noStorage:true});
