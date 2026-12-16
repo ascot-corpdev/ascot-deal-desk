@@ -997,6 +997,47 @@ body.mt-on{overflow:hidden}
   .mtdates li{grid-template-columns:72px minmax(0,1fr)}.mtdates .d{font-size:13px}
 }
 @media print{#mtRoot{display:none!important}}
+/* Year wrapped (section "year wrapped"): the year in review as a story of cards, over the page */
+body.yw-on{overflow:hidden}
+#ywRoot .yw{position:fixed;inset:0;z-index:36;display:flex;flex-direction:column;background:#262166;color:#fff;overflow:hidden}
+.yw.f-navy{background:#262166}.yw.f-blue{background:#00539E}.yw.f-teal{background:#00857C}.yw.f-purple{background:#944599}
+.yw.f-white{background:#fff;color:#262166}
+.ywtop{padding:12px max(16px,env(safe-area-inset-left,0px)) 0}
+.ywbars{display:flex;gap:4px}.ywbars i{flex:1;height:4px;background:rgba(255,255,255,.35);overflow:hidden}.ywbars b{display:block;height:100%;width:0;background:#fff}
+.yw.f-white .ywbars i{background:#D9DCE6}.yw.f-white .ywbars b{background:#EB008C}
+.ywbars i.done b,.ywbars i.cur b{width:100%}
+.ywbar{display:flex;align-items:center;gap:8px;margin-top:10px}.ywbar .sp{flex:1}.ywpos{font-size:13px;font-weight:bold}
+.ywbtn{font:inherit;font-size:13px;font-weight:bold;padding:6px 12px;background:transparent;color:inherit;border:1px solid currentColor;cursor:pointer;white-space:nowrap}
+.ywbtn.solid{background:#262166;color:#fff;border-color:#262166}
+.ywbtn:disabled{opacity:.45;cursor:default}.ywbtn:focus-visible,.yw h2:focus-visible{outline:3px solid currentColor;outline-offset:2px}
+.ywstage{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;display:flex;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.ywcard{margin:auto;width:100%;max-width:980px;padding:24px max(16px,env(safe-area-inset-left,0px));box-sizing:border-box;min-width:0}
+.ywkick{font-size:clamp(20px,3vw,30px);font-weight:bold;margin:0 0 18px;outline:none}
+.ywkick::after{content:"";display:block;width:56px;height:5px;background:#EB008C;margin-top:12px}
+.ywbig{font-size:clamp(72px,16vw,180px);line-height:1;font-weight:bold;margin:0 0 14px;overflow-wrap:anywhere;letter-spacing:-.02em}
+.ywbig.txt{font-size:clamp(40px,8vw,104px);line-height:1.05}
+.ywline{font-size:clamp(20px,3vw,32px);margin:0 0 10px;overflow-wrap:anywhere}
+.ywline2{font-size:clamp(17px,2.2vw,24px);margin:0 0 10px;overflow-wrap:anywhere}
+.ywsmall{font-size:14px;margin:18px 0 0;max-width:60ch}
+.ywsum{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:0}
+.ywsum div{background:#EEEEF5;padding:12px 14px;min-width:0}.ywsum dt{font-size:13px;color:#262166}.ywsum dd{margin:4px 0 0;font-size:26px;font-weight:bold;color:#262166;overflow-wrap:anywhere}
+.ywsum div:first-child dd{color:#EB008C}
+.ywacts{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 0}
+.ywnav{display:flex;justify-content:space-between;gap:8px;padding:0 max(16px,env(safe-area-inset-left,0px)) calc(14px + env(safe-area-inset-bottom,0px))}
+@property --ywn{syntax:"<integer>";inherits:false;initial-value:0}
+.ywcnt{--ywn:var(--to)}
+@media (prefers-reduced-motion:no-preference){
+  .ywbars i.cur b{width:0;animation:ywfill 6s linear forwards}.yw.held .ywbars i.cur b{animation-play-state:paused}
+  .ywbars i.cur:last-child b{width:100%;animation:none}
+  .ywcard>*{animation:ywin .5s ease-out both}.ywcard>:nth-child(2){animation-delay:.08s}.ywcard>:nth-child(3){animation-delay:.16s}.ywcard>:nth-child(n+4){animation-delay:.24s}
+  .ywcnt{counter-reset:ywn var(--ywn);animation:ywin .5s ease-out .08s both,ywcount 1.1s ease-out .08s both}
+  .ywcnt .ywv{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .ywcnt::after{content:counter(ywn);content:counter(ywn) / ""}
+}
+@keyframes ywfill{from{width:0}to{width:100%}}
+@keyframes ywin{from{opacity:0;transform:translateY(14px)}}
+@keyframes ywcount{from{--ywn:0}to{--ywn:var(--to)}}
+@media print{#ywRoot{display:none!important}}
 /* Call sheet (banker drawer, Corp Dev): one banker on one page, over the drawer; full screen on phones; prints alone */
 .cs-scrim{position:fixed;inset:0;background:var(--overlay);z-index:46}
 .cs{position:fixed;z-index:47;top:5vh;left:50%;transform:translateX(-50%);width:min(760px,calc(100% - 32px));max-height:90vh;display:flex;flex-direction:column;background:var(--surface);box-shadow:var(--shadow);border-top:4px solid var(--magenta)}
@@ -1486,6 +1527,7 @@ function render(){
   csSync();   // banker call sheet: redrawn with live data, closed on sign-out
   wnSync();   // what's new: the footer link, and the open panel for the login's role
   mtSync();   // meeting mode: the open meeting redrawn in place with live data, closed on sign-out
+  if(S.yw && (!S.session || S.view!=="review" || S.yw.me!==S.meId)) ywClose({quiet:true});   // year wrapped: closed on sign-out or on leaving Year in review
   if(!S.session){ const keep=keepInputs(["li_user","li_pw"]); v0.innerHTML = loginHTML(); keep(); renderDrawer(); renderAI(); renderCP(); return; }
   document.querySelectorAll("nav.tabs a[data-view]").forEach(a => a.setAttribute("aria-current", a.dataset.view===(S.view==="watchlist"||S.view==="trash"?"deals":S.view) ? "page" : "false"));   // the Watchlist and the Trash are part of Deals
   document.getElementById("tagDeals").textContent = canEditNow() ? "production" : "view only";
@@ -7038,6 +7080,104 @@ function ypBuild(text, ctx){
   return {format:T.fmt, ignored, skipped, rows};
 }
 // past-deals-end
+/* ---------- year wrapped: the year in review as a short story of cards, one figure each ----------
+   Every figure comes from Year in review's own model (yrModel), so the story and the page always agree. A card is made
+   only when the data supports it; no card is filler. Pure: no DOM, no page state, no network (tests/web/wrapped.test.cjs
+   runs it under Node). ctx: {deals: {id: {code (the codename, never the company), source (the banker's firm where
+   Introduced by is recorded and shown to this login, else the deal's Origin)}}, firms (true when the banker's firm may
+   be used), thisYear}. */
+// year-wrapped-begin
+const YW_RANK={"Screening":0,"NDA signed":1,"LOI":2,"Diligence":3,"Closed":4};
+const YW_REACH=["Screened","Reached NDA","Reached LOI","Reached diligence","Closed"];
+const YW_MONTHS=["January","February","March","April","May","June","July","August","September","October","November","December"];
+const YW_FIELDS=["navy","blue","teal","purple"];
+/* The leader of a count ([[name, n]], largest first): one name, or two tied; null when it is below min or three or more tie */
+function ywTop(entries, min){
+  const l=(entries||[]).filter(e=>e && e[0] && e[1]>=(min||1)); if(!l.length) return null;
+  const n=l[0][1], tied=l.filter(e=>e[1]===n).map(e=>e[0]);
+  return tied.length>2 ? null : {names:tied, n};
+}
+const ywCount = list => { const m=new Map(); list.forEach(v=>{ if(v) m.set(v,(m.get(v)||0)+1); }); return [...m].sort((a,b)=>b[1]-a[1] || String(a[0]).localeCompare(String(b[0]))); };
+const ywAnd = names => names.join(" and ");
+/* The furthest stage a deal is known to have reached (YW_RANK), -1 when unknown: its stage today, the stage a passed deal
+   had reached, and with the change history every stage it moved through */
+function ywReach(x, hist){
+  let r = x.stage==="Dead" ? (x.reached!=null && YW_RANK[x.reached]!=null ? YW_RANK[x.reached] : -1) : (YW_RANK[x.stage] ?? -1);
+  if(hist) (x.moves||[]).forEach(m=>[m.from,m.to].forEach(s=>{ if(s && YW_RANK[s]!=null) r=Math.max(r, YW_RANK[s]); }));
+  return r;
+}
+/* The cards, in order: [{key, field, kicker, big, count (a whole number to count up to, else null), line, line2, small}],
+   then the summary {key:"summary", rows:[[figure, label]]}. */
+function ywCards(M, ctx){
+  ctx=ctx||{}; const X=ctx.deals||{}, Y=M.year, out=[], sumRows=[];
+  if(!M || !M.n) return [];
+  const code = x => yrClean(X[x.id] && X[x.id].code);
+  const add = c => out.push({count:null, line2:"", small:"", ...c, field:YW_FIELDS[out.length % YW_FIELDS.length]});
+  const whole = n => Number.isInteger(n) && n>=0 && n<100000 ? n : null;
+  // 1. how many
+  add({key:"total", kicker:`${Y} in deals`, big:String(M.n), count:whole(M.n), line:M.n===1?"deal looked at":"deals looked at",
+    small:`${M.live.length} still live, ${M.closed.length} closed, ${M.hold.length} on hold, ${M.passed.length} passed.`});
+  sumRows.push([String(M.n), M.n===1?"Deal looked at":"Deals looked at"]);
+  // 2. the busiest month, by when deals were first recorded
+  const mon=ywTop(ywCount(M.deals.filter(x=>x.why==="added" && x.first!=null).map(x=>YW_MONTHS[new Date(x.first).getMonth()])), 2);
+  if(mon){ add({key:"month", kicker:"Busiest month", big:ywAnd(mon.names), line:`${yrPl(mon.n,"new deal")} first recorded${mon.names.length>1?" in each":""}, the most in any month`});
+    sumRows.push([ywAnd(mon.names), "Busiest month"]); }
+  // 3. the pipeline seen
+  if(M.ev!=null && M.evKnown){ add({key:"ev", kicker:"The pipeline you saw", big:yrMoney(M.ev), line:"of enterprise value looked at",
+    small:`EV known for ${M.evKnown} of ${M.n}.`}); sumRows.push([yrMoney(M.ev), `EV looked at (known for ${M.evKnown} of ${M.n})`]); }
+  // 4. how far they got
+  const R=M.deals.map(x=>ywReach(x, M.hist)), at=k=>R.filter(r=>r>=k).length, nda=at(1), loi=at(2), dd=at(3);
+  if(nda){ add({key:"reach", kicker:"How far they got", big:String(nda), count:whole(nda), line:`reached NDA`, line2:`${loi} reached LOI and ${dd} reached diligence`,
+    small:(M.hist ? "From the change history and each deal's stage today." : "By each deal's stage today, and for a passed deal the NDA or LOI date on it; the change history isn't available.")+" A deal that went further counts at each stage before it."});
+    sumRows.push([String(nda), `Reached NDA (${loi} LOI, ${dd} diligence)`]); }
+  // 5. where they came from: never people, never a rate
+  const src=ywTop(ywCount(M.deals.map(x=>yrClean(X[x.id] && X[x.id].source))), 2);
+  if(src){ add({key:"source", kicker:"Where they came from", big:ywAnd(src.names), line:`${yrPl(src.n,"deal")}${src.names.length>1?" each":""}, more than any other source`,
+    small:ctx.firms ? "By the banker's firm where Introduced by is recorded, else the deal's Origin." : "By each deal's Origin."});
+    sumRows.push([ywAnd(src.names), `Top source (${yrPl(src.n,"deal")}${src.names.length>1?" each":""})`]); }
+  // 6. Internal and External, and the top deal type
+  const tr=M.tracks.filter(t=>t[0]!=="Not set"), ty=ywTop(M.types.filter(t=>t[0]!=="Not set"), 1);
+  if(tr.length){ const [a,b]=tr;
+    add({key:"track", kicker:"Internal and External", big:String(a[1]), count:whole(a[1]), line:`${a[0]}${b?`, and ${b[1]} ${b[0]}`:""}`,
+      line2:ty?`Top deal type: ${ywAnd(ty.names)}, ${yrPl(ty.n,"deal")}${ty.names.length>1?" each":""}`:""});
+    sumRows.push([tr.map(t=>`${t[1]} ${t[0]}`).join(", "), ty?`Top deal type: ${ywAnd(ty.names)}`:"Internal and External"]); }
+  // 7. the one that got furthest, else the biggest by EV: the codename only
+  const named=M.deals.map((x,i)=>({x, r:R[i], c:code(x)})).filter(o=>o.c);
+  const byEv=(p,q)=>(q.x.ev??-Infinity)-(p.x.ev??-Infinity) || p.c.localeCompare(q.c);
+  const far=named.filter(o=>o.r>=1).sort((p,q)=>q.r-p.r || byEv(p,q))[0], big=!far && named.filter(o=>o.x.ev!=null).sort(byEv)[0];
+  const state = x => x.bucket==="passed" ? "passed" : x.bucket==="hold" ? "on hold" : x.bucket==="live" ? "still live" : "";
+  if(far){ const s=state(far.x);
+    add({key:"star", kicker:"Furthest along", big:far.c, line:YW_REACH[far.r]+(s?`, now ${s}`:""), line2:far.x.ev!=null?`EV ${yrMoney(far.x.ev)}`:""});
+    sumRows.push([far.c, `Furthest along: ${YW_REACH[far.r].toLowerCase()}`]); }
+  else if(big){ add({key:"star", kicker:"Biggest by EV", big:big.c, line:`EV ${yrMoney(big.x.ev)}`, line2:big.x.stage?`Stage: ${big.x.stage}`:""});
+    sumRows.push([big.c, `Biggest by EV (${yrMoney(big.x.ev)})`]); }
+  // 8. why we passed: Year in review's own grouping
+  const rs=ywTop(M.reasons.filter(r=>r.reason!==YR_NO_REASON).map(r=>[r.reason, r.deals.length]), 1);
+  if(rs){ const none=(M.reasons.find(r=>r.reason===YR_NO_REASON)||{deals:[]}).deals.length;
+    add({key:"passed", kicker:"Why we passed", big:String(rs.n), count:whole(rs.n), line:`${rs.n===1?"deal":"deals"} passed for ${ywAnd(rs.names)}${rs.names.length>1?" each":""}, the most common reason`,
+      small:`Of ${yrPl(M.passed.length,"deal")} passed in ${Y}.${none?` ${yrPl(none,"had","had")} no reason recorded.`:""}`});
+    sumRows.push([String(rs.n), `Passed for ${ywAnd(rs.names)}${rs.names.length>1?" (each)":""}`]); }
+  // 9. quickest to LOI, from the change history only
+  if(M.hist){ const [a0,b0]=yrBounds(Y);
+    const q=named.map(o=>{ const m=(o.x.moves||[]).find(m=>m.to==="LOI" && m.from && m.from!=="LOI");
+      return m && o.x.first!=null && m.at>=a0 && m.at<b0 && m.at>=o.x.first ? {c:o.c, d:Math.round((m.at-o.x.first)/864e5)} : null; }).filter(Boolean)
+      .sort((p,q)=>p.d-q.d || p.c.localeCompare(q.c))[0];
+    if(q){ add({key:"quick", kicker:"Quickest to LOI", big:String(q.d), count:whole(q.d), line:`${q.d===1?"day":"days"} from first recorded to LOI: ${q.c}`, small:"From the change history."});
+      sumRows.push([`${q.d} ${q.d===1?"day":"days"}`, `Quickest to LOI (${q.c})`]); } }
+  // 10. still in play
+  if(M.live.length){ const ev=M.live.filter(x=>x.ev!=null), now=ctx.thisYear===Y;
+    add({key:"live", kicker:"Still in play", big:String(M.live.length), count:whole(M.live.length), line:`${M.live.length===1?"deal":"deals"} still live${now?"":" today"}`,
+      line2:ev.length?`EV ${yrMoney(ev.reduce((s,x)=>s+x.ev,0))}`:"", small:`By each deal's stage today.${ev.length && ev.length<M.live.length?` EV known for ${ev.length} of ${M.live.length}.`:""}`});
+    sumRows.push([String(M.live.length), `Still live${ev.length?`, EV ${yrMoney(ev.reduce((s,x)=>s+x.ev,0))}`:""}`]); }
+  out.push({key:"summary", field:"white", kicker:`${Y} wrapped`, rows:sumRows});
+  return out;
+}
+/* Plain text for Teams or an email: the title, then each card's figures as "- " bullets */
+function ywText(cards, year, ex){
+  const lines=cards.filter(c=>c.key!=="summary").map(c=>`- ${c.kicker}: ${c.big} ${c.line}${c.line2?`. ${c.line2}`:""}${c.small?` (${c.small.replace(/\.$/,"")})`:""}`);
+  return [`${year} wrapped: the deals we looked at${ex?" (example data)":""}`, ...lines].join("\n")+"\n";
+}
+// year-wrapped-end
 /* The page's side of the year in review: the deals as the pure block takes them, the view, its address, copy and slides */
 function yrState(){ if(S.yr && S.yr.me!==S.meId) S.yr=null; return S.yr || (S.yr={me:S.meId, year:null}); }
 function yrSource(){
@@ -7065,7 +7205,7 @@ function renderReview(){
   return `<section><p class="kicker"><a href="${ceo?"#ceo":"#deals"}">${ceo?"CEO view":"Deals"}</a></p><h2 class="action-title" id="yrTitle" tabindex="-1">Year in review ${M.year}${X}</h2>
     <p class="sub">Every deal we looked at in ${M.year}, with why we passed. Worked out in your browser from the tracker; nothing is saved or sent.</p></section>
   <section class="yrctl"><div class="seg yryears" role="group" aria-label="Year">${years.map(y=>`<button type="button" class="btn sm" data-act="yr-year" data-v="${y}" aria-pressed="${y===M.year}">${y}</button>`).join("")}</div>
-    <span class="grow"></span>${ypOk()?ypBtnHTML():""}<button type="button" class="btn sm" data-act="yr-copy">Copy as text</button>${S.downloads?`<button type="button" class="btn sm" data-act="yr-pptx">Download (.pptx)</button>`:""}</section>
+    <span class="grow"></span>${ypOk()?ypBtnHTML():""}${ywBtnHTML(M)}<button type="button" class="btn sm" data-act="yr-copy">Copy as text</button>${S.downloads?`<button type="button" class="btn sm" data-act="yr-pptx">Download (.pptx)</button>`:""}</section>
   ${ypPanelHTML()}
   <p class="lknote" id="yrRule">${esc(yrRule(M.year, src.cover))}</p>
   <div class="yrtiles" role="list">${tiles.map(([v,l],i)=>`<div class="yrtile${i?"":" all"}" role="listitem"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("")}</div>
@@ -7114,6 +7254,158 @@ async function exportYearReview(M, cover){
   await pptx.writeFile({fileName:`Ascot-year-in-review-${M.year}.pptx`});
   toast("Slides downloaded");
 }
+/* The page's side of Year wrapped (both logins): the Year wrapped button in Year in review opens #ywRoot over the page,
+   one card at a time, for the year chosen there. Meeting mode's way of working: the page behind is inert (mtInert),
+   full screen where the browser allows it (a click; not on a phone), Tab kept inside, Escape leaves and focus goes back
+   to the button. Arrow keys, Page Up and Down, Home and End, the Previous and Next buttons, or a click or tap on the left
+   or right half of the card move between cards. A card moves on by itself after YW_MS, except while the pointer is over
+   it, a button in it has the focus, Pause is pressed, or the reader has asked for reduced motion (then nothing moves
+   or animates). The cards are worked out once, when it opens; nothing is saved or sent. State S.yw; forgetSession
+   clears it. */
+const YW_MS=6000;
+const ywStill = () => window.matchMedia("(prefers-reduced-motion:reduce)").matches;
+/* Per deal: the codename, and the source (the introducing banker's firm, when Introduced by is shown to this login, else Origin) */
+function ywExtra(ex){
+  const firms=bxOk(), src=ex ? bxExample() : {deals:D().deals, bankers:D().bankers}, out={};
+  for(const d of src.deals||[]){ if(!d || d.id==null) continue;
+    const by=typeof d.introducedBy==="string" ? d.introducedBy.trim() : "", b=firms && by && by.toLowerCase()!==BX_NONE ? (src.bankers||[]).find(x=>x.id===by) : null;
+    out[d.id]={code:String(d.codename||""), source:b && String(b.firm||"").trim() ? String(b.firm).trim() : String(d.origin||"")}; }
+  return {deals:out, firms, thisYear:new Date().getFullYear()};
+}
+function ywNow(){ const {src, M}=yrModelNow(); return {src, M, cards:ywCards(M, ywExtra(src.ex))}; }
+const ywBtnHTML = M => M.n ? `<button type="button" class="btn sm" data-act="yw-open" id="ywOpen" title="The year in review as a short story, one figure at a time">Year wrapped</button>` : "";
+function ywCardHTML(c){
+  if(c.key==="summary"){ const Y=S.yw;
+    return `<section class="ywcard ywsumcard" aria-labelledby="ywH"><h2 class="ywkick" id="ywH" tabindex="-1">${esc(c.kicker)}${Y.ex?" (example data)":""}</h2>
+      <dl class="ywsum">${c.rows.map(([v,l])=>`<div><dt>${esc(l)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
+      <p class="ywacts"><button type="button" class="ywbtn solid" data-act="yw-copy">Copy as text</button>${S.downloads?`<button type="button" class="ywbtn" data-act="yw-pptx">Download (.pptx)</button>`:""}</p>
+      <p class="ywsmall">From Year in review ${esc(Y.year)}: deals in the tracker, not the trash. Nothing here is saved or sent.</p></section>`; }
+  const num=c.count!=null, txt=!num && !/^[$\d]/.test(c.big);
+  return `<section class="ywcard" aria-labelledby="ywH"><h2 class="ywkick" id="ywH" tabindex="-1">${esc(c.kicker)}</h2>
+    <p class="ywbig${num?" ywcnt":""}${txt?" txt":""}"${num?` style="--to:${c.count}"`:""}>${num?`<span class="ywv">${esc(c.big)}</span>`:esc(c.big)}</p>
+    <p class="ywline">${esc(c.line)}</p>${c.line2?`<p class="ywline2">${esc(c.line2)}</p>`:""}${c.small?`<p class="ywsmall">${esc(c.small)}</p>`:""}</section>`;
+}
+function ywRoot(){ let r=document.getElementById("ywRoot"); if(!r){ r=document.createElement("div"); r.id="ywRoot"; document.body.insertBefore(r, document.getElementById("drawerRoot")); } return r; }
+const ywHeld = Y => Y.paused || Y.hover || Y.focus || ywStill() || Y.i>=Y.cards.length-1;
+/* Starts, stops or carries on the clock for the card on screen; the time left is kept while it is held */
+function ywSync(){
+  const Y=S.yw; if(!Y) return;
+  if(Y.timer){ clearTimeout(Y.timer); Y.timer=null; Y.left=Math.max(0, Y.left-(Date.now()-Y.t0)); }
+  const held=ywHeld(Y), box=document.querySelector("#ywRoot .yw"); if(box) box.classList.toggle("held", held);
+  if(held) return;
+  Y.t0=Date.now(); Y.timer=setTimeout(()=>{ if(S.yw!==Y) return; Y.timer=null; ywGo(Y.i+1); }, Y.left);
+}
+function ywDraw(){
+  const Y=S.yw, box=document.querySelector("#ywRoot .yw"); if(!Y || !box) return; const n=Y.cards.length, c=Y.cards[Y.i];
+  box.className=`yw f-${c.field}`;
+  document.getElementById("ywBars").innerHTML=Y.cards.map((_,i)=>`<i class="${i<Y.i?"done":i===Y.i?"cur":""}"><b></b></i>`).join("");
+  document.getElementById("ywPos").textContent=`${Y.i+1} of ${n}`;
+  document.getElementById("ywStage").innerHTML=ywCardHTML(c);
+  box.querySelector('[data-act="yw-prev"]').disabled=Y.i===0; box.querySelector('[data-act="yw-next"]').disabled=Y.i>=n-1;
+  const p=box.querySelector('[data-act="yw-pause"]'); p.hidden=ywStill(); p.setAttribute("aria-pressed", String(!!Y.paused)); p.textContent=Y.paused?"Play":"Pause";
+}
+function ywGo(i){
+  const Y=S.yw; if(!Y) return; Y.i=Math.max(0, Math.min(i, Y.cards.length-1)); Y.left=YW_MS;
+  if(Y.timer){ clearTimeout(Y.timer); Y.timer=null; }
+  ywDraw(); Y.focus=false; document.getElementById("ywH")?.focus({preventScroll:true}); ywSync();
+}
+function ywOpen(opener){
+  if(!S.session || S.yw) return;
+  const {src, M, cards}=ywNow(); if(!cards.length){ toast(`No deals to show for ${M.year}.`); return; }
+  S.yw={me:S.meId, year:M.year, ex:src.ex, cards, i:0, left:YW_MS, t0:0, timer:null, paused:false, hover:false, focus:false, fs:false, returnTo:opener||null};
+  ywRoot().innerHTML=`<div class="yw" role="dialog" aria-modal="true" aria-label="${esc(`${M.year} wrapped`)}">
+    <div class="ywtop"><div class="ywbars" id="ywBars" aria-hidden="true"></div>
+      <div class="ywbar"><span class="ywpos" id="ywPos"></span><span class="sp"></span><button type="button" class="ywbtn" data-act="yw-pause" aria-pressed="false">Pause</button><button type="button" class="ywbtn" data-act="yw-close" aria-keyshortcuts="Escape">Close</button></div></div>
+    <div class="ywstage" id="ywStage"></div>
+    <div class="ywnav"><button type="button" class="ywbtn" data-act="yw-prev" aria-keyshortcuts="ArrowLeft PageUp">Previous</button><button type="button" class="ywbtn" data-act="yw-next" aria-keyshortcuts="ArrowRight PageDown">Next</button></div>
+    <div class="sr" id="ywLive" aria-live="polite"></div></div>`;
+  document.body.classList.add("yw-on"); mtInert(true);
+  const stage=document.getElementById("ywStage");
+  stage.addEventListener("pointerenter", e=>{ if(e.pointerType==="mouse" && S.yw){ S.yw.hover=true; ywSync(); } });
+  stage.addEventListener("pointerleave", e=>{ if(e.pointerType==="mouse" && S.yw){ S.yw.hover=false; ywSync(); } });
+  const de=document.documentElement;
+  if(opener && !PHONE_MQ.matches && document.fullscreenEnabled && de.requestFullscreen && !document.fullscreenElement){
+    try{ Promise.resolve(de.requestFullscreen()).then(()=>{ if(S.yw) S.yw.fs=true; }, ()=>{}); }catch{} }
+  ywGo(0);
+}
+function ywClose(o){
+  o=o||{}; const Y=S.yw; if(!Y) return; S.yw=null; if(Y.timer) clearTimeout(Y.timer);
+  const r=document.getElementById("ywRoot"); if(r) r.innerHTML="";
+  document.body.classList.remove("yw-on"); mtInert(false);
+  if(document.fullscreenElement && document.exitFullscreen){ try{ Promise.resolve(document.exitFullscreen()).catch(()=>{}); }catch{} }
+  if(o.quiet) return;
+  const el=(Y.returnTo && Y.returnTo.isConnected && Y.returnTo) || document.getElementById("ywOpen") || document.getElementById("yrTitle");
+  if(el) el.focus();
+}
+function ywSay(t){ const l=document.getElementById("ywLive"); if(!l) return; l.textContent=""; setTimeout(()=>{ if(document.getElementById("ywLive")===l) l.textContent=t; }, 40); }
+async function ywAct(a, t){
+  if(a==="yw-open"){ ywOpen(t); return; }
+  const Y=S.yw; if(!Y) return;
+  if(a==="yw-close"){ ywClose(); return; }
+  if(a==="yw-prev"){ ywGo(Y.i-1); return; }
+  if(a==="yw-next"){ ywGo(Y.i+1); return; }
+  if(a==="yw-pause"){ Y.paused=!Y.paused; t.setAttribute("aria-pressed", String(Y.paused)); t.textContent=Y.paused?"Play":"Pause"; ywSync(); return; }
+  if(a==="yw-copy"){ const done=await copyText(ywText(Y.cards, Y.year, Y.ex)); const msg=done?`${Y.year} wrapped copied as text`:"Couldn't copy. Select the text on the card instead."; toast(msg); ywSay(msg); return; }
+  if(a==="yw-pptx"){ t.disabled=true; try{ await exportWrapped(Y.cards, Y.year, Y.ex); }catch(e){ toast("Couldn't build the slides: "+((e&&e.message)||"try again")); } t.disabled=false; }
+}
+/* One slide per card, in the card's colours; the summary on the house content slide */
+async function exportWrapped(cards, year, ex){
+  toast("Building the slides…");
+  if(!window.PptxGenJS) await loadScript(PPTX_SRC);
+  const pptx=new window.PptxGenJS(); pptx.layout="LAYOUT_WIDE"; pptx.author=S.session?.name||"Corp Dev"; pptx.title=`${year} wrapped`;
+  const yr=new Date().getFullYear(), K=packKit(pptx, yr, true), {C,F,SH,title,source,tile}=K, FILL={navy:C.navy, blue:C.blue, teal:C.teal, purple:C.purple};
+  const asOf=new Date().toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"});
+  for(const c of cards){
+    if(c.key==="summary"){
+      const sl=pptx.addSlide({masterName:"CONTENT"}); title(sl, `${year} wrapped${ex?" (example data)":""}`);
+      const per=4, w=(12.28-(per-1)*0.25)/per;
+      c.rows.slice(0,12).forEach(([v,l],i)=>tile(sl, 0.52+(i%per)*(w+0.25), 1.3+Math.floor(i/per)*1.6, w, 1.35, clip(v,28), clip(l,70), [C.navy,C.mag,C.blue,C.teal,C.purple][i%5]));
+      source(sl, `Source: Corp Dev deal tracker${ex?" (example data)":""} as of ${asOf}, from Year in review ${year}.`);
+      continue; }
+    const sl=pptx.addSlide(); sl.background={color:FILL[c.field]||C.navy};
+    const big=c.count!=null || String(c.big).length<=8;
+    sl.addText(c.kicker,{x:0.8,y:0.6,w:11.7,h:0.6,fontFace:F,fontSize:24,bold:true,color:C.white,margin:0});
+    sl.addShape(SH.rect,{x:0.8,y:1.3,w:0.9,h:0.07,fill:{color:C.mag},line:{color:C.mag,width:0}});
+    sl.addText(clip(c.big,60),{x:0.8,y:1.7,w:11.7,h:2.3,fontFace:F,fontSize:big?120:60,bold:true,color:C.white,valign:"middle",margin:0,fit:"shrink"});
+    sl.addText(clip(c.line,200),{x:0.8,y:4.15,w:11.7,h:0.8,fontFace:F,fontSize:28,color:C.white,valign:"top",margin:0,fit:"shrink"});
+    if(c.line2) sl.addText(clip(c.line2,200),{x:0.8,y:5.0,w:11.7,h:0.6,fontFace:F,fontSize:20,color:C.white,valign:"top",margin:0,fit:"shrink"});
+    if(c.small) sl.addText(clip(c.small,300),{x:0.8,y:5.8,w:11.7,h:0.7,fontFace:F,fontSize:14,color:C.white,valign:"top",margin:0,fit:"shrink"});
+    sl.addText(`${yr} Ascot Group`,{x:0.8,y:6.95,w:4,h:0.3,fontFace:F,fontSize:10,color:C.white,margin:0});
+  }
+  await pptx.writeFile({fileName:`Ascot-year-wrapped-${year}${ex?"-example":""}.pptx`});
+  toast("Slides downloaded");
+}
+/* While the story is open it keeps the keyboard */
+window.addEventListener("keydown", e=>{
+  const Y=S.yw; if(!Y) return; const box=document.querySelector("#ywRoot .yw"); if(!box) return;
+  e.stopPropagation();
+  const k=e.key;
+  if(k==="Escape"){ e.preventDefault(); ywClose(); return; }
+  if(k==="Tab"){
+    const f=[...box.querySelectorAll('button:not([disabled]),a[href],[tabindex]:not([tabindex="-1"])')].filter(x=>x.offsetParent!==null);
+    if(!f.length) return; const first=f[0], last=f[f.length-1], at=document.activeElement;
+    if(!box.contains(at)){ e.preventDefault(); (e.shiftKey?last:first).focus(); }
+    else if(e.shiftKey && at===first){ e.preventDefault(); last.focus(); }
+    else if(!e.shiftKey && at===last){ e.preventDefault(); first.focus(); }
+    return;
+  }
+  if(e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
+  if(k==="ArrowRight" || k==="PageDown"){ e.preventDefault(); ywGo(Y.i+1); }
+  else if(k==="ArrowLeft" || k==="PageUp"){ e.preventDefault(); ywGo(Y.i-1); }
+  else if(k==="Home"){ e.preventDefault(); ywGo(0); }
+  else if(k==="End"){ e.preventDefault(); ywGo(Y.cards.length-1); }
+}, true);
+/* A click or tap on the card: the left half goes back, the right half on (not on a button) */
+document.addEventListener("click", e=>{
+  const Y=S.yw, st=e.target && e.target.closest && e.target.closest("#ywStage"); if(!Y || !st || e.target.closest("button,a")) return;
+  const r=st.getBoundingClientRect(); ywGo(Y.i + (e.clientX < r.left+r.width/2 ? -1 : 1));
+});
+/* A button in the story reached by the keyboard holds the card (not Pause itself, which says whether it is held) */
+document.addEventListener("focusin", e=>{ const Y=S.yw; if(!Y) return; const t=e.target, f=!!(t && t.closest && t.closest("#ywRoot") && t.matches("button,a") && t.matches(":focus-visible") && !t.matches('[data-act="yw-pause"]')); if(f!==Y.focus){ Y.focus=f; ywSync(); } });
+document.addEventListener("fullscreenchange", ()=>{ const Y=S.yw; if(!Y) return;
+  if(document.fullscreenElement){ Y.fs=true; return; }
+  if(Y.fs){ Y.fs=false; ywClose(); } });
+window.matchMedia("(prefers-reduced-motion:reduce)").addEventListener("change", ()=>{ if(S.yw){ ywDraw(); ywSync(); } });
 /* The page's side of Paste past deals (Corp Dev only: the CEO never sees the button or the panel, and the database
    refuses the CEO's deal writes anyway). The ticked rows are added one by one through the new deal form's own write
    (S.db...set: stamped by the database, history written as for any new deal), never touching a deal already there and
@@ -8837,6 +9129,7 @@ document.addEventListener("change", e=>{
    tests/web/whatsnew.test.cjs runs it; an entry it faults is left out of the panel. Nothing is stored: no unread
    marker, badge or "seen" flag. */
 const WHATS_NEW = [
+  {date:"2026-12-16", title:"Year wrapped", text:"Year in review as a short story, one figure per card: deals looked at, the busiest month, the EV, how far they got, where they came from, Internal and External, why we passed and what is still in play, all Year in review's own figures. Cards move on by themselves; use the arrow keys, a tap or Pause. The last card copies as text or downloads as slides.", where:"Year in review, the Year wrapped button.", roles:["corpdev","ceo"]},
   {date:"2026-12-16", title:"Paste past deals", text:"Add this year's deals in one go: paste a table from Copilot or Excel into Year in review, check the preview of how each row will be saved, untick any you don't want and add them. Deals already in the tracker are unticked and never changed. Copilot prompt gives the exact words to ask Copilot.", where:"Year in review: Paste past deals, beside Copy as text.", roles:["corpdev"]},
   {date:"2026-12-15", title:"Year in review", text:"Year in review lists every deal we looked at in a year: how many, how many are still live, closed, on hold or passed, the split by Internal and External and by deal type, and the total EV. Why we passed groups the dropped deals by reason, largest group first. Pick a year, copy it as text for an email or a memo, or download two slides.", where:"Year in review on the Deals toolbar, in Insights and at the top of the CEO view.", roles:["corpdev","ceo"]},
   {date:"2026-12-15", title:"Active Deals Forum", text:"The tracker is now called the Active Deals Forum, at the top of the page, on the browser tab and on the sign-in screen. Nothing else about it changes.", where:"The page heading and the browser tab.", roles:["corpdev","ceo"]},
@@ -11663,6 +11956,7 @@ document.addEventListener("click", async e=>{
     case "bd-mode": case "bd-fold": case "bd-park": case "bd-menu": case "bd-move": case "bd-undo": case "bd-stay": await bdAct(a, t); break;
     case "ins-period": case "ins-track": case "ins-drill": case "ins-drill-clear": case "ins-copy": await insAct(a, t); break;
     case "yr-year": case "yr-copy": case "yr-pptx": await yrAct(a, t); break;
+    case "yw-open": case "yw-close": case "yw-prev": case "yw-next": case "yw-pause": case "yw-copy": case "yw-pptx": await ywAct(a, t); break;
     case "yp-open": case "yp-close": case "yp-prompt": case "yp-copy-prompt": case "yp-read": case "yp-add": await ypAct(a, t); break;
     case "snap-retry": case "snap-doc-retry": case "snap-bl": case "snap-bl-cancel": case "snap-sched": case "snap-sched-cancel": case "snap-wd": case "snap-wd-cancel": case "snap-again": await snapAct(a, t); break;
     case "bx-drill": case "bx-drill-clear": case "bx-gaps": case "bx-due-all": case "bx-matched": bxAct(a, t); break;
@@ -12049,7 +12343,7 @@ function forgetSession(){
   stopData(); S.session=null; S.drawer=null; S.ai.open=false; S.ai.msgs=[]; S.ai.api=[]; S.sample=null;
   if(S.cp.ctrl) S.cp.ctrl.abort(); if(S.cp.cancelSignIn) S.cp.cancelSignIn(); S.cp=cpFresh(); S.tc=tcFresh(); S.league=null; S.leagueCache=null; S.leagueDefault=null; S.lgEdit=false; S.lgOpen=null; S.storeMissing=false; S.compsMoved=false; S.valIn={}; S.valuation=null; S.valuationCache=null; S.valIdx=null; S.pc=null;
   // the newer views' state and caches hold the last login's deals, bankers, searches and picks: all of it goes
-  S.ins=null; S.yr=null; S.yp=null; S.td=null; S.wl=null; S.mk=null; S.cmp=null; S.bd=null; S.fuUndo=null; S.qf=null; S.cs=null; S.trash=null; S.trashUndo=null; S.snap=null; S.bx=null; S.dc=null; S.dcFocus=null; S.dcPending=null; S.dcAll=null; S.dcCeoAll=null; S.dcRecentAll=null; dcShown.sig=undefined; mtLeave({quiet:true}); S.mtPending=null; tdItems.m=null; lastNoteAt.src=null; lastNoteAt.m={};
+  S.ins=null; S.yr=null; S.yp=null; S.td=null; S.wl=null; S.mk=null; S.cmp=null; S.bd=null; S.fuUndo=null; S.qf=null; S.cs=null; S.trash=null; S.trashUndo=null; S.snap=null; S.bx=null; S.dc=null; S.dcFocus=null; S.dcPending=null; S.dcAll=null; S.dcCeoAll=null; S.dcRecentAll=null; dcShown.sig=undefined; mtLeave({quiet:true}); S.mtPending=null; ywClose({quiet:true}); tdItems.m=null; lastNoteAt.src=null; lastNoteAt.m={};
   // and the settings rows (the watchlist, Tidy up's dismissals, Corp Dev's alert list, the CEO view sections), the last calendar event and alert
   // email copied, and records still waiting to be focused
   S.settings=undefined; S.qfRow=null; S.qfFlash=null; S.qfLand=false; S.fuJump=null; S.fuStage=null; S.wnLand=null; S.wnKeep=null; S.lastIcs=null; S.lastAlertCopy=null; S.tt=null;
