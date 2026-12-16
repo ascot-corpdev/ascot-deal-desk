@@ -21,7 +21,7 @@ export const ACT_QUIET_KINDS = ["Question", "Alert"];
 // The page's bookkeeping fields (ACT_ADMIN_FIELDS in web/index.html): a write that changes only these keeps the deal's
 // last activity, which the page stores as activityAt; the digest reads that stored time, so it needs no rule of its own
 // for them. Kept here so tests/functions/digest_test.ts can require the two lists to be the same.
-export const ACT_ADMIN_FIELDS = ["lookAgainDate", "lookAgainWhy", "introducedBy", "activityStatus"];
+export const ACT_ADMIN_FIELDS = ["lookAgainDate", "lookAgainWhy", "introducedBy", "activityStatus", "notForReview"];
 const actNum = (v: unknown) => { const x = Number(v); return Number.isFinite(x) && x > 0 ? x : 0; };
 export const noteIsActivity = (n: Doc | null | undefined) => !!n && !ACT_QUIET_KINDS.includes(String(n.kind ?? ""));
 const actEditAt = (d: Doc) => actNum(d.activityAt) || actNum(d.updatedAt);

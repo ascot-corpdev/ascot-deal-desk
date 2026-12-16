@@ -223,7 +223,7 @@ ok("empty tracker", empty.subject === "Deal desk weekly: 0 active deals, nothing
   ok("rule: the page marks its block", pb > 0 && pe > pb);
   const page: any = new Function(PAGE_SRC.slice(pb, pe) + "\nreturn {noteIsActivity, actNotesByDeal, dealActivityAt, stalledAt, STALL_DAYS, DAY_MS, ACT_QUIET_KINDS, ACT_STATUSES, actStatusOf, inactiveAt};")();
   const adm = /const ACT_ADMIN_FIELDS=(\[[^\]]*\]);/.exec(PAGE_SRC);
-  ok("rule: the page's bookkeeping fields (not activity) are the digest's mirror, Introduced by and Activity status included", !!adm && JSON.stringify(JSON.parse(adm[1])) === JSON.stringify(core.ACT_ADMIN_FIELDS) && core.ACT_ADMIN_FIELDS.includes("introducedBy") && core.ACT_ADMIN_FIELDS.includes("activityStatus"), [adm && adm[1], core.ACT_ADMIN_FIELDS]);
+  ok("rule: the page's bookkeeping fields (not activity) are the digest's mirror, Introduced by and Activity status included", !!adm && JSON.stringify(JSON.parse(adm[1])) === JSON.stringify(core.ACT_ADMIN_FIELDS) && core.ACT_ADMIN_FIELDS.includes("introducedBy") && core.ACT_ADMIN_FIELDS.includes("activityStatus") && core.ACT_ADMIN_FIELDS.includes("notForReview"), [adm && adm[1], core.ACT_ADMIN_FIELDS]);
   ok("rule: the same hand-set statuses", JSON.stringify(page.ACT_STATUSES) === JSON.stringify(core.ACT_STATUSES) && JSON.stringify(core.ACT_STATUSES) === '["active","inactive"]');
   const CORE_SRC = await Deno.readTextFile(new URL("../../supabase/functions/digest/core.ts", import.meta.url));
   const squash = (t: string) => t.replace(/: [A-Za-z |<>\[\],]+(?=[),=])/g, "").replace(/\s+/g, "").replace(/\((\w+)\)=>/g, "$1=>");
