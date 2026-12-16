@@ -717,6 +717,23 @@ body.bd-dragging .bdcol.can{outline:2px dashed var(--muted);outline-offset:-2px}
 .deck .ic.doc{background:#185ABD}.deck .ic.xls{background:#107C41}.deck .ic.web{background:var(--muted)}
 .deck span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
+/* Inline editing on the Deals table (Corp Dev, wider than a phone): a pencil and a frame on hover or focus */
+table.cards td.ie{position:relative;cursor:text;padding-right:20px}
+table.cards td.ie:not(.ieon):hover{box-shadow:inset 0 0 0 1px var(--ink)}
+table.cards td.ie:not(.ieon)::after{content:"\270E";position:absolute;top:7px;right:5px;font-size:12px;line-height:1;color:var(--ink);opacity:0}
+table.cards td.ie:not(.ieon):is(:hover,:focus-visible)::after{opacity:.75}
+table.cards td.ie:focus-visible{outline:2px solid var(--magenta);outline-offset:-2px}
+table.cards td.ieon{background:var(--tile)!important;cursor:auto;white-space:normal;text-align:left;min-width:190px;padding-right:10px}
+.ief{display:flex;flex-direction:column;gap:6px}
+.ief input,.ief select{padding:5px 7px;border-color:var(--ink)}
+.ief [aria-invalid="true"]{border:2px solid var(--magenta)}
+.iesub{display:flex;flex-direction:column;gap:2px;font-size:12px;font-weight:bold}
+.iebtns{display:flex;gap:6px;flex-wrap:wrap}
+.iebtns .btn[aria-disabled="true"]{opacity:.6;cursor:progress}
+.ieerr{margin:0;font-size:12px;font-weight:bold;color:var(--magenta)}
+.ienote{margin-top:3px;font-size:12px;font-weight:bold;color:var(--teal)}
+.ienote.err{color:var(--magenta);max-width:300px;white-space:normal;text-align:left}
+@media print{table.cards td.ie::after{display:none}}
 /* Controls */
 .toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .toolbar .grow{flex:1 1 220px;min-width:0}
@@ -1566,9 +1583,9 @@ function render(){
   if(!dataReady()){ v.classList.remove("dated"); v.innerHTML=statusBanner(); renderDrawer(); renderAI(); renderCP(); return; }
   v.classList.toggle("dated", dataDated());   // a later refresh failed: counts may be out of date (statusBanner says so)
   const html = S.view==="ceo" ? renderCEO() : S.view==="deals" ? renderDeals() : S.view==="team" ? renderTeam() : S.view==="insights" ? renderInsights() : S.view==="watchlist" ? renderWatchlist() : S.view==="market" ? renderMarket() : S.view==="review" ? renderReview() : S.view==="trash" ? renderTrash() : S.view==="valuation" ? renderValuation() : S.view==="compare" ? renderCompare() : renderBankers();
-  const keepSnap=snapKeep(), keepYp=ypKeep();   // Paste past deals: a redraw keeps what's in the box, and the focus
+  const keepSnap=snapKeep(), keepYp=ypKeep(), keepIe=ieKeep();   // Paste past deals and inline edits: a redraw keeps what's in the box, and the focus
   v.innerHTML = statusBanner() + (S.view==="valuation" ? compsMovedHTML() : "") + html;
-  keepSnap(); keepYp();
+  keepSnap(); keepYp(); keepIe();
   const sq=document.getElementById("q"); if(sq){ sq.value=S.q; } const bq=document.getElementById("bq"); if(bq){ bq.value=S.bq; }
   renderDrawer(); renderAI(); renderCP();
 }
@@ -1861,10 +1878,10 @@ const DEAL_SORTS = {
 /* Reason column on the Deals table: shown only when the list holds a dropped deal (stage Dead). The cell gives the
    reason it was dropped, then the outcome note, cut short; other deals leave it empty. */
 const dealReasonCol = rows => rows.some(d=>d.stage==="Dead");
-function dealReasonCellHTML(d){
+function dealReasonCellHTML(d, ie){
   if(d.stage!=="Dead") return `<td class="c-hide opt"></td>`;
   const note=String(d.outcomeNote||"").trim(), cut=note.length>140?note.slice(0,139).replace(/\s+\S*$/,"")+"…":note;
-  return `<td class="c-full" data-label="Reason">${d.deadReason?`<b>${esc(d.deadReason)}</b>`:'<span class="t2">Not recorded</span>'}${cut?`<div class="t2"${cut!==note?` title="${esc(note)}"`:""}>${esc(cut)}</div>`:""}</td>`;
+  return ieTd(ie, d, "reason", "c-full", "Reason", `${d.deadReason?`<b>${esc(d.deadReason)}</b>`:'<span class="t2">Not recorded</span>'}${cut?`<div class="t2"${cut!==note?` title="${esc(note)}"`:""}>${esc(cut)}</div>`:""}`);
 }
 const defaultDealOrder = (a,b)=>STAGES.indexOf(a.stage)-STAGES.indexOf(b.stage) || String(a.nextStepDate||"9").localeCompare(String(b.nextStepDate||"9"));   // String(): a value stored by hand may not be text
 function searchedDeals(){ const {deals,notes}=D(); const q=S.q.trim().toLowerCase(); S.noteHits={};
@@ -1904,7 +1921,7 @@ function dealChipsHTML(){
 }
 
 function renderDeals(){
-  const {bankers}=D(); const ex=demoMode()||S.dbMissing; const rows=filteredDeals(); const edit=canEditNow();
+  const {bankers}=D(); const ex=demoMode()||S.dbMissing; const rows=filteredDeals(); const edit=canEditNow(); const ie=ieOn();
   const X = ex ? `<span class="ex">Example</span>` : "";
   return `
   <section><h2 class="action-title">Deal tracker</h2><p class="sub">${edit?"Add, edit and close out deals. Changes save to the shared tracker and show in the CEO view straight away.":"You have view access. Ask the tracker owner for Contributor access to edit."}</p></section>
@@ -1928,10 +1945,10 @@ function renderDeals(){
       const meta=[moneyM(d.ev)&&("EV "+moneyM(d.ev)), stakeNote(d), d.priority&&(d.priority+" priority"), SHOW_DEAL_LEAD&&d.lead].filter(Boolean).join(" · ");
       return `<tr class="click ${TRACK_CLASS[trackOf(d)]}${late?" late":""}" data-act="${ex||!edit?"view-deal":"edit-deal"}" data-id="${esc(d.id)}" tabindex="0">
       <td>${cmpTickHTML(d)}<div class="t1">${esc(d.codename)}${trackPill(d)}${X}${activityTag(d)}${qTag(d)}</div><div class="t2">${esc(d.target||"")}</div><div class="t2">${esc([d.type,d.sector].filter(Boolean).join(" · "))}</div>${wsLineHTML(d)}${meta?`<div class="t2 mob">${esc(meta)}</div>`:""}${S.noteHits&&S.noteHits[d.id]?`<div class="t2 hit">In a note: ${S.noteHits[d.id]}</div>`:""}</td>
-      <td class="c-side">${stagePill(d.stage)}${ageHTML(d)}</td><td class="c-hide">${esc(d.priority||"")}</td>
-      <td class="num c-hide">${esc(mnum(d.ev))}${stakeNote(d)?`<div class="t2">${esc(stakeNote(d))}</div>`:""}</td>
-      <td class="c-full" data-label="Next step">${esc(d.nextStep||"")||'<span class="t2">None set</span>'}${d.nextStepDate?`<div class="t2${late?" over":""}">${late?"Overdue: ":""}${fmtDate(d.nextStepDate)}</div>`:""}</td>
-      ${dealReasonCol(rows)?dealReasonCellHTML(d):""}
+      ${ieTd(ie, d, "stage", "c-side", "", `${stagePill(d.stage)}${ageHTML(d)}`)}${ieTd(ie, d, "priority", "c-hide", "", esc(d.priority||""))}
+      ${ieTd(ie, d, "ev", "num c-hide", "", `${esc(mnum(d.ev))}${stakeNote(d)?`<div class="t2">${esc(stakeNote(d))}</div>`:""}`)}
+      ${ieTd(ie, d, "next", "c-full", "Next step", `${esc(d.nextStep||"")||'<span class="t2">None set</span>'}${d.nextStepDate?`<div class="t2${late?" over":""}">${late?"Overdue: ":""}${fmtDate(d.nextStepDate)}</div>`:""}`)}
+      ${dealReasonCol(rows)?dealReasonCellHTML(d, ie):""}
       <td class="c-hide opt">${kdNextCellHTML(d)}</td>
       <td class="c-full" data-label="Bankers">${bk.length?`<div class="firmchips">${bk.map(b=>`<span>${firmLogo(b,20)}${esc(b.firm||b.name)}</span>`).join("")}</div>`:'<span class="t2">None</span>'}</td>
       ${SHOW_DEAL_LEAD?`<td class="c-hide opt" style="white-space:nowrap">${esc(d.lead||"")}</td>`:""}
@@ -1942,6 +1959,181 @@ function renderDeals(){
   <p class="source">Source: Corp Dev deal tracker. ${rows.length} deal${rows.length===1?"":"s"} shown.</p>
   ${tcSectionHTML()}`;
 }
+
+/* ---------- inline editing on the Deals table ----------
+   Corp Dev changes a deal's Stage, Priority, EV, Next step (and its date) and, for a dropped deal, the Reason (why it
+   was dropped and the outcome note) in the table itself. Only where the deal editor would open: canEditNow(), real
+   data (not the examples), the table (not the Board), and a screen wider than a phone; on a phone (the cards, up to
+   700px) a tap opens the editor as before. The CEO and view-only logins get the table exactly as before.
+   A cell (td.ie, data-act "ie-start") opens on a click, Enter or F2; Enter saves, Escape cancels, and leaving the cell
+   (Tab, or a click elsewhere) saves it. S.ie is the open cell {id, f, orig, vals, err, key, busy}: a redraw (someone
+   else's save arriving) keeps what is typed and the focus (ieKeep in render()). A save goes the editor's way:
+   editMerge() through casWrite(), so it writes only the fields that changed, stamps updatedAt and updatedBy, counts as
+   activity as the editor's save does (actStampWrite), is in the history, and never overwrites someone else's change
+   to the same field: the row shows their version and says so (S.ieNote). What a cell may save is iePatch(), below. */
+// inline-edit-rule-begin
+/* Closing or dropping a deal dates the outcome today when it has no date yet (the editor's Stage box does the same) */
+const outcomeDayFor = (stage, had, today) => ["Closed","Dead"].includes(stage) && !String(had ?? "").trim() ? today : null;
+/* A number typed for EV ($M): digits, an optional point and sign, as the editor's number box takes; "" is blank */
+const ieNumOk = s => /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(s) && Number.isFinite(+s);
+/* What one inline edit writes. f: the cell; v: what is in its boxes, as text; d: the deal as it was when the edit
+   began; bad: the boxes the browser couldn't read (a half-typed date); today: "YYYY-MM-DD". Returns {patch} with only
+   the fields that change (empty: nothing to save), or {error, key} naming the box to fix. Checks as the editor does:
+   a stage and priority from the lists, a number for EV, a real date or none; a dropped deal (Dead) needs a reason.
+   Uses only the page's lists (STAGES, PRIORITIES, DEAD_REASONS) and pure helpers (realDay(), same()). */
+const IE_KEYS = {stage:["stage","deadReason"], priority:["priority"], next:["nextStep","nextStepDate"], ev:["ev"], reason:["deadReason","outcomeNote"]};
+function iePatch(f, v, d, bad, today){
+  const t = x => String(x ?? "").trim(), out={}; v=v||{}; d=d||{}; bad=bad||[];
+  if(f==="stage"){
+    const st=t(v.stage); out.stage=st;
+    if(st!==t(d.stage) && !STAGES.includes(st)) return {error:"Choose a stage.", key:"stage"};
+    if(st==="Dead") out.deadReason=t(v.deadReason);
+    if(st!==t(d.stage)){ const day=outcomeDayFor(st, d.outcomeDate, today); if(day) out.outcomeDate=day; }
+  } else if(f==="priority"){
+    const p=t(v.priority); if(p!==t(d.priority) && p && !PRIORITIES.includes(p)) return {error:"Choose High, Medium, Low or Not set.", key:"priority"};
+    out.priority=p;
+  } else if(f==="next"){
+    const day=t(v.nextStepDate);
+    if(bad.includes("nextStepDate") || (day && !realDay(day))) return {error:"Enter a real date, or clear it.", key:"nextStepDate"};
+    out.nextStep=t(v.nextStep); out.nextStepDate=day;
+  } else if(f==="ev"){
+    const n=t(v.ev); if(bad.includes("ev") || (n && !ieNumOk(n))) return {error:"EV is a number in $M, like 120 or 85.5. Leave it empty for none.", key:"ev"};
+    out.ev = n==="" ? "" : +n;
+  } else if(f==="reason"){
+    if(t(d.stage)!=="Dead") return {error:"Only a dropped deal has a reason.", key:"deadReason"};
+    out.deadReason=t(v.deadReason); out.outcomeNote=t(v.outcomeNote);
+  } else return {error:"That can't be edited here.", key:""};
+  const patch={}; for(const k of Object.keys(out)) if(!same(out[k], d[k])) patch[k]=out[k];
+  const dead = (patch.stage ?? t(d.stage))==="Dead";
+  const why=out.deadReason ?? t(d.deadReason), kept=!!why && why===t(d.deadReason);   // a reason stored before the list keeps until changed
+  if(dead && Object.keys(patch).length && !DEAD_REASONS.includes(why) && !kept) return {error:"Choose why it was dropped.", key:"deadReason"};
+  return {patch};
+}
+// inline-edit-rule-end
+const IE_NAMES = {stage:"Stage", priority:"Priority", next:"Next step", ev:"EV ($M)", reason:"Reason"};
+const iePhone = () => !!(window.matchMedia && window.matchMedia("(max-width:700px)").matches);
+function ieOn(){ return canEditNow() && !demoMode() && !S.dbMissing && !isCEO() && S.view==="deals" && !bdOn() && !iePhone(); }
+const ieName = (d,f) => `${IE_NAMES[f]} for ${d.codename||"Untitled deal"}`;
+function ieSays(d,f){   // the cell's value in words, for its label
+  const t=x=>String(x ?? "").trim();
+  if(f==="stage") return t(d.stage)||"n/d";
+  if(f==="priority") return t(d.priority)||"not set";
+  if(f==="ev") return mnum(d.ev);
+  if(f==="next") return [t(d.nextStep)||"none set", realDay(t(d.nextStepDate))?fmtDate(d.nextStepDate):""].filter(Boolean).join(", ");
+  if(f==="reason") return [t(d.deadReason)||"not recorded", t(d.outcomeNote)].filter(Boolean).join(". ");
+  return "";
+}
+/* A table cell: as before when inline editing is off; else editable, or the open editor when it is this cell */
+function ieTd(ie, d, f, cls, label, inner){
+  const dl = label ? ` data-label="${label}"` : "";
+  if(!ie) return `<td class="${cls}"${dl}>${inner}</td>`;
+  const E=S.ie; if(E && E.id===d.id && E.f===f) return `<td class="${cls} ie ieon"${dl} data-act="ie-stay">${ieFormHTML(d, f, E)}</td>`;
+  const N=S.ieNote, note = N && N.id===d.id && N.f===f ? `<div class="ienote${N.err?" err":""}">${esc(N.text)}</div>` : "";
+  return `<td class="${cls} ie"${dl} data-act="ie-start" data-id="${esc(d.id)}" data-v="${f}" tabindex="0" title="Click to edit" aria-label="${esc(ieName(d,f))}: ${esc(ieSays(d,f))}. Press Enter to edit">${inner}${note}</td>`;
+}
+function ieSelect(k, opts, v, nm, blank){   // a stored value that isn't on the list stays, as text, until changed
+  const cur=String(v ?? ""), list=blank ? [["",blank]] : [];
+  opts.forEach(o=>list.push([o,o])); if(!list.some(o=>o[0]===cur)) list.push([cur, cur||"Not set"]);
+  return `<select data-ief="${k}" aria-label="${esc(nm)}">${list.map(([x,l])=>`<option value="${esc(x)}"${x===cur?" selected":""}>${esc(l)}</option>`).join("")}</select>`;
+}
+function ieFormHTML(d, f, E){
+  const v=E.vals, nm=ieName(d,f), cn=d.codename||"Untitled deal", err=E.err ? `<p class="ieerr" id="ieErr" role="alert">${esc(E.err)}</p>` : "";
+  const inv = k => E.err && E.key===k ? ` aria-invalid="true" aria-describedby="ieErr"` : "";
+  const reasonSel = (lbl) => `<label class="iesub"${lbl}><span>Why it was dropped</span>${ieSelect("deadReason", DEAD_REASONS, v.deadReason, `Why ${cn} was dropped`, "Choose a reason").replace("<select", `<select${inv("deadReason")}`)}</label>`;
+  let body="";
+  if(f==="stage") body = ieSelect("stage", STAGES, v.stage, nm).replace("<select", `<select${inv("stage")}`) + reasonSel(v.stage==="Dead" ? "" : " hidden");
+  else if(f==="priority") body = ieSelect("priority", PRIORITIES, v.priority, nm, "Not set").replace("<select", `<select${inv("priority")}`);
+  else if(f==="ev") body = `<input type="text" inputmode="decimal" data-ief="ev" value="${esc(v.ev)}" aria-label="${esc(nm)}" autocomplete="off"${inv("ev")}>`;
+  else if(f==="next") body = `<input type="text" data-ief="nextStep" value="${esc(v.nextStep)}" aria-label="${esc(nm)}" placeholder="What happens next" autocomplete="off"${inv("nextStep")}><input type="date" data-ief="nextStepDate" value="${esc(realDay(v.nextStepDate)||"")}" aria-label="Next step date for ${esc(cn)}"${inv("nextStepDate")}>`;
+  else if(f==="reason") body = reasonSel("") + `<input type="text" data-ief="outcomeNote" value="${esc(v.outcomeNote)}" aria-label="Outcome note for ${esc(cn)}" placeholder="What decided it (optional)" autocomplete="off"${inv("outcomeNote")}>`;
+  return `<div class="ief" role="group" aria-label="Edit ${esc(nm)}">${body}${err}<div class="iebtns"><button type="button" class="btn sm primary" data-act="ie-save"${E.busy?` aria-disabled="true"`:""}>${E.busy?"Saving…":"Save"}</button><button type="button" class="btn sm" data-act="ie-cancel">Cancel</button></div></div>`;
+}
+function ieValsOf(d, f){ const t=x=>x==null ? "" : typeof x==="object" ? JSON.stringify(x) : String(x); const o={};
+  IE_KEYS[f].forEach(k=>{ o[k]=t(d[k]); }); return o; }
+const ieCellEl = (id, f) => document.querySelector(`#view td.ie[data-id="${CSS.escape(id)}"][data-v="${CSS.escape(f)}"]`);
+const ieOpenEl = () => document.querySelector("#view td.ieon");
+function ieFocus(key){ const c=ieOpenEl(); if(!c) return; (key && c.querySelector(`[data-ief="${CSS.escape(key)}"]`) || c.querySelector("[data-ief]"))?.focus({preventScroll:true}); }
+/* A redraw keeps the open cell's focus and caret, or the focus on an editable cell; while a cell is open or saving
+   (all: true), on any button or cell the page can find again (its data-act, data-id and data-v), as dataSet() does */
+const ieFocusKey = a => a && a.dataset && a.dataset.act ? [a.tagName, a.dataset.id||"", a.dataset.act, a.dataset.v||""] : null;
+function ieFocusBy(k){ const el=k && [...document.querySelectorAll(`#view ${k[0]}[data-act="${CSS.escape(k[2])}"]`)].find(x=>(x.dataset.id||"")===k[1] && (x.dataset.v||"")===k[3]); if(el) el.focus({preventScroll:true}); }
+function ieKeep(all){
+  if(S.ie && (S.view!=="deals" || !ieOn() || (!S.ie.busy && !S.deals.some(x=>x.id===S.ie.id)))) S.ie=null;   // left the table, editing is off now, or the deal has gone
+  const a=document.activeElement, v=document.getElementById("view"); if(!a || !v || !v.contains(a)) return ()=>{};
+  const k=a.dataset && a.dataset.ief && a.closest("td.ieon") ? a.dataset.ief : null;
+  const other=!k && (all || S.ie || a.matches("td.ie[data-act=ie-start]")) ? ieFocusKey(a) : null; if(!k && !other) return ()=>{};
+  let sel=null; try{ if(k && a.selectionStart!=null) sel=[a.selectionStart, a.selectionEnd]; }catch{}
+  return ()=>{ if(document.activeElement && document.activeElement!==document.body && v.contains(document.activeElement)) return;
+    if(k){ const c=ieOpenEl(), el=c && c.querySelector(`[data-ief="${CSS.escape(k)}"]`); if(el){ el.focus({preventScroll:true}); try{ if(sel) el.setSelectionRange(sel[0], sel[1]); }catch{} } }
+    else ieFocusBy(other); };
+}
+async function ieStart(id, f){
+  if(!ieOn() || !IE_KEYS[f]) return;
+  if(S.ie && !(S.ie.id===id && S.ie.f===f) && !(await ieCommit("switch"))) return;   // the open cell first; it stays open if it can't save
+  if(S.ie && S.ie.id===id && S.ie.f===f){ ieFocus(); return; }
+  const d=S.deals.find(x=>x.id===id); if(!d) return;
+  S.ieNote=null; S.ie={id, f, orig:JSON.parse(JSON.stringify(d)), vals:ieValsOf(d, f), err:"", key:"", busy:null};
+  render(); ieFocus();
+}
+function ieCancel(){ const E=S.ie; if(!E || E.busy) return; S.ie=null; render(); ieCellEl(E.id, E.f)?.focus({preventScroll:true}); }
+/* Saves the open cell. how: "enter" (Enter or Save: focus comes back to the cell), "blur" (focus moved on: it stays
+   where it went) or "switch" (another cell is opening). True when the cell closed (saved, nothing to save, or someone
+   else's change kept); false when it stays open with what to fix. */
+function ieCommit(how){
+  const E=S.ie; if(!E) return Promise.resolve(true); if(E.busy) return E.busy;
+  const back = () => how==="enter" || !document.activeElement || document.activeElement===document.body;
+  const close = (note) => { if(S.ie===E) S.ie=null; S.ieNote=note||null; const b=back(), keep=b ? null : ieKeep(true); render(); if(b) ieCellEl(E.id, E.f)?.focus({preventScroll:true}); else if(keep) keep(); };
+  const c=ieOpenEl(); const bad=c ? [...c.querySelectorAll("[data-ief]")].filter(x=>x.validity && x.validity.badInput).map(x=>x.dataset.ief) : [];
+  const r=iePatch(E.f, E.vals, E.orig, bad, TODAY());
+  if(r.error){ E.err=r.error; E.key=r.key; render(); if(how!=="blur") ieFocus(r.key); return Promise.resolve(false); }
+  const keys=Object.keys(r.patch); if(!keys.length){ close(); return Promise.resolve(true); }
+  E.err=""; E.key="";
+  E.busy=(async()=>{
+    render();
+    try{
+      const w=await casWrite("deals", E.id, editMerge("deal", keys, r.patch, E.orig, editMeta()));
+      if(w && w.conflicts){ const x=w.conflicts[0];
+        try{ await refetch("deals", [E.id]); }catch{}
+        const msg=`${x.who} changed ${w.conflicts.map(c=>labelOf("deal", c.k)).join(" and ")} while you were editing, so your change wasn't saved. The row shows their version now.`;
+        close({id:E.id, f:E.f, err:true, text:msg}); toast(msg); return true; }
+      if(w && w.stop){ close(); return true; }
+      close({id:E.id, f:E.f, text:"Saved"}); toast("Saved");
+      clearTimeout(ieCommit.t); ieCommit.t=setTimeout(()=>{ if(S.ieNote && S.ieNote.id===E.id && S.ieNote.f===E.f && !S.ieNote.err){ S.ieNote=null; document.querySelectorAll("#view .ienote:not(.err)").forEach(n=>n.remove()); } }, 2500);
+      return true;
+    }catch(e){
+      const c=e && e.code, gone = c==="not_found" || c==="42501" || c==="denied";
+      await guard(()=>{ throw e; });
+      if(gone){ close(); return true; }
+      E.busy=null; E.err=(e && e.message) ? `Couldn't save: ${e.message}` : "Couldn't save. Check your connection and try again."; E.key=""; render(); if(how!=="blur") ieFocus(); return false;
+    }
+  })();
+  return E.busy;
+}
+async function ieAct(a, t){
+  if(a==="ie-start"){ await ieStart(t.dataset.id, t.dataset.v); return; }
+  if(a==="ie-save"){ await ieCommit("enter"); return; }
+  if(a==="ie-cancel"){ ieCancel(); return; }
+}
+document.addEventListener("keydown", e=>{
+  const t=e.target; if(!t || !t.closest) return;
+  if(t.matches("#view td.ie[data-act=ie-start]") && (e.key==="Enter" || e.key==="F2")){ e.preventDefault(); e.stopPropagation(); ieStart(t.dataset.id, t.dataset.v); return; }
+  if(!S.ie || !t.closest("#view td.ieon")) return;
+  if(e.key==="Escape"){ e.preventDefault(); e.stopImmediatePropagation(); ieCancel(); return; }
+  if(e.key==="Enter" && t.dataset.ief && !e.isComposing){ e.preventDefault(); e.stopPropagation(); ieCommit("enter"); }
+});
+function ieInput(e){ const t=e.target, k=t && t.dataset && t.dataset.ief; if(!k || !S.ie || !t.closest("#view td.ieon")) return;
+  S.ie.vals[k]=t.value;
+  if(k==="stage"){ const w=t.closest(".ief").querySelector(".iesub"); if(w) w.hidden = t.value!=="Dead"; } }
+document.addEventListener("input", ieInput); document.addEventListener("change", ieInput);
+document.addEventListener("focusout", e=>{   // focus left the open cell (Tab, or a click elsewhere): save it
+  const c=e.target && e.target.closest && e.target.closest("#view td.ieon"); if(!c || !S.ie) return;
+  if(e.relatedTarget && c.contains(e.relatedTarget)) return;
+  const E=S.ie; setTimeout(()=>{ const a=document.activeElement;
+    if(S.ie!==E || E.busy || !document.hasFocus() || (a && a.closest && a.closest("#view td.ieon"))) return;
+    ieCommit("blur"); }, 0);
+});
+if(window.matchMedia){ const mq=window.matchMedia("(max-width:700px)"); const f=()=>{ if(S.session && S.view==="deals"){ S.ie=null; render(); } };
+  if(mq.addEventListener) mq.addEventListener("change", f); else if(mq.addListener) mq.addListener(f); }
 
 const REL_ORDER=["Strong","Active","Developing","Dormant"];
 const isColdB = b => !b.lastContact || daysUntil(b.lastContact) < -90;
@@ -9557,6 +9749,7 @@ document.addEventListener("change", e=>{
    tests/web/whatsnew.test.cjs runs it; an entry it faults is left out of the panel. Nothing is stored: no unread
    marker, badge or "seen" flag. */
 const WHATS_NEW = [
+  {date:"2026-12-16", title:"Inline editing on Deals", text:"Change a deal's Stage, Priority, EV, Next step and date, or a dropped deal's Reason, straight in the Deals table: click the cell, or press Enter on it. Enter or Save saves, Escape cancels; moving a deal to Dead asks why. On a phone, tap a deal to open the editor as before.", where:"Deals: the table, on a computer.", roles:["corpdev"], show:"inline-edit"},
   {date:"2026-12-16", title:"Reason column for dropped deals", text:"The Deals table shows a Reason column whenever the list holds dropped deals: why each was dropped and the outcome note. Pick the Dead filter to see them all, and sort by Reason to group them.", where:"Deals: the Dead or All filter.", roles:["corpdev"], show:"dead-reasons"},
   {date:"2026-12-16", title:"Brief descriptions in Year in review", text:"Each deal in Year in review shows a line on what the company does, from its Business description, under its name: in Why we passed, Closed, On hold and Still live, in Copy as text and on the passes slide where it fits. Paste past deals reads a Brief description column into the Business description, and the Copilot prompt now asks for it.", where:"Year in review. Paste past deals: Copilot prompt.", roles:["corpdev"]},
   {date:"2026-12-16", title:"Brief descriptions in Year in review", text:"Each deal in Year in review shows a line on what the company does, from its Business description, under its name, and in Copy as text.", where:"Year in review.", roles:["ceo"]},
@@ -9628,6 +9821,7 @@ const WN_SHOW = {
   "coverage-gaps": {roles:["corpdev"], ok:()=>bxOk(), hash:"#bankers", prep:()=>{ S.bmode="league"; }, focus:["#bxGapsH","#view h2"]},
   watchlist:  {roles:["corpdev"], ok:()=>wlOk(), hash:"#watchlist", focus:["#wlTitle"]},
   market:     {roles:["ceo","corpdev"], ok:()=>mkOk(), hash:"#market", focus:["#mkTitle"]},
+  "inline-edit": {roles:["corpdev"], ok:()=>canEditNow() && !demoMode() && !S.dbMissing, hash:"#deals", prep:()=>{ bd().mode="table"; }, focus:["#view td.ie[data-act=ie-start]","#view h2"]},
   "dead-reasons": {roles:["corpdev"], hash:"#deals", prep:()=>{ bd().mode="table"; S.stageFilter="Dead"; }, focus:['#view [data-act="dsort"][data-k="reason"]',"#view h2"]},
   "ceo-next": {roles:["ceo"], hash:"#ceo", prep:()=>{ S.ceoMode="dash"; S.ceoFold.next=true; }, focus:[()=>wnSecHead("next")]},
   "ceo-deals":{roles:["ceo"], hash:"#ceo", prep:()=>{ S.ceoMode="dash"; S.ceoFold.deals=true; }, focus:[()=>wnSecHead("deals")]},
@@ -10982,7 +11176,8 @@ async function casWrite(table,id,build){
    Activity status by hand, marking it Not counted in Year in review (notForReview), a deleted banker taken off its deals, bankers linked by an import
    (build returns quiet), and any field added for other bookkeeping. build may also give the time itself (act: Undo
    on the board puts the old one back). activityAt is stored only while it differs from updatedAt. Every deal write
-   goes through casWrite(); a new deal has its createdAt. */
+   goes through casWrite(); a new deal has its createdAt. An inline edit on the Deals table (ieCommit) is the editor's
+   save for one cell (editMerge), so it counts, or doesn't, exactly as the same change made in the editor. */
 const ACT_ADMIN_FIELDS=["lookAgainDate","lookAgainWhy","introducedBy","activityStatus","pastedAt","pastedBatch","notForReview"];   // bookkeeping: Look again, who introduced the deal, the hand-set activity status, Paste past deals' mark and "not counted in Year in review" (supabase/functions/digest/core.ts mirrors this list)
 const actFields = () => DEAL_FIELDS.concat(["teamIds","outcomeDate","deadReason","outcomeNote"]).filter(k=>!ACT_ADMIN_FIELDS.includes(k));
 function actStampWrite(before, r){
@@ -11133,12 +11328,27 @@ function renderDrAlert(){
     return; }
   el.innerHTML="";
 }
+/* How a save from the editor (and an inline edit on the Deals table, ieCommit()) goes onto the latest row: only the
+   fields this user changed (changed, their values in mine), and only if nobody else changed one of them since the
+   record was read (orig); otherwise nothing is written and the clashes come back as conflicts. A new stage restarts
+   stageSince. The meta fields (updatedAt, updatedBy, updatedByName) stamp the write. */
+function editMerge(kind, changed, mine, orig, meta){
+  return row=>{
+    const latest=row.doc||{};
+    const cs=changed.filter(k=>!same(latest[k],orig[k]) && !same(mine[k],latest[k])).map(k=>({k, theirs:latest[k], mine:mine[k], who:whoChanged(row)}));
+    if(cs.length) return {stop:true, conflicts:cs};
+    const doc={...stripMeta(latest), ...Object.fromEntries(changed.map(k=>[k,mine[k]])), ...meta};
+    if(kind==="deal" && changed.includes("stage") && !same(latest.stage, mine.stage)) doc.stageSince=Date.now();
+    return {doc};
+  };
+}
+const editMeta = () => ({updatedAt:Date.now(), updatedBy:S.meId||"", updatedByName:S.session?.name||""});
 async function saveRecord(kind){
   const dr=S.drawer; if(!dr) return; const table=kind==="deal"?"deals":"bankers";
   const read=()=>kind==="deal"?dealFormValues():bankerFormValues();
   if(kind==="deal"){ const p=dealPayloadFromForm(); if(p.error){ toast(p.error); return; } }
   else if(!val("b_name")){ toast("Add the banker's name."); return; }
-  const meta={updatedAt:Date.now(), updatedBy:S.meId||"", updatedByName:S.session?.name||""};
+  const meta=editMeta();
   if(!dr.id){
     const id=(kind==="deal"?"d":"b")+uid();
     const body={...read(), createdAt:Date.now(), ...(kind==="deal"?{createdBy:S.meId||"", stageSince:Date.now()}:{}), ...meta};
@@ -11162,14 +11372,7 @@ async function saveRecord(kind){
   const changed=Object.keys(mine).filter(k=>!same(mine[k],dr.base[k]));
   if(!changed.length){ toast("No changes to save"); closeDrawer(); return; }
   try{
-    const r=await casWrite(table, dr.id, row=>{
-      const latest=row.doc||{};
-      const cs=changed.filter(k=>!same(latest[k],dr.orig[k]) && !same(mine[k],latest[k])).map(k=>({k, theirs:latest[k], mine:mine[k], who:whoChanged(row)}));
-      if(cs.length) return {stop:true, conflicts:cs};
-      const doc={...stripMeta(latest), ...Object.fromEntries(changed.map(k=>[k,mine[k]])), ...meta};
-      if(kind==="deal" && changed.includes("stage") && !same(latest.stage, mine.stage)) doc.stageSince=Date.now();
-      return {doc};
-    });
+    const r=await casWrite(table, dr.id, editMerge(kind, changed, mine, dr.orig, meta));
     if(r.conflicts){ if(S.drawer===dr){ dr.conflicts=r.conflicts; renderDrAlert(); document.getElementById("drAlert")?.scrollIntoView({block:"nearest"}); } return; }
     toast("Saved"); if(S.drawer===dr) closeDrawer();
   }catch(e){
@@ -12330,6 +12533,8 @@ document.addEventListener("click", async e=>{
     case "save-pw": t.disabled=true; await savePassword(); t.disabled=false; break;
     case "view-deal": goRecord("deal",id,"view"); break;
     case "dc-reload": case "dc-all": case "dc-copy": case "dc-respond": case "dc-form": case "dc-cancel": case "dc-save": dcAct(a,t); break;
+    case "ie-start": case "ie-save": case "ie-cancel": ieAct(a,t); break;
+    case "ie-stay": break;   // a click inside an open inline edit
     case "edit-deal": if(!canEditNow()||demoMode()) return; if(S.drawer&&S.drawer.kind==="view-deal"&&S.drawer.id===id) openEditor("deal",id); else goRecord("deal",id,"edit"); break;
     case "copy-link": await copyLink(t.dataset.k, id); break;
     case "bsort": setSort("b",t.dataset.k); break;
@@ -12565,7 +12770,7 @@ document.addEventListener("change", e=>{
   if(e.target.id==="f_stage" || (e.target.closest && e.target.closest("#kdBox"))) kdChanged();
   if(e.target.id==="f_stage"){ const st=e.target.value, box=document.getElementById("outcomeBox"); if(!box) return;
     const done=["Closed","Dead"].includes(st); box.hidden=!done; document.getElementById("reasonWrap").hidden = st!=="Dead";
-    const od=document.getElementById("f_outcomeDate"); if(done && od && !od.value) od.value=TODAY(); }
+    const od=document.getElementById("f_outcomeDate"), day=od && outcomeDayFor(st, od.value, TODAY()); if(day) od.value=day; }
 });
 
 /* ---------- data: Supabase tables (id text, doc jsonb) behind a small collection/doc API ----------
@@ -12823,7 +13028,7 @@ function forgetSession(){
   S.ins=null; S.yr=null; S.yrDel=null; yrDelPref=null; S.yp=null; S.td=null; S.wl=null; S.mk=null; S.cmp=null; S.bd=null; S.fuUndo=null; S.qf=null; S.cs=null; S.trash=null; S.trashUndo=null; S.snap=null; S.bx=null; S.dc=null; S.dcFocus=null; S.dcPending=null; S.dcAll=null; S.dcCeoAll=null; S.dcRecentAll=null; dcShown.sig=undefined; mtLeave({quiet:true}); S.mtPending=null; ywClose({quiet:true}); tdItems.m=null; lastNoteAt.src=null; lastNoteAt.m={};
   // and the settings rows (the watchlist, Tidy up's dismissals, Corp Dev's alert list, the CEO view sections), the last calendar event and alert
   // email copied, and records still waiting to be focused
-  S.settings=undefined; S.qfRow=null; S.qfFlash=null; S.qfLand=false; S.fuJump=null; S.fuStage=null; S.wnLand=null; S.wnKeep=null; S.lastIcs=null; S.lastAlertCopy=null; S.tt=null;
+  S.settings=undefined; S.qfRow=null; S.qfFlash=null; S.qfLand=false; S.fuJump=null; S.fuStage=null; S.wnLand=null; S.wnKeep=null; S.lastIcs=null; S.lastAlertCopy=null; S.tt=null; S.ie=null; S.ieNote=null;
   for(const id of ["qfRoot","csRoot","cmpLive","toastRoot"]){ const el=document.getElementById(id); if(el) el.innerHTML=""; } clearTimeout(toast.t); document.getElementById("bdGhost")?.remove(); document.body.classList.remove("cs-on","bd-dragging");
   document.getElementById("whoDot").hidden=true; history.replaceState(null,"",location.pathname); render();
 }

@@ -20,7 +20,7 @@ const seed=[
   let p=await pg();
   // past history row from 20 days ago (outside the 7-day window)
   await p.evaluate(()=>window.__mock.hist("deals","dA","update",{ev:80},{ev:100},"u2",new Date(Date.now()-20*86400000).toISOString()));
-  await p.click('tr[data-id="dA"]'); await p.waitForSelector("#dealForm"); await p.waitForTimeout(150);
+  await p.click('tr[data-id="dA"] td:first-child',{position:{x:6,y:6}}); await p.waitForSelector("#dealForm"); await p.waitForTimeout(150);
   ok("history shows the old entry", (await txt(p,"#histList")).includes("Valuation: 80 → 100") && (await txt(p,"#histList")).includes("Corp Dev 1"), await txt(p,"#histList"));
   await p.selectOption("#f_stage","Diligence"); await p.fill("#f_nextStep","QoE kickoff");
   await p.fill('#linkRows input[data-lf="label"]', "IC memo").catch(()=>{});
@@ -28,7 +28,7 @@ const seed=[
   await p.fill('#linkRows input[data-lf="label"]', "IC memo"); await p.fill('#linkRows input[data-lf="url"]', "https://x.sharepoint.com/memo.docx");
   await p.fill("#f_ceoSummary","Strong fit; QoE next.");
   await p.click('.drawer-f button[data-act="save-deal"]'); await p.waitForTimeout(300);
-  await p.click('tr[data-id="dA"]'); await p.waitForSelector("#dealForm"); await p.waitForTimeout(200);
+  await p.click('tr[data-id="dA"] td:first-child',{position:{x:6,y:6}}); await p.waitForSelector("#dealForm"); await p.waitForTimeout(200);
   const h=await txt(p,"#histList");
   ok("my change listed with each field", h.includes("Stage: LOI → Diligence") && h.includes("Next step: blank → QoE kickoff") && h.includes("Added link: IC memo") && h.includes("CEO summary edited") && h.includes("Corp Dev 2"), h);
   ok("bookkeeping fields not listed", !/updatedAt|stageSince|Updated/i.test(h), h);
@@ -40,7 +40,7 @@ const seed=[
   // new deal + delete
   await p.click('button[data-act="new-deal"]'); await p.waitForSelector("#dealForm"); await p.fill("#f_codename","Zulu"); await p.click('.drawer-f button[data-act="save-deal"]'); await p.waitForTimeout(250);
   await p.click('#drawerRoot .drawer-f button[data-act="close"]'); await p.waitForTimeout(100);  // "Not now" on the new opportunity alert prompt
-  await p.click('tr[data-id="dB"]'); await p.waitForSelector("#dealForm"); await p.click('button[data-act="del-deal"]'); await p.click('button[data-act="del-deal-yes"]'); await p.waitForTimeout(250);
+  await p.click('tr[data-id="dB"] td:first-child',{position:{x:6,y:6}}); await p.waitForSelector("#dealForm"); await p.click('button[data-act="del-deal"]'); await p.click('button[data-act="del-deal-yes"]'); await p.waitForTimeout(250);
   // banker history
   await p.goto(BASE+"#bankers"); await p.waitForTimeout(200); await p.click('tr[data-id="b1"]'); await p.waitForSelector("#bankerForm");
   await p.fill("#b_title","Managing Director"); await p.click('.drawer-f button[data-act="save-banker"]'); await p.waitForTimeout(250);
@@ -76,7 +76,7 @@ const seed=[
 
   // history table not installed yet: graceful fallback
   p=await pg("#deals",{noHistory:true});
-  await p.click('tr[data-id="dA"]'); await p.waitForSelector("#dealForm"); await p.waitForTimeout(150);
+  await p.click('tr[data-id="dA"] td:first-child',{position:{x:6,y:6}}); await p.waitForSelector("#dealForm"); await p.waitForTimeout(150);
   ok("drawer explains how to switch history on", (await txt(p,"#histList")).includes("History isn't switched on yet"));
   await p.keyboard.press("Escape");
   await p.goto(BASE+"#ceo"); await p.waitForTimeout(300);

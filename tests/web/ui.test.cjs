@@ -32,7 +32,7 @@ const dIn=n=>{ const x=new Date(); x.setDate(x.getDate()+n); return new Date(x.g
  ok("pill steps", (await p.$$eval('tr[data-id="dB"] .pill .stp i.on',x=>x.length))===3 && (await p.$$eval('tr[data-id="dD"] .pill .stp',x=>x.length))===0);
  ok("IOI deal shows as LOI", (await p.textContent('tr[data-id="dE"] .pill')).trim()==="LOI");
  ok("no IOI/Signed chips", (await p.$$('.fchip[data-v="IOI"], .fchip[data-v="Signed"]')).length===0);
- await p.click('tr[data-id="dE"]'); await p.waitForSelector("#dealForm");
+ await p.click('tr[data-id="dE"] td:first-child',{position:{x:6,y:6}}); await p.waitForSelector("#dealForm");
  const opts=await p.$$eval("#f_stage option",o=>o.map(x=>x.textContent).join(","));
  ok("stage list", opts==="Screening,NDA signed,LOI,Diligence,Closed,On hold,Dead", opts);
  ok("IOI deal opens with LOI selected", await p.inputValue("#f_stage")==="LOI");
@@ -41,7 +41,7 @@ const dIn=n=>{ const x=new Date(); x.setDate(x.getDate()+n); return new Date(x.g
  ok("last saved line", /Last saved .* by /.test(await p.textContent(".lastsaved")));
  await p.fill("#f_nextStep","x"); await p.click('.drawer-f button[data-act="save-deal"]'); await p.waitForTimeout(150);
  ok("save on an IOI deal without touching stage: no conflict", !(await p.isVisible("#dealForm")));
- await p.click('tr[data-id="dE"]'); await p.waitForSelector("#dealForm"); await p.selectOption("#f_stage","Diligence"); await p.click('.drawer-f button[data-act="save-deal"]'); await p.waitForTimeout(150);
+ await p.click('tr[data-id="dE"] td:first-child',{position:{x:6,y:6}}); await p.waitForSelector("#dealForm"); await p.selectOption("#f_stage","Diligence"); await p.click('.drawer-f button[data-act="save-deal"]'); await p.waitForTimeout(150);
  ok("stage change writes the new value", (await p.evaluate(()=>window.__mock.doc("deals","dE").stage))==="Diligence");
  await p.evaluate(()=>window.__mock.doc("deals","dE"));
  await p.goto(BASE+"#ceo"); await p.waitForTimeout(300);
