@@ -421,6 +421,17 @@ table.wltbl td .t1{overflow-wrap:anywhere}
 /* Other active deals in the market (Deals > Market deals, Corp Dev; section "market deals") */
 #mkBtn{text-decoration:none}
 .mksec{display:flex;flex-direction:column;gap:10px;min-width:0}
+/* Year in review */
+.yrctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 8px}.yrctl .grow{flex:1}
+.yryears{flex-wrap:wrap}
+.yrtiles{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin:10px 0}
+.yrtile{background:var(--tile);padding:10px 12px;min-width:0}.yrtile b{display:block;font-size:26px;color:var(--ink)}.yrtile span{font-size:12px;color:var(--ink)}.yrtile.all b{color:var(--magenta)}
+.yrhead{margin:0 0 12px;padding-left:18px}.yrhead li{margin:2px 0;overflow-wrap:anywhere}
+.yrsec{margin:16px 0;min-width:0}.yrgrp h4{margin:10px 0 4px;font-size:14px;color:var(--ink)}
+.yrlist{list-style:none;margin:0;padding:0}.yrlist li{padding:6px 0;border-bottom:1px solid var(--grid);overflow-wrap:anywhere;min-width:0}
+.yrname{background:none;border:0;padding:0;font:inherit;font-weight:bold;color:var(--blue);cursor:pointer;text-align:left;text-decoration:underline;overflow-wrap:anywhere}
+.yrnote{font-size:12px;font-style:italic;color:var(--muted);margin-top:2px}
+@media (max-width:640px){.yrtiles{grid-template-columns:repeat(2,minmax(0,1fr))}.yrtile.all{grid-column:1 / -1}}
 .mkpaste textarea{width:100%;min-height:110px;box-sizing:border-box;font:inherit;font-size:13px}
 .mkrow{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end}.mkrow .f{min-width:0;flex:1 1 200px}
 .mkcand{list-style:none;margin:0;padding:0}
@@ -1353,7 +1364,7 @@ function route(){
   if(S.mt && !r.kind && !/^decision\//.test(r.view||"")) mtLeave({keepHash:true});   // another view: the meeting ends (a record opens over it)
   if(/^decision\/./.test(r.view||"")){ dcRoute(r.view.slice(9)); return; }   // #decision/<id>: its deal (section "the decision queue")
   if(r.kind){
-    S.view = r.kind==="banker" ? "bankers" : (S.routed && ["ceo","team","valuation","insights","compare","watchlist","market","trash"].includes(S.view)) ? S.view : isCEO() ? "ceo" : "deals";
+    S.view = r.kind==="banker" ? "bankers" : (S.routed && ["ceo","team","valuation","insights","compare","watchlist","market","trash","review"].includes(S.view)) ? S.view : isCEO() ? "ceo" : "deals";
     S.routed=true; render(); openRoute(r); return;
   }
   S.pushed=false;
@@ -1362,6 +1373,7 @@ function route(){
   if(/^compare(\/|$)/.test(r.view||"")){ S.compsMoved=false; cmpRoute(); return; }   // section "compare deals"
   if(/^watchlist(\/|$)/.test(r.view||"")){ S.compsMoved=false; wlRoute(r.view); return; }   // section "watchlist"
   if(r.view==="market"){ S.compsMoved=false; mkRoute(); return; }   // section "market deals"
+  if(/^review(\/|$)/.test(r.view||"")){ S.compsMoved=false; yrRoute(r.view); return; }   // section "year in review"
   if(r.view==="trash"){ S.compsMoved=false; trashRoute(); return; }   // section "the trash"
   if(/^insights\//.test(r.view||"")){ snapRoute(r.view); r.view="insights"; }   // a report's own address (section "weekly pipeline snapshots")
   if(r.view==="comps"){ S.compsMoved=true; r.view="valuation"; history.replaceState(null,"","#valuation"); }
@@ -1460,13 +1472,13 @@ function render(){
   wnSync();   // what's new: the footer link, and the open panel for the login's role
   mtSync();   // meeting mode: the open meeting redrawn in place with live data, closed on sign-out
   if(!S.session){ const keep=keepInputs(["li_user","li_pw"]); v0.innerHTML = loginHTML(); keep(); renderDrawer(); renderAI(); renderCP(); return; }
-  document.querySelectorAll("nav.tabs a[data-view]").forEach(a => a.setAttribute("aria-current", a.dataset.view===(S.view==="watchlist"||S.view==="market"||S.view==="trash"?"deals":S.view) ? "page" : "false"));   // the Watchlist and the Trash are part of Deals
+  document.querySelectorAll("nav.tabs a[data-view]").forEach(a => a.setAttribute("aria-current", a.dataset.view===(S.view==="watchlist"||S.view==="market"||S.view==="trash"?"deals":S.view==="review"?(isCEO()?"ceo":"deals"):S.view) ? "page" : "false"));   // the Watchlist and the Trash are part of Deals
   document.getElementById("tagDeals").textContent = canEditNow() ? "production" : "view only";
   const v=document.getElementById("view");
   // Nothing is drawn from the tables until all three have loaded once: a count from half the data would be wrong
   if(!dataReady()){ v.classList.remove("dated"); v.innerHTML=statusBanner(); renderDrawer(); renderAI(); renderCP(); return; }
   v.classList.toggle("dated", dataDated());   // a later refresh failed: counts may be out of date (statusBanner says so)
-  const html = S.view==="ceo" ? renderCEO() : S.view==="deals" ? renderDeals() : S.view==="team" ? renderTeam() : S.view==="insights" ? renderInsights() : S.view==="watchlist" ? renderWatchlist() : S.view==="market" ? renderMarket() : S.view==="trash" ? renderTrash() : S.view==="valuation" ? renderValuation() : S.view==="compare" ? renderCompare() : renderBankers();
+  const html = S.view==="ceo" ? renderCEO() : S.view==="deals" ? renderDeals() : S.view==="team" ? renderTeam() : S.view==="insights" ? renderInsights() : S.view==="watchlist" ? renderWatchlist() : S.view==="market" ? renderMarket() : S.view==="review" ? renderReview() : S.view==="trash" ? renderTrash() : S.view==="valuation" ? renderValuation() : S.view==="compare" ? renderCompare() : renderBankers();
   const keepSnap=snapKeep();
   v.innerHTML = statusBanner() + (S.view==="valuation" ? compsMovedHTML() : "") + html;
   keepSnap();
@@ -1710,7 +1722,7 @@ function renderCEO(){
     <div class="ceoleft"><div class="seg ceomode" role="group" aria-label="View">${[["dash","Dashboard"],["slide","Pipeline slide"]].map(([v,l])=>`<button type="button" class="btn sm" data-act="ceo-mode" data-v="${v}" aria-pressed="${mode===v}">${l}</button>`).join("")}</div>
       <div class="seg ceotrack" role="group" aria-label="Show deals">${[["all","All deals"],["acquire",trackLabel("Acquire")],["add",trackLabel("Add")]].map(([v,l])=>`<button type="button" class="btn sm" data-act="ceo-track" data-v="${v}" aria-pressed="${tf===v}">${v==="all"?"":`<span class="sw ${v==="add"?"trk-add":"trk-acq"}" aria-hidden="true"></span>`}${l}</button>`).join("")}</div>
       ${tfName?`<p class="printonly">Showing ${trackLabel(tfName)} deals only.</p>`:""}</div>
-    <div class="ceoacts">${mtBtnHTML("mtStart","btn sm primary")}${mode==="slide"?`<button type="button" class="btn sm" data-act="pipeline-pptx">Download slide (.pptx)</button>`:`<button type="button" class="btn sm" data-act="board-pack">Board pack (.pptx)</button>`}<button type="button" class="btn sm" data-act="print">Print or save as PDF</button></div></section>`;
+    <div class="ceoacts">${mtBtnHTML("mtStart","btn sm primary")}${yrBtnHTML("btn sm")}${mode==="slide"?`<button type="button" class="btn sm" data-act="pipeline-pptx">Download slide (.pptx)</button>`:`<button type="button" class="btn sm" data-act="board-pack">Board pack (.pptx)</button>`}<button type="button" class="btn sm" data-act="print">Print or save as PDF</button></div></section>`;
   if(mode==="slide") return head+pipelineSlideHTML(deals, ex);
   const metricCell = v => v==="n/d" ? `<span class="t2">n/d</span>` : esc(v);
   const dealsBody = `${drill?`<p class="drillbar" role="status"><span>Showing <b>${esc(drill.label)}</b>: ${sorted.length} of ${active.length} active deal${active.length===1?"":"s"}</span><button type="button" class="btn sm" data-act="ceo-drill-clear">Show all deals</button></p>`:""}
@@ -1802,7 +1814,7 @@ function renderDeals(){
   <section><h2 class="action-title">Deal tracker</h2><p class="sub">${edit?"Add, edit and close out deals. Changes save to the shared tracker and show in the CEO view straight away.":"You have view access. Ask the tracker owner for Contributor access to edit."}</p></section>
   <section class="toolbar">
     <div class="grow"><input type="search" id="q" placeholder="Search deals and their notes" aria-label="Search deals and their notes"></div>
-    ${tdBtnHTML()}${wlBtnHTML()}${mkBtnHTML()}${trashBtnHTML()}${mtBtnHTML("mtStartDeals","btn")}${ttDealsBtnHTML()}
+    ${tdBtnHTML()}${wlBtnHTML()}${mkBtnHTML()}${yrBtnHTML()}${trashBtnHTML()}${mtBtnHTML("mtStartDeals","btn")}${ttDealsBtnHTML()}
     ${S.downloads?`<button class="btn" data-act="export">Export CSV</button>`:""}
     ${edit&&S.downloads?`<button class="btn" data-act="ics-all" title="Every coming key date and next step of the active deals, for Outlook">All key dates (.ics)</button>`:""}
     ${edit?`<button class="btn" data-act="lookup-settings" title="Set the addresses of SNL lookup, Performance Benchmarking and the AGL financials">Site links</button>`:""}
@@ -4548,7 +4560,7 @@ async function insLoadHist(force){
   catch(e){ err=historyErr(e); }
   if(S.ins!==I || I.hist!==h) return;
   I.hist = err ? {src:h.src, err} : {src:h.src, rows, partial};
-  if(S.view==="insights" || (S.view==="bankers" && bankerMode()==="intro")) render();   // the Banker CRM's Introductions use it too
+  if(S.view==="insights" || S.view==="review" || (S.view==="bankers" && bankerMode()==="intro")) render();   // the Banker CRM's Introductions and the year in review use it too
 }
 function insModel(){
   const I=insState(), ex=demoMode()||S.dbMissing;
@@ -4693,7 +4705,7 @@ function insDrillHTML(M, prefix){
 }
 function renderInsights(){
   if(isCEO()){ if(S.snap && S.snap.state==="ok" && Date.now()-(S.snap.at||0)>SNAP_REFRESH_MS) snapLoad();   // off unless SNAP_CEO
-    return `<section class="inshead"><div><h2 class="action-title">Pipeline insights</h2><p class="sub">Weekly snapshots of the pipeline, saved by Corp Dev.</p></div></section>${snapSectionHTML()}`; }
+    return `<section class="inshead"><div><h2 class="action-title">Pipeline insights</h2><p class="sub">Weekly snapshots of the pipeline, saved by Corp Dev.</p><p class="lknote"><a href="#review" id="yrInsLink">Year in review</a>: every deal looked at this year, with why we passed.</p></div></section>${snapSectionHTML()}`; }
   if(S.snap && S.snap.state==="ok" && Date.now()-(S.snap.at||0)>SNAP_REFRESH_MS) snapLoad();   // others' captures: these tables have no live updates
   insLoadHist(false);
   const M=insModel(), I=M.I, rd=insReadings(M), inP=M.inP;
@@ -4739,7 +4751,7 @@ function renderInsights(){
   const yearsNote = `Added: when the deal was created in the tracker${M.hasHist||M.ex?" (or first recorded in the change history)":""}. Closed and dropped: the date on the deal, else when its stage last changed, else its last save.`;
   const pressed = (v,cur) => `aria-pressed="${v===cur}"`;
   return `
-  <section class="inshead"><div><h2 class="action-title">Pipeline insights</h2><p class="sub">How far deals get, how long they take, where they come from and why they're dropped. The weekly snapshots are saved copies kept in the database; everything below them is worked out in your browser from the tracker, and nothing of it is saved or sent.</p><p class="lknote"><a href="#market" id="mkInsLink">Other active deals in the market</a>: Business Insurance headlines and lines pasted from newsletters.</p></div></section>
+  <section class="inshead"><div><h2 class="action-title">Pipeline insights</h2><p class="sub">How far deals get, how long they take, where they come from and why they're dropped. The weekly snapshots are saved copies kept in the database; everything below them is worked out in your browser from the tracker, and nothing of it is saved or sent.</p><p class="lknote"><a href="#market" id="mkInsLink">Other active deals in the market</a>: Business Insurance headlines and lines pasted from newsletters.</p><p class="lknote"><a href="#review" id="yrInsLink">Year in review</a>: every deal looked at this year, with why we passed.</p></div></section>
   ${snapSectionHTML()}
   <section class="insctl" aria-label="Insight filters">
     <div class="seg" role="group" aria-label="Period">${INS_PERIODS.map(([v,l])=>`<button type="button" class="btn sm" data-act="ins-period" data-v="${v}" ${pressed(v,I.period)}>${l}</button>`).join("")}</div>
@@ -6397,7 +6409,7 @@ function cmpRoute(){
   if(!raw && c.ids.length) history.replaceState(null,"",cmpHash());
   if(c.focusTitle){ c.focusTitle=false; document.getElementById("cmpTitle")?.focus(); } else focusBack();
 }
-const viewHash = () => S.view==="compare" ? cmpHash() : "#"+S.view;
+const viewHash = () => S.view==="compare" ? cmpHash() : S.view==="review" ? (S.yr&&S.yr.year&&S.yr.year!==new Date().getFullYear() ? "#review/"+S.yr.year : "#review") : "#"+S.view;
 function cmpFocus(sel){ const el=document.querySelector(sel); if(el) el.focus(); return !!el; }
 async function cmpAct(a, t){
   const c=cmpS(), id=t.dataset.id, d=id&&D().deals.find(x=>x.id===id), nm=(d&&d.codename)||"The deal";
@@ -6685,6 +6697,228 @@ function alertChangeItems(rows, fmt, skip){
 }
 // alert-changes-end
 
+/* ---------- year in review: every deal looked at in a calendar year, with why we passed ----------
+   Corp Dev and the CEO (#review, #review/<year>), from Year in review on the Deals toolbar, on Insights and in the CEO
+   view. Built in the browser from the deals in the tracker (never the trash) and, where it is installed, the change
+   history (Insights' own read, insLoadHist). It shows only what the CEO can read already: no deal lead, Alert notes or
+   follow-up dates. Nothing is saved or sent. State S.yr (the chosen year) lasts for the session. */
+// year-review-begin
+/* Pure: no DOM, no page state, no network. A deal in: {id, codename, target, type, track (the words a person reads:
+   "Internal" or "External"), stage, ev, deadReason, outcomeNote, outcomeDate ("YYYY-MM-DD"), createdAt and stageSince
+   (ms), ndaDate, loiDate, noLink}. History rows as the history table gives them ({record_id, op, changes, changed_at}),
+   or null when there are none to read. */
+const YR_LIVE=["Screening","NDA signed","LOI","Diligence"];
+const YR_REASONS=["Price / valuation","Lost to another buyer","Strategic fit","Diligence findings","Seller withdrew","Timing / capacity","Other"];
+const YR_NO_REASON="Reason not recorded";
+const YR_TYPES_ORDER=["Acquisition","Minority investment","MGA / program","Reinsurance / capacity","Divestiture","Partnership","Other"];
+const YR_ALIAS={"IOI":"LOI","Signed":"Closed"};
+const YR_MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const YR_SECTIONS=[["passed","Why we passed"],["closed","Closed"],["hold","On hold"],["live","Still live"]];
+const yrStage = s => YR_ALIAS[s] || String(s==null?"":s);
+const yrMs = v => typeof v==="number" && isFinite(v) && v>1e11 ? v : null;
+const yrDay = s => { const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(s||"")); if(!m) return null; const t=new Date(+m[1],+m[2]-1,+m[3]).getTime(); return isNaN(t)?null:t; };
+const yrClean = s => String(s==null?"":s).replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g," ").replace(/\s+/g," ").trim();
+const yrBucket = st => st==="Dead" ? "passed" : st==="Closed" ? "closed" : st==="On hold" ? "hold" : "live";
+const yrBounds = y => [new Date(y,0,1).getTime(), new Date(y+1,0,1).getTime()];
+const yrPl = (n, one, many) => `${n} ${n===1?one:(many||one+"s")}`;
+function yrMoney(v){ if(v==null||v===""||isNaN(+v)) return "n/d"; const n=+v; if(n===0) return "$0M"; const a=Math.abs(n); return (n<0?"-":"")+"$"+(a<10?a.toFixed(1):Math.round(a).toLocaleString("en-US"))+"M"; }
+function yrDate(t){ if(t==null) return "n/d"; const d=new Date(t); return isNaN(d) ? "n/d" : `${d.getDate()} ${YR_MON[d.getMonth()]} ${d.getFullYear()}`; }
+/* Per deal: its earliest history entry and its stage moves, in time order */
+function yrHist(rows){
+  const H={};
+  for(const r of rows||[]){
+    const at=Date.parse(r&&r.changed_at); if(!r||r.record_id==null||isNaN(at)) continue;
+    const h=H[r.record_id]||(H[r.record_id]={first:null, moves:[]});
+    if(h.first==null || at<h.first) h.first=at;
+    if(r.op==="insert"){ const st=yrStage(r.changes&&r.changes.doc&&r.changes.doc.stage); if(st) h.moves.push({at, from:null, to:st}); }
+    else if(r.op==="update" && r.changes && r.changes.stage){ const f=yrStage(r.changes.stage.from), t=yrStage(r.changes.stage.to); if(t && f!==t) h.moves.push({at, from:f||null, to:t}); }
+  }
+  for(const k in H) H[k].moves.sort((a,b)=>a.at-b.at);
+  return H;
+}
+/* One deal's facts: when it was first recorded (created date, else its first history entry), where it is now, when it
+   closed or was dropped (the date on the deal, else when the history shows it moved there, else its stage date), and
+   for a dropped deal the stage it had reached (the history, else the LOI or NDA date recorded on the deal). */
+function yrDeal(d, h){
+  const stage=yrStage(d.stage), moves=(h&&h.moves)||[], created=yrMs(d.createdAt);
+  const first = created ?? (h&&h.first!=null ? h.first : null);
+  const lastInto = st => { for(let i=moves.length-1;i>=0;i--) if(moves[i].to===st) return moves[i].at; return null; };
+  const out = (stage==="Closed"||stage==="Dead") ? (yrDay(d.outcomeDate) ?? lastInto(stage) ?? yrMs(d.stageSince)) : null;
+  let reached=null, reachedFrom=null;
+  if(stage==="Dead"){
+    const seq=[]; moves.forEach(m=>{ if(m.from) seq.push(m.from); seq.push(m.to); });
+    for(let j=seq.lastIndexOf("Dead")-1;j>=0;j--) if(YR_LIVE.includes(seq[j])){ reached=seq[j]; reachedFrom="history"; break; }
+    if(!reached && yrDay(d.loiDate)!=null){ reached="LOI"; reachedFrom="LOI date"; }
+    else if(!reached && yrDay(d.ndaDate)!=null){ reached="NDA signed"; reachedFrom="NDA date"; }
+  }
+  const ev = d.ev===""||d.ev==null||isNaN(+d.ev) ? null : +d.ev;
+  return {id:d.id, name:yrClean(d.codename)||yrClean(d.target)||"Untitled deal", target:yrClean(d.codename)?yrClean(d.target):"", type:yrClean(d.type), track:yrClean(d.track),
+    stage, bucket:yrBucket(stage), ev, reason:yrClean(d.deadReason), note:yrClean(d.outcomeNote), first, created:created!=null, moves, out, since:yrMs(d.stageSince),
+    stageDate:yrMs(d.stageSince) ?? yrDay(d.outcomeDate), reached, reachedFrom, noLink:!!d.noLink};
+}
+/* The years that have deals: any year a deal was first recorded or changed stage in, and the current one, newest first */
+function yrYears(deals, rows, now){
+  const H=Array.isArray(rows)?yrHist(rows):{}, ys=new Set([new Date(now).getFullYear()]);
+  const add=t=>{ if(t!=null && !isNaN(t)) ys.add(new Date(t).getFullYear()); };
+  for(const d of deals||[]){ if(!d||d.id==null) continue; const x=yrDeal(d, H[d.id]); add(x.first); add(x.stageDate); add(x.out); x.moves.forEach(m=>add(m.at)); }
+  return [...ys].sort((a,b)=>b-a);
+}
+const yrCount = (list, get, order) => { const m=new Map(); list.forEach(x=>{ const v=get(x)||"Not set"; m.set(v,(m.get(v)||0)+1); });
+  const rk=v=>v==="Not set"?1e4:(order||[]).includes(v)?order.indexOf(v):1e3;
+  return [...m].sort((a,b)=>b[1]-a[1] || rk(a[0])-rk(b[0]) || a[0].localeCompare(b[0])); };
+/* Which deals count for the year, and every figure and list the view, the text and the slides show.
+   A deal counts when it was first recorded in the year, or its stage changed in the year: in the change history (a
+   move after its first record), or, where the history has no such move, by the stage or outcome date on the deal. */
+function yrModel(deals, rows, year){
+  const H=Array.isArray(rows)?yrHist(rows):null, [a,b]=yrBounds(year), inY=t=>t!=null && t>=a && t<b;
+  const counted=[]; let noDate=0;
+  for(const d of deals||[]){
+    if(!d || d.id==null) continue;
+    const x=yrDeal(d, H&&H[d.id]);
+    const added=inY(x.first), moved=x.moves.some(m=>m.from!=null && inY(m.at)), dated=!moved && (inY(x.since) || inY(yrDay(d.outcomeDate)));
+    if(x.first==null && !moved && !dated) noDate++;
+    if(added||moved||dated) counted.push({...x, why:added?"added":moved?"moved":"dated"});
+  }
+  const byName=(p,q)=>p.name.localeCompare(q.name) || String(p.id).localeCompare(String(q.id));
+  const newest=k=>(p,q)=>((q[k]??-Infinity)-(p[k]??-Infinity)) || byName(p,q);
+  const pick=k=>counted.filter(x=>x.bucket===k);
+  const passed=pick("passed").sort(newest("out")), closed=pick("closed").sort(newest("out")), hold=pick("hold").sort(newest("since"));
+  const live=pick("live").sort((p,q)=>YR_LIVE.indexOf(q.stage)-YR_LIVE.indexOf(p.stage) || (q.ev??-Infinity)-(p.ev??-Infinity) || byName(p,q));
+  const g=new Map(); passed.forEach(x=>{ const r=x.reason||YR_NO_REASON; if(!g.has(r)) g.set(r,[]); g.get(r).push(x); });
+  const ri=r=>YR_REASONS.includes(r)?YR_REASONS.indexOf(r):99;
+  const reasons=[...g].map(([reason,ds])=>({reason, deals:ds})).sort((p,q)=>(p.reason===YR_NO_REASON)-(q.reason===YR_NO_REASON) || q.deals.length-p.deals.length || ri(p.reason)-ri(q.reason) || p.reason.localeCompare(q.reason));
+  const evs=counted.filter(x=>x.ev!=null);
+  return {year, hist:!!H, n:counted.length, deals:counted, passed, closed, hold, live, reasons, noDate,
+    added:counted.filter(x=>x.why==="added").length, moved:counted.filter(x=>x.why==="moved").length, dated:counted.filter(x=>x.why==="dated").length,
+    tracks:yrCount(counted,x=>x.track,["Internal","External"]), types:yrCount(counted,x=>x.type,YR_TYPES_ORDER), ev:evs.length?evs.reduce((s,x)=>s+x.ev,0):null, evKnown:evs.length};
+}
+/* Which rule counted the deals, and how far the change history covered it. cover: "ok", "partial", "example" (history
+   read), "missing" (not installed), "error", "loading" or "none". */
+function yrRule(year, cover){
+  const rule=`A deal counts for ${year} if it was first recorded in ${year} (its created date, or its first change history entry) or its stage changed in ${year}.`;
+  const how={ok:" The change history covered this: stage changes come from it, and from the stage or outcome date on the deal where it has none.",
+    example:" The change history covered this (example history).",
+    partial:" The change history was read only in part (it is very long), so a stage change it didn't reach counts only by the stage or outcome date on the deal.",
+    missing:" The change history isn't set up, so a stage change counts only by the stage or outcome date on the deal; a deal moved in the year and moved again since may be missed.",
+    error:" The change history couldn't be read just now, so a stage change counts only by the stage or outcome date on the deal; a deal moved in the year and moved again since may be missed.",
+    loading:" The change history is still loading; until it arrives a stage change counts only by the stage or outcome date on the deal."}[cover]
+    || " Without the change history a stage change counts only by the stage or outcome date on the deal.";
+  return rule+how;
+}
+/* The facts on one line: what kind of deal, and where it got to. No lead, notes or follow-ups. */
+function yrParts(x){
+  const p=[x.type||"Type n/d", x.track||""];
+  if(x.bucket==="passed") p.push(x.reached?`reached ${x.reached}${x.reachedFrom==="history"?"":` (${x.reachedFrom})`}`:"stage reached n/d", `dropped ${yrDate(x.out)}`);
+  else if(x.bucket==="closed") p.push(`closed ${yrDate(x.out)}`);
+  else if(x.bucket==="hold") p.push(x.since!=null?`on hold since ${yrDate(x.since)}`:"on hold");
+  else p.push(x.stage||"Stage n/d");
+  p.push(`EV ${yrMoney(x.ev)}`);
+  return p.filter(Boolean);
+}
+const yrLineText = x => `- ${x.name}${x.target&&x.target!==x.name?` (${x.target})`:""}: ${yrParts(x).join(", ")}${x.bucket==="passed"&&x.note?`. ${x.note}`:""}`;
+function yrHeadline(M){
+  return [`${yrPl(M.n,"deal")} looked at: ${M.live.length} still live, ${M.closed.length} closed, ${M.hold.length} on hold, ${M.passed.length} passed`,
+    M.tracks.length?M.tracks.map(([t,n])=>`${t} ${n}`).join(", "):"",
+    M.types.length?`By deal type: ${M.types.map(([t,n])=>`${t} ${n}`).join(", ")}`:"",
+    `Total EV looked at: ${M.ev==null?"n/d":yrMoney(M.ev)}${M.n&&M.evKnown<M.n?` (EV known for ${M.evKnown} of ${M.n})`:""}`].filter(Boolean);
+}
+/* Plain text for an email or a memo: "- " bullets, every section, "None" where empty */
+function yrText(M, cover){
+  const out=[`Year in review ${M.year}: every deal we looked at`, yrRule(M.year, cover), "", ...yrHeadline(M).map(l=>"- "+l)];
+  out.push("", `Why we passed (${M.passed.length})`);
+  if(!M.reasons.length) out.push("- None");
+  M.reasons.forEach(r=>{ out.push(`${r.reason} (${r.deals.length})`, ...r.deals.map(yrLineText)); });
+  for(const [k,t] of YR_SECTIONS.slice(1)){ out.push("", `${t} (${M[k].length})`, ...(M[k].length?M[k].map(yrLineText):["- None"])); }
+  if(M.noDate) out.push("", `${yrPl(M.noDate,"deal has","deals have")} no date recorded and could not be placed in a year.`);
+  return out.join("\n")+"\n";
+}
+/* What the two slides hold: a summary, and the passes by reason (as many reasons and names as fit, "and N more") */
+function yrSlides(M, maxReasons, maxNames){
+  maxReasons=maxReasons||8; maxNames=maxNames||5;
+  const rs=M.reasons.slice(0,maxReasons).map(r=>({reason:r.reason, n:r.deals.length,
+    names:r.deals.slice(0,maxNames).map(x=>x.name).join(", ")+(r.deals.length>maxNames?`, and ${r.deals.length-maxNames} more`:"")}));
+  return {summary:{title:`${M.year} in review: ${yrPl(M.n,"deal")} looked at, ${M.passed.length} passed`,
+      tiles:[[String(M.n),"Deals looked at"],[String(M.live.length),"Still live"],[String(M.closed.length),"Closed"],[String(M.hold.length),"On hold"],[String(M.passed.length),"Passed"]],
+      lines:yrHeadline(M).slice(1)},
+    passes:{title:M.passed.length?`Why we passed: ${yrPl(M.passed.length,"deal")} in ${M.year}`:`Why we passed: no deals passed in ${M.year}`, rows:rs,
+      more:M.reasons.length>maxReasons?`and ${yrPl(M.reasons.length-maxReasons,"more reason")}`:""}};
+}
+// year-review-end
+/* The page's side of the year in review: the deals as the pure block takes them, the view, its address, copy and slides */
+function yrState(){ if(S.yr && S.yr.me!==S.meId) S.yr=null; return S.yr || (S.yr={me:S.meId, year:null}); }
+function yrSource(){
+  const ex=demoMode()||S.dbMissing, src=ex?insExample():{deals:D().deals, rows:null};
+  const I=insState(), h=I.hist;
+  const cover = ex ? "example" : !h || (h.loading && !h.rows) ? "loading" : h.err==="missing" ? "missing" : h.err ? "error" : h.partial ? "partial" : "ok";
+  const rows = ex ? src.rows : (cover==="ok"||cover==="partial") ? (h.rows||[]) : null;
+  const deals=src.deals.map(d=>({id:d.id, codename:d.codename, target:d.target, type:d.type, track:trackName(d), stage:d.stage, ev:d.ev, deadReason:d.deadReason,
+    outcomeNote:d.outcomeNote, outcomeDate:d.outcomeDate, createdAt:d.createdAt, stageSince:d.stageSince, ndaDate:d.ndaDate, loiDate:d.loiDate, noLink:!!d._insEx}));
+  return {ex, cover, rows, deals};
+}
+function yrModelNow(){ const st=yrState(), src=yrSource(), years=yrYears(src.deals, src.rows, Date.now());
+  const year=st.year||new Date().getFullYear(); if(!years.includes(year)) years.push(year), years.sort((a,b)=>b-a);
+  return {src, years, M:yrModel(src.deals, src.rows, year)}; }
+function yrLineHTML(x){
+  const name = x.noLink ? `<b>${esc(x.name)}</b>` : `<button type="button" class="yrname" data-act="view-deal" data-id="${esc(x.id)}">${esc(x.name)}</button>`;
+  return `<li>${name}${x.target&&x.target!==x.name?` <span class="t2">${esc(x.target)}</span>`:""}<div class="t2">${yrParts(x).map(esc).join(" · ")}</div>${x.bucket==="passed"&&x.note?`<div class="yrnote">${esc(x.note)}</div>`:""}</li>`;
+}
+function renderReview(){
+  insLoadHist(false);
+  const {src, years, M}=yrModelNow(), ceo=isCEO(), X=src.ex?` <span class="ex">Example</span>`:"";
+  const list=(xs)=>xs.length?`<ul class="yrlist">${xs.map(yrLineHTML).join("")}</ul>`:`<p class="t2">None.</p>`;
+  const sec=(k,t,body)=>`<section class="yrsec" id="yr_${k}" aria-labelledby="yr_${k}H"><h3 class="sec" id="yr_${k}H">${esc(t)} (${M[k].length})</h3>${body}</section>`;
+  const tiles=yrSlides(M).summary.tiles;
+  return `<section><p class="kicker"><a href="${ceo?"#ceo":"#deals"}">${ceo?"CEO view":"Deals"}</a></p><h2 class="action-title" id="yrTitle" tabindex="-1">Year in review ${M.year}${X}</h2>
+    <p class="sub">Every deal we looked at in ${M.year}, with why we passed. Worked out in your browser from the tracker; nothing is saved or sent.</p></section>
+  <section class="yrctl"><div class="seg yryears" role="group" aria-label="Year">${years.map(y=>`<button type="button" class="btn sm" data-act="yr-year" data-v="${y}" aria-pressed="${y===M.year}">${y}</button>`).join("")}</div>
+    <span class="grow"></span><button type="button" class="btn sm" data-act="yr-copy">Copy as text</button>${S.downloads?`<button type="button" class="btn sm" data-act="yr-pptx">Download (.pptx)</button>`:""}</section>
+  <p class="lknote" id="yrRule">${esc(yrRule(M.year, src.cover))}</p>
+  <div class="yrtiles" role="list">${tiles.map(([v,l],i)=>`<div class="yrtile${i?"":" all"}" role="listitem"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("")}</div>
+  <ul class="yrhead">${yrHeadline(M).slice(1).map(l=>`<li>${esc(l)}</li>`).join("")}</ul>
+  ${sec("passed","Why we passed", M.reasons.length ? M.reasons.map(r=>`<div class="yrgrp"><h4>${esc(r.reason)} <span class="t2">(${r.deals.length})</span></h4>${list(r.deals)}</div>`).join("") : `<p class="t2">No deals passed in ${M.year}.</p>`)}
+  ${YR_SECTIONS.slice(1).map(([k,t])=>sec(k,t,list(M[k]))).join("")}
+  <p class="source">Source: Corp Dev deal tracker${src.ex?" (example rows)":""}, deals now in the tracker (not the trash). Still live, closed, on hold and passed are by each deal's stage today.${M.noDate?` ${esc(`${yrPl(M.noDate,"deal has","deals have")} no date recorded and could not be placed in a year.`)}`:""}</p>`;
+}
+const yrBtnHTML = cls => `<a class="${cls||"btn"}" href="#review" title="Every deal looked at this year, with why we passed">Year in review</a>`;
+function yrRoute(view){
+  const st=yrState(), m=/^review\/(\d{4})$/.exec(view||""); st.year = m ? +m[1] : null;
+  S.view="review"; S.routed=true; render();
+  if(!S.session) return;
+  if(!S.drawer) document.getElementById("yrTitle")?.focus({preventScroll:true});
+}
+async function yrAct(a, t){
+  if(a==="yr-year"){ const y=+t.dataset.v; if(!(y>1900&&y<3000)) return; location.hash = y===new Date().getFullYear() ? "#review" : "#review/"+y; return; }
+  const {src, M}=yrModelNow();
+  if(a==="yr-copy"){ toast(await copyText(yrText(M, src.cover)) ? "Year in review copied as text" : "Couldn't copy. Select the text on the page instead."); return; }
+  if(a==="yr-pptx"){
+    if(src.ex){ toast("Add your first deal before exporting. Example rows aren't exported."); return; }
+    t.disabled=true; try{ await exportYearReview(M, src.cover); }catch(e){ toast("Couldn't build the slides: "+((e&&e.message)||"try again")); } t.disabled=false; }
+}
+async function exportYearReview(M, cover){
+  toast("Building the slides…");
+  if(!window.PptxGenJS) await loadScript(PPTX_SRC);
+  const pptx=new window.PptxGenJS(); pptx.layout="LAYOUT_WIDE"; pptx.author=S.session?.name||"Corp Dev"; pptx.title=`Year in review ${M.year}`;
+  const K=packKit(pptx, new Date().getFullYear(), true), {C,F,title,source,sec,tile,head,cellOpts,tbl,bullets}=K, P=yrSlides(M);
+  const asOf=new Date().toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"}), src=`Source: Corp Dev deal tracker as of ${asOf}; by each deal's stage today.`;
+  let sl=pptx.addSlide({masterName:"CONTENT"});
+  title(sl, P.summary.title);
+  const tw=(12.28-4*0.25)/5;
+  P.summary.tiles.forEach(([v,l],i)=>tile(sl,0.52+i*(tw+0.25),1.3,tw,1.1,v,l,[C.navy,C.blue,C.teal,C.grey,C.mag][i]));
+  sec(sl,"What we looked at",0.52,2.75,12.28);
+  sl.addText(bullets(P.summary.lines.map(t=>({text:clip(t,300)}))),{x:0.52,y:3.2,w:12.28,h:2.2,fontFace:F,fontSize:14,color:C.navy,valign:"top",margin:0,fit:"shrink"});
+  sl.addText(clip(yrRule(M.year, cover),300),{x:0.52,y:5.6,w:12.28,h:0.8,fontFace:F,fontSize:11,color:C.grey,valign:"top",margin:0,fit:"shrink"});
+  source(sl, src);
+  sl=pptx.addSlide({masterName:"CONTENT"});
+  title(sl, P.passes.title);
+  if(P.passes.rows.length){
+    tbl(sl, [head([["Reason"],["Deals",1],["Which"]]), ...P.passes.rows.map((r,j)=>[{text:r.reason,options:{...cellOpts(j),bold:true}},{text:String(r.n),options:cellOpts(j,1)},{text:clip(r.names,260),options:cellOpts(j)}])],
+      {x:0.52,y:1.3,w:12.28,colW:[3.2,1.0,8.08]});
+    if(P.passes.more) sl.addText(P.passes.more,{x:0.52,y:6.25,w:12.28,h:0.3,fontFace:F,fontSize:11,color:C.navy,margin:0});
+  } else sl.addText(`No deals passed in ${M.year}.`,{x:0.52,y:1.3,w:12.28,h:0.5,fontFace:F,fontSize:14,color:C.navy,margin:0});
+  source(sl, src);
+  await pptx.writeFile({fileName:`Ascot-year-in-review-${M.year}.pptx`});
+  toast("Slides downloaded");
+}
 /* ---------- talk track: a deal's key takeaways, for Corp Dev's own use ----------
    Assembled by rule from what the tracker holds: no AI and no wording beyond the fixed headings and field labels.
    Every line comes from one field (or a figure the page already derives); a field that is empty is left out, and a
@@ -8298,6 +8532,7 @@ document.addEventListener("change", e=>{
    tests/web/whatsnew.test.cjs runs it; an entry it faults is left out of the panel. Nothing is stored: no unread
    marker, badge or "seen" flag. */
 const WHATS_NEW = [
+  {date:"2026-12-15", title:"Year in review", text:"Year in review lists every deal we looked at in a year: how many, how many are still live, closed, on hold or passed, the split by Internal and External and by deal type, and the total EV. Why we passed groups the dropped deals by reason, largest group first. Pick a year, copy it as text for an email or a memo, or download two slides.", where:"Year in review on the Deals toolbar, in Insights and at the top of the CEO view.", roles:["corpdev","ceo"]},
   {date:"2026-12-15", title:"Active Deals Forum", text:"The tracker is now called the Active Deals Forum, at the top of the page, on the browser tab and on the sign-in screen. Nothing else about it changes.", where:"The page heading and the browser tab.", roles:["corpdev","ceo"]},
   {date:"2026-12-15", title:"Internal and External", text:"Acquire is now External and Add is now Internal, wherever the words appear: the deal tags, filters, the CEO view's tiles and legends, Insights, the board pack, pipeline and one-pager slides, meeting mode and Compare. Deals keep the track they had. Paste a deal reads either wording, and the CSV export's column is now headed Internal / External.", where:"Deal tags, the Deals filters, the CEO view and the exports.", roles:["corpdev","ceo"]},
   {date:"2026-12-15", title:"Other active deals in the market", text:"Business Insurance's mergers and acquisitions headlines, on the Cloudflare link, with lines you paste from newsletters such as Insurance Insider. Paste the text, tick the deal lines worth keeping and add a link or note. A headline naming a deal in the tracker is marked In the tracker.", where:"Market deals on the Deals tab toolbar, or the link at the top of Insights.", roles:["corpdev"], show:"market"},
@@ -11121,6 +11356,7 @@ document.addEventListener("click", async e=>{
     case "team-closed": S.teamClosed=!S.teamClosed; render(); document.querySelector('[data-act="team-closed"]')?.focus(); break;
     case "bd-mode": case "bd-fold": case "bd-park": case "bd-menu": case "bd-move": case "bd-undo": case "bd-stay": await bdAct(a, t); break;
     case "ins-period": case "ins-track": case "ins-drill": case "ins-drill-clear": case "ins-copy": await insAct(a, t); break;
+    case "yr-year": case "yr-copy": case "yr-pptx": await yrAct(a, t); break;
     case "snap-retry": case "snap-doc-retry": case "snap-bl": case "snap-bl-cancel": case "snap-sched": case "snap-sched-cancel": case "snap-wd": case "snap-wd-cancel": case "snap-again": await snapAct(a, t); break;
     case "bx-drill": case "bx-drill-clear": case "bx-gaps": case "bx-due-all": case "bx-matched": bxAct(a, t); break;
     case "bmode": setBankerMode(t.dataset.v); render(); document.querySelector(`[data-act="bmode"][data-v="${bankerMode()}"]`)?.focus(); break;
@@ -11506,7 +11742,7 @@ function forgetSession(){
   stopData(); S.session=null; S.drawer=null; S.ai.open=false; S.ai.msgs=[]; S.ai.api=[]; S.sample=null;
   if(S.cp.ctrl) S.cp.ctrl.abort(); if(S.cp.cancelSignIn) S.cp.cancelSignIn(); S.cp=cpFresh(); S.tc=tcFresh(); S.league=null; S.leagueCache=null; S.leagueDefault=null; S.lgEdit=false; S.lgOpen=null; S.storeMissing=false; S.compsMoved=false; S.valIn={}; S.valuation=null; S.valuationCache=null; S.valIdx=null; S.pc=null;
   // the newer views' state and caches hold the last login's deals, bankers, searches and picks: all of it goes
-  S.ins=null; S.td=null; S.wl=null; S.mk=null; S.cmp=null; S.bd=null; S.fuUndo=null; S.qf=null; S.cs=null; S.trash=null; S.trashUndo=null; S.snap=null; S.bx=null; S.dc=null; S.dcFocus=null; S.dcPending=null; S.dcAll=null; S.dcCeoAll=null; S.dcRecentAll=null; dcShown.sig=undefined; mtLeave({quiet:true}); S.mtPending=null; tdItems.m=null; lastNoteAt.src=null; lastNoteAt.m={};
+  S.ins=null; S.yr=null; S.td=null; S.wl=null; S.mk=null; S.cmp=null; S.bd=null; S.fuUndo=null; S.qf=null; S.cs=null; S.trash=null; S.trashUndo=null; S.snap=null; S.bx=null; S.dc=null; S.dcFocus=null; S.dcPending=null; S.dcAll=null; S.dcCeoAll=null; S.dcRecentAll=null; dcShown.sig=undefined; mtLeave({quiet:true}); S.mtPending=null; tdItems.m=null; lastNoteAt.src=null; lastNoteAt.m={};
   // and the settings rows (the watchlist, Tidy up's dismissals, Corp Dev's alert list, the CEO view sections), the last calendar event and alert
   // email copied, and records still waiting to be focused
   S.settings=undefined; S.qfRow=null; S.qfFlash=null; S.qfLand=false; S.fuJump=null; S.fuStage=null; S.wnLand=null; S.wnKeep=null; S.lastIcs=null; S.lastAlertCopy=null; S.tt=null;
