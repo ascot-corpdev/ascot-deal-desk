@@ -4255,18 +4255,35 @@ function mkKeyword(line){ const m=MK_RE.exec(String(line||"")); return m ? m[1].
 /* Pasted text to candidate lines: one per line, bullets and numbering trimmed, a link in the line taken out as its link
    (http or https only), email boilerplate and lines too short or too long to be a headline left out, repeats once,
    at most 200. Each: {t, kw, u}. */
+/* A "YYYY-MM-DD | headline | source" record (the form the Copilot inbox prompt returns): {d, t, s}, else null */
+function mkRecord(line){
+  const p=String(line||"").split("|").map(x=>x.trim());
+  const d=p[0]; if(!/^\d{4}-\d{2}-\d{2}$/.test(d) || p.length<2) return null;
+  const tm=Date.parse(d+"T00:00:00Z"); if(!Number.isFinite(tm) || new Date(tm).toISOString().slice(0,10)!==d) return null;
+  // date | headline [| source [| link]]: a fourth column is the link (an http one was taken out already; anything else is dropped)
+  const rest=p.slice(1); if(rest.length>=3) rest.pop();
+  const s=rest.length>=2 && rest[rest.length-1].length<=80 ? rest.pop() : "";
+  const t=rest.join(" | ").trim(); return t ? {d, t, s} : null;
+}
 function mkPasteLines(text){
   const out=[], seen=new Set();
-  for(let raw of String(text||"").split(/\r\n|\r|\n|\u2028|\u2029/)){
+  // Records run together on one line (copied without line breaks) are split at each "YYYY-MM-DD |"
+  const lines=String(text||"").split(/\r\n|\r|\n|\u2028|\u2029/).flatMap(l=>l.split(/\s+(?=\d{4}-\d{2}-\d{2}\s*\|)/));
+  for(let raw of lines){
     let line=raw.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g," ");
     let u=""; const lm=/\b(https?:\/\/[^\s<>"']+)/i.exec(line);
     if(lm){ let x=lm[1].replace(/[).,;:!?\]]+$/,""); u=safeUrl(x)||""; line=line.replace(lm[1]," "); }
     line=line.replace(/^[\s\-\u2013\u2014*\u2022\u00b7>|#]+/,"").replace(/^\(?\d{1,3}[.)]\s+/,"").replace(/[<>]/g," ").replace(/\s+/g," ").trim();
+    line=line.replace(/[\s|]+$/,"");   // a record whose link (its last column) was taken out above ends in "|"
+    const rec=mkRecord(line);   // a dated record keeps its own date and source, and needs no keyword: it was picked already
+    if(rec) line=rec.t;
     if(line.length<12 || line.length>600 || MK_NOISE.test(line)) continue;
-    const kw=mkKeyword(line); if(!kw) continue;
+    const kw=mkKeyword(line); if(!kw && !rec) continue;
     const key=line.toLowerCase(); if(seen.has(key)) continue; seen.add(key);
-    out.push({t:line.length>MK_CAP.t ? line.slice(0,MK_CAP.t-1).trimEnd()+"\u2026" : line, kw, u:u.length<=MK_CAP.u?u:""});
-    if(out.length>=200) break;
+    const c={t:line.length>MK_CAP.t ? line.slice(0,MK_CAP.t-1).trimEnd()+"\u2026" : line, kw:kw||"a dated line", u:u.length<=MK_CAP.u?u:""};
+    if(rec){ c.d=rec.d; if(rec.s) c.s=rec.s.slice(0,MK_CAP.s); }
+    out.push(c);
+    if(out.length>=300) break;
   }
   return out;
 }
@@ -4369,7 +4386,7 @@ async function mkSaveTicked(){
   mkReadCand();
   const pick=st.cand.filter(c=>c.on); if(!pick.length){ toast("Tick at least one line to save."); return; }
   const src=(st.src||"").trim().slice(0,MK_CAP.s)||MK_SRC, day=TODAY();
-  const add=pick.map(c=>{ const e={id:uid(), d:day, t:c.t.slice(0,MK_CAP.t)}; if(src!==MK_SRC) e.s=src; const u=safeUrl(c.u||""); if(u && u.length<=MK_CAP.u) e.u=u; const n=String(c.n||"").trim().slice(0,MK_CAP.n); if(n) e.n=n; return e; });
+  const add=pick.map(c=>{ const e={id:uid(), d:c.d||day, t:c.t.slice(0,MK_CAP.t)}; const s1=c.s||src; if(s1!==MK_SRC) e.s=s1; const u=safeUrl(c.u||""); if(u && u.length<=MK_CAP.u) e.u=u; const n=String(c.n||"").trim().slice(0,MK_CAP.n); if(n) e.n=n; return e; });
   const r=await mkRun(doc=>({doc:{...doc, items:[...add, ...doc.items]}}));
   if(!r) return;
   const kept=new Set(mkDoc().items.map(e=>e.id)), saved=add.filter(e=>kept.has(e.id)).length;
@@ -4427,7 +4444,7 @@ function mkFeedHTML(){
 function mkReviewHTML(){
   const st=mkState(), c=st.cand; if(!c || !c.length) return "";
   return `<ul class="mkcand">${c.map(x=>`<li><label class="mkt"><input type="checkbox" id="mkc_${x.k}"${x.on?" checked":""}><span>${esc(x.t)}</span></label>
-    <span class="mkkw" style="padding-left:24px">Matched <b>${esc(x.kw)}</b></span>
+    <span class="mkkw" style="padding-left:24px">${x.d?`${esc(fmtDate(x.d))}${x.s?` · ${esc(x.s)}`:""}`:`Matched <b>${esc(x.kw)}</b>`}</span>
     <span class="mkin"><input type="url" id="mku_${x.k}" value="${esc(x.u||"")}" placeholder="Link (optional)" aria-label="Link for: ${esc(x.t)}" maxlength="${MK_CAP.u}" autocomplete="off"><input type="text" id="mkn_${x.k}" value="${esc(x.n||"")}" placeholder="Note (optional)" aria-label="Note for: ${esc(x.t)}" maxlength="${MK_CAP.n}" autocomplete="off"></span></li>`).join("")}</ul>
     <div class="mkrow"><div class="f"><label for="mk_src">Source</label><input type="text" id="mk_src" value="${esc(st.src||MK_SRC)}" maxlength="${MK_CAP.s}" autocomplete="off"></div>
     <button type="button" class="btn" data-act="mk-tick-all">Tick all</button><button type="button" class="btn primary" data-act="mk-save">Save ticked lines</button><button type="button" class="btn ghost" data-act="mk-clear">Clear</button></div>`;
