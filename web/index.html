@@ -432,6 +432,18 @@ table.wltbl td .t1{overflow-wrap:anywhere}
 .yrname{background:none;border:0;padding:0;font:inherit;font-weight:bold;color:var(--blue);cursor:pointer;text-align:left;text-decoration:underline;overflow-wrap:anywhere}
 .yrnote{font-size:12px;font-style:italic;color:var(--muted);margin-top:2px}
 @media (max-width:640px){.yrtiles{grid-template-columns:repeat(2,minmax(0,1fr))}.yrtile.all{grid-column:1 / -1}}
+/* Paste past deals (Year in review, Corp Dev): the box, the Copilot prompt and the preview; on a phone each row is a card */
+.yppanel{border:1px solid var(--grid);padding:12px 14px;margin:8px 0 12px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.yppanel textarea{width:100%;box-sizing:border-box;font:inherit;font-size:13px}
+.ypprompt pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--tile);padding:10px 12px;margin:0 0 6px;font-size:12px;max-height:320px;overflow:auto;user-select:text}
+.ypprev{display:flex;flex-direction:column;gap:8px;min-width:0}.ypprev p{margin:0;overflow-wrap:anywhere}
+.ypscroll{overflow-x:auto;min-width:0}
+.yptbl{width:100%;border-collapse:collapse;font-size:12px}.yptbl th,.yptbl td{text-align:left;vertical-align:top;padding:6px;border-bottom:1px solid var(--grid);overflow-wrap:break-word}
+.yptbl th{font-size:11px}.yptbl tr.off td{color:var(--muted)}
+.ypw{margin:0;padding-left:16px}.ypw li{margin:2px 0}.ypbad{color:var(--magenta)}.ypdup{font-weight:bold}
+.ypdone p{margin:0}
+@media (max-width:640px){.yptbl thead{display:none}.yptbl,.yptbl tbody,.yptbl tr,.yptbl td{display:block;width:auto}.yptbl tr{padding:6px 0;border-bottom:1px solid var(--grid)}
+  .yptbl td{border:0;padding:2px 0}.yptbl td[data-l]::before{content:attr(data-l) ": ";font-weight:bold;color:var(--ink)}}
 .mkpaste textarea{width:100%;min-height:110px;box-sizing:border-box;font:inherit;font-size:13px}
 .mkrow{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end}.mkrow .f{min-width:0;flex:1 1 200px}
 .mkcand{list-style:none;margin:0;padding:0}
@@ -1482,9 +1494,9 @@ function render(){
   if(!dataReady()){ v.classList.remove("dated"); v.innerHTML=statusBanner(); renderDrawer(); renderAI(); renderCP(); return; }
   v.classList.toggle("dated", dataDated());   // a later refresh failed: counts may be out of date (statusBanner says so)
   const html = S.view==="ceo" ? renderCEO() : S.view==="deals" ? renderDeals() : S.view==="team" ? renderTeam() : S.view==="insights" ? renderInsights() : S.view==="watchlist" ? renderWatchlist() : S.view==="market" ? renderMarket() : S.view==="review" ? renderReview() : S.view==="trash" ? renderTrash() : S.view==="valuation" ? renderValuation() : S.view==="compare" ? renderCompare() : renderBankers();
-  const keepSnap=snapKeep();
+  const keepSnap=snapKeep(), keepYp=ypKeep();   // Paste past deals: a redraw keeps what's in the box, and the focus
   v.innerHTML = statusBanner() + (S.view==="valuation" ? compsMovedHTML() : "") + html;
-  keepSnap();
+  keepSnap(); keepYp();
   const sq=document.getElementById("q"); if(sq){ sq.value=S.q; } const bq=document.getElementById("bq"); if(bq){ bq.value=S.bq; }
   renderDrawer(); renderAI(); renderCP();
 }
@@ -6847,6 +6859,185 @@ function yrSlides(M, maxReasons, maxNames){
       more:M.reasons.length>maxReasons?`and ${yrPl(M.reasons.length-maxReasons,"more reason")}`:""}};
 }
 // year-review-end
+/* ---------- paste past deals: this year's deals as a table, from Copilot or Excel, added to the tracker in one go ----------
+   Corp Dev only, in Year in review. The table is read here (ypBuild) into one preview row per pasted line: how each will
+   be saved, a tick (unticked for a deal already in the tracker, a row repeated in the paste, or a row that can't be
+   added) and plain warnings. The page adds the ticked rows as new deals. Pure: no DOM, no page state, no network
+   (tests/web/yearreview.test.cjs runs it under Node). ctx: {reasons (DEAD_REASONS), types (TYPES), deals [{id,
+   codename, target}] in the tracker, norm(s, codename) and same(a, b) (Tidy up's tdNorm and tdSame)}. */
+// past-deals-begin
+const YP_PROMPT = `Search my Outlook email from 1 January this year to today for every M&A opportunity we were shown or looked at: teasers, CIMs, NDAs, process letters, banker approaches and our replies. Make one row per company or project, merging the emails about the same deal.
+
+Return only a table, with no text before or after it, with exactly these columns in this order:
+Company or project | Codename | First seen | From | Deal type | Internal / External | Furthest stage reached | Outcome | Reason we passed | Date we passed | Outcome note | Valuation | Evidence
+
+Rules for each column:
+- Company or project: the target company's name, or the project's description if the company isn't named.
+- Codename: the project name the seller or the bank used, such as Project Example.
+- First seen: the date of the first email about the deal, as YYYY-MM-DD.
+- From: the bank, advisor or person who brought it to us.
+- Deal type: one of Acquisition, Minority investment, MGA / program, Reinsurance / capacity, Divestiture, Partnership, Other.
+- Internal / External: External for buying all or part of a company; Internal for bringing in business or capacity without buying a company.
+- Furthest stage reached: one of Teaser, NDA, CIM, IOI, LOI, Diligence.
+- Outcome: one of Passed, Dropped, Declined, Closed, On hold, Still live.
+- Reason we passed: exactly one of Price / valuation, Lost to another buyer, Strategic fit, Diligence findings, Seller withdrew, Timing / capacity, Other. Only when the outcome is Passed, Dropped or Declined.
+- Date we passed: the date of the email that ended it, as YYYY-MM-DD.
+- Outcome note: one short sentence on what decided it.
+- Valuation: the enterprise value in $M as a plain number, such as 120.
+- Evidence: the subject line and date of the email that best supports the row.
+
+Write "not stated" in any cell the emails don't answer. Don't guess, and don't add columns.`;
+const YP_COLS = [["target",["Company or project","Company","Target","Company name"]],["codename",["Codename","Code name","Project","Project name"]],
+  ["first",["First seen","Date first seen"]],["from",["From","Bank","Source","Sell-side advisor","Advisor"]],["type",["Deal type","Type"]],
+  ["track",["Internal / External","Internal or External","Add / Acquire","Acquire / Add","Track"]],["reached",["Furthest stage reached","Furthest stage","Stage"]],
+  ["outcome",["Outcome","Status"]],["reason",["Reason we passed","Reason dropped","Reason"]],["out",["Date we passed","Outcome date","Date passed"]],
+  ["note",["Outcome note","Notes","Note","Why"]],["ev",["Valuation","EV"]],["gwp",["Target GWP","GWP"]],["evidence",["Evidence"]]];
+const YP_FORMATS = {tab:"tab-separated", md:"a Markdown table", csv:"CSV"};
+const YP_MAX = {text:300, note:1000, rows:500};
+const YP_MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const YP_TYPE_ALT = {acquire:"Acquisition", buyout:"Acquisition", purchase:"Acquisition", minority:"Minority investment", "minority stake":"Minority investment",
+  mga:"MGA / program", program:"MGA / program", programme:"MGA / program", "mga program":"MGA / program", reinsurance:"Reinsurance / capacity", capacity:"Reinsurance / capacity",
+  divestment:"Divestiture", "joint venture":"Partnership", jv:"Partnership"};
+const YP_TRACK = {internal:"Add", add:"Add", external:"Acquire", acquire:"Acquire", acquired:"Acquire"};
+/* Furthest stage reached: [test, the tracker's stage, the word kept in the note], the furthest first */
+const YP_REACH = [[/\bdiligence\b|\bdata room\b/i,"Diligence","Diligence"],[/\bloi\b|\bletter of intent\b/i,"LOI","LOI"],
+  [/\bioi\b|\bindication of interest\b|\bindicative (offer|bid)\b/i,"Screening","IOI"],[/\bcim\b|\binformation memo/i,"Screening","CIM"],
+  [/\bnda\b|\bnon[- ]disclosure\b/i,"NDA signed","NDA"],[/\bteaser\b|\bscreening\b/i,"Screening","Teaser"]];
+const YP_OUTCOME = [[/^(passed|pass|we passed|dropped|declined|dead)$/,"Dead"],[/^(closed|completed|signed)$/,"Closed"],[/^(on hold|paused|parked)$/,"On hold"],
+  [/^(still live|live|active|ongoing|open)$/,"live"]];
+const ypClean = (s, max) => { const t=String(s==null?"":s).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g," ").replace(/\s+/g," ").trim(); return max && t.length>max ? t.slice(0,max).trimEnd() : t; };
+const ypKey = s => String(s==null?"":s).toLowerCase().replace(/\*+|`+/g,"").replace(/\([^)]*\)|\[[^\]]*\]/g," ").replace(/&/g," and ").replace(/['’]/g,"").replace(/[^a-z0-9]+/g," ").trim();
+const ypNone = s => { const k=ypKey(s); return !k || /^(not stated|not known|not disclosed|unknown|none|n ?a|n ?d|tbc|tbd|nil)$/.test(k); };
+const ypShow = iso => { const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(iso||""); return m ? `${+m[3]} ${YP_MON[+m[2]-1]} ${m[1]}` : ""; };
+const ypPl = (n, one, many) => `${n} ${n===1?one:(many||one+"s")}`;
+const YP_HEAD = (()=>{ const m=new Map(); for(const [k,ns] of YP_COLS) for(const n of ns) m.set(ypKey(n), k); return m; })();
+/* A date: YYYY-MM-DD, 3 Mar 2026, Mar 3, 2026 or 03/03/2026 (day first when it could be either way: ambiguous is set).
+   {iso, ambiguous} or {bad}; null for an empty cell or "not stated". */
+function ypDate(v){
+  if(ypNone(v)) return null;
+  const s=ypClean(v).replace(/^\*+|\*+$/g,""), mon=x=>YP_MON.findIndex(m=>m.toLowerCase()===x.slice(0,3).toLowerCase())+1, MON="(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
+  let m, y, mo, d, ambiguous=false;
+  if((m=s.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})$/))){ y=+m[1]; mo=+m[2]; d=+m[3]; }
+  else if((m=s.match(new RegExp("^(\\d{1,2})(?:st|nd|rd|th)?[\\s-]+"+MON+"\\.?,?[\\s-]+(\\d{4})$","i")))){ d=+m[1]; mo=mon(m[2]); y=+m[3]; }
+  else if((m=s.match(new RegExp("^"+MON+"\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(\\d{4})$","i")))){ mo=mon(m[1]); d=+m[2]; y=+m[3]; }
+  else if((m=s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/))){ const a=+m[1], b=+m[2]; y=+m[3];
+    if(a>12){ d=a; mo=b; } else if(b>12){ mo=a; d=b; } else { d=a; mo=b; ambiguous=a!==b; } }
+  else return {bad:true};
+  const dt=new Date(Date.UTC(y,mo-1,d));
+  if(!(y>=1990 && y<=2100) || !(mo>=1 && mo<=12) || dt.getUTCMonth()!==mo-1 || dt.getUTCDate()!==d) return {bad:true};
+  return {iso:`${y}-${String(mo).padStart(2,"0")}-${String(d).padStart(2,"0")}`, ambiguous};
+}
+/* A figure in $M: $120M, 120, 1.2bn, 250k. {n, more (another figure after it, as in a range)} or {bad}; null when empty. */
+function ypMoney(v){
+  if(ypNone(v)) return null;
+  const s=ypClean(v), re=/\$?\s*(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(bn|billion|b|mm|million|m|k|thousand)?(?![a-z])/gi, m=re.exec(s);
+  if(!m) return {bad:true};
+  let n=+m[1].replace(/,/g,""); const u=(m[2]||"").toLowerCase();
+  if(/^(bn|billion|b)$/.test(u)) n*=1000; else if(/^(k|thousand)$/.test(u)) n/=1000;
+  return {n:Math.round(n*1e6)/1e6, more:!!re.exec(s)};
+}
+/* The pasted text as rows of cells: tab-separated and CSV with Excel's quoting (a quoted cell may hold the separator or
+   a line break), or a Markdown pipe table, line by line. Each row keeps the line it starts on. */
+function ypDelim(text, sep){
+  const rows=[]; let row=[], cell="", q=false, line=1, at=1;
+  for(let i=0;i<text.length;i++){ const c=text[i];
+    if(q){ if(c==='"'){ if(text[i+1]==='"'){ cell+='"'; i++; } else q=false; } else { if(c==="\n") line++; cell+=c; } continue; }
+    if(c==='"' && !cell.trim()){ q=true; cell=""; continue; }
+    if(c===sep){ row.push(cell); cell=""; continue; }
+    if(c==="\n"){ row.push(cell); rows.push({cells:row, line:at}); row=[]; cell=""; line++; at=line; continue; }
+    cell+=c; }
+  row.push(cell); rows.push({cells:row, line:at});
+  return rows;
+}
+function ypPipes(text){
+  return text.split("\n").map((t,i)=>({t:t.trim(), line:i+1})).filter(x=>x.t.includes("|") && !/^\|?[\s:|-]*-{2,}[\s:|-]*\|?$/.test(x.t))
+    .map(x=>{ let s=x.t; if(s.startsWith("|")) s=s.slice(1); if(s.endsWith("|") && !s.endsWith("\\|")) s=s.slice(0,-1);
+      return {cells:s.split(/(?<!\\)\|/).map(c=>c.replace(/\\\|/g,"|").replace(/<br\s*\/?>/gi," ")), line:x.line}; });
+}
+const ypHits = cells => cells.filter(c=>YP_HEAD.has(ypKey(c))).length;
+/* Which kind of table, and where its header row is: the first row with at least two column names the tracker knows */
+function ypTable(text){
+  for(const fmt of ["tab","md","csv"]){
+    const rows = fmt==="tab" ? (text.includes("\t") ? ypDelim(text,"\t") : []) : fmt==="md" ? ypPipes(text) : ypDelim(text, ",");
+    const h=rows.findIndex(r=>ypHits(r.cells)>=2);
+    if(h>=0) return {fmt, head:rows[h], rows:rows.slice(h+1)};
+  }
+  return null;
+}
+const ypSameName = (same, a, b) => !!a && !!b && (a===b || (a.includes(" ") && b.includes(" ") && same(a,b)));   // a one-word name must match exactly
+/* The whole paste: {format, ignored (column names not used), skipped (lines that aren't table rows), rows} or {error} */
+function ypBuild(text, ctx){
+  ctx=ctx||{}; const reasons=ctx.reasons||[], types=ctx.types||[], norm=ctx.norm||(s=>ypKey(s)), same=ctx.same||((a,b)=>a===b);
+  const src=String(text==null?"":text).replace(/^﻿/,"").replace(/\r\n?/g,"\n");
+  if(!src.trim()) return {error:"Paste the table into the box first."};
+  const T=ypTable(src);
+  if(!T) return {error:"Couldn't find a header row. The first row of the table should name the columns, such as Company or project, Codename, First seen and Outcome."};
+  const col={}, ignored=[];
+  T.head.cells.forEach((c,i)=>{ const label=ypClean(c).replace(/^\*+|\*+$/g,""), k=YP_HEAD.get(ypKey(c));
+    if(k && !(k in col)) col[k]=i; else if(label) ignored.push(k ? `${label} (a second ${label} column)` : label); });
+  if(!("target" in col) && !("codename" in col)) return {error:"The table needs a Company or project column or a Codename column."};
+  const width=T.head.cells.length, tracker=(ctx.deals||[]).filter(d=>d && d.id!=null).map(d=>({id:d.id, name:ypClean(d.codename)||ypClean(d.target)||"Untitled deal", n:[norm(d.target,false), norm(d.codename,true)]}));
+  let skipped=0; const rows=[], seen=new Map();
+  for(const r of T.rows){
+    const cells=r.cells.map(c=>ypClean(c).replace(/^\*\*(.*)\*\*$/,"$1"));
+    if(!cells.some(Boolean)) continue;
+    if(width>1 && cells.length===1){ skipped++; continue; }   // a line of prose before or after the table
+    if(rows.length>=YP_MAX.rows){ skipped++; continue; }
+    const get=k=>k in col ? (cells[col[k]]||"") : "", val=k=>ypNone(get(k)) ? "" : get(k), warns=[], W=t=>warns.push(t);
+    const deal={codename:"", target:ypClean(val("target"),YP_MAX.text), type:"", track:"", stage:"Screening", ev:"", gwp:"", sellsideAdvisor:ypClean(val("from"),YP_MAX.text), deadReason:"", outcomeDate:"", outcomeNote:""};
+    const x={n:rows.length+1, line:r.line, deal, first:"", warns, dup:null, twin:null, on:true, bad:""};
+    const code=ypClean(val("codename"),YP_MAX.text);
+    if(code) deal.codename=code; else if(deal.target){ deal.codename=deal.target; W("No codename, so the company name is used as the codename."); }
+    else { x.bad="No company or codename, so this row can't be added."; x.on=false; }
+    // deal type and Internal / External: the tracker's choices only
+    const ty=val("type");
+    if(ty){ const k=ypKey(ty), hit=types.find(t=>ypKey(t)===k) || YP_TYPE_ALT[k]; if(hit && types.includes(hit)) deal.type=hit; else W(`Deal type "${ypClean(ty,80)}" isn't one of the tracker's deal types, so it was left empty.`); }
+    const tr=val("track");
+    if(tr){ const hit=YP_TRACK[ypKey(tr)]; if(hit) deal.track=hit; else W(`Internal / External "${ypClean(tr,80)}" wasn't recognised, so it was left empty and the deal type decides it.`); }
+    // the stage: the outcome, else the furthest stage reached
+    const rc=val("reached"), reach=rc ? YP_REACH.find(([re])=>re.test(rc)) : null, oc=val("outcome"), ok=ypKey(oc), om=ok ? YP_OUTCOME.find(([re])=>re.test(ok)) : null;
+    const liveAt=()=>{ if(reach){ deal.stage=reach[1]; if(reach[1]==="Screening" && reach[2]!=="Teaser") W(`The tracker has no ${reach[2]} stage, so the deal is saved at Screening with ${reach[2]} in the outcome note.`); }
+      else { deal.stage="Screening"; if(rc) W(`Furthest stage "${ypClean(rc,80)}" isn't a tracker stage, so the deal is saved at Screening.`); } };
+    if(om && om[1]!=="live") deal.stage=om[1];
+    else { liveAt(); if(oc && !om) W(`Outcome "${ypClean(oc,80)}" wasn't recognised, so the deal is saved as still live at ${deal.stage}.`); else if(!oc) W(`No outcome given, so the deal is saved as still live at ${deal.stage}.`); }
+    const ended=deal.stage==="Dead" || deal.stage==="Closed";
+    // reason we passed: one of the tracker's reasons, exactly (any case)
+    const rs=val("reason");
+    if(rs){ const hit=reasons.find(t=>t.toLowerCase()===ypClean(rs).toLowerCase());
+      if(deal.stage!=="Dead") W("A reason we passed was given, but the deal isn't passed, so the reason was left out.");
+      else if(hit) deal.deadReason=hit; else W(`Reason "${ypClean(rs,80)}" isn't one of the tracker's reasons, so it was left empty.`); }
+    // dates
+    const fs=get("first"), fd=ypDate(fs);
+    if(fd && fd.iso){ x.first=fd.iso; if(fd.ambiguous) W(`First seen ${ypClean(fs)} could be read either way round; it was read day first, as ${ypShow(fd.iso)}.`); }
+    else if(fd && fd.bad) W(`First seen "${ypClean(fs,80)}" isn't a date the tracker can read, so the deal counts as added today.`);
+    else W("No first seen date, so the deal counts as added today.");
+    const os=get("out"), od=ypDate(os);
+    if(od && !ended) W("A date we passed was given, but the deal isn't passed or closed, so the date was left out.");
+    else if(od && od.iso){ deal.outcomeDate=od.iso; if(od.ambiguous) W(`Date we passed ${ypClean(os)} could be read either way round; it was read day first, as ${ypShow(od.iso)}.`); }
+    else if(od && od.bad) W(`Date we passed "${ypClean(os,80)}" isn't a date the tracker can read, so it was left empty.`);
+    // figures in $M
+    for(const [k,f,label] of [["ev","ev","Valuation"],["gwp","gwp","Target GWP"]]){ const s=get(k), m=ypMoney(s);
+      if(m && m.bad) W(`${label} "${ypClean(s,80)}" has no figure in it, so it was left empty.`);
+      else if(m){ deal[f]=m.n; if(m.more) W(`${label} "${ypClean(s,80)}" has more than one figure; the first, $${m.n}M, was used.`); } }
+    // the outcome note: the note, the furthest stage where the stage doesn't show it, and the evidence at its end
+    const note=[ypClean(val("note")).replace(/[^.!?]$/,"$&.")];
+    if(reach && (ended || deal.stage==="On hold" || (reach[1]==="Screening" && reach[2]!=="Teaser"))) note.push(`Furthest stage reached: ${reach[2]}.`);
+    const evd=ypClean(val("evidence")); if(evd) note.push(`Source: ${evd}`);
+    deal.outcomeNote=ypClean(note.filter(Boolean).join(" "), YP_MAX.note);
+    // the same deal: in the tracker (Tidy up's rule), or an earlier row of this paste
+    if(!x.bad){
+      const mine=[norm(deal.target,false), norm(code,true)];
+      const hit=tracker.find(d=>mine.some(a=>d.n.some(b=>ypSameName(same,a,b))));
+      if(hit){ x.dup={id:hit.id, name:hit.name}; x.on=false; }
+      const key=mine.join("|");
+      if(seen.has(key)){ x.twin=seen.get(key); x.on=false; } else seen.set(key, x.n);
+    }
+    rows.push(x);
+  }
+  if(!rows.length) return {error:"The table has a header row but no deals under it."};
+  return {format:T.fmt, ignored, skipped, rows};
+}
+// past-deals-end
 /* The page's side of the year in review: the deals as the pure block takes them, the view, its address, copy and slides */
 function yrState(){ if(S.yr && S.yr.me!==S.meId) S.yr=null; return S.yr || (S.yr={me:S.meId, year:null}); }
 function yrSource(){
@@ -6874,7 +7065,8 @@ function renderReview(){
   return `<section><p class="kicker"><a href="${ceo?"#ceo":"#deals"}">${ceo?"CEO view":"Deals"}</a></p><h2 class="action-title" id="yrTitle" tabindex="-1">Year in review ${M.year}${X}</h2>
     <p class="sub">Every deal we looked at in ${M.year}, with why we passed. Worked out in your browser from the tracker; nothing is saved or sent.</p></section>
   <section class="yrctl"><div class="seg yryears" role="group" aria-label="Year">${years.map(y=>`<button type="button" class="btn sm" data-act="yr-year" data-v="${y}" aria-pressed="${y===M.year}">${y}</button>`).join("")}</div>
-    <span class="grow"></span><button type="button" class="btn sm" data-act="yr-copy">Copy as text</button>${S.downloads?`<button type="button" class="btn sm" data-act="yr-pptx">Download (.pptx)</button>`:""}</section>
+    <span class="grow"></span>${ypOk()?ypBtnHTML():""}<button type="button" class="btn sm" data-act="yr-copy">Copy as text</button>${S.downloads?`<button type="button" class="btn sm" data-act="yr-pptx">Download (.pptx)</button>`:""}</section>
+  ${ypPanelHTML()}
   <p class="lknote" id="yrRule">${esc(yrRule(M.year, src.cover))}</p>
   <div class="yrtiles" role="list">${tiles.map(([v,l],i)=>`<div class="yrtile${i?"":" all"}" role="listitem"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("")}</div>
   <ul class="yrhead">${yrHeadline(M).slice(1).map(l=>`<li>${esc(l)}</li>`).join("")}</ul>
@@ -6922,6 +7114,116 @@ async function exportYearReview(M, cover){
   await pptx.writeFile({fileName:`Ascot-year-in-review-${M.year}.pptx`});
   toast("Slides downloaded");
 }
+/* The page's side of Paste past deals (Corp Dev only: the CEO never sees the button or the panel, and the database
+   refuses the CEO's deal writes anyway). The ticked rows are added one by one through the new deal form's own write
+   (S.db...set: stamped by the database, history written as for any new deal), never touching a deal already there and
+   never offering the opportunity alert. First seen becomes createdAt, so the deal counts in that year. The pasted text
+   stays in the box until the deals are added, then the box is emptied; it is never stored or sent. State S.yp {me,
+   open, prompt, res (ypBuild's result, with each row's tick), done (the last add's summary), busy}; forgetSession
+   clears it. */
+const ypOk = () => canEditNow() && !isCEO() && !S.dbMissing;
+function ypState(){ if(S.yp && S.yp.me!==S.meId) S.yp=null; return S.yp || (S.yp={me:S.meId, open:false, prompt:false, res:null, done:null, busy:false}); }
+const ypCtx = () => ({reasons:DEAD_REASONS, types:TYPES, deals:S.deals.map(d=>({id:d.id, codename:d.codename, target:d.target})), norm:tdNorm, same:tdSame});
+const ypTicked = () => { const r=ypState().res; return r && r.rows ? r.rows.filter(x=>x.on && !x.bad) : []; };
+const ypAddLabel = n => `Add ${ypPl(n,"deal")}`;
+function ypBtnHTML(){ const st=ypState();
+  return `<button type="button" class="btn sm" data-act="yp-open" id="ypOpen" aria-expanded="${st.open}" aria-controls="ypPanel" title="Add a table of this year's deals, from Copilot or Excel, in one go">Paste past deals</button>`; }
+function ypRowHTML(x, i){
+  const d=x.deal, track=d.track ? trackLabel(d.track) : d.type ? `${trackLabel(defaultTrack(d.type))} (from the deal type)` : "n/d";
+  const notes=[...(x.bad?[`<li class="ypbad">${esc(x.bad)}</li>`]:[]),
+    ...(x.dup?[`<li class="ypdup">Already in the tracker: <button type="button" class="yrname" data-act="view-deal" data-id="${esc(x.dup.id)}">${esc(x.dup.name)}</button></li>`]:[]),
+    ...(x.twin?[`<li class="ypdup">The same deal as row ${x.twin} of this paste.</li>`]:[]),
+    ...x.warns.map(w=>`<li>${esc(w)}</li>`)];
+  const money=[d.ev!==""?`EV ${yrMoney(d.ev)}`:"", d.gwp!==""?`GWP ${yrMoney(d.gwp)}`:""].filter(Boolean).join(", ")||"n/d";
+  return `<tr class="${x.on?"":"off"}" data-row="${i}"><td data-l="Add"><input type="checkbox" id="yp_t${i}" data-yp="${i}" aria-label="Add row ${x.n}: ${esc(d.codename||"no name")}"${x.on?" checked":""}${x.bad?" disabled":""}></td>
+    <td data-l="Row">${x.n}</td><td data-l="Deal"><b>${esc(d.codename||"n/d")}</b>${d.target&&d.target!==d.codename?`<div class="t2">${esc(d.target)}</div>`:""}</td>
+    <td data-l="Stage">${esc(d.stage)}</td><td data-l="Deal type">${esc(d.type||"n/d")}</td><td data-l="Internal / External">${esc(track)}</td>
+    <td data-l="First seen">${esc(x.first?ypShow(x.first):"n/d")}</td><td data-l="Date we passed">${esc(d.outcomeDate?ypShow(d.outcomeDate):"n/d")}</td>
+    <td data-l="Reason">${esc(d.deadReason||(d.stage==="Dead"?"Not recorded":"n/d"))}</td><td data-l="Valuation">${esc(money)}</td>
+    <td data-l="Check">${notes.length?`<ul class="ypw">${notes.join("")}</ul>`:`<span class="t2">Ready</span>`}</td></tr>`;
+}
+function ypPreviewHTML(r){
+  if(r.error) return `<p class="ypbad" id="ypErr" tabindex="-1">${esc(r.error)}</p>`;
+  const n=ypTicked().length, dups=r.rows.filter(x=>x.dup).length;
+  return `<div class="ypprev"><p id="ypSum" tabindex="-1"><b>${ypPl(r.rows.length,"row")} read</b> (${esc(YP_FORMATS[r.format])}). This is how each will be saved.${dups?` ${ypPl(dups,"row is","rows are")} already in the tracker and unticked.`:""} Untick any you don't want, then add them.${r.ignored.length?` Columns ignored: ${esc(r.ignored.join(", "))}.`:""}${r.skipped?` ${ypPl(r.skipped,"line")} that ${r.skipped===1?"isn't a table row was":"aren't table rows were"} skipped.`:""}</p>
+    <div class="ypscroll"><table class="yptbl"><thead><tr><th scope="col">Add</th><th scope="col">Row</th><th scope="col">Deal</th><th scope="col">Stage</th><th scope="col">Deal type</th><th scope="col">Internal / External</th><th scope="col">First seen</th><th scope="col">Date we passed</th><th scope="col">Reason</th><th scope="col">Valuation</th><th scope="col">Check</th></tr></thead>
+    <tbody>${r.rows.map(ypRowHTML).join("")}</tbody></table></div>
+    <div class="pdacts"><button type="button" class="btn primary sm" data-act="yp-add" id="ypAdd"${n?"":" disabled"}>${ypAddLabel(n)}</button><span class="t2">Each ticked row becomes a new deal. Deals already in the tracker are never changed.</span></div></div>`;
+}
+function ypDoneText(o){
+  const parts=[`Added ${ypPl(o.added,"deal")}`, o.dup?`skipped ${o.dup} already in the tracker`:"", o.twin?`skipped ${o.twin} repeated in the paste`:"",
+    o.bad?`left out ${o.bad} with no company or codename`:"", o.off?`left out ${o.off} you unticked`:""].filter(Boolean);
+  return parts.join(", ")+"."+(o.failed.length?` Couldn't add ${o.failed.length}; ${o.failed.length===1?"it is":"they are"} still below, ticked, to try again.`:"");
+}
+function ypDoneHTML(o){
+  return `<div class="ypdone" id="ypDone" tabindex="-1"><p><b>${esc(ypDoneText(o))}</b></p>${o.failed.length?`<ul class="ypw">${o.failed.map(f=>`<li class="ypbad">Row ${f.n}, ${esc(f.name)}: ${esc(f.why)}</li>`).join("")}</ul>`:""}</div>`;
+}
+function ypPanelHTML(){
+  const st=ypState(); if(!st.open || !ypOk()) return "";
+  return `<section class="yppanel" id="ypPanel" aria-labelledby="ypH"><h3 class="sec" id="ypH">Paste past deals</h3>
+    <p class="t2" style="margin:0">Paste a table with a header row, from Copilot or Excel: tab-separated, a Markdown table or CSV. It's read here in your browser only; the pasted text isn't saved or sent, and the box empties once the deals are added.</p>
+    <div class="pdacts"><button type="button" class="btn sm" data-act="yp-prompt" id="ypPromptBtn" aria-expanded="${st.prompt}" aria-controls="ypPrompt">Copilot prompt</button><span class="t2">What to ask Copilot in Outlook for this table.</span></div>
+    ${st.prompt?`<div class="ypprompt" id="ypPrompt"><pre id="ypPromptText">${esc(YP_PROMPT)}</pre><div class="pdacts"><button type="button" class="btn sm" data-act="yp-copy-prompt">Copy</button></div></div>`:""}
+    <label class="f full">The table<textarea id="yp_text" rows="8" spellcheck="false" autocomplete="off" placeholder="Company or project&#9;Codename&#9;First seen&#9;Outcome&#10;Example Mutual&#9;Project Example&#9;2026-03-03&#9;Passed"></textarea></label>
+    <div class="pdacts"><button type="button" class="btn primary sm" data-act="yp-read">Preview</button><button type="button" class="btn sm" data-act="yp-close">Close</button></div>
+    <div id="ypLive" role="status">${st.done?ypDoneHTML(st.done):""}</div>
+    ${st.res?ypPreviewHTML(st.res):""}</section>`;
+}
+/* Draw the view again, then focus one of these (the first that is there) */
+function ypRender(...sel){ render(); for(const s of sel){ const el=document.querySelector(s); if(el){ el.focus({preventScroll:false}); return; } } }
+/* Before a redraw: what's in the box, and which part of the panel has the focus (someone else's save redraws the view) */
+function ypKeep(){
+  const box=keepInputs(["yp_text"]), a=document.activeElement, id=a && a.id && a.closest && a.closest("#ypPanel") && a.id!=="yp_text" ? a.id : null;
+  return ()=>{ box(); if(id){ const el=document.getElementById(id); if(el && document.activeElement!==el) el.focus({preventScroll:true}); } };
+}
+const ypNoon = iso => { const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(iso||""); return m ? new Date(+m[1],+m[2]-1,+m[3],12).getTime() : null; };
+/* One row as the new deal form would save it: the form's own blanks, the row's fields, created on the first seen date */
+function ypBody(x){
+  const d=x.deal, now=Date.now(), ended=d.stage==="Dead"||d.stage==="Closed";
+  const body={codename:d.codename, target:d.target, type:d.type, stage:d.stage, ev:d.ev, gwp:d.gwp, sellsideAdvisor:d.sellsideAdvisor,
+    deadReason:d.stage==="Dead"?d.deadReason:"", outcomeDate:ended?d.outcomeDate:"", outcomeNote:d.outcomeNote, bankerIds:[], teamIds:[], links:[],
+    createdAt:ypNoon(x.first) ?? now, createdBy:S.meId||"", stageSince:(ended && ypNoon(d.outcomeDate)) || ypNoon(x.first) || now,
+    updatedAt:now, updatedBy:S.meId||"", updatedByName:S.session?.name||""};
+  if(d.track && d.track!==defaultTrack(d.type)) body.track=d.track;   // as the form: stored only when it isn't the type's own
+  return body;
+}
+async function ypAdd(){
+  const st=ypState(), r=st.res; if(!ypOk() || !r || !r.rows || st.busy) return;
+  const pick=ypTicked(); if(!pick.length){ toast("Tick at least one row to add."); return; }
+  st.busy=true; const btn=document.getElementById("ypAdd"); if(btn){ btn.disabled=true; btn.textContent="Adding…"; }
+  const failed=[]; let added=0;
+  try{
+    for(const x of pick){
+      try{ await S.db.collection("deals").doc("d"+uid()).set(ypBody(x)); added++; }
+      catch(e){ const c=e&&e.code; failed.push({n:x.n, name:x.deal.codename, x, why: c==="42501"||c==="denied" ? "your login can't add deals" : c==="DD006" ? trashRefusal(e) : (e&&e.message) || "couldn't save"}); }
+    }
+  } finally { st.busy=false; }
+  const off=r.rows.filter(x=>!x.on);
+  st.done={added, failed:failed.map(({n,name,why})=>({n,name,why})), dup:off.filter(x=>!x.bad&&x.dup).length, twin:off.filter(x=>!x.bad&&!x.dup&&x.twin).length,
+    bad:off.filter(x=>x.bad).length, off:off.filter(x=>!x.bad&&!x.dup&&!x.twin).length};
+  st.res = failed.length ? {...r, rows:failed.map(f=>f.x)} : null;
+  const box=document.getElementById("yp_text"); if(box) box.value="";   // the pasted text goes no further
+  toast(ypDoneText(st.done).split(". Couldn't")[0].replace(/\.$/,""));
+  ypRender("#ypDone");
+}
+async function ypAct(a, t){
+  const st=ypState(); if(!ypOk()) return;
+  if(a==="yp-open"){ st.open=!st.open; if(!st.open){ st.res=null; st.done=null; } ypRender(st.open?"#yp_text":"#ypOpen"); return; }
+  if(a==="yp-close"){ const box=document.getElementById("yp_text"); if(box) box.value=""; st.open=false; st.res=null; st.done=null; ypRender("#ypOpen"); return; }
+  if(a==="yp-prompt"){ st.prompt=!st.prompt; ypRender("#ypPromptBtn"); return; }
+  if(a==="yp-copy-prompt"){ toast(await copyText(YP_PROMPT) ? "Copilot prompt copied" : "Couldn't copy. Select the prompt on the page instead."); return; }
+  if(a==="yp-read"){ const box=document.getElementById("yp_text"), text=box?box.value:"";
+    if(!text.trim()){ toast("Paste the table into the box first."); box&&box.focus(); return; }
+    st.res=ypBuild(text, ypCtx()); st.done=null; ypRender("#ypSum","#ypErr"); return; }
+  if(a==="yp-add"){ await ypAdd(); return; }
+}
+/* A tick: kept in S.yp (so a redraw keeps it) and the Add button's count, without drawing the table again */
+document.addEventListener("change", e=>{
+  const t=e.target; if(!t || !t.matches || !t.matches("#ypPanel input[data-yp]")) return;
+  const r=ypState().res, x=r && r.rows && r.rows[+t.dataset.yp]; if(!x || x.bad) return;
+  x.on=t.checked; t.closest("tr")?.classList.toggle("off", !t.checked);
+  const b=document.getElementById("ypAdd"), n=ypTicked().length; if(b){ b.textContent=ypAddLabel(n); b.disabled=!n; }
+});
 /* ---------- talk track: a deal's key takeaways, for Corp Dev's own use ----------
    Assembled by rule from what the tracker holds: no AI and no wording beyond the fixed headings and field labels.
    Every line comes from one field (or a figure the page already derives); a field that is empty is left out, and a
@@ -8535,6 +8837,7 @@ document.addEventListener("change", e=>{
    tests/web/whatsnew.test.cjs runs it; an entry it faults is left out of the panel. Nothing is stored: no unread
    marker, badge or "seen" flag. */
 const WHATS_NEW = [
+  {date:"2026-12-16", title:"Paste past deals", text:"Add this year's deals in one go: paste a table from Copilot or Excel into Year in review, check the preview of how each row will be saved, untick any you don't want and add them. Deals already in the tracker are unticked and never changed. Copilot prompt gives the exact words to ask Copilot.", where:"Year in review: Paste past deals, beside Copy as text.", roles:["corpdev"]},
   {date:"2026-12-15", title:"Year in review", text:"Year in review lists every deal we looked at in a year: how many, how many are still live, closed, on hold or passed, the split by Internal and External and by deal type, and the total EV. Why we passed groups the dropped deals by reason, largest group first. Pick a year, copy it as text for an email or a memo, or download two slides.", where:"Year in review on the Deals toolbar, in Insights and at the top of the CEO view.", roles:["corpdev","ceo"]},
   {date:"2026-12-15", title:"Active Deals Forum", text:"The tracker is now called the Active Deals Forum, at the top of the page, on the browser tab and on the sign-in screen. Nothing else about it changes.", where:"The page heading and the browser tab.", roles:["corpdev","ceo"]},
   {date:"2026-12-15", title:"Internal and External", text:"Acquire is now External and Add is now Internal, wherever the words appear: the deal tags, filters, the CEO view's tiles and legends, Insights, the board pack, pipeline and one-pager slides, meeting mode and Compare. Deals keep the track they had. Paste a deal reads either wording, and the CSV export's column is now headed Internal / External.", where:"Deal tags, the Deals filters, the CEO view and the exports.", roles:["corpdev","ceo"]},
@@ -11360,6 +11663,7 @@ document.addEventListener("click", async e=>{
     case "bd-mode": case "bd-fold": case "bd-park": case "bd-menu": case "bd-move": case "bd-undo": case "bd-stay": await bdAct(a, t); break;
     case "ins-period": case "ins-track": case "ins-drill": case "ins-drill-clear": case "ins-copy": await insAct(a, t); break;
     case "yr-year": case "yr-copy": case "yr-pptx": await yrAct(a, t); break;
+    case "yp-open": case "yp-close": case "yp-prompt": case "yp-copy-prompt": case "yp-read": case "yp-add": await ypAct(a, t); break;
     case "snap-retry": case "snap-doc-retry": case "snap-bl": case "snap-bl-cancel": case "snap-sched": case "snap-sched-cancel": case "snap-wd": case "snap-wd-cancel": case "snap-again": await snapAct(a, t); break;
     case "bx-drill": case "bx-drill-clear": case "bx-gaps": case "bx-due-all": case "bx-matched": bxAct(a, t); break;
     case "bmode": setBankerMode(t.dataset.v); render(); document.querySelector(`[data-act="bmode"][data-v="${bankerMode()}"]`)?.focus(); break;
@@ -11745,7 +12049,7 @@ function forgetSession(){
   stopData(); S.session=null; S.drawer=null; S.ai.open=false; S.ai.msgs=[]; S.ai.api=[]; S.sample=null;
   if(S.cp.ctrl) S.cp.ctrl.abort(); if(S.cp.cancelSignIn) S.cp.cancelSignIn(); S.cp=cpFresh(); S.tc=tcFresh(); S.league=null; S.leagueCache=null; S.leagueDefault=null; S.lgEdit=false; S.lgOpen=null; S.storeMissing=false; S.compsMoved=false; S.valIn={}; S.valuation=null; S.valuationCache=null; S.valIdx=null; S.pc=null;
   // the newer views' state and caches hold the last login's deals, bankers, searches and picks: all of it goes
-  S.ins=null; S.yr=null; S.td=null; S.wl=null; S.mk=null; S.cmp=null; S.bd=null; S.fuUndo=null; S.qf=null; S.cs=null; S.trash=null; S.trashUndo=null; S.snap=null; S.bx=null; S.dc=null; S.dcFocus=null; S.dcPending=null; S.dcAll=null; S.dcCeoAll=null; S.dcRecentAll=null; dcShown.sig=undefined; mtLeave({quiet:true}); S.mtPending=null; tdItems.m=null; lastNoteAt.src=null; lastNoteAt.m={};
+  S.ins=null; S.yr=null; S.yp=null; S.td=null; S.wl=null; S.mk=null; S.cmp=null; S.bd=null; S.fuUndo=null; S.qf=null; S.cs=null; S.trash=null; S.trashUndo=null; S.snap=null; S.bx=null; S.dc=null; S.dcFocus=null; S.dcPending=null; S.dcAll=null; S.dcCeoAll=null; S.dcRecentAll=null; dcShown.sig=undefined; mtLeave({quiet:true}); S.mtPending=null; tdItems.m=null; lastNoteAt.src=null; lastNoteAt.m={};
   // and the settings rows (the watchlist, Tidy up's dismissals, Corp Dev's alert list, the CEO view sections), the last calendar event and alert
   // email copied, and records still waiting to be focused
   S.settings=undefined; S.qfRow=null; S.qfFlash=null; S.qfLand=false; S.fuJump=null; S.fuStage=null; S.wnLand=null; S.wnKeep=null; S.lastIcs=null; S.lastAlertCopy=null; S.tt=null;
