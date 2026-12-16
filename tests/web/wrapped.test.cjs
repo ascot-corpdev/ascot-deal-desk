@@ -45,7 +45,7 @@ const HIST=[["y1","insert",null,{stage:"Screening"},"2026-03-01T10:00:00Z"],["y1
   ["y7","insert",null,{stage:"Screening"},"2026-07-01T10:00:00Z"],["y7","update",{stage:"Screening"},{stage:"LOI"},"2026-07-20T10:00:00Z"],
   ["y9","insert",null,{stage:"Screening"},"2025-03-01T10:00:00Z"],["y9","update",{stage:"Screening"},{stage:"NDA signed"},"2026-02-02T10:00:00Z"],["y9","update",{stage:"NDA signed"},{stage:"Dead"},"2026-05-05T10:00:00Z"]];
 const histRows=()=>HIST.map(([id,op,f,t,w],i)=>({id:i+1, record_id:id, op, changes:op==="insert"?{doc:t}:{stage:{from:f.stage,to:t.stage}}, changed_at:w}));
-const ORDER="total,month,ev,reach,source,track,star,passed,quick,live,summary";
+const ORDER="total,ev,reach,source,track,star,passed,quick,live,summary";
 
 // ---- 1. The pure block, under Node, on top of Year in review's
 const X=(()=>{ const ctx=vm.createContext({});
@@ -65,7 +65,7 @@ const card=(cs,k)=>cs.find(c=>c.key===k);
     ok("node deleted: the text carries both", X.ywText(DC, 2026).includes("Includes 1 deleted deal)") && X.ywText(DC, 2026).includes("(Deleted 1 Dec 2026)"), X.ywText(DC, 2026)); }
   ok("node: the opening card is Year in review's count", card(C,"total").big===String(M.n) && M.n===9 && card(C,"total").kicker==="2026 in deals" && card(C,"total").line==="deals looked at" && card(C,"total").count===9
     && card(C,"total").small==="2 still live, 1 closed, 1 on hold, 5 passed.", card(C,"total"));
-  ok("node: busiest month by when deals were first recorded", card(C,"month").big==="March" && card(C,"month").line==="2 new deals first recorded, the most in any month", card(C,"month"));
+  ok("node: no Busiest month card", !C.some(c=>c.key==="month") && !/Busiest month/i.test(X.ywText(C, 2026)), C.map(c=>c.key));
   ok("node: the EV is Year in review's total, with how many are known", card(C,"ev").big===X.yrMoney(M.ev) && card(C,"ev").big==="$880M" && card(C,"ev").small==="EV known for 7 of 9." && X.yrHeadline(M)[3].includes(card(C,"ev").big), card(C,"ev"));
   ok("node: how far they got, from the history", card(C,"reach").big==="6" && card(C,"reach").line2==="4 reached LOI and 2 reached diligence" && card(C,"reach").small.startsWith("From the change history"), card(C,"reach"));
   ok("node: the top source is the banker's firm where Introduced by is recorded", card(C,"source").big===FIRM && card(C,"source").line==="4 deals, more than any other source" && /banker's firm/.test(card(C,"source").small), card(C,"source"));
@@ -75,7 +75,7 @@ const card=(cs,k)=>cs.find(c=>c.key===k);
   ok("node: quickest to LOI from the history", card(C,"quick").big==="19" && card(C,"quick").line==="days from first recorded to LOI: Project Gale", card(C,"quick"));
   ok("node: still in play, with their EV", card(C,"live").big===String(M.live.length) && card(C,"live").line==="deals still live" && card(C,"live").line2==="EV $290M", card(C,"live"));
   const sum=card(C,"summary");
-  ok("node: the summary has the main numbers", sum.kicker==="2026 wrapped" && JSON.stringify(sum.rows[0])==='["9","Deals looked at"]' && sum.rows.some(r=>r[0]==="$880M") && sum.rows.some(r=>r[0]==="19 days" && r[1]==="Quickest to LOI (Project Gale)") && sum.rows.length===10, sum.rows);
+  ok("node: the summary has the main numbers", sum.kicker==="2026 wrapped" && JSON.stringify(sum.rows[0])==='["9","Deals looked at"]' && sum.rows.some(r=>r[0]==="$880M") && sum.rows.some(r=>r[0]==="19 days" && r[1]==="Quickest to LOI (Project Gale)") && sum.rows.length===9, sum.rows);
   ok("node: colour fields from the Ascot palette, the summary on white", C.slice(0,-1).every(c=>["navy","blue","teal","purple"].includes(c.field)) && sum.field==="white" && C[0].field==="navy");
   ok("node: nothing the CEO can't read: no lead, no company names on the furthest card", !JSON.stringify(C).includes("Lead Person Zed"));
   // without the history: no quickest, reach by stage today
@@ -93,7 +93,7 @@ const card=(cs,k)=>cs.find(c=>c.key===k);
   ok("node: no deals, no cards", X.ywCards(X.yrModel([], [], 2026), extra(true)).length===0);
   ok("node: ties: two leaders named, three or more left out, below the minimum left out", JSON.stringify(X.ywTop([["A",2],["B",2],["C",1]],2))==='{"names":["A","B"],"n":2}' && X.ywTop([["A",2],["B",2],["C",2]],2)===null && X.ywTop([["A",1]],2)===null);
   const T=X.ywText(C, 2026, false);
-  ok("node: the text, '- ' bullets, every card", T.startsWith("2026 wrapped: the deals we looked at\n- 2026 in deals: 9 deals looked at (2 still live") && T.includes("\n- The pipeline you saw: $880M of enterprise value looked at (EV known for 7 of 9)\n") && T.includes("\n- Quickest to LOI: 19 days from first recorded to LOI: Project Gale (From the change history)\n") && T.split("\n").filter(l=>l.startsWith("- ")).length===10 && T.endsWith("\n") && !/—/.test(T), T);
+  ok("node: the text, '- ' bullets, every card", T.startsWith("2026 wrapped: the deals we looked at\n- 2026 in deals: 9 deals looked at (2 still live") && T.includes("\n- The pipeline you saw: $880M of enterprise value looked at (EV known for 7 of 9)\n") && T.includes("\n- Quickest to LOI: 19 days from first recorded to LOI: Project Gale (From the change history)\n") && T.split("\n").filter(l=>l.startsWith("- ")).length===9 && T.endsWith("\n") && !/—/.test(T), T);
   const H=X.ywCards(X.yrModel([{id:"h",codename:HOSTILE+"\n x",type:"Other",track:"Internal",stage:"Closed",ev:5,createdAt:at("2026-02-02")}], null, 2026), {deals:{h:{code:HOSTILE+"\n x",source:""}}, thisYear:2026});
   ok("node: a hostile codename is flattened to one line of text", card(H,"star").big===HOSTILE+" x", card(H,"star"));
 }
@@ -141,17 +141,17 @@ const card=(cs,k)=>cs.find(c=>c.key===k);
   const tiles=await p.$$eval(".yrtile b",t=>t.map(x=>x.textContent)), headline=await p.$$eval(".yrhead li",l=>l.map(x=>x.textContent));
   await p.click("#ywOpen"); await p.waitForTimeout(200); await hold(p);
   ok("it opens over the page: a dialog, the page behind inert, focus on the card's heading", await isOpen(p) && await p.evaluate(()=>document.querySelector("#ywRoot .yw").getAttribute("role")==="dialog" && document.querySelector("#ywRoot .yw").getAttribute("aria-modal")==="true" && document.querySelector("main").inert && document.activeElement.id==="ywH"));
-  ok("the first card: 2026 in deals, the same count as the page's tile", JSON.stringify(await cur(p))===JSON.stringify({i:0,key:"total",h:"2026 in deals",big:tiles[0],pos:"1 of 11"}), await cur(p));
-  ok("one thin progress bar per card, the first current", await p.evaluate(()=>{ const b=[...document.querySelectorAll("#ywBars i")]; return b.length===11 && b[0].className==="cur" && b.slice(1).every(x=>x.className===""); }));
+  ok("the first card: 2026 in deals, the same count as the page's tile", JSON.stringify(await cur(p))===JSON.stringify({i:0,key:"total",h:"2026 in deals",big:tiles[0],pos:"1 of 10"}), await cur(p));
+  ok("one thin progress bar per card, the first current", await p.evaluate(()=>{ const b=[...document.querySelectorAll("#ywBars i")]; return b.length===10 && b[0].className==="cur" && b.slice(1).every(x=>x.className===""); }));
   ok("the full window, in the navy field", await p.evaluate(()=>{ const r=document.querySelector("#ywRoot .yw").getBoundingClientRect(); return r.width===innerWidth && r.height===innerHeight && getComputedStyle(document.querySelector("#ywRoot .yw")).backgroundColor==="rgb(38, 33, 102)"; }));
   await p.waitForTimeout(1500);   // the slide-in and count-up are done
   await p.screenshot({path:OUTDIR+"/wrapped-desk-1.png"});
   // walk every card with the arrow key, reading each
-  const seen=[]; for(let i=0;i<11;i++){ seen.push(await cur(p)); await p.keyboard.press("ArrowRight"); await p.waitForTimeout(30); }
-  ok("ArrowRight walks every card in order and stops at the last", seen.map(s=>s.key).join()===ORDER && (await cur(p)).i===10, seen.map(s=>s.key));
+  const seen=[]; for(let i=0;i<10;i++){ seen.push(await cur(p)); await p.keyboard.press("ArrowRight"); await p.waitForTimeout(30); }
+  ok("ArrowRight walks every card in order and stops at the last", seen.map(s=>s.key).join()===ORDER && (await cur(p)).i===9, seen.map(s=>s.key));
   const big=k=>(seen.find(s=>s.key===k)||{}).big;
   ok("the figures are the page's: EV, Internal and External, still live", headline.some(l=>l.startsWith("Total EV looked at: "+big("ev"))) && headline.some(l=>l.startsWith(`External ${big("track")}`)) && big("live")===tiles[1] && big("ev")==="$880M", [headline, big("ev"), big("track"), big("live")]);
-  ok("the furthest along is a codename; quickest to LOI from the history; the firm as the top source", big("star")==="Project Elm" && big("quick")==="19" && big("source")===FIRM && big("month")==="March" && big("passed")==="2" && big("reach")==="6", seen.map(s=>s.big));
+  ok("the furthest along is a codename; quickest to LOI from the history; the firm as the top source", big("star")==="Project Elm" && big("quick")==="19" && big("source")===FIRM && big("passed")==="2" && big("reach")==="6", seen.map(s=>s.big));
   ok("the cards' text matches the pure block's", await p.evaluate(()=>{ const {cards}=ywNow(); return JSON.stringify(cards)===JSON.stringify(S.yw.cards); }));
   ok("every card readable: contrast checked on this card", (await contrast(p)).length===0, await contrast(p));
   for(const k of [0,1,2,3,4,5,6,7,8,9]){ await p.keyboard.press("Home"); for(let j=0;j<k;j++) await p.keyboard.press("ArrowRight"); const bad=await contrast(p); if(bad.length){ ok("contrast on card "+k, false, bad); } }
@@ -200,7 +200,7 @@ const card=(cs,k)=>cs.find(c=>c.key===k);
   ok("animation on: the count-up and slide-in run", await p.evaluate(()=>{ ywGo(0); const c=document.querySelector("#ywStage .ywcnt"); return getComputedStyle(c).animationName.includes("ywcount") && getComputedStyle(c,"::after").content.includes("counter") && getComputedStyle(document.querySelector("#ywStage .ywkick")).animationName==="ywin"; }));
   await p.keyboard.press("End");
   // Copy as text and the slides, from the summary
-  ok("the summary: the main numbers, Copy as text and Download (.pptx)", JSON.stringify(await p.$$eval("#ywStage .ywsum dd",d=>d.slice(0,3).map(x=>x.textContent)))==='["9","March","$880M"]' && !!(await p.$('#ywStage [data-act="yw-copy"]')) && !!(await p.$('#ywStage [data-act="yw-pptx"]')));
+  ok("the summary: the main numbers, Copy as text and Download (.pptx)", JSON.stringify(await p.$$eval("#ywStage .ywsum dd",d=>d.slice(0,2).map(x=>x.textContent)))==='["9","$880M"]' && !!(await p.$('#ywStage [data-act="yw-copy"]')) && !!(await p.$('#ywStage [data-act="yw-pptx"]')));
   await p.click('#ywStage [data-act="yw-copy"]'); await p.waitForTimeout(100); await p.clock.runFor(100);
   const copied=await p.evaluate(()=>navigator.clipboard.readText());
   ok("Copy as text: the block's text", copied===await p.evaluate(()=>ywText(S.yw.cards, 2026, false)) && copied.startsWith("2026 wrapped: the deals we looked at\n- 2026 in deals: 9 deals looked at") && copied.includes(`- Where they came from: ${FIRM} 4 deals`) && (await txt(p,"#ywLive"))==="2026 wrapped copied as text", copied);
@@ -211,10 +211,10 @@ const card=(cs,k)=>cs.find(c=>c.key===k);
   const dir=path.join(OUTDIR,"yw-pptx"); fs.rmSync(dir,{recursive:true,force:true}); fs.mkdirSync(dir);
   cp.execFileSync("unzip",["-q",f,"-d",dir]);
   const slides=fs.readdirSync(path.join(dir,"ppt/slides")).filter(x=>/^slide\d+\.xml$/.test(x)), sx=n=>fs.readFileSync(path.join(dir,"ppt/slides",`slide${n}.xml`),"utf8");
-  ok("pptx: one slide per card", slides.length===11, slides);
-  ok("pptx: each card's figure on its slide, in its colour", sx(1).includes("2026 in deals") && sx(1).includes(">9<") && sx(1).includes('srgbClr val="262166"') && sx(3).includes("$880M") && sx(3).includes("EV known for 7 of 9") && sx(2).includes('srgbClr val="00539E"') && sx(3).includes('srgbClr val="00857C"') && sx(4).includes('srgbClr val="944599"')
-    && sx(7).includes("Project Elm") && sx(9).includes(">19<") && sx(9).includes("Project Gale"), [sx(1).slice(0,400)]);
-  ok("pptx: the summary slide with the main numbers", sx(11).includes("2026 wrapped") && sx(11).includes("Deals looked at") && sx(11).includes("$880M") && sx(11).includes("Quickest to LOI (Project Gale)"));
+  ok("pptx: one slide per card", slides.length===10, slides);
+  ok("pptx: each card's figure on its slide, in its colour", sx(1).includes("2026 in deals") && sx(1).includes(">9<") && sx(1).includes('srgbClr val="262166"') && sx(2).includes("$880M") && sx(2).includes("EV known for 7 of 9") && sx(2).includes('srgbClr val="00539E"') && sx(3).includes('srgbClr val="00857C"') && sx(4).includes('srgbClr val="944599"')
+    && sx(6).includes("Project Elm") && sx(8).includes(">19<") && sx(8).includes("Project Gale"), [sx(1).slice(0,400)]);
+  ok("pptx: the summary slide with the main numbers", sx(10).includes("2026 wrapped") && sx(10).includes("Deals looked at") && sx(10).includes("$880M") && sx(10).includes("Quickest to LOI (Project Gale)"));
   ok("pptx: no deal lead anywhere", slides.every(n=>!fs.readFileSync(path.join(dir,"ppt/slides",n),"utf8").includes("Lead Person Zed")));
   // leaving the view closes it; forgetSession clears it
   await p.keyboard.press("Escape"); await p.click("#ywOpen"); await p.waitForTimeout(100);
