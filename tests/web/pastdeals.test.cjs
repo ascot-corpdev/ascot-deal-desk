@@ -1,6 +1,6 @@
 // Paste past deals (Year in review, Corp Dev only): a table of this year's deals, from Copilot or Excel, added in one go.
 // The pure block (past-deals-begin/end) runs under Node: tab, Markdown and CSV pastes, header synonyms and ignored
-// columns, every outcome and furthest-stage mapping, reasons (valid, invalid, "not stated"), date forms and an ambiguous
+// columns, Brief description (each synonym, an older table without it, "not stated", the cap), every outcome and furthest-stage mapping, reasons (valid, invalid, "not stated"), date forms and an ambiguous
 // one, deal type and Internal / External, figures, a missing codename, duplicates against the tracker (Tidy up's rule,
 // one-word names exactly) and within the paste. Then the page: the button and panel, the Copilot prompt (the README's
 // text, Copy read back), the preview, unticking, a redraw keeping the box and the ticks, Add creating exactly the ticked
@@ -21,7 +21,7 @@ const cut=(a,b)=>{ const i=PAGE.indexOf(a), j=PAGE.indexOf(b,i); return i>0 && j
 const NOW=Date.parse("2026-12-16T12:00:00Z");
 const at=s=>new Date(s+"T12:00:00").getTime();
 const HOSTILE=`<img src=x onerror="window.__pwn=1">"'&<script>window.__pwn=2</script>`;
-const HEAD=["Company or project","Codename","First seen","From","Deal type","Internal / External","Furthest stage reached","Outcome","Reason we passed","Date we passed","Outcome note","Valuation","Evidence"];
+const HEAD=["Company or project","Brief description","Codename","First seen","From","Deal type","Internal / External","Furthest stage reached","Outcome","Reason we passed","Date we passed","Outcome note","Valuation","Evidence"];
 
 // ---- 1. The pure block, under Node, with Tidy up's own name rule
 const X=(()=>{ const ctx=vm.createContext({});
@@ -31,6 +31,7 @@ const X=(()=>{ const ctx=vm.createContext({});
 const TRACKER=[{id:"t1",codename:"Project Alder",target:"Alder Example Co"},{id:"t2",codename:"Project Birch",target:"Birch Example MGA"},{id:"t3",codename:"Project Pinecone",target:"Cedar Example Partners"}];
 const CTX={reasons:X.DEAD_REASONS, types:X.TYPES, deals:TRACKER, norm:X.tdNorm, same:X.tdSame};
 const tsv=rows=>rows.map(r=>r.join("\t")).join("\n");
+const HEAD_OLD=HEAD.filter(h=>h!=="Brief description");   // the header before Brief description was added
 const row=o=>HEAD.map(h=>o[h]??"");
 const one=(o,ctx)=>X.ypBuild(tsv([HEAD,row(o)]), ctx||CTX).rows[0];
 {
@@ -41,7 +42,7 @@ const one=(o,ctx)=>X.ypBuild(tsv([HEAD,row(o)]), ctx||CTX).rows[0];
       "Furthest stage reached":"LOI","Outcome":"Passed","Reason we passed":"Price / valuation","Date we passed":"2026-05-20","Outcome note":"Seller wanted too much","Valuation":"140","Evidence":"Re: Project Willow bids, 2026-05-20"})]), CTX);
   const w=T.rows[0];
   ok("tab: read as tab-separated, the sentence before the header left out", T.format==="tab" && T.rows.length===1 && T.ignored.length===0, T);
-  ok("tab: every field as it will be saved", JSON.stringify(w.deal)===JSON.stringify({codename:"Project Willow",target:"Willow Example Re",type:"Acquisition",track:"Acquire",stage:"Dead",ev:140,gwp:"",sellsideAdvisor:"Example Bank One",deadReason:"Price / valuation",outcomeDate:"2026-05-20",outcomeNote:"Seller wanted too much. Furthest stage reached: LOI. Source: Re: Project Willow bids, 2026-05-20"})
+  ok("tab: every field as it will be saved", JSON.stringify(w.deal)===JSON.stringify({codename:"Project Willow",target:"Willow Example Re",business:"",type:"Acquisition",track:"Acquire",stage:"Dead",ev:140,gwp:"",sellsideAdvisor:"Example Bank One",deadReason:"Price / valuation",outcomeDate:"2026-05-20",outcomeNote:"Seller wanted too much. Furthest stage reached: LOI. Source: Re: Project Willow bids, 2026-05-20"})
     && w.first==="2026-03-03" && w.on && !w.warns.length && !w.dup && !w.twin, w);
   // Markdown, bold cells, an escaped pipe, a closing sentence
   const M=X.ypBuild(`| Company | Project | Date first seen | Bank | Type | Add / Acquire | Stage | Outcome | Reason dropped | Outcome date | Notes | EV | Target GWP | Evidence | Lead |
@@ -154,7 +155,23 @@ Fir Example Co,Project Fir,2026-05-05,on hold,,`, CTX);
   ok("a header and nothing under it: said plainly", /no deals under it/.test(X.ypBuild(tsv([HEAD]), CTX).error));
   ok("an empty box: said plainly", /Paste the table/.test(X.ypBuild("  ", CTX).error));
   ok("hostile text stays text in the block (the page escapes it)", one({"Company or project":HOSTILE}).deal.target===HOSTILE.replace(/\s+/g," "));
+  // Brief description: into the deal's Business description
+  const BD="A made-up specialty insurer writing marine cargo and inland marine for mid-sized shippers in the US. It also runs a small program business.";
+  for(const h of ["Brief description","Description","Business description","What the company does","Business","BRIEF DESCRIPTION"]){
+    const T=X.ypBuild(tsv([["Company or project",h,"Codename","First seen","Outcome"],["Oak Example Co",BD,"Project Oak","2026-01-02","Passed"]]), CTX);
+    ok(`brief description: the column "${h}" is read into business`, T.rows && T.rows[0].deal.business===BD && !T.ignored.length && !T.rows[0].warns.length, T); }
+  const md=X.ypBuild(`| Company | What the company does | Codename | Outcome |\n|---|---|---|---|\n| Oak Example Co | Writes **marine** cargo \\| inland | Project Oak | Passed |`, CTX);
+  ok("brief description: read from a Markdown table too (an escaped pipe kept)", md.format==="md" && md.rows[0].deal.business==="Writes **marine** cargo | inland", md.rows&&md.rows[0].deal);
+  const old=X.ypBuild(tsv([HEAD_OLD, HEAD_OLD.map(h=>({"Company or project":"Oak Example Co","Codename":"Project Oak","First seen":"2026-01-02","Outcome":"Passed","Reason we passed":"Other"})[h]||"")]), CTX);
+  ok("brief description: a table without the column (an older paste) still works, business empty", old.format==="tab" && old.rows.length===1 && old.rows[0].deal.business==="" && old.rows[0].deal.codename==="Project Oak" && old.rows[0].deal.deadReason==="Other" && old.rows[0].on && !old.ignored.length, old);
+  ok("brief description: not stated (or n/a, unknown) leaves business empty, quietly", ["not stated","Not stated","n/a","unknown",""].every(v=>{ const x=one({"Company or project":"Oak Example Co","Brief description":v,"Outcome":"Passed"}); return x.deal.business==="" && !x.warns.some(w=>/escription/.test(w)); }));
+  const long=one({"Company or project":"Oak Example Co","Brief description":"Writes cargo.\u2028And  more.  "+"x".repeat(900),"Outcome":"Passed"});
+  ok("brief description: cleaned (a line separator and runs of spaces) and capped at the editor's limit (600)", long.deal.business.length===600 && long.deal.business.startsWith("Writes cargo. And more. x") && PAGE.includes("const ALERT_TEXT_MAX=600;") && /business:600\b/.test(cut("// past-deals-begin","// past-deals-end")), long.deal.business.length);
+  ok("brief description: hostile text stays text in the block", one({"Company or project":"O","Brief description":HOSTILE}).deal.business===HOSTILE.replace(/\s+/g," "));
   // the prompt
+  ok("the Copilot prompt: Brief description right after Company or project, with its rule; every other rule as before", HEAD[1]==="Brief description" && X.YP_PROMPT.includes("\nCompany or project | Brief description | Codename | First seen |")
+    && X.YP_PROMPT.includes(`\n- Company or project: the target company's name, or the project's description if the company isn't named.\n- Brief description: one or two sentences on what the company does (its business, products and markets), from the emails; "not stated" if the emails don't say.\n- Codename: the project name`)
+    && (X.YP_PROMPT.match(/^- /gm)||[]).length===14);
   ok("the Copilot prompt asks for exactly the headers, in order, YYYY-MM-DD dates, the seven reasons and not stated", X.YP_PROMPT.includes("\n"+HEAD.join(" | ")+"\n") && X.YP_PROMPT.includes("YYYY-MM-DD")
     && X.YP_PROMPT.includes("exactly one of "+X.DEAD_REASONS.join(", ")+".") && X.YP_PROMPT.includes('"not stated"') && !X.YP_PROMPT.includes("—"));
   ok("README: the same prompt word for word, under Year in review", README.includes("```\n"+X.YP_PROMPT+"\n```") && README.indexOf(X.YP_PROMPT)>README.indexOf("- **Year in review (Corp Dev and the CEO):**") && README.indexOf(X.YP_PROMPT)<README.indexOf("- **Internal and External:**"));
@@ -166,11 +183,11 @@ const SEED_DEALS=[
   {id:"y2",codename:"Project Gale",target:"Gale Example Specialty",type:"Acquisition",stage:"LOI",ev:200,createdAt:at("2026-07-01")},
 ];
 const PASTE_ROWS=[
-  {"Company or project":"Willow Example Re","Codename":"Project Willow","First seen":"2026-03-03","From":"Example Bank One","Deal type":"Acquisition","Internal / External":"External","Furthest stage reached":"LOI","Outcome":"Passed","Reason we passed":"Price / valuation","Date we passed":"2026-05-20","Outcome note":"Seller wanted too much","Valuation":"140","Evidence":"Re: Project Willow bids, 2026-05-20"},
+  {"Company or project":"Willow Example Re","Brief description":"A made-up specialty reinsurer writing property catastrophe cover in North America.","Codename":"Project Willow","First seen":"2026-03-03","From":"Example Bank One","Deal type":"Acquisition","Internal / External":"External","Furthest stage reached":"LOI","Outcome":"Passed","Reason we passed":"Price / valuation","Date we passed":"2026-05-20","Outcome note":"Seller wanted too much","Valuation":"140","Evidence":"Re: Project Willow bids, 2026-05-20"},
   {"Company or project":"Alder Example Co","Codename":"Project Alder","First seen":"2026-03-01","Outcome":"Passed"},
-  {"Company or project":"Poplar Example MGA","Codename":"not stated","First seen":"5 Feb 2026","From":"Example Bank Two","Deal type":"MGA","Internal / External":"Internal","Furthest stage reached":"NDA","Outcome":"Still live","Reason we passed":"not stated","Valuation":"not stated"},
+  {"Company or project":"Poplar Example MGA","Brief description":"not stated","Codename":"not stated","First seen":"5 Feb 2026","From":"Example Bank Two","Deal type":"MGA","Internal / External":"Internal","Furthest stage reached":"NDA","Outcome":"Still live","Reason we passed":"not stated","Valuation":"not stated"},
   {"Company or project":"Fail Example Co","Codename":"Project Fail","First seen":"2026-06-01","Deal type":"Acquisition","Furthest stage reached":"Teaser","Outcome":"Declined","Reason we passed":"Strategic fit","Date we passed":"2026-06-15"},
-  {"Company or project":HOSTILE,"Codename":"Project Hostile "+HOSTILE,"First seen":"2026-07-07","Deal type":"Other","Furthest stage reached":"Teaser","Outcome":"dropped","Reason we passed":"Other","Date we passed":"2026-08-08","Outcome note":HOSTILE},
+  {"Company or project":HOSTILE,"Brief description":"Hostile "+HOSTILE,"Codename":"Project Hostile "+HOSTILE,"First seen":"2026-07-07","Deal type":"Other","Furthest stage reached":"Teaser","Outcome":"dropped","Reason we passed":"Other","Date we passed":"2026-08-08","Outcome note":HOSTILE},
   {"Company or project":"Poplar Example MGA","Codename":"not stated","First seen":"2026-02-05","Outcome":"Still live"},
   {"Company or project":"","Codename":"","First seen":"2026-01-01","Outcome":"Passed"},
   {"Company or project":"Larch Example Holdings","Codename":"Project Larch","First seen":"2025-11-02","Deal type":"Acquisition","Internal / External":"Internal","Furthest stage reached":"Diligence","Outcome":"Closed","Date we passed":"2025-12-01","Outcome note":"Closed after diligence","Valuation":"75"},
@@ -226,6 +243,7 @@ const PASTE=tsv([[...HEAD,"Lead"], ...PASTE_ROWS.map(o=>[...row(o), "Lead Person
   ok("preview: the still-live row warns it adds to the live pipeline", (await rowTxt0(p,2)).includes("This adds the deal to your live pipeline. Tick it only if the deal is still live."));
   const rowTxt=i=>txt(p,`#ypPanel tbody tr[data-row="${i}"]`);
   ok("preview: how a row will be saved", (await rowTxt(0)).includes("Project Willow") && (await rowTxt(0)).includes("Dead") && (await rowTxt(0)).includes("3 Mar 2026") && (await rowTxt(0)).includes("20 May 2026") && (await rowTxt(0)).includes("Price / valuation") && (await rowTxt(0)).includes("EV $140M") && (await rowTxt(0)).includes("External") && (await rowTxt(0)).includes("Ready"), await rowTxt(0));
+  ok("preview: the brief description under the deal's name; none where not stated", (await txt(p,'#ypPanel tr[data-row="0"] td[data-l="Deal"] .ypdesc'))==="A made-up specialty reinsurer writing property catastrophe cover in North America." && !(await p.$('#ypPanel tr[data-row="2"] .ypdesc')) && (await txt(p,'#ypPanel tr[data-row="4"] .ypdesc'))==="Hostile "+HOSTILE.replace(/\s+/g," "), await txt(p,'#ypPanel tr[data-row="0"] td[data-l="Deal"]'));
   ok("preview: the duplicate links to the deal in the tracker", (await txt(p,'#ypPanel tr[data-row="1"] .ypdup'))==="Already in the tracker: Project Alder" && (await p.getAttribute('#ypPanel tr[data-row="1"] .ypdup button',"data-id"))==="y1");
   ok("preview: warnings in plain words (codename from the company, a repeat)", (await rowTxt(2)).includes("No codename, so the company name is used as the codename.") && (await rowTxt(2)).includes("Internal") && (await rowTxt(2)).includes("NDA signed") && (await rowTxt(5)).includes("The same deal as row 3 of this paste."), [await rowTxt(2), await rowTxt(5)]);
   ok("preview: the row with no name says it can't be added", (await rowTxt(6)).includes("No company or codename, so this row can't be added."));
@@ -255,6 +273,7 @@ const PASTE=tsv([[...HEAD,"Lead"], ...PASTE_ROWS.map(o=>[...row(o), "Lead Person
   const W=by("Project Willow");
   ok("add: the fields as previewed; First seen is createdAt (noon that day); the stage dated by the date we passed", W && W.target==="Willow Example Re" && W.type==="Acquisition" && W.stage==="Dead" && W.deadReason==="Price / valuation" && W.outcomeDate==="2026-05-20" && W.ev===140 && W.sellsideAdvisor==="Example Bank One"
     && W.outcomeNote==="Seller wanted too much. Furthest stage reached: LOI. Source: Re: Project Willow bids, 2026-05-20" && W.createdAt===at("2026-03-03") && W.stageSince===at("2026-05-20") && W.createdBy && W.updatedAt===NOW && !("track" in W) && !("lead" in W), W);
+  ok("add: the brief description saved as the deal's Business description", W && W.business==="A made-up specialty reinsurer writing property catastrophe cover in North America." && by("Project Larch").business==="" && by("Poplar Example MGA").business==="", W);
   const Pp=by("Poplar Example MGA"), L=by("Project Larch");
   ok("add: a live deal at its furthest stage, its track left to its type; Internal on an acquisition stored", Pp && Pp.stage==="NDA signed" && Pp.type==="MGA / program" && !("track" in Pp) && Pp.createdAt===at("2026-02-05") && Pp.deadReason==="" && L && L.track==="Add" && L.stage==="Closed" && L.createdAt===at("2025-11-02"), [Pp,L]);
   ok("add: the Lead column is never stored (the deal lead stays switched off)", added.every(d=>!JSON.stringify(d).includes("Lead Person Zed")));
@@ -269,6 +288,7 @@ const PASTE=tsv([[...HEAD,"Lead"], ...PASTE_ROWS.map(o=>[...row(o), "Lead Person
   // the year in review now shows them, in their year
   const view=await txt(p,"#view");
   ok("Year in review 2026 shows the new deals: Willow under its reason, Poplar still live, the hostile one under Other", (await txt(p,"#yr_passed")).includes("Project Willow") && (await txt(p,'#yr_passed')).includes("Price / valuation") && (await txt(p,"#yr_live")).includes("Poplar Example MGA") && (await txt(p,"#yr_passed")).includes("Project Hostile"), view.slice(0,400));
+  ok("Year in review 2026: the pasted brief description shows under the deal; not stated shows nothing", (await txt(p,'#yr_passed li:has(button[data-id="'+W.id+'"]) .yrdesc'))==="A made-up specialty reinsurer writing property catastrophe cover in North America." && !(await p.$('#yr_live li:has(button[data-id="'+Pp.id+'"]) .yrdesc')));
   ok("Year in review 2026: the deal first seen and closed in 2025 isn't counted", !(await txt(p,"#yr_closed")).includes("Project Larch") && (await p.$$eval(".yrtile b",t=>t[0].textContent))==="5");
   ok("hostile text stays text, nothing runs", await p.evaluate(()=>window.__pwn===undefined && !document.querySelector("#view img") && document.getElementById("view").textContent.includes('<img src=x onerror="window.__pwn=1">')));
   // try the failed row again, now that saving works
