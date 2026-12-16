@@ -442,6 +442,12 @@ table.wltbl td .t1{overflow-wrap:anywhere}
 .yptbl th{font-size:11px}.yptbl tr.off td{color:var(--muted)}
 .ypw{margin:0;padding-left:16px}.ypw li{margin:2px 0}.ypbad{color:var(--magenta)}.ypdup{font-weight:bold}
 .ypdone p{margin:0}
+.yptbl tr.need td{background:var(--tile)}.yptbl select{font:inherit;font-size:12px;max-width:100%}.ypmix{font-weight:bold}
+.yprp{border-top:1px solid var(--grid);padding-top:8px;display:flex;flex-direction:column;gap:8px;min-width:0}.yprp p{margin:0;overflow-wrap:anywhere}
+.yprpg h4{margin:6px 0 4px;font-size:14px;color:var(--ink);display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline}
+.yprpl{list-style:none;margin:0;padding:0}
+.yprpl li{display:flex;gap:8px;align-items:flex-start;padding:6px 0;border-bottom:1px solid var(--grid);font-size:13px;min-width:0;overflow-wrap:anywhere}
+.yprpl li>input{margin-top:3px;flex:none}.yprpl li>div{flex:1 1 auto;min-width:0}.yprpl li>.btn{flex:none}
 @media (max-width:640px){.yptbl thead{display:none}.yptbl,.yptbl tbody,.yptbl tr,.yptbl td{display:block;width:auto}.yptbl tr{padding:6px 0;border-bottom:1px solid var(--grid)}
   .yptbl td{border:0;padding:2px 0}.yptbl td[data-l]::before{content:attr(data-l) ": ";font-weight:bold;color:var(--ink)}}
 .mkpaste textarea{width:100%;min-height:110px;box-sizing:border-box;font:inherit;font-size:13px}
@@ -6985,7 +6991,7 @@ function ypBuild(text, ctx){
     if(rows.length>=YP_MAX.rows){ skipped++; continue; }
     const get=k=>k in col ? (cells[col[k]]||"") : "", val=k=>ypNone(get(k)) ? "" : get(k), warns=[], W=t=>warns.push(t);
     const deal={codename:"", target:ypClean(val("target"),YP_MAX.text), type:"", track:"", stage:"Screening", ev:"", gwp:"", sellsideAdvisor:ypClean(val("from"),YP_MAX.text), deadReason:"", outcomeDate:"", outcomeNote:""};
-    const x={n:rows.length+1, line:r.line, deal, first:"", warns, dup:null, twin:null, on:true, bad:""};
+    const x={n:rows.length+1, line:r.line, deal, first:"", warns, dup:null, twin:null, on:false, as:"", bad:""};
     const code=ypClean(val("codename"),YP_MAX.text);
     if(code) deal.codename=code; else if(deal.target){ deal.codename=deal.target; W("No codename, so the company name is used as the codename."); }
     else { x.bad="No company or codename, so this row can't be added."; x.on=false; }
@@ -6994,48 +7000,108 @@ function ypBuild(text, ctx){
     if(ty){ const k=ypKey(ty), hit=types.find(t=>ypKey(t)===k) || YP_TYPE_ALT[k]; if(hit && types.includes(hit)) deal.type=hit; else W(`Deal type "${ypClean(ty,80)}" isn't one of the tracker's deal types, so it was left empty.`); }
     const tr=val("track");
     if(tr){ const hit=YP_TRACK[ypKey(tr)]; if(hit) deal.track=hit; else W(`Internal / External "${ypClean(tr,80)}" wasn't recognised, so it was left empty and the deal type decides it.`); }
-    // the stage: the outcome, else the furthest stage reached
+    // what the row says about the stage: the outcome, and the furthest stage reached (ypApply turns them into the stage)
     const rc=val("reached"), reach=rc ? YP_REACH.find(([re])=>re.test(rc)) : null, oc=val("outcome"), ok=ypKey(oc), om=ok ? YP_OUTCOME.find(([re])=>re.test(ok)) : null;
-    const liveAt=()=>{ if(reach){ deal.stage=reach[1]; if(reach[1]==="Screening" && reach[2]!=="Teaser") W(`The tracker has no ${reach[2]} stage, so the deal is saved at Screening with ${reach[2]} in the outcome note.`); }
-      else { deal.stage="Screening"; if(rc) W(`Furthest stage "${ypClean(rc,80)}" isn't a tracker stage, so the deal is saved at Screening.`); } };
-    if(om && om[1]!=="live") deal.stage=om[1];
-    else { liveAt(); if(oc && !om) W(`Outcome "${ypClean(oc,80)}" wasn't recognised, so the deal is saved as still live at ${deal.stage}.`); else if(!oc) W(`No outcome given, so the deal is saved as still live at ${deal.stage}.`); }
-    const ended=deal.stage==="Dead" || deal.stage==="Closed";
-    // reason we passed: one of the tracker's reasons, exactly (any case)
     const rs=val("reason");
-    if(rs){ const hit=reasons.find(t=>t.toLowerCase()===ypClean(rs).toLowerCase());
-      if(deal.stage!=="Dead") W("A reason we passed was given, but the deal isn't passed, so the reason was left out.");
-      else if(hit) deal.deadReason=hit; else W(`Reason "${ypClean(rs,80)}" isn't one of the tracker's reasons, so it was left empty.`); }
     // dates
     const fs=get("first"), fd=ypDate(fs);
     if(fd && fd.iso){ x.first=fd.iso; if(fd.ambiguous) W(`First seen ${ypClean(fs)} could be read either way round; it was read day first, as ${ypShow(fd.iso)}.`); }
     else if(fd && fd.bad) W(`First seen "${ypClean(fs,80)}" isn't a date the tracker can read, so the deal counts as added today.`);
     else W("No first seen date, so the deal counts as added today.");
-    const os=get("out"), od=ypDate(os);
-    if(od && !ended) W("A date we passed was given, but the deal isn't passed or closed, so the date was left out.");
-    else if(od && od.iso){ deal.outcomeDate=od.iso; if(od.ambiguous) W(`Date we passed ${ypClean(os)} could be read either way round; it was read day first, as ${ypShow(od.iso)}.`); }
-    else if(od && od.bad) W(`Date we passed "${ypClean(os,80)}" isn't a date the tracker can read, so it was left empty.`);
+    const os=get("out");
     // figures in $M
     for(const [k,f,label] of [["ev","ev","Valuation"],["gwp","gwp","Target GWP"]]){ const s=get(k), m=ypMoney(s);
       if(m && m.bad) W(`${label} "${ypClean(s,80)}" has no figure in it, so it was left empty.`);
       else if(m){ deal[f]=m.n; if(m.more) W(`${label} "${ypClean(s,80)}" has more than one figure; the first, $${m.n}M, was used.`); } }
-    // the outcome note: the note, the furthest stage where the stage doesn't show it, and the evidence at its end
-    const note=[ypClean(val("note")).replace(/[^.!?]$/,"$&.")];
-    if(reach && (ended || deal.stage==="On hold" || (reach[1]==="Screening" && reach[2]!=="Teaser"))) note.push(`Furthest stage reached: ${reach[2]}.`);
-    const evd=ypClean(val("evidence")); if(evd) note.push(`Source: ${evd}`);
-    deal.outcomeNote=ypClean(note.filter(Boolean).join(" "), YP_MAX.note);
+    x.p={rc, reach, oc, om:om?om[1]:"", rs, reason:rs ? reasons.find(t=>t.toLowerCase()===ypClean(rs).toLowerCase())||"" : "", os, od:ypDate(os),
+      note:ypClean(val("note")).replace(/[^.!?]$/,"$&."), evd:ypClean(val("evidence"))};
+    x.w0=warns.slice();
     // the same deal: in the tracker (Tidy up's rule), or an earlier row of this paste
     if(!x.bad){
       const mine=[norm(deal.target,false), norm(code,true)];
       const hit=tracker.find(d=>mine.some(a=>d.n.some(b=>ypSameName(same,a,b))));
-      if(hit){ x.dup={id:hit.id, name:hit.name}; x.on=false; }
+      if(hit) x.dup={id:hit.id, name:hit.name};
       const key=mine.join("|");
-      if(seen.has(key)){ x.twin=seen.get(key); x.on=false; } else seen.set(key, x.n);
+      if(seen.has(key)) x.twin=seen.get(key); else seen.set(key, x.n);
     }
+    ypApply(x, x.p.om);
+    // ticked by default only when it can be added, isn't already there and doesn't add a live deal
+    x.on = !x.bad && !x.dup && !x.twin && !!x.as && x.as!=="live";
     rows.push(x);
   }
   if(!rows.length) return {error:"The table has a header row but no deals under it."};
   return {format:T.fmt, ignored, skipped, rows};
+}
+/* Save as: how a row is saved. Set from the outcome when it's recognised, else "" until the reader chooses (a row with
+   no choice can't be ticked). Live puts the deal at its furthest stage, in the live pipeline. */
+const YP_AS = [["Dead","Passed (Dead)"],["On hold","On hold"],["Closed","Closed"],["live","Live"]];
+const YP_MIX = [["Dead","passed"],["On hold","on hold"],["Closed","closed"],["live","live"]];
+const YP_CHOOSE = "Choose Save as (passed, on hold, closed or live) before this row can be ticked.";
+/* A row saved as `as`: its stage, reason, date we passed, outcome note and warnings (x.w0 are the ones that don't
+   depend on the stage). Changes x in place. */
+function ypApply(x, as){
+  const p=x.p, deal=x.deal, warns=[], W=t=>warns.push(t), reach=p.reach;
+  x.as = YP_AS.some(a=>a[0]===as) ? as : "";
+  if(!p.om) W(p.oc ? `Outcome "${ypClean(p.oc,80)}" wasn't recognised. ${x.as?"It is saved as you chose under Save as.":YP_CHOOSE}` : `No outcome given. ${x.as?"It is saved as you chose under Save as.":YP_CHOOSE}`);
+  if(x.as==="live"){
+    W("This adds the deal to your live pipeline. Tick it only if the deal is still live.");
+    if(reach){ deal.stage=reach[1]; if(reach[1]==="Screening" && reach[2]!=="Teaser") W(`The tracker has no ${reach[2]} stage, so the deal is saved at Screening with ${reach[2]} in the outcome note.`); }
+    else { deal.stage="Screening"; if(p.rc) W(`Furthest stage "${ypClean(p.rc,80)}" isn't a tracker stage, so the deal is saved at Screening.`); }
+  } else deal.stage=x.as;
+  const ended=deal.stage==="Dead" || deal.stage==="Closed";
+  deal.deadReason=""; deal.outcomeDate="";
+  if(x.as){
+    // reason we passed: one of the tracker's reasons, exactly (any case)
+    if(p.rs){ if(deal.stage!=="Dead") W("A reason we passed was given, but the deal isn't passed, so the reason was left out.");
+      else if(p.reason) deal.deadReason=p.reason; else W(`Reason "${ypClean(p.rs,80)}" isn't one of the tracker's reasons, so it was left empty.`); }
+    const od=p.od;
+    if(od && !ended) W("A date we passed was given, but the deal isn't passed or closed, so the date was left out.");
+    else if(od && od.iso){ deal.outcomeDate=od.iso; if(od.ambiguous) W(`Date we passed ${ypClean(p.os)} could be read either way round; it was read day first, as ${ypShow(od.iso)}.`); }
+    else if(od && od.bad) W(`Date we passed "${ypClean(p.os,80)}" isn't a date the tracker can read, so it was left empty.`);
+  }
+  // the outcome note: the note, the furthest stage where the stage doesn't show it, and the evidence at its end
+  const note=[p.note];
+  if(reach && (ended || deal.stage==="On hold" || (x.as==="live" && reach[1]==="Screening" && reach[2]!=="Teaser"))) note.push(`Furthest stage reached: ${reach[2]}.`);
+  if(p.evd) note.push(`Source: ${p.evd}`);
+  deal.outcomeNote=ypClean(note.filter(Boolean).join(" "), YP_MAX.note);
+  x.warns=[...warns, ...(x.w0||[])];
+  return x;
+}
+/* How many ticked rows will be added, by how they're saved: {n, c:{Dead, "On hold", Closed, live}} and the sentence */
+function ypMix(rows){ const c={Dead:0, "On hold":0, Closed:0, live:0}; let n=0;
+  for(const x of rows||[]) if(x && x.on && !x.bad && x.as && x.as in c){ c[x.as]++; n++; }
+  return {n, c}; }
+function ypMixText(rows){ const {n,c}=ypMix(rows); if(!n) return "Nothing ticked to add yet.";
+  return `Add ${ypPl(n,"deal")}: ${YP_MIX.filter(([k])=>c[k]).map(([k,w])=>`${c[k]} ${w}`).join(", ")}.${c.live?` ${c.live===1?"The live one joins":"The live ones join"} your live pipeline.`:""}`; }
+/* Recently pasted deals: the deals a paste added. Those with pastedAt (this version marks each new deal with pastedAt and
+   pastedBatch), grouped by batch, newest first; and, as "probably pasted", those the earlier version added, known by
+   its fingerprint: createdAt exactly at local noon (it set createdAt to noon of First seen), no bankers, team, links or
+   next step, and either "Source:" in the outcome note or no change since it was created (updatedAt within a minute of
+   its first history insert; with no history for it, updatedAt in the last 14 days and more than a day after createdAt).
+   inserts: {deal id: first history insert in ms}, or null when the history isn't read. */
+const YP_DAY=86400000, YP_FRESH_DAYS=14;
+const ypBlank = v => v==null || (Array.isArray(v) ? !v.length : typeof v==="string" ? !v.trim() : false);
+const ypAtNoon = ms => { if(typeof ms!=="number" || !isFinite(ms)) return false; const d=new Date(ms); return d.getHours()===12 && d.getMinutes()===0 && d.getSeconds()===0 && d.getMilliseconds()===0; };
+function ypLooksPasted(d, inserts, now){
+  const c=d.createdAt, u=Number(d.updatedAt);
+  if(!ypAtNoon(c) || !ypBlank(d.bankerIds) || !ypBlank(d.teamIds) || !ypBlank(d.links) || !ypBlank(d.nextStep)) return false;
+  if(typeof d.outcomeNote==="string" && d.outcomeNote.includes("Source:")) return true;
+  if(!(u>0)) return false;
+  const ins=inserts && Object.prototype.hasOwnProperty.call(inserts, d.id) ? Number(inserts[d.id]) : NaN;
+  if(isFinite(ins)) return Math.abs(u-ins)<=60000;
+  return now-u<=YP_FRESH_DAYS*YP_DAY && u-c>YP_DAY;
+}
+function ypPasted(deals, inserts, now){
+  const groups=new Map(), probable=[], name=d=>String(d.codename||d.target||"").toLowerCase();
+  const ord=(a,b)=>((a.stage==="Dead"||a.stage==="Closed")-(b.stage==="Dead"||b.stage==="Closed")) || name(a).localeCompare(name(b));   // live ones first
+  for(const d of deals||[]){
+    if(!d || d.id==null) continue;
+    const at=Number(d.pastedAt);
+    if(at>0){ const k=typeof d.pastedBatch==="string" && d.pastedBatch ? d.pastedBatch : "at"+at, g=groups.get(k)||{batch:k, at:0, deals:[]};
+      g.at=Math.max(g.at, at); g.deals.push(d); groups.set(k, g); continue; }
+    if(ypLooksPasted(d, inserts, now)) probable.push(d);
+  }
+  return {batches:[...groups.values()].sort((a,b)=>b.at-a.at).map(g=>({...g, deals:g.deals.sort(ord)})), probable:probable.sort(ord)};
 }
 // past-deals-end
 /* The page's side of the year in review: the deals as the pure block takes them, the view, its address, copy and slides */
@@ -7124,7 +7190,7 @@ async function exportYearReview(M, cover){
 const ypOk = () => canEditNow() && !isCEO() && !S.dbMissing;
 function ypState(){ if(S.yp && S.yp.me!==S.meId) S.yp=null; return S.yp || (S.yp={me:S.meId, open:false, prompt:false, res:null, done:null, busy:false}); }
 const ypCtx = () => ({reasons:DEAD_REASONS, types:TYPES, deals:S.deals.map(d=>({id:d.id, codename:d.codename, target:d.target})), norm:tdNorm, same:tdSame});
-const ypTicked = () => { const r=ypState().res; return r && r.rows ? r.rows.filter(x=>x.on && !x.bad) : []; };
+const ypTicked = () => { const r=ypState().res; return r && r.rows ? r.rows.filter(x=>x.on && !x.bad && x.as) : []; };
 const ypAddLabel = n => `Add ${ypPl(n,"deal")}`;
 function ypBtnHTML(){ const st=ypState();
   return `<button type="button" class="btn sm" data-act="yp-open" id="ypOpen" aria-expanded="${st.open}" aria-controls="ypPanel" title="Add a table of this year's deals, from Copilot or Excel, in one go">Paste past deals</button>`; }
@@ -7135,20 +7201,22 @@ function ypRowHTML(x, i){
     ...(x.twin?[`<li class="ypdup">The same deal as row ${x.twin} of this paste.</li>`]:[]),
     ...x.warns.map(w=>`<li>${esc(w)}</li>`)];
   const money=[d.ev!==""?`EV ${yrMoney(d.ev)}`:"", d.gwp!==""?`GWP ${yrMoney(d.gwp)}`:""].filter(Boolean).join(", ")||"n/d";
-  return `<tr class="${x.on?"":"off"}" data-row="${i}"><td data-l="Add"><input type="checkbox" id="yp_t${i}" data-yp="${i}" aria-label="Add row ${x.n}: ${esc(d.codename||"no name")}"${x.on?" checked":""}${x.bad?" disabled":""}></td>
+  const as=x.bad?"":`<select id="yp_as${i}" data-yp-as="${i}" aria-label="Save row ${x.n} as">${x.as?"":`<option value="" selected>Choose</option>`}${YP_AS.map(([v,l])=>`<option value="${v}"${v===x.as?" selected":""}>${esc(l)}</option>`).join("")}</select>`;
+  return `<tr class="${x.on?"":"off"}${!x.bad&&!x.as?" need":""}" data-row="${i}"><td data-l="Add"><input type="checkbox" id="yp_t${i}" data-yp="${i}" aria-label="Add row ${x.n}: ${esc(d.codename||"no name")}"${x.on?" checked":""}${x.bad||!x.as?" disabled":""}></td>
     <td data-l="Row">${x.n}</td><td data-l="Deal"><b>${esc(d.codename||"n/d")}</b>${d.target&&d.target!==d.codename?`<div class="t2">${esc(d.target)}</div>`:""}</td>
-    <td data-l="Stage">${esc(d.stage)}</td><td data-l="Deal type">${esc(d.type||"n/d")}</td><td data-l="Internal / External">${esc(track)}</td>
+    <td data-l="Save as">${as||"n/d"}</td><td data-l="Stage">${esc(d.stage||"Not chosen")}</td><td data-l="Deal type">${esc(d.type||"n/d")}</td><td data-l="Internal / External">${esc(track)}</td>
     <td data-l="First seen">${esc(x.first?ypShow(x.first):"n/d")}</td><td data-l="Date we passed">${esc(d.outcomeDate?ypShow(d.outcomeDate):"n/d")}</td>
     <td data-l="Reason">${esc(d.deadReason||(d.stage==="Dead"?"Not recorded":"n/d"))}</td><td data-l="Valuation">${esc(money)}</td>
     <td data-l="Check">${notes.length?`<ul class="ypw">${notes.join("")}</ul>`:`<span class="t2">Ready</span>`}</td></tr>`;
 }
 function ypPreviewHTML(r){
   if(r.error) return `<p class="ypbad" id="ypErr" tabindex="-1">${esc(r.error)}</p>`;
-  const n=ypTicked().length, dups=r.rows.filter(x=>x.dup).length;
-  return `<div class="ypprev"><p id="ypSum" tabindex="-1"><b>${ypPl(r.rows.length,"row")} read</b> (${esc(YP_FORMATS[r.format])}). This is how each will be saved.${dups?` ${ypPl(dups,"row is","rows are")} already in the tracker and unticked.`:""} Untick any you don't want, then add them.${r.ignored.length?` Columns ignored: ${esc(r.ignored.join(", "))}.`:""}${r.skipped?` ${ypPl(r.skipped,"line")} that ${r.skipped===1?"isn't a table row was":"aren't table rows were"} skipped.`:""}</p>
-    <div class="ypscroll"><table class="yptbl"><thead><tr><th scope="col">Add</th><th scope="col">Row</th><th scope="col">Deal</th><th scope="col">Stage</th><th scope="col">Deal type</th><th scope="col">Internal / External</th><th scope="col">First seen</th><th scope="col">Date we passed</th><th scope="col">Reason</th><th scope="col">Valuation</th><th scope="col">Check</th></tr></thead>
+  const n=ypTicked().length, dups=r.rows.filter(x=>x.dup).length, need=r.rows.filter(x=>!x.bad&&!x.as).length, live=r.rows.filter(x=>!x.bad&&x.as==="live").length;
+  return `<div class="ypprev"><p id="ypSum" tabindex="-1"><b>${ypPl(r.rows.length,"row")} read</b> (${esc(YP_FORMATS[r.format])}). This is how each will be saved.${dups?` ${ypPl(dups,"row is","rows are")} already in the tracker and unticked.`:""}${need?` <b>${ypPl(need,"row has","rows have")} no clear outcome: choose Save as for ${need===1?"it":"each"} before ${need===1?"it":"they"} can be ticked.</b>`:""}${live?` ${ypPl(live,"row is","rows are")} still live and unticked; tick ${live===1?"it":"them"} only to add ${live===1?"it":"them"} to your live pipeline.`:""} Untick any you don't want, then add them.${r.ignored.length?` Columns ignored: ${esc(r.ignored.join(", "))}.`:""}${r.skipped?` ${ypPl(r.skipped,"line")} that ${r.skipped===1?"isn't a table row was":"aren't table rows were"} skipped.`:""}</p>
+    <div class="ypscroll"><table class="yptbl"><thead><tr><th scope="col">Add</th><th scope="col">Row</th><th scope="col">Deal</th><th scope="col">Save as</th><th scope="col">Stage</th><th scope="col">Deal type</th><th scope="col">Internal / External</th><th scope="col">First seen</th><th scope="col">Date we passed</th><th scope="col">Reason</th><th scope="col">Valuation</th><th scope="col">Check</th></tr></thead>
     <tbody>${r.rows.map(ypRowHTML).join("")}</tbody></table></div>
-    <div class="pdacts"><button type="button" class="btn primary sm" data-act="yp-add" id="ypAdd"${n?"":" disabled"}>${ypAddLabel(n)}</button><span class="t2">Each ticked row becomes a new deal. Deals already in the tracker are never changed.</span></div></div>`;
+    <p id="ypMix" class="ypmix" aria-live="polite">${esc(ypMixText(r.rows))}</p>
+    <div class="pdacts"><button type="button" class="btn primary sm" data-act="yp-add" id="ypAdd"${n?"":" disabled"}>${ypAddLabel(n)}</button><span class="t2">Each ticked row becomes a new deal, marked as pasted. Deals already in the tracker are never changed.</span></div></div>`;
 }
 function ypDoneText(o){
   const parts=[`Added ${ypPl(o.added,"deal")}`, o.dup?`skipped ${o.dup} already in the tracker`:"", o.twin?`skipped ${o.twin} repeated in the paste`:"",
@@ -7167,7 +7235,8 @@ function ypPanelHTML(){
     <label class="f full">The table<textarea id="yp_text" rows="8" spellcheck="false" autocomplete="off" placeholder="Company or project&#9;Codename&#9;First seen&#9;Outcome&#10;Example Mutual&#9;Project Example&#9;2026-03-03&#9;Passed"></textarea></label>
     <div class="pdacts"><button type="button" class="btn primary sm" data-act="yp-read">Preview</button><button type="button" class="btn sm" data-act="yp-close">Close</button></div>
     <div id="ypLive" role="status">${st.done?ypDoneHTML(st.done):""}</div>
-    ${st.res?ypPreviewHTML(st.res):""}</section>`;
+    ${st.res?ypPreviewHTML(st.res):""}
+    ${ypRpHTML()}</section>`;
 }
 /* Draw the view again, then focus one of these (the first that is there) */
 function ypRender(...sel){ render(); for(const s of sel){ const el=document.querySelector(s); if(el){ el.focus({preventScroll:false}); return; } } }
@@ -7178,12 +7247,12 @@ function ypKeep(){
 }
 const ypNoon = iso => { const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(iso||""); return m ? new Date(+m[1],+m[2]-1,+m[3],12).getTime() : null; };
 /* One row as the new deal form would save it: the form's own blanks, the row's fields, created on the first seen date */
-function ypBody(x){
-  const d=x.deal, now=Date.now(), ended=d.stage==="Dead"||d.stage==="Closed";
+function ypBody(x, batch, now){
+  const d=x.deal, ended=d.stage==="Dead"||d.stage==="Closed";
   const body={codename:d.codename, target:d.target, type:d.type, stage:d.stage, ev:d.ev, gwp:d.gwp, sellsideAdvisor:d.sellsideAdvisor,
     deadReason:d.stage==="Dead"?d.deadReason:"", outcomeDate:ended?d.outcomeDate:"", outcomeNote:d.outcomeNote, bankerIds:[], teamIds:[], links:[],
     createdAt:ypNoon(x.first) ?? now, createdBy:S.meId||"", stageSince:(ended && ypNoon(d.outcomeDate)) || ypNoon(x.first) || now,
-    updatedAt:now, updatedBy:S.meId||"", updatedByName:S.session?.name||""};
+    updatedAt:now, updatedBy:S.meId||"", updatedByName:S.session?.name||"", pastedAt:now, pastedBatch:batch};   // marked as pasted (Recently pasted deals)
   if(d.track && d.track!==defaultTrack(d.type)) body.track=d.track;   // as the form: stored only when it isn't the type's own
   return body;
 }
@@ -7191,10 +7260,10 @@ async function ypAdd(){
   const st=ypState(), r=st.res; if(!ypOk() || !r || !r.rows || st.busy) return;
   const pick=ypTicked(); if(!pick.length){ toast("Tick at least one row to add."); return; }
   st.busy=true; const btn=document.getElementById("ypAdd"); if(btn){ btn.disabled=true; btn.textContent="Adding…"; }
-  const failed=[]; let added=0;
+  const failed=[], batch="p"+uid(), now=Date.now(); let added=0;
   try{
     for(const x of pick){
-      try{ await S.db.collection("deals").doc("d"+uid()).set(ypBody(x)); added++; }
+      try{ await S.db.collection("deals").doc("d"+uid()).set(ypBody(x, batch, now)); added++; }
       catch(e){ const c=e&&e.code; failed.push({n:x.n, name:x.deal.codename, x, why: c==="42501"||c==="denied" ? "your login can't add deals" : c==="DD006" ? trashRefusal(e) : (e&&e.message) || "couldn't save"}); }
     }
   } finally { st.busy=false; }
@@ -7216,14 +7285,157 @@ async function ypAct(a, t){
     if(!text.trim()){ toast("Paste the table into the box first."); box&&box.focus(); return; }
     st.res=ypBuild(text, ypCtx()); st.done=null; ypRender("#ypSum","#ypErr"); return; }
   if(a==="yp-add"){ await ypAdd(); return; }
+  if(a==="yp-rp-all"){ ypRpAll(t); return; }
+  if(a==="yp-rp-pass" || a==="yp-rp-hold" || a==="yp-rp-trash"){ await ypRpRun(a.slice(6)); return; }
+  if(a==="yp-rp-undo"){ await ypRpUndo(); return; }
 }
 /* A tick: kept in S.yp (so a redraw keeps it) and the Add button's count, without drawing the table again */
 document.addEventListener("change", e=>{
   const t=e.target; if(!t || !t.matches || !t.matches("#ypPanel input[data-yp]")) return;
   const r=ypState().res, x=r && r.rows && r.rows[+t.dataset.yp]; if(!x || x.bad) return;
+  if(!x.as){ t.checked=false; return; }
   x.on=t.checked; t.closest("tr")?.classList.toggle("off", !t.checked);
   const b=document.getElementById("ypAdd"), n=ypTicked().length; if(b){ b.textContent=ypAddLabel(n); b.disabled=!n; }
+  const m=document.getElementById("ypMix"); if(m) m.textContent=ypMixText(r.rows);
 });
+/* Save as: the row is worked out again for that choice and drawn again. Choosing passed, on hold or closed ticks it
+   (unless it's already in the tracker or repeated); choosing Live unticks it, to be ticked deliberately. */
+document.addEventListener("change", e=>{
+  const t=e.target; if(!t || !t.matches || !t.matches("#ypPanel select[data-yp-as]") || !ypOk()) return;
+  const i=+t.dataset.ypAs, r=ypState().res, x=r && r.rows && r.rows[i]; if(!x || x.bad || !YP_AS.some(a=>a[0]===t.value)) return;
+  ypApply(x, t.value); x.on = t.value!=="live" && !x.dup && !x.twin;
+  ypRender("#yp_as"+i);
+});
+/* Recently pasted deals (in the Paste past deals panel, Corp Dev only): the deals a paste added (ypPasted), to tidy up in
+   one go. Mark as passed, Put on hold: each ticked deal through casWrite (compare-and-set, history written by the
+   database), one at a time, a failure listed and the rest carried on. Move to trash: the editor's own path (archive_deal
+   with the deal's version, so it's recoverable), one at a time, with Undo for the lot; where the trash isn't set up,
+   nothing is moved. State in S.yp.rp {sel (ticked ids), busy, done {text, failed, undo}}. */
+function ypRp(){ const st=ypState(); return st.rp || (st.rp={sel:[], busy:false, done:null}); }
+/* Each deal's first history insert, from the history Insights and Year in review read; null while it isn't read */
+function ypInserts(){
+  const h=insState().hist; if(!h || !h.rows || h.err) return null;
+  const m={}; for(const r of h.rows){ if(!r || r.op!=="insert" || !r.record_id) continue; const t=Date.parse(r.changed_at); if(!isNaN(t) && !(m[r.record_id]<=t)) m[r.record_id]=t; }
+  return m;
+}
+const ypRpList = () => ypPasted(S.deals, ypInserts(), Date.now());
+const ypRpDay = ms => { const n=Number(ms); return n>0 ? iso(new Date(n)) : ""; };
+function ypRpLine(d){
+  const rp=ypRp(), name=d.codename||"Untitled deal", first=ypRpDay(d.createdAt);
+  return `<li><input type="checkbox" id="yp_rp_${esc(d.id)}" data-yp-rp="${esc(d.id)}" aria-label="Tick ${esc(name)}"${rp.sel.includes(d.id)?" checked":""}>
+    <div><label for="yp_rp_${esc(d.id)}"><b>${esc(name)}</b></label>${d.target&&d.target!==d.codename?` <span class="t2">${esc(d.target)}</span>`:""}
+    <div class="t2">${esc(d.stage||"n/d")} · First seen ${esc(first?ypShow(first):"n/d")}</div></div>
+    <button type="button" class="btn sm ghost" data-act="view-deal" data-id="${esc(d.id)}" aria-label="Open ${esc(name)}">Open</button></li>`;
+}
+function ypRpGroup(i, title, deals, note){
+  const rp=ypRp(), all=deals.every(d=>rp.sel.includes(d.id));
+  return `<div class="yprpg" data-g="${i}"><h4>${esc(title)} <span class="t2">(${deals.length})</span> <button type="button" class="btn sm ghost" data-act="yp-rp-all" data-g="${i}">${all?"Untick all":"Tick all"}</button></h4>${note?`<p class="t2">${esc(note)}</p>`:""}
+    <ul class="yprpl">${deals.map(ypRpLine).join("")}</ul></div>`;
+}
+const ypRpCount = n => n ? `${ypPl(n,"deal")} ticked` : "None ticked";
+function ypRpHTML(){
+  const rp=ypRp(), L=ypRpList(), ids=new Set([...L.batches.flatMap(b=>b.deals), ...L.probable].map(d=>d.id));
+  rp.sel=rp.sel.filter(id=>ids.has(id));
+  const n=rp.sel.length, off=n&&!rp.busy?"":" disabled";
+  const groups=[...L.batches.map((b,i)=>ypRpGroup(i, `Pasted ${fmtWhen(b.at)}`, b.deals)),
+    ...(L.probable.length?[ypRpGroup(L.batches.length, "Probably pasted (check before acting)", L.probable, "Added by the earlier version of Paste past deals, as far as the page can tell: created at noon, with no bankers, deal team, links or next step, and not changed since it was added (or with a Source in its outcome note). Check each before acting.")]:[])];
+  const done=rp.done;
+  return `<section class="yprp" id="ypRp" aria-labelledby="ypRpH"><h3 class="sec" id="ypRpH">Recently pasted deals</h3>
+    ${groups.length ? `<p class="t2">The deals added by Paste past deals, newest first. Tick the ones to tidy up.</p>${groups.join("")}
+    <div class="pdacts"><span class="t2" id="ypRpN">${ypRpCount(n)}</span><button type="button" class="btn sm" data-act="yp-rp-pass" id="ypRpPass"${off}>Mark as passed</button><button type="button" class="btn sm" data-act="yp-rp-hold" id="ypRpHold"${off}>Put on hold</button><button type="button" class="btn sm danger" data-act="yp-rp-trash" id="ypRpTrash"${off}>Move to trash (not counted in Year in review)</button></div>`
+    : `<p class="t2" id="ypRpNone">No deals added by a paste are in the tracker.</p>`}
+    <div id="ypRpDone" role="status" tabindex="-1">${done?`<p><b>${esc(done.text)}</b>${done.undo&&done.undo.length?` <button type="button" class="btn sm" data-act="yp-rp-undo" id="ypRpUndo">Undo</button>`:""}</p>${done.failed.length?`<ul class="ypw">${done.failed.map(f=>`<li class="ypbad">${esc(f.name)}: ${esc(f.why)}</li>`).join("")}</ul>`:""}`:""}</div></section>`;
+}
+function ypRpAll(t){
+  const rp=ypRp(), L=ypRpList(), groups=[...L.batches.map(b=>b.deals), ...(L.probable.length?[L.probable]:[])], g=groups[+t.dataset.g]; if(!g) return;
+  const ids=g.map(d=>d.id), all=ids.every(id=>rp.sel.includes(id));
+  rp.sel = all ? rp.sel.filter(id=>!ids.includes(id)) : [...new Set([...rp.sel, ...ids])];
+  ypRender(`[data-act="yp-rp-all"][data-g="${+t.dataset.g}"]`);
+}
+document.addEventListener("change", e=>{
+  const t=e.target; if(!t || !t.matches || !t.matches("#ypPanel input[data-yp-rp]")) return;
+  const rp=ypRp(), id=t.dataset.ypRp; rp.sel = t.checked ? [...new Set([...rp.sel, id])] : rp.sel.filter(x=>x!==id);
+  const n=rp.sel.length, c=document.getElementById("ypRpN"); if(c) c.textContent=ypRpCount(n);
+  for(const b of ["ypRpPass","ypRpHold","ypRpTrash"]){ const el=document.getElementById(b); if(el) el.disabled=!n || rp.busy; }
+});
+/* One deal's new doc for Mark as passed or Put on hold, or {stop} when it's there already */
+function ypRpDoc(kind, row){
+  const L=stripMeta(row.doc||{}), now=Date.now(), meta={updatedAt:now, updatedBy:S.meId||"", updatedByName:S.session?.name||""};
+  if(kind==="pass"){
+    if(L.stage==="Dead") return {stop:true};
+    const out=realDay(L.outcomeDate) ? L.outcomeDate : ypRpDay(L.createdAt);
+    return {doc:{...L, stage:"Dead", deadReason:typeof L.deadReason==="string" ? L.deadReason : "", outcomeDate:out, stageSince:ypNoon(out) || now, ...meta}};
+  }
+  if(L.stage==="On hold") return {stop:true};
+  return {doc:{...L, stage:"On hold", stageSince:now, ...meta}};
+}
+const ypRpWhy = e => { const c=e&&e.code; return c==="42501"||c==="denied" ? "your login can't change deals" : c==="not_found" ? "it is no longer in the tracker" : (e&&e.message) || "couldn't save"; };
+/* notForReview on a deal (true: Year in review leaves it out even from the trash; false: the flag taken off), saved
+   through casWrite as bookkeeping (ACT_ADMIN_FIELDS), so the deal's last activity doesn't move */
+async function ypRpFlag(id, on){
+  return casWrite("deals", id, row=>{ const L=stripMeta(row.doc||{});
+    if(on ? L.notForReview===true : !("notForReview" in L)) return {stop:true};
+    const doc={...L, updatedAt:Date.now(), updatedBy:S.meId||"", updatedByName:S.session?.name||""};
+    if(on) doc.notForReview=true; else delete doc.notForReview;
+    return {doc}; });
+}
+/* Move one deal to the trash, as the editor does, after marking it not counted in Year in review: the archive id, or
+   "missing" when the trash isn't set up (then nothing is saved: the trash is checked before the mark) */
+async function ypRpTrashOne(d){
+  if(!(await trashThereNowOk())){ trashS().missing=true; return "missing"; }
+  await ypRpFlag(d.id, true);
+  const fresh=S.deals.find(x=>x.id===d.id)||d;
+  const {data, error}=await S.sb.rpc("archive_deal", {deal_id:d.id, expected_updated_at:fresh._v||null});
+  if(error){
+    const undoFlag=()=>ypRpFlag(d.id, false).catch(()=>{});   // not moved: take the mark off again, as far as it can be
+    if(trashMissingErr(error)){ await undoFlag(); if(await trashNotSetUp(error)){ trashS().missing=true; return "missing"; } throw {message:"the trash isn't ready yet; try again in a minute"}; }
+    await undoFlag();
+    if(error.code==="DD001"){ let who="Someone"; try{ const x=JSON.parse(error.details||"{}"); if(x.updated_by) who=nameOf(x.updated_by); }catch{} throw {message:`${who} saved it after this list was drawn, so it wasn't moved`}; }
+    throw error;
+  }
+  if(S.drawer && S.drawer.id===d.id) closeDrawer();
+  trashForget("deal", d.id);
+  trashS().rows=[{id:data.archive_id, kind:"deal", record_id:d.id, name:data.name, archived_at:data.archived_at, archived_by:S.meId, counts:data.counts, links:data.links}, ...trashS().rows.filter(e=>e.id!==data.archive_id)];
+  return data.archive_id;
+}
+const YP_RP_WORDS = {pass:["Marked","as passed","already passed"], hold:["Put","on hold","already on hold"], trash:["Moved","to the trash (not counted in Year in review)",""]};
+async function ypRpRun(kind){
+  const rp=ypRp(); if(!ypOk() || rp.busy || !YP_RP_WORDS[kind]) return;
+  const pick=rp.sel.map(id=>S.deals.find(d=>d.id===id)).filter(Boolean);
+  if(!pick.length){ toast("Tick at least one deal."); return; }
+  if(kind==="trash" && S.trash && S.trash.missing){
+    rp.done={text:`The trash isn't set up in this database (${TRASH_MIG}), so nothing was moved. Mark them as passed instead, or run the migration first.`, failed:[], undo:[]};
+    ypRender("#ypRpDone"); return; }
+  rp.busy=true; for(const b of ["ypRpPass","ypRpHold","ypRpTrash"]){ const el=document.getElementById(b); if(el) el.disabled=true; }
+  const failed=[], undo=[], done=[]; let same=0, missing=false;
+  try{
+    for(const d of pick){
+      const name=d.codename||"Untitled deal";
+      try{
+        if(kind==="trash"){ const r=await ypRpTrashOne(d); if(r==="missing"){ missing=true; break; } undo.push(r); done.push(d.id); }
+        else { const r=await casWrite("deals", d.id, row=>ypRpDoc(kind, row)); if(r && r.stop) same++; else done.push(d.id); }
+      }catch(e){ failed.push({id:d.id, name, why:ypRpWhy(e)}); }
+    }
+  } finally { rp.busy=false; }
+  const [verb, how, already]=YP_RP_WORDS[kind];
+  const text = missing && !done.length ? `The trash isn't set up in this database (${TRASH_MIG}), so nothing was moved. Mark them as passed instead, or run the migration first.`
+    : [`${verb} ${ypPl(done.length,"deal")} ${how}`, same?`${same} ${already}`:"", missing?"stopped: the trash isn't set up":""].filter(Boolean).join(", ")+"."+(failed.length?` Couldn't change ${failed.length}; ${failed.length===1?"it is":"they are"} still ticked.`:"");
+  rp.sel=failed.map(f=>f.id);
+  rp.done={text, failed:failed.map(({name,why})=>({name,why})), undo};
+  if(kind==="trash"){ trashLoadSoon(); }
+  toast(text.split(" Couldn't")[0]);
+  ypRender("#ypRpDone");
+}
+/* The trash's own check: true unless the archives table is missing (0012 not run) */
+async function trashThereNowOk(){ if(S.trash && S.trash.missing) return false; return (await trashThereNow())!=="absent"; }
+/* Undo a Move to trash: each deal restored from the trash (the trash's own restore), and counted in Year in review again */
+async function ypRpUndo(){
+  const rp=ypRp(), ids=(rp.done&&rp.done.undo)||[]; if(!ypOk() || rp.busy || !ids.length) return;
+  rp.busy=true; let back=0;
+  try{ for(const id of ids){ const r=await trashRestore(id); if(r){ back++; if(r.record_id && S.deals.some(d=>d.id===r.record_id)) await ypRpFlag(r.record_id, false).catch(()=>{}); } } } finally { rp.busy=false; }
+  rp.done={text:`Restored ${ypPl(back,"deal")} from the trash.${back<ids.length?` ${ids.length-back} couldn't be restored; see the trash.`:""}`, failed:[], undo:[]};
+  toast(rp.done.text); ypRender("#ypRpDone");
+}
 /* ---------- talk track: a deal's key takeaways, for Corp Dev's own use ----------
    Assembled by rule from what the tracker holds: no AI and no wording beyond the fixed headings and field labels.
    Every line comes from one field (or a figure the page already derives); a field that is empty is left out, and a
@@ -8837,6 +9049,7 @@ document.addEventListener("change", e=>{
    tests/web/whatsnew.test.cjs runs it; an entry it faults is left out of the panel. Nothing is stored: no unread
    marker, badge or "seen" flag. */
 const WHATS_NEW = [
+  {date:"2026-12-16", title:"Paste past deals: safer, and a tidy up", text:"Paste past deals no longer adds live deals unless you choose. A row with no clear outcome stays unticked until you pick Save as: passed, on hold, closed or live, and still-live rows are unticked until you tick them. Recently pasted deals lists what a paste added, so you can mark deals passed, put them on hold or move them to the trash in one go.", where:"Year in review: Paste past deals, under Recently pasted deals.", roles:["corpdev"]},
   {date:"2026-12-16", title:"Paste past deals", text:"Add this year's deals in one go: paste a table from Copilot or Excel into Year in review, check the preview of how each row will be saved, untick any you don't want and add them. Deals already in the tracker are unticked and never changed. Copilot prompt gives the exact words to ask Copilot.", where:"Year in review: Paste past deals, beside Copy as text.", roles:["corpdev"]},
   {date:"2026-12-15", title:"Year in review", text:"Year in review lists every deal we looked at in a year: how many, how many are still live, closed, on hold or passed, the split by Internal and External and by deal type, and the total EV. Why we passed groups the dropped deals by reason, largest group first. Pick a year, copy it as text for an email or a memo, or download two slides.", where:"Year in review on the Deals toolbar, in Insights and at the top of the CEO view.", roles:["corpdev","ceo"]},
   {date:"2026-12-15", title:"Active Deals Forum", text:"The tracker is now called the Active Deals Forum, at the top of the page, on the browser tab and on the sign-in screen. Nothing else about it changes.", where:"The page heading and the browser tab.", roles:["corpdev","ceo"]},
@@ -10216,7 +10429,7 @@ async function casWrite(table,id,build){
    (build returns quiet), and any field added for other bookkeeping. build may also give the time itself (act: Undo
    on the board puts the old one back). activityAt is stored only while it differs from updatedAt. Every deal write
    goes through casWrite(); a new deal has its createdAt. */
-const ACT_ADMIN_FIELDS=["lookAgainDate","lookAgainWhy","introducedBy","activityStatus"];   // bookkeeping: Look again, who introduced the deal, and the hand-set activity status (supabase/functions/digest/core.ts mirrors this list)
+const ACT_ADMIN_FIELDS=["lookAgainDate","lookAgainWhy","introducedBy","activityStatus","pastedAt","pastedBatch","notForReview"];   // bookkeeping: Look again, who introduced the deal, the hand-set activity status, Paste past deals' mark and "not counted in Year in review" (supabase/functions/digest/core.ts mirrors this list)
 const actFields = () => DEAL_FIELDS.concat(["teamIds","outcomeDate","deadReason","outcomeNote"]).filter(k=>!ACT_ADMIN_FIELDS.includes(k));
 function actStampWrite(before, r){
   const doc=r&&r.doc; if(!doc) return;
@@ -10261,7 +10474,7 @@ function changeLines(kind,row){
   if(row.op==="delete") return ["Deleted"];
   if(row.op==="archive") return ["Moved to the trash"];   // 0012: by whoever moved it (the meta line)
   if(row.op==="restore") return ["Restored from the trash"];
-  return Object.entries(row.changes||{}).filter(([k])=>k!=="activityAt" && (SHOW_DEAL_LEAD || kind==="banker" || k!=="lead")).map(([k,c])=>{ const L=labelOf(kind,k);   // activityAt is the page's own bookkeeping; a hidden deal lead is left out
+  return Object.entries(row.changes||{}).filter(([k])=>k!=="activityAt" && k!=="pastedAt" && k!=="pastedBatch" && k!=="notForReview" && (SHOW_DEAL_LEAD || kind==="banker" || k!=="lead")).map(([k,c])=>{ const L=labelOf(kind,k);   // activityAt is the page's own bookkeeping; a hidden deal lead is left out
     if(LONG_FIELDS.includes(k)) return `${L} edited`;
     if(k==="links") return linkChange(c&&c.from, c&&c.to);
     if(k==="workstreams") return wsHistoryLine(c&&c.from, c&&c.to);
@@ -11663,7 +11876,8 @@ document.addEventListener("click", async e=>{
     case "bd-mode": case "bd-fold": case "bd-park": case "bd-menu": case "bd-move": case "bd-undo": case "bd-stay": await bdAct(a, t); break;
     case "ins-period": case "ins-track": case "ins-drill": case "ins-drill-clear": case "ins-copy": await insAct(a, t); break;
     case "yr-year": case "yr-copy": case "yr-pptx": await yrAct(a, t); break;
-    case "yp-open": case "yp-close": case "yp-prompt": case "yp-copy-prompt": case "yp-read": case "yp-add": await ypAct(a, t); break;
+    case "yp-open": case "yp-close": case "yp-prompt": case "yp-copy-prompt": case "yp-read": case "yp-add":
+    case "yp-rp-all": case "yp-rp-pass": case "yp-rp-hold": case "yp-rp-trash": case "yp-rp-undo": await ypAct(a, t); break;
     case "snap-retry": case "snap-doc-retry": case "snap-bl": case "snap-bl-cancel": case "snap-sched": case "snap-sched-cancel": case "snap-wd": case "snap-wd-cancel": case "snap-again": await snapAct(a, t); break;
     case "bx-drill": case "bx-drill-clear": case "bx-gaps": case "bx-due-all": case "bx-matched": bxAct(a, t); break;
     case "bmode": setBankerMode(t.dataset.v); render(); document.querySelector(`[data-act="bmode"][data-v="${bankerMode()}"]`)?.focus(); break;
