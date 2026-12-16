@@ -46,7 +46,9 @@ const check = (db) => { const r = pasteAsEditor(db, headerCheck(17).sql); return
     db.applyFile(join(MIGRATIONS_DIR, "0012_archive.sql"));
     ok("0012 run again on its own puts back 0012's three functions (so the header and README say: run 0017 again after it)", check(db) === "f");
     db.applyFile(FILE);
-    ok("...and 0017 again puts the fixes back", check(db) === "t" && db.schemaDump() === s17);
+    // 0012 again also takes away 0018's read grant (Year in review): 0018 again after 0017 puts it back, as both headers say
+    const f18 = db.migrationFiles().find((f) => /0018_/.test(basename(f))); if (f18) db.applyFile(f18);
+    ok(`...and 0017 again puts the fixes back${f18 ? " (with 0018 again after it)" : ""}`, check(db) === "t" && db.schemaDump() === s17);
     // the rollback, as the owner copies it
     ok("with the lines around it, the rollback block is only a note: it runs and changes nothing", pasteAsEditor(db, rollbackWithItsMarks(17)).ok && db.schemaDump() === s17);
     const rb = pasteAsEditor(db, rollbackBlock(17));

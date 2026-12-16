@@ -34,8 +34,9 @@ const m = /const trashMissingErr = [^\n]+/.exec(page);
 ok("found the page's trashMissingErr()", !!m);
 const trashMissingErr = m ? new Function(m[0] + "\nreturn trashMissingErr;")() : () => false;
 
+const HAS_0018 = !String(process.env.DB_SKIP_MIGRATIONS || "").split(",").map((x) => parseInt(x, 10)).includes(18);
 function loadMock(noTrash = false) {
-  const ctx = { setTimeout, clearTimeout, console, __noTrash: noTrash };
+  const ctx = { setTimeout, clearTimeout, console, __noTrash: noTrash, __no0018: !HAS_0018 };
   ctx.window = ctx; vm.createContext(ctx);
   vm.runInContext(readFileSync(join(ROOT, "tests", "web", "mock-supabase.js"), "utf8"), ctx, { filename: "mock-supabase.js" });
   return { client: ctx.supabase.createClient("https://mock.example.test", "sb_publishable_test"), M: ctx.__mock };
@@ -44,7 +45,7 @@ function loadMock(noTrash = false) {
 async function withPostgrest(skip0012, fn) {
   const db = startDb(); let proc = null, conf = null;
   try {
-    for (const f of db.migrationFiles()) { if (skip0012 && /0012_|0014_|0017_/.test(f)) continue; /* 0014 and 0017 need 0012 */ const r = db.applyFile(f); if (!r.ok) throw new Error(f + " " + JSON.stringify(r.error)); }
+    for (const f of db.migrationFiles()) { if (skip0012 && /0012_|0014_|0017_|0018_/.test(f)) continue; /* 0014, 0017 and 0018 need 0012 */ const r = db.applyFile(f); if (!r.ok) throw new Error(f + " " + JSON.stringify(r.error)); }
     db.seedLogins();
     const port = 31000 + Math.floor(Math.random() * 20000);
     conf = mkdtempSync(join(tmpdir(), "deal-desk-pgrst-"));
@@ -106,6 +107,22 @@ await withPostgrest(false, async ({ db, client }) => {
   ok("the CEO reads an empty trash over REST (no error) in both", JSON.stringify(r.real.data) === "[]" && JSON.stringify(r.mock.data) === "[]" && !r.real.error && !r.mock.error, r);
   r = await both((c) => c.from("archived_notes").select("id"), "ceo");
   ok("the archived rows: refused over REST (403, 42501 permission denied), the same in both", sameError(r.real, r.mock) && r.real.status === 403, r);
+  // 0018: Year in review reads the deals in the trash, as the page asks (readPaged: ordered on updated_at, then id)
+  const ytr = (c) => c.from("archived_deals").select("id,doc,archive_id,updated_at").order("updated_at", { ascending: true }).order("id", { ascending: true }).limit(1000);
+  r = await both(ytr);
+  if (HAS_0018) {
+    ok("0018: Corp Dev reads the trashed deal over REST in both (id, document and trash entry)", r.real.status === 200 && !r.real.error && !r.mock.error && r.real.data?.length === 1 && r.mock.data?.length === 1
+      && r.real.data[0].id === "harbor" && r.mock.data[0].id === "harbor" && r.real.data[0].doc.codename === "Project Harbor" && r.mock.data[0].doc.codename === "Project Harbor"
+      && r.real.data[0].archive_id === entry.real && r.mock.data[0].archive_id === entry.mock, r);
+    r = await both(ytr, "ceo");
+    ok("0018: the CEO reads no trashed deal over REST (200, empty, no error) in both", JSON.stringify(r.real.data) === "[]" && JSON.stringify(r.mock.data) === "[]" && r.real.status === 200 && r.mock.status === 200 && !r.real.error && !r.mock.error, r);
+    const np = ans(await ytr(client("noprofile"))), an = ans(await ytr(client("anon")));
+    ok("0018: a login with no profile reads none; anonymous is refused (no grant)", JSON.stringify(np.data) === "[]" && !np.error && an.error?.code === "42501", [np, an]);
+    r = await both((c) => c.from("archived_deals").update({ doc: {} }).eq("id", "harbor"));
+    ok("0018: Corp Dev still can't write a trashed deal over REST (42501), the same in both", sameError(r.real, r.mock) && r.real.error.code === "42501", r);
+  } else {
+    ok("without 0018: Corp Dev's read of the trashed deals is refused over REST (403, 42501), the same in both", sameError(r.real, r.mock) && r.real.status === 403 && r.real.error.code === "42501", r);
+  }
   r = await both((c) => c.from("notes").insert({ id: "n9", doc: { kind: "Update", text: "late", dealId: "harbor" } }));
   ok("a note on a deal in the trash: HTTP 400, DD005, the same in both", sameError(r.real, r.mock) && r.real.error.code === "DD005", r);
   r = await both((c) => c.from("deals").upsert({ id: "harbor", doc: { codename: "Again" } }));

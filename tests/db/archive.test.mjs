@@ -10,6 +10,7 @@ import { spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { startDb, skipWithoutPostgres, checker, ROOT, LOGINS, lit, claimsFor } from "./harness.mjs";
+import { HAS_0018 } from "./permission-matrix.mjs";
 
 skipWithoutPostgres("db/archive");
 const { ok, done } = checker();
@@ -126,10 +127,15 @@ try {
   for (const [who, q] of [["ceo", ceo], ["noprofile", nop]]) {
     ok(`${who}: Harbor is simply absent from deals, notes and history`, ["deals", "notes", "history"].every((t) => q.rows(`select 1 from public.${t} where ${t === "history" ? "record_id" : t === "notes" ? "doc->>'dealId'" : "id"} = 'harbor'`).rows.length === 0));
     ok(`${who}: the trash entries read as empty`, q.rows(`select * from public.archives`).rows?.length === 0);
-    ok(`${who}: the archived rows can't be read at all (no grant)`, ["archived_deals", "archived_bankers", "archived_notes", "archived_history"].every((t) => q.rows(`select * from public.${t}`).error?.code === "42501"));
+    ok(`${who}: the archived rows can't be read at all (no grant)`, ["archived_bankers", "archived_notes", "archived_history", ...(HAS_0018 ? [] : ["archived_deals"])].every((t) => q.rows(`select * from public.${t}`).error?.code === "42501"));
+    // 0018 grants signed-in logins the read on archived_deals for Year in review; its policy admits Corp Dev only
+    if (HAS_0018) ok(`${who}: the trashed deals read as empty (0018's policy admits Corp Dev only)`, (() => { const r = q.rows(`select * from public.archived_deals`); return !r.error && r.rows.length === 0; })());
   }
   ok("anon: no grant on any trash table", ["archives", "archived_deals", "archived_bankers", "archived_notes", "archived_history"].every((t) => anon.rows(`select * from public.${t}`).error?.code === "42501"));
-  ok("Corp Dev reads the trash entries, but not the archived rows themselves (only the functions do)", cd.rows(`select id from public.archives`).rows.length === 1 && cd.rows(`select * from public.archived_notes`).error?.code === "42501");
+  ok("Corp Dev reads the trash entries, but not the archived notes, bankers or history (only the functions do)", cd.rows(`select id from public.archives`).rows.length === 1 && ["archived_notes", "archived_bankers", "archived_history"].every((t) => cd.rows(`select * from public.${t}`).error?.code === "42501"));
+  ok(HAS_0018 ? "0018: Corp Dev reads the trashed deal itself, joined to its trash entry (Year in review)" : "without 0018: Corp Dev can't read the trashed deal itself (no grant)", HAS_0018
+    ? (() => { const r = cd.rows(`select d.id, d.doc->>'codename' as c, a.archived_at from public.archived_deals d join public.archives a on a.id = d.archive_id`); return !r.error && r.rows.length === 1 && r.rows[0].id === "harbor" && !!r.rows[0].archived_at; })()
+    : cd.rows(`select * from public.archived_deals`).error?.code === "42501");
   ok("no view in public exposes anything (there are none)", db.rows(`select count(*)::int n from pg_views where schemaname = 'public'`)[0].n === 0);
   ok("no login can write a trash table directly", ["corpdev", "ceo", "noprofile", "anon"].every((w) => db.q(w, { rollback: true }).count(`insert into public.archives (id, kind, record_id) values ('x', 'deal', 'harbor')`).error?.code === "42501"
     && db.q(w, { rollback: true }).count(`delete from public.archives`).error?.code === "42501"));
@@ -336,12 +342,12 @@ try {
   ok("the header has a rollback script", i > 0 && a > i && b > a && /drop table if exists public\.archived_history/.test(rollback));
   const before = startDb(), after = startDb();
   try {
-    // 0014 and 0017 need 0012 (and refuse without it), so both projects leave them out: 0012's rollback with 0014 installed is in
-    // decisions_review.test.mjs, and 0017 is rolled back first (newest first): trash_fixes.test.mjs
-    for (const f of before.migrationFiles()) if (!/[\\/]001[247]_/.test(f)) must({ error: before.applyFile(f).error }, f);
+    // 0014, 0017 and 0018 need 0012 (and refuse without it), so both projects leave them out: 0012's rollback with 0014 installed is in
+    // decisions_review.test.mjs, and 0017 and 0018 are rolled back first (newest first): trash_fixes.test.mjs, review_trash.test.mjs
+    for (const f of before.migrationFiles()) if (!/[\\/]001[2478]_/.test(f)) must({ error: before.applyFile(f).error }, f);
     const schemaBefore = before.schemaDump();
     ok("(the comparison database has every migration but 0012: 0001 to 0011, and any later one, such as 0014, that runs without it)", !/CREATE TABLE public\.archives /.test(schemaBefore) && /restore_runs/.test(schemaBefore) && /history_restored_guard/.test(schemaBefore));
-    for (const f of after.migrationFiles()) if (!/[\\/]001[47]_/.test(f)) must({ error: after.applyFile(f).error }, f);
+    for (const f of after.migrationFiles()) if (!/[\\/]001[478]_/.test(f)) must({ error: after.applyFile(f).error }, f);
     after.seedLogins(); seed(after);
     const cd = after.q("corpdev");
     const e1 = rpc(cd, "archive_deal", `'harbor', ${lit(version(after, "deals", "harbor"))}`).rows[0].r;

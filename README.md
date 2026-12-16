@@ -6,6 +6,8 @@ The **Active Deals Forum**: M&A deal tracker and banker CRM for Corporate Develo
 - **Pipeline slide (CEO view):** switch the CEO view from Dashboard to Pipeline slide for the one-page table (company, ownership, HQ, 2025 key stats, project name, V2030 category, description, current status, sell-side advisor), grouped External, Internal and Passed deals. **Download slide (.pptx)** builds it as 16:9 slides in the browser (`Ascot-pipeline-YYYY-MM-DD.pptx`, about 11 rows a slide). It follows Ascot styling (Arial, magenta title, navy header, spectrum stripe, footer) but isn't built from the official Ascot template file, so paste it into the template if you need the exact master.
 - **Year in review (Corp Dev and the CEO):** **Year in review** (Deals toolbar, Insights, top of the CEO view; `#review`, `#review/<year>`) lists every deal looked at in a calendar year: deals first recorded that year (created date, else the first change history entry) and deals whose stage changed that year (from the change history, or the stage or outcome date on the deal); the page says which rule counted and whether the history covered it. Headline counts (still live, closed, on hold, passed by today's stage), the Internal / External and deal type split and total EV; **Why we passed** groups dropped deals by reason, largest first, with the stage reached, date dropped, EV and outcome note; then Closed, On hold and Still live. **Copy as text** and **Download (.pptx)** (a summary slide and the passes by reason). It shows only what the CEO can already read (no deal lead, Alert notes or follow-up dates) and never the trash. Calculations in `web/index.html` between `// year-review-begin` and `// year-review-end`.
 
+**Deleted deals in Year in review (Corp Dev).** A deal moved to the trash still counts in Corp Dev's Year in review and Year wrapped, in every count, list and card, marked "Deleted <date>" in the lists and "(deleted)" in Copy as text and the slides; the small print says how many deleted deals are included. The **Include deleted deals** switch (on unless you turn it off; remembered in this browser) leaves them out. When you move a deal to the trash, untick **Keep it in Year in review** for junk (a test deal, a duplicate): the deal is then marked "Not counted in Year in review" and left out, in the trash and if it is restored (the deal's editor shows the mark, with **Count it again**). The CEO's Year in review and Year wrapped never include deleted deals. This needs `supabase/migrations/0018_review_reads_trash.sql` (section 5f, step 15), which lets Corp Dev logins, and nobody else, read the deals in the trash; until it is run, Year in review says "Deleted deals aren't included yet" and works as before.
+
 **Paste past deals (Corp Dev).** In Year in review, **Paste past deals** adds this year's deals in one go from a table with a header row, pasted from Copilot or Excel (tab-separated, a Markdown table or CSV). A preview shows how each row will be saved, with a tick and plain warnings: the outcome sets the stage (Passed, Dropped or Declined to Dead; Closed; On hold; Still live to the furthest stage reached, else Screening), Reason we passed must be one of the tracker's seven reasons, First seen becomes the deal's created date so it counts in that year, a row with no codename takes the company name, and a deal already in the tracker (Tidy up's same-deal rule) or repeated in the paste is unticked. **Add** creates the ticked rows as new deals through the page's normal write, never changing an existing deal or offering the opportunity alert; the pasted text is never stored or sent. Ask Copilot in Outlook exactly this (also behind **Copilot prompt**, with **Copy**, in the panel):
 
 ```
@@ -73,6 +75,7 @@ For Copilot (and other coding assistants): how the code works and the rules for 
 | `supabase/migrations/0013_snapshots.sql` | Supabase Postgres | Weekly pipeline snapshots, their withdrawals and the weekly cutoff: three tables nobody can change or empty, written only by Corp Dev through four functions, read by Corp Dev only for now. Optional; see section 5d. |
 | `supabase/migrations/0014_decisions.sql` | Supabase Postgres | The CEO decision queue: requests and their append-only timeline, written only through Corp Dev's decision functions; the CEO reads them, and responding in the tracker stays off until the owner decides. Carries decisions to the trash and back with their deal. Recommended; see section 5e. |
 | `supabase/migrations/0017_trash_fixes.sql` | Supabase Postgres | Fixes to the trash (0012) for rare cases found after it went live: two requests at the same instant, the CEO probing the trash, a backup's history for a record in the trash. Run after 0012; see section 5f, "Then 0017". |
+| `supabase/migrations/0018_review_reads_trash.sql` | Supabase Postgres | Lets Corp Dev logins read the deals in the trash, so Year in review and Year wrapped still count a deleted deal. Read only; the CEO still sees nothing of the trash. Run any time after 0012; see section 5f, step 15. |
 | `supabase/functions/digest` | Supabase Edge Function | Optional weekly email digest (overdue, inactive, due this week, cold bankers, what changed), sent through Resend on a Supabase Cron schedule (`supabase/digest_schedule.sql`). |
 | `supabase/functions/deal-alert` | Supabase Edge Function | Optional: lets the site send a deal's opportunity alert itself, through Resend, when Corp Dev clicks Send. Not needed for alerts, which the page builds and you send from your own email app. Built from the deal as saved; goes only to people on the alert list. Corp Dev logins only. See section 12. |
 | `supabase/migrations/0009_alerts.sql` | Supabase Postgres | Keeps the alert recipient list and the record of sent alerts to Corp Dev logins (the CEO login can't read them). Run once after 0004 and 0005. See section 12. |
@@ -385,7 +388,7 @@ Also on deals: **Add to calendar** next to each next step (in the deal, the edit
 2. **SQL editor:** paste and run `supabase/migrations/0011_permission_hardening.sql` once. In the go-live order (section 5f) it comes after 0010 and before 0012; it needs only 0001, so it also works on its own. It's safe to run again.
 3. Check it worked: run the status check in section 5f. The row for 0011 says `true`. (The file's header has the same test for this file alone under "Verify". It is written there as a note: pasted as it is, nothing runs and no error shows, so the two dashes at the start of each line have to be removed first.)
 
-Until it's run, everything works as before. If you run 0005 after it, run 0011 again. To undo it, copy the lines from `-- ROLLBACK BEGIN` to `-- ROLLBACK END` at the top of the file into a new query and run them (section 5f, "How to go back"); nothing is lost. Running 0001, 0003, 0004 or 0005 again on its own is now safe: they no longer put back an older, broader rule that 0009 or 0011 narrowed (before, running 0001 or 0004 again let the CEO login read the alert list and sent alerts until 0009 was run again), nor the older trigger functions that 0010 replaced. Use the files as they are in this repository. A copy of 0001, 0003, 0004 or 0005 saved before this change still puts back the older rules if run again (and 0001 and 0003 the older trigger functions, switching the trash's and 0010's handling off). To put it right, run again, in this order, each of 0009, 0010, 0011, 0012 and 0017 that you had run before. Running 0010 again on its own is not enough once 0012 is in place.
+Until it's run, everything works as before. If you run 0005 after it, run 0011 again. To undo it, copy the lines from `-- ROLLBACK BEGIN` to `-- ROLLBACK END` at the top of the file into a new query and run them (section 5f, "How to go back"); nothing is lost. Running 0001, 0003, 0004 or 0005 again on its own is now safe: they no longer put back an older, broader rule that 0009 or 0011 narrowed (before, running 0001 or 0004 again let the CEO login read the alert list and sent alerts until 0009 was run again), nor the older trigger functions that 0010 replaced. Use the files as they are in this repository. A copy of 0001, 0003, 0004 or 0005 saved before this change still puts back the older rules if run again (and 0001 and 0003 the older trigger functions, switching the trash's and 0010's handling off). To put it right, run again, in this order, each of 0009, 0010, 0011, 0012, 0017 and 0018 that you had run before. Running 0010 again on its own is not enough once 0012 is in place.
 
 ### 5c. Trash for deleted deals and bankers (recommended)
 
@@ -451,18 +454,18 @@ update deal_desk_private.decision_switches set ceo_response_binding = true, chan
 
 Then set `CEO_DECISIONS=true` in `web/index.html` and publish. To switch it off again: `update deal_desk_private.decision_switches set ceo_may_respond = false, ceo_response_binding = false, changed_at = now();`
 
-### 5f. Go-live checklist for migrations 0010 to 0014, and 0017
+### 5f. Go-live checklist for migrations 0010 to 0014, 0017 and 0018
 
-One list for bringing a project up to date: restores that keep their history (0010), tighter permissions (0011), the trash (0012), weekly snapshots (0013), decision requests for the CEO (0014) and the fixes to the trash (0017). On the live project 0010 to 0012 are already in place (Release 1): for Release 2 the status check shows their rows `true` and you skip those steps, so the files to run are 0013, 0014 and 0017, in that order (0017 needs only 0012, so it can also go first or on its own). Sections 5b to 5d and 10 say what each is for; this is the order to do it in, with what you should see at each step. Allow half an hour. Pick a quiet time and ask the team not to add, edit or delete anything during steps 8 to 15 (about ten minutes). No step deletes or changes a deal, banker or note.
+One list for bringing a project up to date: restores that keep their history (0010), tighter permissions (0011), the trash (0012), weekly snapshots (0013), decision requests for the CEO (0014), the fixes to the trash (0017) and deleted deals in Year in review (0018). On the live project 0010 to 0012 are already in place (Release 1): for Release 2 the status check shows their rows `true` and you skip those steps, so the files to run are 0013, 0014, 0017 and 0018, in that order (0017 and 0018 need only 0012, so they can also go first or on their own). Sections 5b to 5d and 10 say what each is for; this is the order to do it in, with what you should see at each step. Allow half an hour. Pick a quiet time and ask the team not to add, edit or delete anything during steps 8 to 16 (about ten minutes). No step deletes or changes a deal, banker or note.
 
-**To paste a file** (steps 9 to 14): open the file in the repository folder on your computer in any text editor, select all of it (Ctrl+A, or Cmd+A on a Mac) and copy (on GitHub, the **Copy raw file** button on the file's page does the same). In Supabase open **SQL editor**, start a new, empty query, paste, and click **Run**. Paste the whole file and nothing else, and make sure no text is highlighted when you click Run: with text highlighted the editor may run only that part. If Supabase asks you to confirm because the query has a destructive operation, that is expected (these files replace rules and functions): confirm.
+**To paste a file** (steps 9 to 15): open the file in the repository folder on your computer in any text editor, select all of it (Ctrl+A, or Cmd+A on a Mac) and copy (on GitHub, the **Copy raw file** button on the file's page does the same). In Supabase open **SQL editor**, start a new, empty query, paste, and click **Run**. Paste the whole file and nothing else, and make sure no text is highlighted when you click Run: with text highlighted the editor may run only that part. If Supabase asks you to confirm because the query has a destructive operation, that is expected (these files replace rules and functions): confirm.
 
 **It worked** when the editor shows a success message with no rows and no red error. That alone proves little: a paste cut short at the end also shows no error, and changes nothing. So run the status check after every file.
 
-**The status check.** Paste this into a new query and run it. It only reads, and can be run at any time. It answers with six rows, one for each file, and `true` once that file is fully in place:
+**The status check.** Paste this into a new query and run it. It only reads, and can be run at any time. It answers with seven rows, one for each file, and `true` once that file is fully in place:
 
 ```sql
--- deal desk: which of 0010 to 0013, 0014 and 0017, are in place (reads only; safe to run at any time)
+-- deal desk: which of 0010 to 0013, 0014, 0017 and 0018, are in place (reads only; safe to run at any time)
 select step, done from (values
   (1, '0010 restores keep their history',
       to_regclass('public.restore_runs') is not null
@@ -509,7 +512,10 @@ select step, done from (values
       coalesce((select prosrc like '%pg_advisory_xact_lock%' from pg_proc where oid = to_regprocedure('public.trash_archive(text,text,timestamptz,uuid,text)')), false)
       and coalesce((select prosrc like '%pg_advisory_xact_lock%' from pg_proc where oid = to_regprocedure('public.trash_restore(text,uuid)')), false)
       and coalesce((select prosrc like '%pg_advisory_xact_lock%' from pg_proc where oid = to_regprocedure('public.trash_ids()')), false)
-      and exists (select 1 from pg_trigger where tgrelid = to_regclass('public.history') and tgname = 'history_restore_trash'))
+      and exists (select 1 from pg_trigger where tgrelid = to_regclass('public.history') and tgname = 'history_restore_trash')),
+  (7, '0018 deleted deals in Year in review',
+      exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'archived_deals' and policyname = 'corp dev reads' and cmd = 'SELECT')
+      and coalesce(has_table_privilege('authenticated', to_regclass('public.archived_deals'), 'select'), false))
 ) as t(n, step, done) order by n;
 ```
 
@@ -521,6 +527,8 @@ select step, done from (values
 | `deadlock detected` | Someone's save or page load landed at the same instant. | Wait a few seconds and run the same file again. |
 | `canceling statement due to lock timeout` (0017 only) | Someone's save held a table 0017 changes for more than two seconds; 0017 gave way rather than make them wait. | Run the same file again a few seconds later. |
 | `Run supabase/migrations/0012_archive.sql before 0017_trash_fixes.sql.` | 0017 was pasted before 0012. | Run 0012 first. |
+| `canceling statement due to lock timeout` (0018) | A page load held the table 0018 changes for more than two seconds; 0018 gave way. | Run the same file again a few seconds later. |
+| `Run supabase/migrations/0012_archive.sql before 0018_review_reads_trash.sql.` | 0018 was pasted before 0012. | Run 0012 first. |
 | `Run supabase/migrations/0010_restore_provenance.sql, 0011 and 0012_archive.sql before 0014_decisions.sql.` | 0014 was pasted before 0010 or 0012. | Run those first. |
 | Anything else, such as `syntax error` or `unterminated` | The paste was incomplete, or the query box held something else as well. | Empty the query box, copy the whole file again, paste and run. |
 
@@ -553,24 +561,25 @@ Running a file a second time is safe: the second run changes nothing. If a colle
    ```
 
    You should see a count for each table, the line "(not set up yet, skipped: restore_runs, archives, ...)" (expected: those tables arrive with the files below), and "Saved ... (checked: it opens with the passphrase and holds every row)". Note the counts. If it fails, stop: don't run the files without a backup.
-8. **Run the status check** (above). You should see six rows, all `false` on a new project (on the live project for Release 2: the first three `true`). A row that already says `true` means that file was run before: skip its step.
+8. **Run the status check** (above). You should see seven rows, all `false` on a new project (on the live project for Release 2: the first three `true`). A row that already says `true` means that file was run before: skip its step.
 9. **Paste `supabase/migrations/0010_restore_provenance.sql`.** Then the status check: the first row says `true`.
 10. **Paste `supabase/migrations/0011_permission_hardening.sql`.** Status check: the second row says `true`.
 11. **Paste `supabase/migrations/0012_archive.sql`.** Status check: the third row says `true`.
 12. **Paste `supabase/migrations/0013_snapshots.sql`** (optional: skip it if you don't want weekly snapshots yet; it can be run any time later). Status check: the fourth row says `true`.
 13. **Paste `supabase/migrations/0014_decisions.sql`** (it needs 0010 and 0012, and refuses to run without them). Status check: the fifth row says `true`.
 14. **Paste `supabase/migrations/0017_trash_fixes.sql`** (the fixes to the trash; it needs only 0012, so it can run as soon as 0012 is in place). Status check: the sixth row says `true`. It needs no quiet moment: if a save holds a table it changes, it stops after two seconds with `canceling statement due to lock timeout`, changing nothing; run it again. If 0012 is ever run again on its own, run 0017 again after it.
-15. **Ask everyone to reload the tracker again.** A tab of the new page that was open before step 11 looks for the trash before it deletes anything for good and moves the record there instead, but it shows the trash and Move to trash only once it is reloaded.
-16. **Look at the page** as a Corp Dev login, after reloading: the Deals tab has a **Trash** link, a deal's editor has **Move to trash** where **Delete deal** was, and the Insights tab starts with **Weekly pipeline snapshots** and **Capture baseline** (if you ran 0013). Ask the CEO to check that asking a question on a deal still works.
-17. **Back up again**, with the same command as step 7. You should see the same counts as in step 7 for deals, bankers, notes, history and settings (unless someone used the tracker in between), new lines for `restore_runs`, `archives`, the four `archived_` tables and `snapshots`, and no "skipped" line (if you left 0013 out, `snapshots` is still listed as skipped).
-18. **Only if the weekly email is set up** (section 6), redeploy its function. The new one carries the new rule for what counts as deal activity and reads every note; the one from before this release reads only the first 1,000 notes, so on a tracker with more than that it lists deals as stalled (now Inactive) that are not:
+15. **Run `supabase/migrations/0018_review_reads_trash.sql`** (any time after 0012; it lets Corp Dev's Year in review count deals moved to the trash, and changes nothing else). Status check: the seventh row says `true`. If 0012 is ever run again on its own, run 0017 and then 0018 again after it.
+16. **Ask everyone to reload the tracker again.** A tab of the new page that was open before step 11 looks for the trash before it deletes anything for good and moves the record there instead, but it shows the trash and Move to trash only once it is reloaded.
+17. **Look at the page** as a Corp Dev login, after reloading: the Deals tab has a **Trash** link, a deal's editor has **Move to trash** where **Delete deal** was, and the Insights tab starts with **Weekly pipeline snapshots** and **Capture baseline** (if you ran 0013). Ask the CEO to check that asking a question on a deal still works.
+18. **Back up again**, with the same command as step 7. You should see the same counts as in step 7 for deals, bankers, notes, history and settings (unless someone used the tracker in between), new lines for `restore_runs`, `archives`, the four `archived_` tables and `snapshots`, and no "skipped" line (if you left 0013 out, `snapshots` is still listed as skipped).
+19. **Only if the weekly email is set up** (section 6), redeploy its function. The new one carries the new rule for what counts as deal activity and reads every note; the one from before this release reads only the first 1,000 notes, so on a tracker with more than that it lists deals as stalled (now Inactive) that are not:
 
     ```bash
     supabase functions deploy digest --no-verify-jwt
     ```
 
     It should end by saying the function was deployed, with no error. To see the email without sending it, run the preview in section 6, step 4. If you never set the weekly email up, skip this step.
-19. **Optional: the weekly backup on GitHub** (section 10, "Back up on a schedule", route B). Read what that section says about a public repository before adding the two secrets.
+20. **Optional: the weekly backup on GitHub** (section 10, "Back up on a schedule", route B). Read what that section says about a public repository before adding the two secrets.
 
 Each file takes well under a second, even on a tracker ten times the size of a few hundred deals and five thousand notes; a page that loads or saves at that instant waits that long.
 
@@ -594,6 +603,7 @@ Each file takes well under a second, even on a tracker ten times the size of a f
 
 | File | What rolling it back loses | Notes |
 | --- | --- | --- |
+| 0018 | Nothing. Year in review leaves deleted deals out again, and says so to Corp Dev. | Roll it back before 0012. |
 | 0017 | Nothing. The rare cases it fixed become possible again. | Roll it back before 0012. |
 | 0014 | Every decision request and its timeline, those in the trash included. Back up first: the backup holds them. | Roll it back before 0012. |
 | 0013 | Every weekly snapshot and baseline. Back up first: the backup holds them, and a restore puts them back once 0013 is run again. | Nothing else changes. |
