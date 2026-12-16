@@ -136,7 +136,7 @@ const lookupReqs=[];
   let hl=await dealLinks(p);
   ok("hostile name: kept as text, links carry it encoded", hl.length===3 && hl.every(l=>l.href===expect(LK,l.v,HOSTILE) && findOf(l.href)===HOSTILE) && (await txt(p,"#drTitle")).includes(HOSTILE) && (await p.$$("#drawerRoot img")).length===0 && (await p.evaluate(()=>window.__xss))===undefined, hl);
   // editor (Corp Dev in production)
-  await closeDr(p); await go(p,"#deals"); await p.click('tr[data-id="dAmp"]'); await p.waitForSelector("#dealForm");
+  await closeDr(p); await go(p,"#deals"); await p.click('tr[data-id="dAmp"] td:first-child',{position:{x:6,y:6}}); await p.waitForSelector("#dealForm");
   hl=await dealLinks(p);
   ok("editor: the same three links, Combination included", hl.map(l=>l.v).join(",")==="statutory,profile,combination" && hl.every(l=>l.href===expect(LK,l.v,NAMES.dAmp) && relOk(l)), hl);
   ok("editor: the links sit outside the form fields", (await p.$$("#dealForm #lkDeal")).length===0 && (await p.$$(".drawer-h #lkDeal")).length===1);
@@ -214,7 +214,7 @@ const lookupReqs=[];
   // ---- 8. Corp Dev on a phone
   p=await pg({url:LK, hash:"#deals", vp:{width:390,height:844}});
   ok("Corp Dev phone, Deals: no sideways scroll, form button shown", (await p.evaluate(()=>document.documentElement.scrollWidth))<=390 && await p.isVisible('button[data-act="lookup-settings"]'));
-  await p.click('tr[data-id="dAll"]'); await p.waitForSelector("#dealForm");
+  await p.click('tr[data-id="dAll"] td:first-child',{position:{x:6,y:6}}); await p.waitForSelector("#dealForm");
   ok("Corp Dev phone, editor: three links, no sideways scroll", (await dealLinks(p)).length===3 && (await p.evaluate(()=>document.documentElement.scrollWidth))<=390);
   await p.waitForTimeout(300); await p.screenshot({path:OUTDIR+"/lookuplinks-phone-editor.png"});
   await closeDr(p); await go(p,"#deals");

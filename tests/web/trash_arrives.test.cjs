@@ -55,7 +55,7 @@ const seed=()=>[
 
   // ---------- 1. 0012 is run while the tab is open ----------
   { const p=await pg(true);
-    await p.click('#view tr[data-id="d1"]'); await p.waitForSelector("#dealForm"); await p.waitForTimeout(100);
+    await p.click('#view tr[data-id="d1"] td:first-child',{position:{x:6,y:6}}); await p.waitForSelector("#dealForm"); await p.waitForTimeout(100);
     ok("(the tab was opened before 0012: it knows no trash, and offers Delete deal)", (await p.evaluate(()=>!!(S.trash&&S.trash.missing))) && (await txt(p,'.drawer-f [data-act="del-deal"]'))==="Delete deal");
     await p.evaluate(()=>{ window.__noTrash=false; });             // the owner runs 0012 now; this tab is not reloaded
     await p.click('.drawer-f [data-act="del-deal"]'); await p.waitForTimeout(100);
@@ -66,7 +66,7 @@ const seed=()=>[
     const entry=await p.evaluate(()=>Object.values(window.__mock.store.archives).find(a=>a.record_id==="d1")||null);
     ok("...and if the deal went to the trash, its notes went with it (the entry does not say 'no notes')", deal==="tracker" || (deal==="trash" && entry && entry.counts.allNotes===3), {deal, counts:entry&&entry.counts});
     ok("it says in one plain sentence that the trash is set up now and the deal went there instead of being deleted for good", /The trash is set up now, so Project Harbor was moved to the trash instead of being deleted for good\./.test(await txt(p,"#toastRoot")) && deal==="trash", await txt(p,"#toastRoot"));
-    ok("the tab is in trash mode now: the next record offers Move to trash", await p.evaluate(()=>!S.trash.missing) && (await (async()=>{ await p.click('#view tr[data-id="d2"]'); await p.waitForSelector("#dealForm"); await p.waitForTimeout(100); return txt(p,'.drawer-f [data-act="del-deal"]'); })())==="Move to trash");
+    ok("the tab is in trash mode now: the next record offers Move to trash", await p.evaluate(()=>!S.trash.missing) && (await (async()=>{ await p.click('#view tr[data-id="d2"] td:first-child',{position:{x:6,y:6}}); await p.waitForSelector("#dealForm"); await p.waitForTimeout(100); return txt(p,'.drawer-f [data-act="del-deal"]'); })())==="Move to trash");
     await p.close(); }
   { // the same for a banker
     const p=await pg(true, "#bankers");
@@ -81,7 +81,7 @@ const seed=()=>[
     await p.close(); }
   { // the check itself fails: nothing is deleted, and it says so
     const p=await pg(true);
-    await p.click('#view tr[data-id="d1"]'); await p.waitForSelector("#dealForm"); await p.waitForTimeout(100);
+    await p.click('#view tr[data-id="d1"] td:first-child',{position:{x:6,y:6}}); await p.waitForSelector("#dealForm"); await p.waitForTimeout(100);
     await p.evaluate(()=>{ window.__mock.onRead=(i)=>i.table==="archives" ? {error:{code:"", message:"Failed to fetch"}} : null; window.__mock.log.length=0; });
     await p.click('.drawer-f [data-act="del-deal"]'); await p.waitForTimeout(100);
     await p.click('.drawer-f [data-act="del-deal-yes"]'); await p.waitForTimeout(700);

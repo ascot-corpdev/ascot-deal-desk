@@ -37,20 +37,20 @@ const seed=[
   await p.click('.fchip[data-v="stalled"]'); ok("stalled filter", (await p.$$eval("tbody tr[data-id]",r=>r.map(x=>x.dataset.id).join(",")))==="dB");
   await p.click('.fchip[data-v="active"]');
   // ---- stageSince written on stage change only
-  await p.click('tr[data-id="dB"]'); await p.waitForSelector("#dealForm");
+  await p.click('tr[data-id="dB"] td:first-child',{position:{x:6,y:6}}); await p.waitForSelector("#dealForm");
   ok("row click puts the deal in the address", (await p.evaluate(()=>location.hash))==="#deal/dB");
   await p.fill("#f_nextStep","Intro call"); await p.click('.drawer-f button[data-act="save-deal"]'); await p.waitForTimeout(250);
   ok("no stageSince when stage unchanged", (await doc(p,"deals","dB")).stageSince===undefined);
   ok("save closes and returns to #deals", (await p.evaluate(()=>location.hash))==="#deals" && !(await p.isVisible("#dealForm")));
   ok("focus returns to the row", (await p.evaluate(()=>document.activeElement&&document.activeElement.dataset.id))==="dB");
   ok("no longer stalled after an update", (await p.$$('tr[data-id="dB"] .stall')).length===0);
-  await p.click('tr[data-id="dB"]'); await p.waitForSelector("#dealForm"); await p.selectOption("#f_stage","NDA signed");
+  await p.click('tr[data-id="dB"] td:first-child',{position:{x:6,y:6}}); await p.waitForSelector("#dealForm"); await p.selectOption("#f_stage","NDA signed");
   await p.click('.drawer-f button[data-act="save-deal"]'); await p.waitForTimeout(250);
   const sb=(await doc(p,"deals","dB")).stageSince; ok("stageSince set on stage change", sb && Math.abs(sb-Date.now())<60000, sb);
   ok("now 0 days in stage", (await txt(p,'tr[data-id="dB"] .age'))==="0 days in stage");
 
   // ---- 3. deep links, back, copy link, missing record
-  await p.click('tr[data-id="dA"]'); await p.waitForSelector("#dealForm");
+  await p.click('tr[data-id="dA"] td:first-child',{position:{x:6,y:6}}); await p.waitForSelector("#dealForm");
   await p.click('#drawerRoot button[data-act="copy-link"]'); await p.waitForTimeout(100);
   ok("copy link", (await p.evaluate(()=>navigator.clipboard.readText()))==="http://localhost:8123/#deal/dA" && (await txt(p,"#toastRoot"))==="Link copied");
   await p.goBack(); await p.waitForTimeout(200);
@@ -89,14 +89,14 @@ const seed=[
 
   // ---- 4. outcome fields
   p=await pg();
-  await p.click('tr[data-id="dA"]'); await p.waitForSelector("#dealForm");
+  await p.click('tr[data-id="dA"] td:first-child',{position:{x:6,y:6}}); await p.waitForSelector("#dealForm");
   ok("outcome hidden while active", !(await p.isVisible("#outcomeBox")));
   await p.selectOption("#f_stage","Dead");
   ok("outcome shown for Dead, date prefilled, reason shown", await p.isVisible("#outcomeBox") && await p.isVisible("#f_deadReason") && (await p.inputValue("#f_outcomeDate"))===(await p.evaluate(()=>TODAY())));
   await p.selectOption("#f_deadReason","Lost to another buyer"); await p.fill("#f_outcomeNote","Sponsor paid 14x");
   await p.click('.drawer-f button[data-act="save-deal"]'); await p.waitForTimeout(250);
   const dd=await doc(p,"deals","dA"); ok("outcome saved", dd.stage==="Dead" && dd.deadReason==="Lost to another buyer" && dd.outcomeNote==="Sponsor paid 14x" && !!dd.outcomeDate, dd);
-  await p.click('.fchip[data-v="all"]'); await p.click('tr[data-id="dE"]'); await p.waitForSelector("#dealForm");
+  await p.click('.fchip[data-v="all"]'); await p.click('tr[data-id="dE"] td:first-child',{position:{x:6,y:6}}); await p.waitForSelector("#dealForm");
   ok("Closed shows outcome without reason", await p.isVisible("#outcomeBox") && !(await p.isVisible("#f_deadReason")));
   await p.keyboard.press("Escape"); await p.waitForTimeout(150);
 
@@ -107,7 +107,7 @@ const seed=[
   await p.fill("#q",""); await p.waitForTimeout(100);
 
   // ---- 10. focus trap
-  await p.click('tr[data-id="dC"]'); await p.waitForSelector("#dealForm");
+  await p.click('tr[data-id="dC"] td:first-child',{position:{x:6,y:6}}); await p.waitForSelector("#dealForm");
   let inside=true; for(let i=0;i<60;i++){ await p.keyboard.press("Tab"); if(!(await p.evaluate(()=>!!document.activeElement.closest("#drawerRoot .drawer")))){ inside=false; break; } }
   ok("Tab stays inside the drawer", inside);
   await p.focus('#drawerRoot .drawer-h button[data-act="copy-link"]'); await p.keyboard.press("Shift+Tab"); await p.keyboard.press("Shift+Tab");

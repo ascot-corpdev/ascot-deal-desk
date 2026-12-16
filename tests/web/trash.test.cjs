@@ -61,7 +61,7 @@ function seed(){
   const shot=async(p,name)=>{ await p.waitForTimeout(150); await p.screenshot({path:OUTDIR+"/"+name}); };
   const store=(p,t,id)=>p.evaluate(([t,id])=>window.__mock.row(t,id),[t,id]);
   const nNotes=(p,dealId)=>p.evaluate(d=>Object.values(window.__mock.store.notes).filter(n=>n.doc.dealId===d).length, dealId);
-  const openDeal=async(p,id)=>{ await p.click(`#view tr[data-id="${id}"]`); await p.waitForSelector("#dealForm"); await p.waitForTimeout(100); };
+  const openDeal=async(p,id)=>{ await p.click(`#view tr[data-id="${id}"] td:first-child`,{position:{x:6,y:6}}); await p.waitForSelector("#dealForm"); await p.waitForTimeout(100); };
   const trashIt=async(p,kind)=>{ await p.click(`.drawer-f [data-act="del-${kind}"]`); await p.waitForTimeout(50); await p.click(`.drawer-f [data-act="del-${kind}-yes"]`); await p.waitForTimeout(400); };
   const memo=async p=>p.evaluate(()=>({deals:S.deals.map(d=>d.id), notes:S.notes.length}));
 
