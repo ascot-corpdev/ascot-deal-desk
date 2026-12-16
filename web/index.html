@@ -418,7 +418,7 @@ table.wltbl td .t1{overflow-wrap:anywhere}
 .wldup p{margin:0}.wldup:empty{display:none}
 .wlrev span{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.wlrev input{flex:1 1 140px;min-width:0}.wlrev label{font-size:12px;font-weight:bold}
 .addnote.wladd{display:flex;flex-direction:column;align-items:stretch}.addnote.wladd .btn{align-self:flex-start}
-/* Other active deals in the market (Deals > Market deals, Corp Dev; section "market deals") */
+/* Other active deals in the market (the Market deals tab: Corp Dev, and the CEO read only; section "market deals") */
 #mkBtn{text-decoration:none}
 .mksec{display:flex;flex-direction:column;gap:10px;min-width:0}
 /* Year in review */
@@ -457,13 +457,30 @@ table.wltbl td .t1{overflow-wrap:anywhere}
 .mkcand label.mkt{display:flex;gap:8px;align-items:flex-start;font-weight:bold}.mkcand label.mkt input{margin-top:3px;flex:none}
 .mkcand .mkkw{font-size:11px;color:var(--muted)}.mkcand .mkkw b{color:var(--ink)}
 .mkcand .mkin{display:flex;flex-wrap:wrap;gap:6px 10px;padding-left:24px}.mkcand .mkin input{flex:1 1 180px;min-width:0;font-size:12px}
-.mklist{list-style:none;margin:0;padding:0}
-.mklist li{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--grid);font-size:13px;min-width:0;overflow-wrap:anywhere}
-.mklist .mkd{flex:0 0 76px;color:var(--muted);font-variant-numeric:tabular-nums}
-.mklist .mkh{flex:1 1 260px;min-width:0}.mklist .mkh a{font-weight:bold;color:var(--ink)}.mklist .mkh .t1{font-weight:bold}
-.mklist .mks{font-size:12px;color:var(--muted)}
 .mkin-t{display:inline-block;font-size:10px;font-weight:bold;letter-spacing:.05em;text-transform:uppercase;color:var(--magenta);border:1px solid var(--magenta);padding:0 5px;margin-left:6px;vertical-align:1px;text-decoration:none}
-.mknote{font-size:12px;color:var(--muted);margin-top:2px}
+.mkfrow{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:10px 0 14px;font-size:12px;min-width:0}
+.mkf{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%}.mkf>span{font-weight:bold;white-space:nowrap}
+.mkf select{min-width:0;max-width:100%;font-size:12px}.mkf.mktick{font-weight:bold}.mkf.mktick span{white-space:normal}
+.mkcount{margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums}
+/* Each market deal as a newspaper clipping: off-white paper, torn top and bottom (clip-path only), a small shadow and tilt */
+.mkclips{list-style:none;margin:0;padding:10px 4px 6px;display:grid;grid-template-columns:minmax(0,1fr);gap:26px 22px}
+@media (min-width:700px){.mkclips{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (min-width:1100px){.mkclips{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.mkclip{min-width:0;transform:rotate(-.6deg);filter:drop-shadow(0 2px 3px rgba(40,30,20,.22))}.mkclip.alt{transform:rotate(.5deg)}
+.mkpaper{display:flex;flex-direction:column;gap:8px;height:100%;box-sizing:border-box;background:#FBF8EF;color:#2B2622;padding:20px 18px 22px;overflow-wrap:anywhere;
+  clip-path:polygon(0.0% 5px, 3.57% 2px, 7.14% 6px, 10.71% 0px, 14.29% 1px, 17.86% 1px, 21.43% 5px, 25.0% 0px, 28.57% 3px, 32.14% 0px, 35.71% 1px, 39.29% 6px, 42.86% 6px, 46.43% 1px, 50.0% 3px, 53.57% 1px, 57.14% 6px, 60.71% 0px, 64.29% 1px, 67.86% 3px, 71.43% 0px, 75.0% 6px, 78.57% 0px, 82.14% 3px, 85.71% 0px, 89.29% 2px, 92.86% 4px, 96.43% 6px, 100.0% 2px, 100.0% calc(100% - 6px), 96.43% calc(100% - 1px), 92.86% calc(100% - 1px), 89.29% calc(100% - 4px), 85.71% calc(100% - 7px), 82.14% calc(100% - 5px), 78.57% calc(100% - 7px), 75.0% calc(100% - 4px), 71.43% calc(100% - 1px), 67.86% calc(100% - 3px), 64.29% calc(100% - 2px), 60.71% calc(100% - 3px), 57.14% calc(100% - 4px), 53.57% calc(100% - 5px), 50.0% calc(100% - 7px), 46.43% calc(100% - 7px), 42.86% calc(100% - 5px), 39.29% calc(100% - 6px), 35.71% calc(100% - 7px), 32.14% calc(100% - 3px), 28.57% calc(100% - 0px), 25.0% calc(100% - 1px), 21.43% calc(100% - 1px), 17.86% calc(100% - 5px), 14.29% calc(100% - 3px), 10.71% calc(100% - 1px), 7.14% calc(100% - 2px), 3.57% calc(100% - 4px), 0.0% calc(100% - 1px))}
+.mkmast{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 10px;padding-bottom:5px;border-bottom:3px double #2B2622;font-family:Georgia,"Times New Roman",serif;font-size:12px;color:#4F4840}
+.mkmast .mks{font-variant:small-caps;letter-spacing:.05em;font-weight:bold}
+.mkmast .mkd{font-variant-numeric:tabular-nums}
+.mkpaper .mkh{margin:2px 0 0;font-family:Georgia,"Times New Roman",serif;font-size:19px;line-height:1.25;font-weight:bold;color:#1F1A17}
+.mktags{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center}
+.mkkind{display:inline-block;font-size:10px;font-weight:bold;letter-spacing:.05em;text-transform:uppercase;color:#3D3630;border:1px solid #3D3630;padding:0 5px}
+.mkpaper .mkin-t{margin-left:0;color:#A3005F;border-color:#A3005F}
+.mkpaper .mksum,.mkpaper .mknote{margin:0;font-family:Georgia,"Times New Roman",serif;font-size:14px;line-height:1.45;color:#3D3630}.mkpaper .mknote b{font-family:Arial,sans-serif;font-size:11px;text-transform:uppercase;letter-spacing:.04em}
+.mkfoot{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between;margin-top:auto;padding-top:6px;border-top:1px solid #D8D0C0}
+.mkread{font-weight:bold;color:#00539E;font-size:13px}.mknolink{font-size:12px;color:#5A524A;font-style:italic}
+.mkpaper a:focus-visible,.mkpaper button:focus-visible{outline:3px solid #00539E;outline-offset:2px}
+.mkpaper .btn.ghost{background:transparent;color:#2B2622;border-color:#8C8273}
 .wlolder summary{cursor:pointer;font-size:12px;font-weight:bold;padding:8px 0}
 .wlbecame{margin:0;padding:8px 12px;border-left:4px solid var(--teal);background:var(--tile);font-size:13px}
 @media print{#wlBtn{display:none!important}}
@@ -1521,7 +1538,8 @@ function render(){
   document.getElementById("tabDeals").hidden = isCEO();
   // Corp Dev only (the weekly snapshots would give the CEO a tab holding only them, behind SNAP_CEO, which is off)
   document.getElementById("tabInsights").hidden = isCEO() && !snapCeoOk();
-  document.getElementById("tabMarket").hidden = isCEO();   // Market deals is Corp Dev's; Year in review is for both if(((S.view==="insights" && !snapCeoOk())||S.view==="watchlist"||S.view==="market"||S.view==="trash") && isCEO()) S.view="ceo";
+  document.getElementById("tabMarket").hidden = false;   // Market deals and Year in review are for both (the CEO's Market deals is read only)
+  if(((S.view==="insights" && !snapCeoOk())||S.view==="watchlist"||S.view==="trash") && isCEO()) S.view="ceo";   // Corp Dev's views
   const who = S.session ? (S.session.email||S.session.username||"") : "";   // the email address on the Cloudflare route
   const wn=document.getElementById("whoName"); wn.textContent = S.session ? S.session.name : ""; wn.title = S.session ? `${who} · ${ROLES[S.session.role]||""}` : "";
   document.getElementById("whoMenuName").innerHTML = S.session ? `<b>${esc(S.session.name)}</b><span>${esc(who)} · ${esc(ROLES[S.session.role]||"")}</span>` : "";
@@ -4236,10 +4254,14 @@ document.addEventListener("input", e=>{
 });
 document.addEventListener("change", e=>{ if(e.target && e.target.id==="wl_sort"){ wlState().sort=e.target.value; wlListRefresh(); } });
 
-/* ---------- other active deals in the market (Corp Dev only; section "market deals") ----------
-   The Market deals view (#market, opened from Market deals on the Deals toolbar or the link at the top of Insights; the
-   Deals tab stays marked as current, as for the Watchlist). Corp Dev only: the CEO login gets no link and no view, and
-   #market falls back to the CEO view. Two sources, one list, newest first:
+/* ---------- other active deals in the market (section "market deals") ----------
+   The Market deals view (#market, its own tab, also opened from Market deals on the Deals toolbar or the link at the top
+   of Insights). Corp Dev and the CEO both see the list (mkOk); the CEO's is read only (mkCorp is false): no paste box,
+   review list, Remove or Undo, no Corp Dev notes on saved items (nor searched), and no write (mkAct stops the write
+   actions, mkRun needs mkEdit; the database refuses a CEO settings write too). Filters, all combined: where from (All,
+   Business Insurance, Pasted), Source, When (7, 30, 90 days), Kind (mkKind's keyword rules on the headline) and In the
+   tracker only, plus search; the choice is kept in this browser (MK_FILTER_KEY, localStorage). Each item shows as a
+   newspaper clipping (CSS only). Two sources, one list, newest first:
    - Business Insurance's public mergers and acquisitions headlines, from the Worker's /market-feed (worker/index.js),
      so only on the Cloudflare copy (config.js's build.host "cloudflare", or Cloudflare sign-on). Headlines and links
      only; nothing is saved. On the GitHub Pages copy the view says the feed is only on the Cloudflare link.
@@ -4333,15 +4355,65 @@ function mkFeedItem(x){
   const tm=typeof x.date==="string" ? Date.parse(x.date) : NaN;
   return {source:"Business Insurance", title:t, link:u, date:Number.isFinite(tm)?new Date(tm).toISOString():"", summary:typeof x.summary==="string"?x.summary.trim().slice(0,500):""};
 }
+/* What kind of deal a headline is: the first rule that matches wins, else "other". The order matters: a stake bought
+   is a stake sale, not an acquisition; "explores a sale" is a sale process; "agrees sale to" is an acquisition; a raise
+   "for acquisitions" is a capital raise. MK_KINDS is the order the filter lists them in. */
+const MK_KINDS=[["acq","Acquisition"],["inv","Investment or capital raise"],["stake","Stake sale"],["process","Sale process"],["ipo","IPO or listing"],["merger","Merger"],["other","Other"]];
+const MK_KIND_RULES=[
+  ["ipo", /\b(IPOs?|initial public offering|go(?:es|ing)? public|flotation|floats? (?:on|its)|(?:lists?|listed|listing) (?:on|its|shares)|listing)\b/i],
+  ["stake", /\bstakes?\b/i],
+  ["merger", /\b(merg(?:e|es|ed|er|ers|ing)|tie-up|combination|join(?:s|ed)? forces)\b/i],
+  ["process", /\b(for sale|sale process|auctions?|bidders?|bidding|bids?|shortlist\w*|strategic (?:review|options|alternatives)|seeks? (?:an? )?(?:buyers?|partners?)|(?:explor|weigh|consider|mull)\w* (?:an? |the )?(?:[\w-]+ ){0,4}sale|(?:hires?|appoints?|taps?) [\w\s-]{0,40}?to (?:sell|explore))\b/i],
+  ["inv", /\b(capital raise|rais(?:e|es|ed|ing) (?:\$|£|€|capital|funding|equity|money|an? (?:Series|funding|growth))|funding round|series [a-f]\b|recapitali[sz]\w*)/i],
+  ["acq", /\b(acquir(?:e|es|ed|ing|er|ers)|acquisitions?|buy(?:s|ing)?|bought|buyouts?|takeovers?|takes? over|sells?|selling|sold|agree(?:s|d)? (?:to )?(?:sale|sell)|purchas(?:e|es|ed|ing)|divest\w*|carve-?outs?|spin-?offs?)\b/i],
+  ["inv", /\b(invest(?:s|ed|ing|ment|ments|or|ors)?|funding|backed by|backing|private equity|PE-backed|growth equity|financing)\b/i],
+];
+function mkKind(text){ const s=String(text||""); for(const [k,re] of MK_KIND_RULES) if(re.test(s)) return k; return "other"; }
+const mkKindLabel = k => (MK_KINDS.find(x=>x[0]===k)||MK_KINDS[MK_KINDS.length-1])[1];
+/* The filter choice read safely (a stored one may be old or edited): {from, src, when, cat, trk} */
+const MK_WHEN=[["all","All"],["7","Last 7 days"],["30","Last 30 days"],["90","Last 90 days"]];
+function mkFilterOf(v){
+  const o=v && typeof v==="object" && !Array.isArray(v) ? v : {};
+  return {from:["all","feed","paste"].includes(o.from)?o.from:"all", src:typeof o.src==="string"?o.src.slice(0,80):"",
+    when:MK_WHEN.some(w=>w[0]===o.when)?o.when:"all", cat:MK_KINDS.some(k=>k[0]===o.cat)?o.cat:"", trk:o.trk===true};
+}
+/* Days from a YYYY-MM-DD day to today (both YYYY-MM-DD), or null when either isn't a day */
+function mkAge(day, today){
+  const a=Date.parse(String(day||"")+"T00:00:00Z"), b=Date.parse(String(today||"")+"T00:00:00Z");
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(day||"")) && Number.isFinite(a) && Number.isFinite(b) ? Math.round((b-a)/864e5) : null;
+}
+/* Rows (each {kind:"feed"|"paste", src, day, cat, trk}) kept by the filter f, all of it but the one facet named in
+   skip ("from", "src", "when", "cat" or "trk"), so a facet's counts show what picking it would give. A row with no
+   date is kept only under When: All; a date ahead of today (a feed's time zone) counts as today. */
+function mkFilter(rows, f, today, skip){
+  const F=mkFilterOf(f);
+  return (rows||[]).filter(x=>{
+    if(skip!=="from" && F.from!=="all" && x.kind!==F.from) return false;
+    if(skip!=="src" && F.src && x.src!==F.src) return false;
+    if(skip!=="when" && F.when!=="all"){ const a=mkAge(x.day, today); if(a===null || a>+F.when) return false; }
+    if(skip!=="cat" && F.cat && x.cat!==F.cat) return false;
+    if(skip!=="trk" && F.trk && !x.trk) return false;
+    return true;
+  });
+}
+/* Every source present, with its count, most first (then by name): [[name, n]] */
+function mkSources(rows){
+  const m=new Map(); for(const x of rows||[]) if(x && x.src) m.set(x.src,(m.get(x.src)||0)+1);
+  return [...m.entries()].sort((a,b)=>b[1]-a[1] || a[0].localeCompare(b[0]));
+}
 // market-deals-end
 
-const mkOk = () => !!S.session && !isCEO();   // who sees Market deals: Corp Dev
-const mkEdit = () => mkOk() && canEditNow() && !!S.settings && !S.settingsMissing;
+const mkOk = () => !!S.session;   // who sees Market deals: everyone signed in (the CEO read only)
+const mkCorp = () => mkOk() && !isCEO();   // the paste box, the review list, Remove, Undo and the notes: Corp Dev's
+const mkEdit = () => mkCorp() && canEditNow() && !!S.settings && !S.settingsMissing;
+const MK_FILTER_KEY="dealdesk.marketFilters";
+function mkFilterLoad(){ let v=null; try{ v=JSON.parse(localStorage.getItem(MK_FILTER_KEY)||"null"); }catch{} return mkFilterOf(v); }
+function mkFilterSave(st){ try{ localStorage.setItem(MK_FILTER_KEY, JSON.stringify(st.f)); }catch{} }
 const mkOnWorker = () => CF_SIGNON || (versionBuild()||{}).host==="cloudflare";
 const mkDoc = () => mkDocOf((S.settings||{})[MK_ID]);
 function mkState(){
   if(S.mk && S.mk.me!==S.meId) S.mk=null;
-  return S.mk || (S.mk={me:S.meId, q:"", filter:"all", cand:null, src:MK_SRC, undo:null, live:"", busy:false, feed:{state:"idle", items:[], at:0, msg:""}});
+  return S.mk || (S.mk={me:S.meId, q:"", f:mkFilterLoad(), cand:null, src:MK_SRC, undo:null, live:"", busy:false, feed:{state:"idle", items:[], at:0, msg:""}});
 }
 async function mkLoadFeed(force){
   const st=mkState(), F=st.feed;
@@ -4422,33 +4494,56 @@ function mkReadCand(){
 
 /* ----- the view ----- */
 const MK_FILTERS=[["all","All"],["feed","Business Insurance"],["paste","Pasted"]];
+/* Every item (search applied) with its kind and In the tracker worked out; then the filters. The CEO's search leaves
+   Corp Dev's notes out, as the CEO's list does. counts: per facet, with the other facets applied. */
 function mkShown(){
-  const st=mkState(), F=st.feed, all=mkCombined(F.state==="ok"?F.items:[], mkDoc().items), words=qfWords(st.q);
-  const found=words.length ? all.filter(x=>{ const h=qfFold([x.t,x.src,x.n].join(" \u0001 ")); return words.every(w=>h.includes(w)); }) : all;
-  return {all, found, rows:st.filter==="all" ? found : found.filter(x=>x.kind===st.filter)};
+  const st=mkState(), F=st.feed, corp=mkCorp(), keys=mkKeys(D().deals), today=TODAY();
+  const all=mkCombined(F.state==="ok"?F.items:[], mkDoc().items).map(x=>{ const hit=mkMatch(x.t, keys); return {...x, cat:mkKind(x.t), hit, trk:!!hit}; });
+  const words=qfWords(st.q);
+  const found=words.length ? all.filter(x=>{ const h=qfFold([x.t,x.src,corp?x.n:""].join(" \u0001 ")); return words.every(w=>h.includes(w)); }) : all;
+  return {all, found, today, rows:mkFilter(found, st.f, today), facet:k=>mkFilter(found, st.f, today, k)};
 }
 function mkChipsHTML(sh){
-  const st=mkState();
-  return `<div class="fchips" id="mkChips" role="group" aria-label="Filter the list">${MK_FILTERS.map(([v,l])=>{ const n=v==="all"?sh.found.length:sh.found.filter(x=>x.kind===v).length;
-    return `<button type="button" class="fchip" data-act="mk-filter" data-v="${v}" aria-pressed="${st.filter===v}">${esc(l)}<b>${n}</b></button>`; }).join("")}</div>`;
+  const st=mkState(), base=sh.facet("from");
+  return `<div class="fchips" id="mkChips" role="group" aria-label="Filter by where it came from">${MK_FILTERS.map(([v,l])=>{ const n=v==="all"?base.length:base.filter(x=>x.kind===v).length;
+    return `<button type="button" class="fchip" data-act="mk-filter" data-v="${v}" aria-pressed="${st.f.from===v}">${esc(l)}<b>${n}</b></button>`; }).join("")}</div>`;
+}
+/* Source, When, Kind and In the tracker: a compact row that wraps on a phone, and the "N of M shown" count */
+function mkFiltersHTML(sh){
+  const f=mkState().f, srcs=mkSources(sh.facet("src")), cats=sh.facet("cat"), whens=sh.facet("when"), trk=sh.facet("trk").filter(x=>x.trk).length;
+  if(f.src && !srcs.some(s=>s[0]===f.src)) srcs.push([f.src,0]);   // the remembered source, though nothing from it shows now
+  const opt=(v,l,on)=>`<option value="${esc(v)}"${on?" selected":""}>${esc(l)}</option>`;
+  return `<div class="mkfrow" id="mkFilters">
+    <label class="mkf"><span>Source</span><select id="mk_fsrc">${opt("",`All sources (${sh.facet("src").length})`,!f.src)}${srcs.map(([s,n])=>opt(s,`${s} (${n})`,f.src===s)).join("")}</select></label>
+    <label class="mkf"><span>When</span><select id="mk_when">${MK_WHEN.map(([v,l])=>opt(v,`${l} (${v==="all"?whens.length:whens.filter(x=>{ const a=mkAge(x.day, sh.today); return a!==null && a<=+v; }).length})`,f.when===v)).join("")}</select></label>
+    <label class="mkf"><span>Kind</span><select id="mk_kind">${opt("",`All kinds (${cats.length})`,!f.cat)}${MK_KINDS.map(([k,l])=>opt(k,`${l} (${cats.filter(x=>x.cat===k).length})`,f.cat===k)).join("")}</select></label>
+    <label class="mkf mktick"><input type="checkbox" id="mk_trk"${f.trk?" checked":""}><span>In the tracker only (${trk})</span></label>
+    <span class="mkcount" id="mkCount" role="status" aria-live="polite">${sh.rows.length} of ${sh.all.length} shown</span>
+  </div>`;
 }
 function mkListHTML(sh){
   if(!sh.rows.length) return `<div class="empty"><p>${sh.all.length?"Nothing matches this search or filter.":"Nothing here yet."}</p></div>`;
-  const keys=mkKeys(D().deals), edit=mkEdit();
-  return `<ul class="mklist">${sh.rows.map(x=>{ const u=safeUrl(x.u||""), hit=mkMatch(x.t, keys), day=realDay(x.day);
-    const head = u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(x.t)}<span class="sr"> (opens in a new tab)</span></a>` : `<span class="t1">${esc(x.t)}</span>`;
+  const edit=mkEdit(), corp=mkCorp();
+  return `<ul class="mkclips">${sh.rows.map((x,i)=>{ const u=safeUrl(x.u||""), hit=x.hit, day=realDay(x.day);
     const tag = hit ? `<a class="mkin-t" href="#deal/${esc(encodeURIComponent(hit.id))}" title="${esc(hit.codename||hit.target||"")}">In the tracker<span class="sr">: ${esc(hit.codename||hit.target||"")}</span></a>` : "";
-    return `<li data-k="${esc(x.key)}"><span class="mkd">${day?esc(fmtDate(day)):"n/d"}</span><span class="mkh">${head}${tag}<div class="mks">${esc(x.src)}${x.kind==="paste"?" \u00b7 pasted":""}</div>${x.n?`<div class="mknote">${esc(x.n)}</div>`:""}</span>${x.kind==="paste"&&edit?`<button type="button" class="btn sm ghost" data-act="mk-rm" data-id="${esc(x.id)}" aria-label="Remove ${esc(x.t)}">Remove</button>`:""}</li>`; }).join("")}</ul>`;
+    const sum = x.kind==="feed" ? x.n : corp ? x.n : "";   // a feed item's summary is the publisher's; a pasted item's note is Corp Dev's, internal
+    return `<li class="mkclip${i%2?" alt":""}" data-k="${esc(x.key)}"><article class="mkpaper" aria-label="${esc(x.t)}">
+      <div class="mkmast"><span class="mks">${esc(x.src)}${x.kind==="paste"?`<span class="mkp"> · pasted</span>`:""}</span><span class="mkd">${day?esc(fmtDate(day)):"n/d"}</span></div>
+      <h4 class="mkh">${esc(x.t)}</h4>
+      <div class="mktags"><span class="mkkind">${esc(mkKindLabel(x.cat))}</span>${tag}</div>
+      ${sum?`<p class="${x.kind==="feed"?"mksum":"mknote"}">${x.kind==="paste"?`<b>Note:</b> `:""}${esc(sum)}</p>`:""}
+      <div class="mkfoot">${u?`<a class="mkread" href="${esc(u)}" target="_blank" rel="noopener noreferrer">Read the article<span class="sr"> (opens in a new tab): ${esc(x.t)}</span></a>`:`<span class="mknolink">No link</span>`}${x.kind==="paste"&&edit?`<button type="button" class="btn sm ghost" data-act="mk-rm" data-id="${esc(x.id)}" aria-label="Remove ${esc(x.t)}">Remove</button>`:""}</div>
+    </article></li>`; }).join("")}</ul>`;
 }
 function mkFeedHTML(){
-  const F=mkState().feed;
-  if(!mkOnWorker()) return `<p class="lknote" id="mkFeedNote">Business Insurance headlines are only on the Cloudflare link of the deal desk (the copy you sign in to through Cloudflare). This copy shows pasted items only.</p>`;
-  if(F.state==="loading" || F.state==="idle") return `<p class="lknote" id="mkFeedNote">Loading Business Insurance headlines\u2026</p>`;
+  const F=mkState().feed, rest=mkCorp()?"pasted items only":"the items Corp Dev saved from newsletters only";
+  if(!mkOnWorker()) return `<p class="lknote" id="mkFeedNote">Business Insurance headlines are only on the Cloudflare link of the deal desk (the copy you sign in to through Cloudflare). This copy shows ${rest}.</p>`;
+  if(F.state==="loading" || F.state==="idle") return `<p class="lknote" id="mkFeedNote">Loading Business Insurance headlines…</p>`;
   if(F.state==="error") return `<p class="lknote" id="mkFeedNote">Couldn't load Business Insurance headlines. ${esc(F.msg)} <button type="button" class="btn sm" data-act="mk-feed">Try again</button></p>`;
   return `<p class="lknote" id="mkFeedNote">${F.items.length} Business Insurance ${F.items.length===1?"headline":"headlines"} from its public mergers and acquisitions feed, checked ${esc(fmtWhen(F.at))}. <button type="button" class="btn sm ghost" data-act="mk-feed">Check again</button></p>`;
 }
 function mkReviewHTML(){
-  const st=mkState(), c=st.cand; if(!c || !c.length) return "";
+  const st=mkState(), c=st.cand; if(!c || !c.length || !mkCorp()) return "";
   return `<ul class="mkcand">${c.map(x=>`<li><label class="mkt"><input type="checkbox" id="mkc_${x.k}"${x.on?" checked":""}><span>${esc(x.t)}</span></label>
     <span class="mkkw" style="padding-left:24px">${x.d?`${esc(fmtDate(x.d))}${x.s?` · ${esc(x.s)}`:""}`:`Matched <b>${esc(x.kw)}</b>`}</span>
     <span class="mkin"><input type="url" id="mku_${x.k}" value="${esc(x.u||"")}" placeholder="Link (optional)" aria-label="Link for: ${esc(x.t)}" maxlength="${MK_CAP.u}" autocomplete="off"><input type="text" id="mkn_${x.k}" value="${esc(x.n||"")}" placeholder="Note (optional)" aria-label="Note for: ${esc(x.t)}" maxlength="${MK_CAP.n}" autocomplete="off"></span></li>`).join("")}</ul>
@@ -4460,34 +4555,40 @@ function mkLiveHTML(){
   return u ? `Removed ${esc(clip(u.item.t,80))}. <button type="button" class="btn sm" id="mkUndo" data-act="mk-undo">Undo</button>` : esc(st.live||"");
 }
 function mkSourceText(sh){
+  if(!mkCorp()) return `Source: Business Insurance's public feed (headlines and links only, not saved) and news Corp Dev saved from newsletters. ${sh.rows.length} of ${sh.all.length} shown.`;
   const n=mkDoc().items.length;
   return `Source: Business Insurance's public feed (headlines and links only, not saved) and lines Corp Dev pasted. ${sh.rows.length} of ${sh.all.length} shown. ${n} of ${MK_MAX} pasted items kept; the oldest are dropped past that.`;
 }
 function renderMarket(){
-  const st=mkState(), edit=mkEdit(), sh=mkShown();
-  return `<section><p class="kicker"><a href="#deals">Deals</a></p><h2 class="action-title" id="mkTitle" tabindex="-1">Other active deals in the market</h2>
-    <p class="sub">Deals in the wider market: Business Insurance's mergers and acquisitions headlines, and lines you paste from newsletters you already receive, such as Insurance Insider. Kept apart from the tracker; nothing here counts in the pipeline or the CEO view.</p></section>
-  <section class="mksec" aria-labelledby="mkPasteH"><h3 class="sec" id="mkPasteH">Paste headlines</h3>
+  const st=mkState(), edit=mkEdit(), corp=mkCorp(), sh=mkShown();
+  const paste = !corp ? "" : `<section class="mksec" aria-labelledby="mkPasteH"><h3 class="sec" id="mkPasteH">Paste headlines</h3>
     ${edit?`<div class="mkpaste"><label for="mk_paste" class="sr">Pasted text</label><textarea id="mk_paste" maxlength="200000" placeholder="Paste a newsletter, for example an Insurance Insider daily email. Only the lines you tick are saved; the pasted text itself is never saved or sent."></textarea></div>
     <div class="mkrow"><button type="button" class="btn" data-act="mk-find">Find deal lines</button></div>`
     : `<p class="lknote">${S.settingsMissing?"Saving pasted items needs the settings table: run supabase/migrations/0004_settings.sql in Supabase first.":"Your login can't add to this list."}</p>`}
     <p class="lknote">Insurance Insider has no public feed, so its news comes in by pasting. A line is offered when it has a deal word such as acquire, sale, merger, stake, bid, auction, IPO or investment.</p>
     <section id="mkReview">${mkReviewHTML()}</section>
   </section>
-  <p class="wllive" id="mkLive" role="status" aria-live="polite">${mkLiveHTML()}</p>
+  <p class="wllive" id="mkLive" role="status" aria-live="polite">${mkLiveHTML()}</p>`;
+  return `<section><p class="kicker"><a href="#${corp?"deals":"ceo"}">${corp?"Deals":"CEO view"}</a></p><h2 class="action-title" id="mkTitle" tabindex="-1">Other active deals in the market</h2>
+    <p class="sub">${corp?"Deals in the wider market: Business Insurance's mergers and acquisitions headlines, and lines you paste from newsletters you already receive, such as Insurance Insider. Kept apart from the tracker; nothing here counts in the pipeline or the CEO view's figures. The CEO sees this list read only, without your notes."
+      :"Deals in the wider market that Corp Dev follows: Business Insurance's mergers and acquisitions headlines, and news Corp Dev saved from newsletters such as Insurance Insider. Read only. Kept apart from the tracker; nothing here counts in the pipeline."}</p></section>
+  ${paste}
   <section class="mksec" aria-labelledby="mkListH"><h3 class="sec" id="mkListH">Market deals</h3>
     ${mkFeedHTML()}
-    <section class="toolbar"><div class="grow"><input type="search" id="mk_q" value="${esc(st.q)}" placeholder="Search headlines, sources and notes" aria-label="Search market deals" maxlength="200" autocomplete="off"></div></section>
+    <section class="toolbar"><div class="grow"><input type="search" id="mk_q" value="${esc(st.q)}" placeholder="${corp?"Search headlines, sources and notes":"Search headlines and sources"}" aria-label="Search market deals" maxlength="200" autocomplete="off"></div></section>
     ${mkChipsHTML(sh)}
+    ${mkFiltersHTML(sh)}
     <section id="mkList">${mkListHTML(sh)}</section>
     <p class="source" id="mkSource">${esc(mkSourceText(sh))}</p>
   </section>`;
 }
-/* Draw the list again in place (typing in the search box or the paste box is left alone) */
+/* Draw the list again in place (typing in the search box or the paste box is left alone; a filter being changed keeps focus) */
 function mkRefresh(){
   if(S.view!=="market") return;
-  const sh=mkShown(), l=document.getElementById("mkList"), c=document.getElementById("mkChips"), s=document.getElementById("mkSource"), f=document.getElementById("mkFeedNote");
-  if(l) l.innerHTML=mkListHTML(sh); if(c) c.outerHTML=mkChipsHTML(sh); if(s) s.textContent=mkSourceText(sh); if(f) f.outerHTML=mkFeedHTML();
+  const sh=mkShown(), l=document.getElementById("mkList"), c=document.getElementById("mkChips"), s=document.getElementById("mkSource"), f=document.getElementById("mkFeedNote"), fr=document.getElementById("mkFilters");
+  const had=document.activeElement && fr && fr.contains(document.activeElement) ? document.activeElement.id : "";
+  if(l) l.innerHTML=mkListHTML(sh); if(c) c.outerHTML=mkChipsHTML(sh); if(fr) fr.outerHTML=mkFiltersHTML(sh); if(s) s.textContent=mkSourceText(sh); if(f) f.outerHTML=mkFeedHTML();
+  if(had) document.getElementById(had)?.focus();
 }
 function mkRender(prefer){
   if(S.view!=="market") return;
@@ -4497,9 +4598,8 @@ function mkRender(prefer){
   const nb=document.getElementById("mk_paste"); if(nb && keep) nb.value=keep;
   for(const s of [].concat(prefer||[])){ const el=s && document.querySelector("#view "+s); if(el){ el.focus({preventScroll:true}); return; } }
 }
-function mkBtnHTML(){ return mkOk() ? `<a class="btn" href="#market" id="mkBtn" title="Other active deals in the market: Business Insurance headlines and pasted newsletter lines">Market deals</a>` : ""; }
+function mkBtnHTML(){ return mkCorp() ? `<a class="btn" href="#market" id="mkBtn" title="Other active deals in the market: Business Insurance headlines and pasted newsletter lines">Market deals</a>` : ""; }
 function mkRoute(){
-  if(isCEO()){ S.view="ceo"; S.routed=true; render(); return; }
   S.view="market"; S.routed=true; render();
   if(!S.session) return;
   if(!S.drawer) focusBack();
@@ -4516,7 +4616,9 @@ async function mkLoad(){
 window.addEventListener("focus", ()=>{ if(S.view==="market") mkLoad(); });
 async function mkAct(a, t){
   const st=mkState();
-  if(a==="mk-filter"){ st.filter=MK_FILTERS.some(([v])=>v===t.dataset.v)?t.dataset.v:"all"; mkRefresh(); document.querySelector(`#mkChips [data-v="${CSS.escape(st.filter)}"]`)?.focus(); }
+  if(a==="mk-filter"){ st.f={...st.f, from:MK_FILTERS.some(([v])=>v===t.dataset.v)?t.dataset.v:"all"}; mkFilterSave(st); mkRefresh(); document.querySelector(`#mkChips [data-v="${CSS.escape(st.f.from)}"]`)?.focus(); }
+  else if(a==="mk-feed") return mkLoadFeed(true);
+  else if(!mkCorp()) return;   // the rest change Corp Dev's list: never from the CEO's page
   else if(a==="mk-find") mkFind();
   else if(a==="mk-tick-all"){ document.querySelectorAll("#mkReview input[type=checkbox]").forEach(x=>{ x.checked=true; }); mkReadCand(); document.querySelector('#view [data-act="mk-save"]')?.focus(); }
   else if(a==="mk-clear"){ st.cand=null; st.live=""; mkRender("#mk_paste"); }
@@ -4526,6 +4628,10 @@ async function mkAct(a, t){
   else if(a==="mk-feed") return mkLoadFeed(true);
 }
 document.addEventListener("input", e=>{ if(e.target && e.target.id==="mk_q"){ mkState().q=e.target.value; mkRefresh(); } });
+/* Source, When, Kind and In the tracker: each change applies at once and is remembered in this browser */
+document.addEventListener("change", e=>{ const t=e.target, id=t && t.id; if(S.view!=="market" || !["mk_fsrc","mk_when","mk_kind","mk_trk"].includes(id)) return;
+  const st=mkState(), k={mk_fsrc:"src", mk_when:"when", mk_kind:"cat", mk_trk:"trk"}[id];
+  st.f=mkFilterOf({...st.f, [k]:id==="mk_trk"?t.checked:t.value}); mkFilterSave(st); mkRefresh(); });
 
 /* ---------- pipeline insights: how the pipeline behaves (Corp Dev only) ----------
    The Insights tab (#insights, tab link #tabInsights). Corp Dev only: the CEO login has no tab, and #insights falls back
@@ -9358,6 +9464,8 @@ document.addEventListener("change", e=>{
    tests/web/whatsnew.test.cjs runs it; an entry it faults is left out of the panel. Nothing is stored: no unread
    marker, badge or "seen" flag. */
 const WHATS_NEW = [
+  {date:"2026-12-16", title:"Market deals", text:"A Market deals tab lists other active deals in the market, read only: Business Insurance's mergers and acquisitions headlines and news Corp Dev saved from newsletters, each as a newspaper clipping. Filter by source, date, kind of deal or deals in the tracker, or search.", where:"The Market deals tab.", roles:["ceo"], show:"market"},
+  {date:"2026-12-16", title:"Market deals: more filters, and clippings", text:"Market deals filters by source, by date (last 7, 30 or 90 days), by kind of deal worked out from the headline, and to deals in the tracker; your choice is remembered in this browser. Each item shows as a newspaper clipping. The CEO now sees the list read only, without the paste box, Remove or your notes.", where:"The Market deals tab.", roles:["corpdev"], show:"market"},
   {date:"2026-12-16", title:"Year wrapped", text:"Year in review as a short story, one figure per card: deals looked at, the busiest month, the EV, how far they got, where they came from, Internal and External, why we passed and what is still in play, all Year in review's own figures. Cards move on by themselves; use the arrow keys, a tap or Pause. The last card copies as text or downloads as slides.", where:"Year in review, the Year wrapped button.", roles:["corpdev","ceo"]},
   {date:"2026-12-16", title:"Paste past deals: safer, and a tidy up", text:"Paste past deals no longer adds live deals unless you choose. A row with no clear outcome stays unticked until you pick Save as: passed, on hold, closed or live, and still-live rows are unticked until you tick them. Recently pasted deals lists what a paste added, so you can mark deals passed, put them on hold or move them to the trash in one go.", where:"Year in review: Paste past deals, under Recently pasted deals.", roles:["corpdev"]},
   {date:"2026-12-16", title:"Paste past deals", text:"Add this year's deals in one go: paste a table from Copilot or Excel into Year in review, check the preview of how each row will be saved, untick any you don't want and add them. Deals already in the tracker are unticked and never changed. Copilot prompt gives the exact words to ask Copilot.", where:"Year in review: Paste past deals, beside Copy as text.", roles:["corpdev"]},
@@ -9422,7 +9530,7 @@ const WN_SHOW = {
   "bankers-intro": {roles:["corpdev"], ok:()=>bxOk(), hash:"#bankers", prep:()=>{ S.bmode="intro"; }, focus:["#bxH","#view h2"]},
   "coverage-gaps": {roles:["corpdev"], ok:()=>bxOk(), hash:"#bankers", prep:()=>{ S.bmode="league"; }, focus:["#bxGapsH","#view h2"]},
   watchlist:  {roles:["corpdev"], ok:()=>wlOk(), hash:"#watchlist", focus:["#wlTitle"]},
-  market:     {roles:["corpdev"], ok:()=>mkOk(), hash:"#market", focus:["#mkTitle"]},
+  market:     {roles:["ceo","corpdev"], ok:()=>mkOk(), hash:"#market", focus:["#mkTitle"]},
   "ceo-next": {roles:["ceo"], hash:"#ceo", prep:()=>{ S.ceoMode="dash"; S.ceoFold.next=true; }, focus:[()=>wnSecHead("next")]},
   "ceo-deals":{roles:["ceo"], hash:"#ceo", prep:()=>{ S.ceoMode="dash"; S.ceoFold.deals=true; }, focus:[()=>wnSecHead("deals")]},
   "ceo-decisions":{roles:["ceo"], ok:()=>dcReady(), hash:"#ceo", prep:()=>{ S.ceoMode="dash"; S.ceoFold.decisions=true; }, focus:[()=>wnSecHead("decisions")]},

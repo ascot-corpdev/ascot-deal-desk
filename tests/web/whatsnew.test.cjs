@@ -19,8 +19,8 @@ const SEED=[
   ["bankers","b2",{name:"Old Banker"}],
   ["notes","n1",{dealId:"d1",kind:"Call",text:"Spoke to the seller.",createdAt:now-DAY}],
 ];
-const CORP=["Year wrapped","Paste past deals: safer, and a tidy up","Paste past deals","Year in review","Active Deals Forum","Internal and External","Other active deals in the market","Talk track","CEO view sections","Stalled is now Inactive","V2030 category","Deal updates by email","Alert email wording","Meeting mode","Open an alert in Outlook","Decision requests for the CEO","Banker introductions","Possible coverage gaps","Weekly pipeline snapshots","Which version you're using","Trash","Inactive means no real activity","Last contact follows real contact","Every note counts","Quick find","Diligence workstreams","Pipeline insights","Tidy up","Compare deals","Key dates","Board view","Follow-ups","One-pager and call sheet","Watchlist"];
-const CEO=["Year wrapped","Year in review","Active Deals Forum","Internal and External","Stalled is now Inactive","V2030 category","Meeting mode","Decisions needed","Which version you're using","Inactive means no real activity","Every note counts","Quick find","Diligence workstreams","Compare deals","Key dates","Look again on parked deals","One-pager for a deal"];
+const CORP=["Market deals: more filters, and clippings","Year wrapped","Paste past deals: safer, and a tidy up","Paste past deals","Year in review","Active Deals Forum","Internal and External","Other active deals in the market","Talk track","CEO view sections","Stalled is now Inactive","V2030 category","Deal updates by email","Alert email wording","Meeting mode","Open an alert in Outlook","Decision requests for the CEO","Banker introductions","Possible coverage gaps","Weekly pipeline snapshots","Which version you're using","Trash","Inactive means no real activity","Last contact follows real contact","Every note counts","Quick find","Diligence workstreams","Pipeline insights","Tidy up","Compare deals","Key dates","Board view","Follow-ups","One-pager and call sheet","Watchlist"];
+const CEO=["Market deals","Year wrapped","Year in review","Active Deals Forum","Internal and External","Stalled is now Inactive","V2030 category","Meeting mode","Decisions needed","Which version you're using","Inactive means no real activity","Every note counts","Quick find","Diligence workstreams","Compare deals","Key dates","Look again on parked deals","One-pager for a deal"];
 
 (async()=>{
   fs.mkdirSync(SHOTS,{recursive:true});
@@ -69,7 +69,7 @@ const CEO=["Year wrapped","Year in review","Active Deals Forum","Internal and Ex
   ok("each entry: text and Where", await p.$$eval("#wnBody .wnl li",l=>l.every(x=>x.querySelectorAll("p").length>=2 && /^Where: \S/.test(x.querySelector(".wnw").textContent.trim()))));
   ok("no em dash anywhere in the panel", !(await txt(p,"#wnBody")).includes("—"));
   const corpShow=await p.$$eval('#wnBody [data-act="wn-show"]',x=>x.map(e=>e.closest("li").querySelector("h4").textContent.trim()+":"+e.dataset.k));
-  ok("Show me where it's simple: market deals, meeting mode, banker introductions, coverage gaps, snapshots, find, insights, tidy, compare, key dates, board, follow-ups, watchlist", corpShow.join("|")==="Other active deals in the market:market|Meeting mode:meeting|Banker introductions:bankers-intro|Possible coverage gaps:coverage-gaps|Weekly pipeline snapshots:snapshots|Quick find:find|Pipeline insights:insights|Tidy up:tidy|Compare deals:compare|Key dates:keydates|Board view:board|Follow-ups:followups|Watchlist:watchlist", corpShow);
+  ok("Show me where it's simple: market deals, meeting mode, banker introductions, coverage gaps, snapshots, find, insights, tidy, compare, key dates, board, follow-ups, watchlist", corpShow.join("|")==="Market deals: more filters, and clippings:market|Other active deals in the market:market|Meeting mode:meeting|Banker introductions:bankers-intro|Possible coverage gaps:coverage-gaps|Weekly pipeline snapshots:snapshots|Quick find:find|Pipeline insights:insights|Tidy up:tidy|Compare deals:compare|Key dates:keydates|Board view:board|Follow-ups:followups|Watchlist:watchlist", corpShow);
   ok("Show me buttons say which entry", await p.$$eval('#wnBody [data-act="wn-show"]',x=>x.every(e=>e.getAttribute("aria-label")==="Show me: "+e.closest("li").querySelector("h4").textContent.trim())));
   await p.waitForTimeout(500); await p.screenshot({path:OUTDIR+"/whatsnew-corpdev-desk.png"}); fs.copyFileSync(OUTDIR+"/whatsnew-corpdev-desk.png",SHOTS+"/whatsnew-corpdev-desk.png");
   // keyboard: Tab stays in the panel; Escape closes and returns focus to the initials
@@ -143,7 +143,7 @@ const CEO=["Year wrapped","Year in review","Active Deals Forum","Internal and Ex
   ok("CEO: menu opens the panel", await isOpen(p) && !(await p.isVisible("#whoMenu")));
   ok("CEO sees only what the CEO login has", JSON.stringify(await titles(p))===JSON.stringify(CEO), await titles(p));
   const ceoShow=await p.$$eval('#wnBody [data-act="wn-show"]',x=>x.map(e=>e.closest("li").querySelector("h4").textContent.trim()+":"+e.dataset.k));
-  ok("CEO Show me: meeting mode, decisions needed, find, deal summaries, next 90 days", ceoShow.join("|")==="Meeting mode:meeting|Decisions needed:ceo-decisions|Quick find:find|Diligence workstreams:ceo-deals|Compare deals:ceo-deals|Key dates:ceo-next", ceoShow);
+  ok("CEO Show me: meeting mode, decisions needed, find, deal summaries, next 90 days", ceoShow.join("|")==="Market deals:market|Meeting mode:meeting|Decisions needed:ceo-decisions|Quick find:find|Diligence workstreams:ceo-deals|Compare deals:ceo-deals|Key dates:ceo-next", ceoShow);
   const ceoText=await txt(p,"#wnBody");
   ok("CEO list never mentions Corp Dev-only places", !/Insights tab|Tidy up|Watchlist|Board|Banker CRM|All key dates|Call sheet|Deals tab|deal editor/.test(ceoText), ceoText);
   await p.waitForTimeout(500); await p.screenshot({path:OUTDIR+"/whatsnew-ceo-desk.png"}); fs.copyFileSync(OUTDIR+"/whatsnew-ceo-desk.png",SHOTS+"/whatsnew-ceo-desk.png");
@@ -187,6 +187,10 @@ const CEO=["Year wrapped","Year in review","Active Deals Forum","Internal and Ex
   ok("phone: Show me Board", (await p.evaluate(()=>location.hash))==="#deals/board" && await noEditor(p) && await noScroll(p));
   await p.screenshot({path:OUTDIR+"/whatsnew-phone-footer.png",fullPage:true}); fs.copyFileSync(OUTDIR+"/whatsnew-phone-footer.png",SHOTS+"/whatsnew-phone-footer.png");
   await p.context().close();
+  p=await pg({hash:"#ceo", ceo:true});
+  await fromFoot(p); await show(p,"Market deals");
+  ok("CEO Show me Market deals: #market, its heading focused, read only", (await p.evaluate(()=>location.hash))==="#market" && await activeIs(p,"#mkTitle") && (await p.$$("#mk_paste")).length===0 && (await writes(p))===0);
+  await p.close();
   p=await pg({vp:{width:390,height:844}, hash:"#ceo", ceo:true});
   ok("phone CEO: footer link and menu item", await p.isVisible("#wnFoot") && await (async()=>{ await p.click("#whoDot"); return p.isVisible('#whoMenu [data-act="wn-open"]'); })());
   await p.click('#whoMenu [data-act="wn-open"]'); await p.waitForSelector("#wnBody"); await p.waitForTimeout(400);
