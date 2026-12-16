@@ -175,6 +175,10 @@
         return st.single ? {data:rows[0]||null, error:null} : {data:rows, error:null};
       }
       const out = rows => st.wantRows ? rows.map(pick) : null;
+      // deals and bankers (0001; 0005 leaves them to Corp Dev): only a Corp Dev login adds them. A new row from the CEO is refused, as row-level
+      // security refuses it (the CEO's own notes, kind Question, go through as before).
+      if(["deals","bankers"].includes(table) && (st.op === "insert" || st.op === "upsert") && meRole() === "ceo")
+        return {data:null, error:{code:"42501", message:'new row violates row-level security policy for table "'+table+'"'}};
       if(st.op === "insert"){
         if(window.__denyInsert===table) return {data:null, error:{code:"42501", message:'new row violates row-level security policy for table "'+table+'"'}};
         const list = Array.isArray(st.vals) ? st.vals : [st.vals];

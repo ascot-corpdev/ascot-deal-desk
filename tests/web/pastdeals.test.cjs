@@ -1,0 +1,265 @@
+// Paste past deals (Year in review, Corp Dev only): a table of this year's deals, from Copilot or Excel, added in one go.
+// The pure block (past-deals-begin/end) runs under Node: tab, Markdown and CSV pastes, header synonyms and ignored
+// columns, every outcome and furthest-stage mapping, reasons (valid, invalid, "not stated"), date forms and an ambiguous
+// one, deal type and Internal / External, figures, a missing codename, duplicates against the tracker (Tidy up's rule,
+// one-word names exactly) and within the paste. Then the page: the button and panel, the Copilot prompt (the README's
+// text, Copy read back), the preview, unticking, a redraw keeping the box and the ticks, Add creating exactly the ticked
+// rows with the right fields and createdAt (history written, no existing deal touched, no alert prompt), a failing
+// insert mid-way, the deals in Year in review for their year, hostile text, the CEO (nothing shown; a forced insert is
+// refused), What's new, forgetSession and 390px. Every deal, company, person and figure is made up.
+process.env.TZ="Europe/London";   // as the browser below: a day's noon is the same instant in both
+const OUTDIR=require("path").join(__dirname,"../out"); require("fs").mkdirSync(OUTDIR,{recursive:true});
+const { chromium } = require("playwright"); const fs=require("fs"), path=require("path"), vm=require("vm");
+const WEB=path.join(__dirname,"../../web"); const BASE="http://localhost:8123/";
+const PAGE=fs.readFileSync(WEB+"/index.html","utf8");
+const README=fs.readFileSync(path.join(__dirname,"../../README.md"),"utf8");
+const MOCK=fs.readFileSync(__dirname+"/mock-supabase.js","utf8");
+const MOCK_CEO=MOCK.replace('display_name:"Corp Dev 2", role:"corpdev"','display_name:"Dana Whitcombe", role:"ceo"');
+let pass=0, fail=0; const ok=(n,c,x)=>{ if(c) pass++; else { fail++; console.log("FAIL "+n+"  "+JSON.stringify(x)); } };
+const cut=(a,b)=>{ const i=PAGE.indexOf(a), j=PAGE.indexOf(b,i); return i>0 && j>i ? PAGE.slice(i,j) : ""; };
+
+const NOW=Date.parse("2026-12-16T12:00:00Z");
+const at=s=>new Date(s+"T12:00:00").getTime();
+const HOSTILE=`<img src=x onerror="window.__pwn=1">"'&<script>window.__pwn=2</script>`;
+const HEAD=["Company or project","Codename","First seen","From","Deal type","Internal / External","Furthest stage reached","Outcome","Reason we passed","Date we passed","Outcome note","Valuation","Evidence"];
+
+// ---- 1. The pure block, under Node, with Tidy up's own name rule
+const X=(()=>{ const ctx=vm.createContext({});
+  const src=[PAGE.match(/^const TYPES = .*$/m)[0], PAGE.match(/^const DEAD_REASONS=.*$/m)[0], cut("const TD_CO_WORDS","const tdOk"), cut("/* A name to compare","const tdPerson"),
+    cut("// past-deals-begin","// past-deals-end")].join("\n");
+  vm.runInContext(src+"\n;this.X={ypBuild, ypDate, ypMoney, YP_PROMPT, tdNorm, tdSame, TYPES, DEAD_REASONS};", ctx); return ctx.X; })();
+const TRACKER=[{id:"t1",codename:"Project Alder",target:"Alder Example Co"},{id:"t2",codename:"Project Birch",target:"Birch Example MGA"},{id:"t3",codename:"Project Pinecone",target:"Cedar Example Partners"}];
+const CTX={reasons:X.DEAD_REASONS, types:X.TYPES, deals:TRACKER, norm:X.tdNorm, same:X.tdSame};
+const tsv=rows=>rows.map(r=>r.join("\t")).join("\n");
+const row=o=>HEAD.map(h=>o[h]??"");
+const one=(o,ctx)=>X.ypBuild(tsv([HEAD,row(o)]), ctx||CTX).rows[0];
+{
+  ok("node: the block is there and self-contained", typeof X.ypBuild==="function" && X.YP_PROMPT.length>500);
+  // tab-separated, with Copilot's sentence before it, every column
+  const T=X.ypBuild("Here is the table you asked for:\n"+tsv([HEAD,
+    row({"Company or project":"Willow Example Re","Codename":"Project Willow","First seen":"2026-03-03","From":"Example Bank One","Deal type":"Acquisition","Internal / External":"External",
+      "Furthest stage reached":"LOI","Outcome":"Passed","Reason we passed":"Price / valuation","Date we passed":"2026-05-20","Outcome note":"Seller wanted too much","Valuation":"140","Evidence":"Re: Project Willow bids, 2026-05-20"})]), CTX);
+  const w=T.rows[0];
+  ok("tab: read as tab-separated, the sentence before the header left out", T.format==="tab" && T.rows.length===1 && T.ignored.length===0, T);
+  ok("tab: every field as it will be saved", JSON.stringify(w.deal)===JSON.stringify({codename:"Project Willow",target:"Willow Example Re",type:"Acquisition",track:"Acquire",stage:"Dead",ev:140,gwp:"",sellsideAdvisor:"Example Bank One",deadReason:"Price / valuation",outcomeDate:"2026-05-20",outcomeNote:"Seller wanted too much. Furthest stage reached: LOI. Source: Re: Project Willow bids, 2026-05-20"})
+    && w.first==="2026-03-03" && w.on && !w.warns.length && !w.dup && !w.twin, w);
+  // Markdown, bold cells, an escaped pipe, a closing sentence
+  const M=X.ypBuild(`| Company | Project | Date first seen | Bank | Type | Add / Acquire | Stage | Outcome | Reason dropped | Outcome date | Notes | EV | Target GWP | Evidence | Lead |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| **Rowan Example \\| Sons** | Project Rowan | 3 Mar 2026 | Example Bank Two | MGA | Add | Diligence | Closed | not stated | Nov 1, 2026 | Signed | $1.2bn | 45 | Email of 1 Nov | Person Q |
+
+Let me know if you need anything else.`, CTX);
+  const r=M.rows[0];
+  ok("markdown: synonyms for every header; the unknown Lead column listed as ignored; the closing sentence skipped", M.format==="md" && M.rows.length===1 && JSON.stringify(M.ignored)==='["Lead"]' && M.skipped===0, M);
+  ok("markdown: cells read (bold and an escaped pipe), dates in other forms, $1.2bn as $1,200M", r.deal.target==="Rowan Example | Sons" && r.deal.codename==="Project Rowan" && r.first==="2026-03-03" && r.deal.outcomeDate==="2026-11-01"
+    && r.deal.ev===1200 && r.deal.gwp===45 && r.deal.type==="MGA / program" && r.deal.track==="Add" && r.deal.stage==="Closed" && r.deal.sellsideAdvisor==="Example Bank Two" && r.deal.outcomeNote==="Signed. Furthest stage reached: Diligence. Source: Email of 1 Nov" && !r.warns.length, r);
+  // CSV with quoting
+  const C=X.ypBuild(`Target,Codename,First seen,Outcome,Why,Valuation
+"Spruce Example, Inc",Project Spruce,2026-04-04,dropped,"Too small,
+not core",not stated
+Fir Example Co,Project Fir,2026-05-05,on hold,,`, CTX);
+  ok("csv: quoted commas and a line break inside a cell; rows keep their line", C.format==="csv" && C.rows.length===2 && C.rows[0].deal.target==="Spruce Example, Inc" && C.rows[0].deal.outcomeNote==="Too small, not core." && C.rows[0].deal.ev==="" && C.rows[1].line===4 && C.rows[1].deal.stage==="On hold", C);
+  // outcomes
+  const st=(o,f)=>one({"Company or project":"Oak Example Co","Codename":"Project Oak","First seen":"2026-01-02","Outcome":o,"Furthest stage reached":f||""});
+  ok("outcome: passed, dropped, declined (any case) are Dead", ["Passed","DROPPED","declined"].every(o=>st(o).deal.stage==="Dead"));
+  ok("outcome: closed is Closed; on hold is On hold", st("Closed").deal.stage==="Closed" && st("On hold").deal.stage==="On hold");
+  ok("outcome: still live goes to the furthest stage: teaser, NDA, LOI, diligence", st("Still live","Teaser").deal.stage==="Screening" && st("live","NDA").deal.stage==="NDA signed" && st("Still live","LOI").deal.stage==="LOI" && st("Still live","Due diligence").deal.stage==="Diligence"
+    && !st("Still live","NDA").warns.length);
+  const io=st("Still live","IOI"), ci=st("Still live","CIM");
+  ok("outcome: still live at CIM or IOI is Screening, with the stage noted and said", io.deal.stage==="Screening" && io.deal.outcomeNote==="Furthest stage reached: IOI." && io.warns.some(x=>/no IOI stage/.test(x)) && ci.deal.stage==="Screening" && ci.deal.outcomeNote==="Furthest stage reached: CIM.", [io,ci]);
+  ok("outcome: still live at a stage that isn't one, Screening and said", st("Still live","Board paper").deal.stage==="Screening" && st("Still live","Board paper").warns.some(x=>/isn't a tracker stage/.test(x)));
+  ok("outcome: not recognised, or missing, saved as still live and said", st("Maybe","LOI").deal.stage==="LOI" && st("Maybe","LOI").warns.some(x=>/Outcome "Maybe" wasn't recognised/.test(x)) && st("","").warns.some(x=>/No outcome given/.test(x)) && st("not stated","").deal.stage==="Screening");
+  // reasons
+  const rs=x=>one({"Company or project":"Oak Example Co","Codename":"Project Oak","First seen":"2026-01-02","Outcome":"Passed","Reason we passed":x});
+  ok("reason: one of the seven, any case", rs("STRATEGIC FIT").deal.deadReason==="Strategic fit" && !rs("STRATEGIC FIT").warns.length);
+  ok("reason: anything else is left empty and said", rs("Too pricey").deal.deadReason==="" && rs("Too pricey").warns.some(x=>/Reason "Too pricey" isn't one of the tracker's reasons/.test(x)));
+  ok("reason: not stated leaves it empty quietly", rs("not stated").deal.deadReason==="" && !rs("not stated").warns.length);
+  const lr=one({"Company or project":"Oak Example Co","Codename":"Project Oak","First seen":"2026-01-02","Outcome":"Still live","Reason we passed":"Other","Date we passed":"2026-02-02"});
+  ok("reason and date we passed on a live deal: left out and said", lr.deal.deadReason==="" && lr.deal.outcomeDate==="" && lr.warns.some(x=>/isn't passed, so the reason/.test(x)) && lr.warns.some(x=>/date was left out/.test(x)), lr.warns);
+  // dates
+  const D=s=>X.ypDate(s);
+  ok("dates: YYYY-MM-DD, 3 Mar 2026, Mar 3, 2026, 3rd March 2026", D("2026-03-03").iso==="2026-03-03" && D("3 Mar 2026").iso==="2026-03-03" && D("Mar 3, 2026").iso==="2026-03-03" && D("3rd March 2026").iso==="2026-03-03");
+  ok("dates: 25/03/2026 and 03/25/2026 can only be one way", D("25/03/2026").iso==="2026-03-25" && !D("25/03/2026").ambiguous && D("03/25/2026").iso==="2026-03-25" && !D("03/25/2026").ambiguous);
+  ok("dates: 03/04/2026 is read day first and flagged; 04/04/2026 isn't", D("03/04/2026").iso==="2026-04-03" && D("03/04/2026").ambiguous && !D("04/04/2026").ambiguous);
+  ok("dates: not a date, or not real, is bad; empty or not stated is none", D("2026-02-30").bad && D("soon").bad && D("")===null && D("not stated")===null);
+  const amb=one({"Company or project":"Oak Example Co","First seen":"03/04/2026","Outcome":"Passed","Date we passed":"04/05/2026"});
+  ok("dates: the ambiguous ones say how they were read", amb.first==="2026-04-03" && amb.deal.outcomeDate==="2026-05-04" && amb.warns.some(x=>x==="First seen 03/04/2026 could be read either way round; it was read day first, as 3 Apr 2026.") && amb.warns.some(x=>/Date we passed 04\/05\/2026 .*4 May 2026/.test(x)), amb.warns);
+  ok("dates: no first seen, or an unreadable one, counts as added today and says so", one({"Company or project":"Oak Example Co","Outcome":"Passed"}).warns.some(x=>/No first seen date/.test(x)) && one({"Company or project":"Oak Example Co","First seen":"spring","Outcome":"Passed"}).warns.some(x=>/First seen "spring" isn't a date/.test(x)));
+  // codename
+  const nc=one({"Company or project":"Oak Example Co","First seen":"2026-01-02","Outcome":"Passed"});
+  ok("no codename: the company name is used, and said", nc.deal.codename==="Oak Example Co" && nc.warns.some(x=>/company name is used as the codename/.test(x)));
+  const nn=one({"First seen":"2026-01-02","Outcome":"Passed"});
+  ok("no company and no codename: can't be added, unticked", nn.bad && !nn.on);
+  // type, track, figures
+  const tt=one({"Company or project":"Oak Example Co","Codename":"Project Oak","First seen":"2026-01-02","Outcome":"Passed","Deal type":"Bolt-on","Internal / External":"Both","Valuation":"120-150"});
+  ok("deal type and Internal / External not recognised: left empty and said", tt.deal.type==="" && tt.deal.track==="" && tt.warns.some(x=>/Deal type "Bolt-on"/.test(x)) && tt.warns.some(x=>/Internal \/ External "Both"/.test(x)), tt.warns);
+  ok("track: Internal and Add are Add; External, Acquire and Acquired are Acquire", ["Internal","add"].every(v=>one({"Company or project":"O","Internal / External":v}).deal.track==="Add") && ["External","Acquire","Acquired"].every(v=>one({"Company or project":"O","Internal / External":v}).deal.track==="Acquire"));
+  ok("valuation: a range takes the first figure and says so; words alone are left empty", tt.deal.ev===120 && tt.warns.some(x=>/more than one figure; the first, \$120M/.test(x)) && one({"Company or project":"O","Valuation":"about right"}).deal.ev==="" && one({"Company or project":"O","Valuation":"about right"}).warns.some(x=>/has no figure/.test(x)) && X.ypMoney("$250k").n===0.25);
+  // the same deal: in the tracker, and within the paste
+  const dup=(c,k)=>one({"Company or project":c||"","Codename":k||"","First seen":"2026-01-02","Outcome":"Passed"});
+  ok("duplicate: the same company (company words aside) is already in the tracker, unticked", dup("Alder Example Company").dup && dup("Alder Example Company").dup.id==="t1" && dup("Alder Example Company").dup.name==="Project Alder" && !dup("Alder Example Company").on);
+  ok("duplicate: the same codename (Project aside)", dup("","Alder").dup && dup("","Alder").dup.id==="t1");
+  ok("duplicate: a longer name holding the shorter one as whole words, as Tidy up", dup("Cedar Example").dup && dup("Cedar Example").dup.id==="t3");
+  ok("duplicate: a one-word name must match exactly", !dup("","Cedar").dup && dup("","Cedar").on && !dup("Gale").dup && !dup("Alderwood Example Co").dup);
+  const tw=X.ypBuild(tsv([HEAD, row({"Company or project":"Pine Example Co","First seen":"2026-01-02"}), row({"Company or project":"Elm Example Co"}), row({"Company or project":"PINE Example Co.","First seen":"2026-02-02"})]), CTX);
+  ok("duplicate within the paste: the later row points to the first and is unticked", tw.rows[2].twin===1 && !tw.rows[2].on && tw.rows[0].on && !tw.rows[0].twin && tw.rows[1].on, tw.rows.map(x=>[x.twin,x.on]));
+  // what isn't a table
+  ok("no header row: said plainly", /Couldn't find a header row/.test(X.ypBuild("Just some words\nand more", CTX).error));
+  ok("a header and nothing under it: said plainly", /no deals under it/.test(X.ypBuild(tsv([HEAD]), CTX).error));
+  ok("an empty box: said plainly", /Paste the table/.test(X.ypBuild("  ", CTX).error));
+  ok("hostile text stays text in the block (the page escapes it)", one({"Company or project":HOSTILE}).deal.target===HOSTILE.replace(/\s+/g," "));
+  // the prompt
+  ok("the Copilot prompt asks for exactly the headers, in order, YYYY-MM-DD dates, the seven reasons and not stated", X.YP_PROMPT.includes("\n"+HEAD.join(" | ")+"\n") && X.YP_PROMPT.includes("YYYY-MM-DD")
+    && X.YP_PROMPT.includes("exactly one of "+X.DEAD_REASONS.join(", ")+".") && X.YP_PROMPT.includes('"not stated"') && !X.YP_PROMPT.includes("—"));
+  ok("README: the same prompt word for word, under Year in review", README.includes("```\n"+X.YP_PROMPT+"\n```") && README.indexOf(X.YP_PROMPT)>README.indexOf("- **Year in review (Corp Dev and the CEO):**") && README.indexOf(X.YP_PROMPT)<README.indexOf("- **Internal and External:**"));
+}
+
+// ---- 2. The page
+const SEED_DEALS=[
+  {id:"y1",codename:"Project Alder",target:"Alder Example Co",type:"Acquisition",stage:"Dead",deadReason:"Strategic fit",outcomeDate:"2026-06-10",ev:120,createdAt:at("2026-03-01")},
+  {id:"y2",codename:"Project Gale",target:"Gale Example Specialty",type:"Acquisition",stage:"LOI",ev:200,createdAt:at("2026-07-01")},
+];
+const PASTE_ROWS=[
+  {"Company or project":"Willow Example Re","Codename":"Project Willow","First seen":"2026-03-03","From":"Example Bank One","Deal type":"Acquisition","Internal / External":"External","Furthest stage reached":"LOI","Outcome":"Passed","Reason we passed":"Price / valuation","Date we passed":"2026-05-20","Outcome note":"Seller wanted too much","Valuation":"140","Evidence":"Re: Project Willow bids, 2026-05-20"},
+  {"Company or project":"Alder Example Co","Codename":"Project Alder","First seen":"2026-03-01","Outcome":"Passed"},
+  {"Company or project":"Poplar Example MGA","Codename":"not stated","First seen":"5 Feb 2026","From":"Example Bank Two","Deal type":"MGA","Internal / External":"Internal","Furthest stage reached":"NDA","Outcome":"Still live","Reason we passed":"not stated","Valuation":"not stated"},
+  {"Company or project":"Fail Example Co","Codename":"Project Fail","First seen":"2026-06-01","Deal type":"Acquisition","Furthest stage reached":"Teaser","Outcome":"Declined","Reason we passed":"Strategic fit","Date we passed":"2026-06-15"},
+  {"Company or project":HOSTILE,"Codename":"Project Hostile "+HOSTILE,"First seen":"2026-07-07","Deal type":"Other","Furthest stage reached":"Teaser","Outcome":"dropped","Reason we passed":"Other","Date we passed":"2026-08-08","Outcome note":HOSTILE},
+  {"Company or project":"Poplar Example MGA","Codename":"not stated","First seen":"2026-02-05","Outcome":"Still live"},
+  {"Company or project":"","Codename":"","First seen":"2026-01-01","Outcome":"Passed"},
+  {"Company or project":"Larch Example Holdings","Codename":"Project Larch","First seen":"2025-11-02","Deal type":"Acquisition","Internal / External":"Internal","Furthest stage reached":"Diligence","Outcome":"Closed","Date we passed":"2025-12-01","Outcome note":"Closed after diligence","Valuation":"75"},
+  {"Company or project":"Spruce Example","Codename":"Project Spruce","First seen":"2026-04-04","Outcome":"Passed"},
+];
+const PASTE=tsv([[...HEAD,"Lead"], ...PASTE_ROWS.map(o=>[...row(o), "Lead Person Zed"])]);
+
+(async()=>{
+  const b=await chromium.launch(); const errs=[], stray=[];
+  async function pg(opts={}){
+    const ctx=await b.newContext({viewport:opts.vp||{width:1440,height:900}, timezoneId:"Europe/London"});
+    await ctx.grantPermissions(["clipboard-read","clipboard-write"],{origin:"http://localhost:8123"});
+    const p=await ctx.newPage(); p.on("pageerror",e=>errs.push(String(e)));
+    await p.clock.setFixedTime(new Date(NOW));
+    await ctx.route("**/*",r=>{ const u=r.request().url();
+      if(u.includes("/functions/v1/")) return r.fulfill({status:404,contentType:"application/json",body:'{"code":"NOT_FOUND"}'});
+      if(/supabase\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:opts.ceo?MOCK_CEO:MOCK});
+      if(/config\.js/.test(u)) return r.fulfill({contentType:"application/javascript",body:'window.DEALDESK_CONFIG={supabaseUrl:"https://a.supabase.co",supabaseAnonKey:"sb_publishable_k"};'});
+      if(u.startsWith(BASE)) return r.fulfill({contentType:"text/html",body:PAGE});
+      stray.push(u); return r.fulfill({status:404,body:""}); });
+    const seed=(opts.deals||SEED_DEALS).map(d=>{ const {id,...doc}=d; return ["deals",id,{bankerIds:[],links:[],updatedAt:NOW-86400e3,...doc}]; });
+    await p.addInitScript(s=>{ window.__seed=s; },seed);
+    await p.goto(BASE+(opts.hash||"#review")); await p.waitForTimeout(500);
+    return p; }
+  const txt=(p,sel)=>p.textContent(sel).then(t=>(t||"").replace(/\s+/g," ").trim()).catch(()=>"");
+  const noScroll=p=>p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1);
+  const ticks=p=>p.$$eval("#ypPanel input[data-yp]",es=>es.map(e=>(e.checked?"x":"-")+(e.disabled?"d":"")).join(""));
+
+  // ---- Corp Dev
+  let p=await pg();
+  ok("the button: Paste past deals in Year in review's controls, closed", (await txt(p,"#ypOpen"))==="Paste past deals" && (await p.getAttribute("#ypOpen","aria-expanded"))==="false" && !(await p.$("#ypPanel")));
+  await p.click("#ypOpen"); await p.waitForTimeout(150);
+  ok("it opens the panel, focus in the box", !!(await p.$("#ypPanel")) && (await p.getAttribute("#ypOpen","aria-expanded"))==="true" && await p.evaluate(()=>document.activeElement.id==="yp_text"));
+  // the Copilot prompt
+  await p.click('[data-act="yp-prompt"]'); await p.waitForTimeout(100);
+  ok("Copilot prompt: shown in full, the same text as the README", (await p.textContent("#ypPromptText"))===X.YP_PROMPT && (await p.getAttribute("#ypPromptBtn","aria-expanded"))==="true");
+  await p.click('[data-act="yp-copy-prompt"]'); await p.waitForTimeout(150);
+  ok("Copilot prompt: Copy puts it on the clipboard", (await p.evaluate(()=>navigator.clipboard.readText()))===X.YP_PROMPT && (await txt(p,"#toastRoot"))==="Copilot prompt copied");
+  await p.click('[data-act="yp-prompt"]'); await p.waitForTimeout(100);
+  ok("Copilot prompt: hidden again", !(await p.$("#ypPromptText")));
+  // an empty box, then the paste
+  await p.click('[data-act="yp-read"]'); await p.waitForTimeout(100);
+  ok("Preview with an empty box says so", (await txt(p,"#toastRoot"))==="Paste the table into the box first." && !(await p.$("#ypSum")));
+  await p.fill("#yp_text", PASTE); await p.click('[data-act="yp-read"]'); await p.waitForTimeout(200);
+  ok("preview: one row per pasted line, focus on its summary", (await p.$$("#ypPanel tbody tr")).length===9 && await p.evaluate(()=>document.activeElement.id==="ypSum"));
+  ok("preview: says the format, the rows already in the tracker and the ignored Lead column", /^9 rows read \(tab-separated\)\..*1 row is already in the tracker and unticked\..*Columns ignored: Lead\./.test(await txt(p,"#ypSum")), await txt(p,"#ypSum"));
+  ok("preview: ticked by default except the duplicate, the repeat and the row with no name (which can't be ticked)", (await ticks(p))==="x-xxx--dxx", await ticks(p));
+  const rowTxt=i=>txt(p,`#ypPanel tbody tr[data-row="${i}"]`);
+  ok("preview: how a row will be saved", (await rowTxt(0)).includes("Project Willow") && (await rowTxt(0)).includes("Dead") && (await rowTxt(0)).includes("3 Mar 2026") && (await rowTxt(0)).includes("20 May 2026") && (await rowTxt(0)).includes("Price / valuation") && (await rowTxt(0)).includes("EV $140M") && (await rowTxt(0)).includes("External") && (await rowTxt(0)).includes("Ready"), await rowTxt(0));
+  ok("preview: the duplicate links to the deal in the tracker", (await txt(p,'#ypPanel tr[data-row="1"] .ypdup'))==="Already in the tracker: Project Alder" && (await p.getAttribute('#ypPanel tr[data-row="1"] .ypdup button',"data-id"))==="y1");
+  ok("preview: warnings in plain words (codename from the company, a repeat)", (await rowTxt(2)).includes("No codename, so the company name is used as the codename.") && (await rowTxt(2)).includes("Internal") && (await rowTxt(2)).includes("NDA signed") && (await rowTxt(5)).includes("The same deal as row 3 of this paste."), [await rowTxt(2), await rowTxt(5)]);
+  ok("preview: the row with no name says it can't be added", (await rowTxt(6)).includes("No company or codename, so this row can't be added."));
+  ok("preview: Add counts the ticked rows", (await txt(p,"#ypAdd"))==="Add 6 deals");
+  // the duplicate's link opens the deal in the tracker
+  await p.click('#ypPanel tr[data-row="1"] .ypdup button'); await p.waitForTimeout(250);
+  ok("the duplicate's link opens that deal", await p.evaluate(()=>!!S.drawer && S.drawer.id==="y1"));
+  await p.keyboard.press("Escape"); await p.waitForTimeout(200);
+  // untick, and a redraw keeps the ticks and the box
+  await p.uncheck('#ypPanel input[data-yp="8"]'); await p.waitForTimeout(80);
+  ok("unticking: the row greys out and Add counts one fewer", (await txt(p,"#ypAdd"))==="Add 5 deals" && await p.evaluate(()=>document.querySelector('#ypPanel tr[data-row="8"]').classList.contains("off")));
+  await p.evaluate(()=>render()); await p.waitForTimeout(100);
+  ok("a redraw (someone else saving) keeps the ticks and what's in the box", (await ticks(p))==="x-xxx--dx-" && (await p.inputValue("#yp_text"))===PASTE && (await txt(p,"#ypAdd"))==="Add 5 deals", await ticks(p));
+  // add, with one insert failing mid-way (the fourth row: the third ticked)
+  const before=await p.evaluate(()=>{ const s=window.__mock.store; return {ids:Object.keys(s.deals), at:Object.fromEntries(Object.entries(s.deals).map(([k,v])=>[k,v.updated_at])), hist:Object.keys(s.history).length, log:window.__mock.log.length}; });
+  await p.evaluate(()=>{ const sb=S.sb, f=sb.from.bind(sb); window.__from=sb.from; sb.from=t=>{ const q=f(t); if(t!=="deals") return q; const up=q.upsert.bind(q);
+    q.upsert=(v,...r)=>v && v.doc && v.doc.codename==="Project Fail" ? {select:async()=>({data:null, error:{code:"XX000", message:"made-up failure"}})} : up(v,...r); return q; }; });
+  await p.click("#ypAdd"); await p.waitForTimeout(800);
+  const after=await p.evaluate(()=>{ const s=window.__mock.store; return {deals:s.deals, hist:Object.values(s.history), log:window.__mock.log.slice()}; });
+  const added=Object.entries(after.deals).filter(([k])=>!before.ids.includes(k)).map(([id,r])=>({id,...r.doc}));
+  const by=c=>added.find(d=>d.codename===c);
+  ok("add: exactly the ticked rows that didn't fail, as new deals", added.length===4 && JSON.stringify(added.map(d=>d.codename).sort())===JSON.stringify(["Poplar Example MGA","Project Hostile "+HOSTILE,"Project Larch","Project Willow"].sort()), added.map(d=>d.codename));
+  const W=by("Project Willow");
+  ok("add: the fields as previewed; First seen is createdAt (noon that day); the stage dated by the date we passed", W && W.target==="Willow Example Re" && W.type==="Acquisition" && W.stage==="Dead" && W.deadReason==="Price / valuation" && W.outcomeDate==="2026-05-20" && W.ev===140 && W.sellsideAdvisor==="Example Bank One"
+    && W.outcomeNote==="Seller wanted too much. Furthest stage reached: LOI. Source: Re: Project Willow bids, 2026-05-20" && W.createdAt===at("2026-03-03") && W.stageSince===at("2026-05-20") && W.createdBy && W.updatedAt===NOW && !("track" in W) && !("lead" in W), W);
+  const Pp=by("Poplar Example MGA"), L=by("Project Larch");
+  ok("add: a live deal at its furthest stage, its track left to its type; Internal on an acquisition stored", Pp && Pp.stage==="NDA signed" && Pp.type==="MGA / program" && !("track" in Pp) && Pp.createdAt===at("2026-02-05") && Pp.deadReason==="" && L && L.track==="Add" && L.stage==="Closed" && L.createdAt===at("2025-11-02"), [Pp,L]);
+  ok("add: the Lead column is never stored (the deal lead stays switched off)", added.every(d=>!JSON.stringify(d).includes("Lead Person Zed")));
+  ok("add: no existing deal touched", Object.entries(before.at).every(([k,v])=>after.deals[k] && after.deals[k].updated_at===v));
+  ok("add: history written as for any new deal", added.every(d=>after.hist.some(h=>h.record_id===d.id && h.op==="insert")) && after.hist.length===before.hist+4);
+  ok("add: only new rows written (upserts of new ids), nothing else", after.log.slice(before.log).filter(l=>l.op!=="select").every(l=>l.op==="upsert" && l.table==="deals" && !before.ids.includes(l.id)), after.log.slice(before.log).filter(l=>l.op!=="select"));
+  ok("add: no opportunity alert prompt, no drawer", await p.evaluate(()=>!S.drawer && !document.getElementById("alertPrompt")));
+  ok("add: the summary, and the failure listed", (await txt(p,"#ypDone p"))==="Added 4 deals, skipped 1 already in the tracker, skipped 1 repeated in the paste, left out 1 with no company or codename, left out 1 you unticked. Couldn't add 1; it is still below, ticked, to try again." && (await txt(p,"#ypDone li"))==="Row 4, Project Fail: made-up failure"
+    && (await txt(p,"#toastRoot"))==="Added 4 deals, skipped 1 already in the tracker, skipped 1 repeated in the paste, left out 1 with no company or codename, left out 1 you unticked" && await p.evaluate(()=>document.activeElement.id==="ypDone"), [await txt(p,"#toastRoot"), await p.evaluate(()=>document.activeElement.id)]);
+  ok("add: the box is emptied; the failed row stays, ticked, to try again", (await p.inputValue("#yp_text"))==="" && (await p.$$("#ypPanel tbody tr")).length===1 && (await txt(p,"#ypPanel tbody"))?.includes("Project Fail") && (await txt(p,"#ypAdd"))==="Add 1 deal");
+  ok("add: the pasted text is stored nowhere (browser storage empty, not in the store)", await p.evaluate(()=>localStorage.length+sessionStorage.length===0 && !JSON.stringify(window.__mock.store).includes("Here is the table") && !JSON.stringify(window.__mock.store).includes("Lead Person Zed")));
+  // the year in review now shows them, in their year
+  const view=await txt(p,"#view");
+  ok("Year in review 2026 shows the new deals: Willow under its reason, Poplar still live, the hostile one under Other", (await txt(p,"#yr_passed")).includes("Project Willow") && (await txt(p,'#yr_passed')).includes("Price / valuation") && (await txt(p,"#yr_live")).includes("Poplar Example MGA") && (await txt(p,"#yr_passed")).includes("Project Hostile"), view.slice(0,400));
+  ok("Year in review 2026: the deal first seen and closed in 2025 isn't counted", !(await txt(p,"#yr_closed")).includes("Project Larch") && (await p.$$eval(".yrtile b",t=>t[0].textContent))==="5");
+  ok("hostile text stays text, nothing runs", await p.evaluate(()=>window.__pwn===undefined && !document.querySelector("#view img") && document.getElementById("view").textContent.includes('<img src=x onerror="window.__pwn=1">')));
+  // try the failed row again, now that saving works
+  await p.evaluate(()=>{ S.sb.from=window.__from; });
+  await p.click("#ypAdd"); await p.waitForTimeout(400);
+  ok("trying again adds the failed row; the preview closes", (await txt(p,"#ypDone"))==="Added 1 deal." && !(await p.$("#ypPanel tbody")) && await p.evaluate(()=>Object.values(window.__mock.store.deals).some(r=>r.doc.codename==="Project Fail" && r.doc.stage==="Dead" && r.doc.deadReason==="Strategic fit")));
+  await p.click('[data-act="yr-year"][data-v="2025"]'); await p.waitForTimeout(300);
+  ok("Year in review 2025: the 2025 deal is there, closed", (await txt(p,"#yr_closed")).includes("Project Larch"));
+  // the panel stays open across years; Close empties and closes it
+  ok("the panel is still open on another year", !!(await p.$("#ypPanel")));
+  await p.fill("#yp_text","something"); await p.click('[data-act="yp-close"]'); await p.waitForTimeout(150);
+  ok("Close: the panel closes, focus back on the button", !(await p.$("#ypPanel")) && await p.evaluate(()=>document.activeElement.id==="ypOpen"));
+  await p.click("#ypOpen"); await p.waitForTimeout(100);
+  ok("reopened: the box is empty", (await p.inputValue("#yp_text"))==="");
+  // keyboard: Preview reached and pressed from the keyboard
+  await p.fill("#yp_text", tsv([HEAD,row({"Company or project":"Hazel Example Co","Codename":"Project Hazel","First seen":"2026-09-09","Outcome":"Passed","Reason we passed":"Seller withdrew"})]));
+  await p.focus('[data-act="yp-read"]'); await p.keyboard.press("Enter"); await p.waitForTimeout(150);
+  ok("keyboard: Enter on Preview reads the table", (await txt(p,"#ypAdd"))==="Add 1 deal");
+  ok("forgetSession clears the state", await p.evaluate(()=>{ const had=!!S.yp && !!S.yp.res; forgetSession(); return had && S.yp===null; }));
+  // What's new
+  ok("What's new: an entry for Corp Dev only, well formed", await p.evaluate(()=>{ const e=WHATS_NEW.find(x=>x.title==="Paste past deals"); return !!e && WHATS_NEW[0]===e && JSON.stringify(e.roles)==='["corpdev"]' && wnCheck(WHATS_NEW).length===0; }));
+  await p.close();
+
+  // ---- The CEO: no button, no panel; a forced insert is refused by the database (the mock agrees)
+  p=await pg({ceo:true});
+  ok("CEO: Year in review without Paste past deals", (await txt(p,"#yrTitle")).startsWith("Year in review 2026") && !(await p.$("#ypOpen")) && !(await p.$("#ypPanel")) && !(await txt(p,"#view")).includes("Paste past deals"));
+  ok("CEO: the actions do nothing", await p.evaluate(async()=>{ await ypAct("yp-open"); render(); return !document.getElementById("ypPanel") && !(S.yp && S.yp.open); }));
+  const forced=await p.evaluate(async()=>{ try{ await S.db.collection("deals").doc("dforced").set({codename:"Forced Example",stage:"Dead",createdAt:Date.now()}); return "saved"; }catch(e){ return e && e.code; } });
+  ok("CEO: a forced insert of a deal is refused (42501), nothing stored", forced==="42501" && await p.evaluate(()=>!window.__mock.store.deals.dforced), forced);
+  ok("CEO: What's new doesn't list it", await p.evaluate(()=>!wnGroups("ceo").flatMap(g=>g.items||g.entries||g[1]||[]).some(e=>/Paste past deals/.test(JSON.stringify(e)))));
+  await p.close();
+
+  // ---- 390px: the panel, the prompt and the preview fit
+  p=await pg({vp:{width:390,height:844}});
+  await p.click("#ypOpen"); await p.click('[data-act="yp-prompt"]'); await p.fill("#yp_text", PASTE); await p.click('[data-act="yp-read"]'); await p.waitForTimeout(200);
+  ok("390px: no sideways scroll with the prompt and the preview open", await noScroll(p));
+  ok("390px: each row is a card with its labels", await p.evaluate(()=>getComputedStyle(document.querySelector(".yptbl thead")).display==="none" && getComputedStyle(document.querySelector(".yptbl td[data-l]"),"::before").content.includes("Add")));
+  await p.screenshot({path:OUTDIR+"/pastdeals-phone.png", fullPage:true});
+  await p.close();
+  p=await pg({vp:{width:1280,height:900}});
+  await p.click("#ypOpen"); await p.fill("#yp_text", PASTE); await p.click('[data-act="yp-read"]'); await p.waitForTimeout(200);
+  ok("desktop: no sideways scroll with the preview open", await noScroll(p));
+  await p.screenshot({path:OUTDIR+"/pastdeals-desk.png", fullPage:true});
+  await p.close();
+
+  ok("nothing requested outside the page and the mock", stray.length===0, stray);
+  ok("no page errors", errs.length===0, errs);
+  await b.close();
+  console.log(`${pass} passed, ${fail} failed`); process.exit(fail?1:0);
+})().catch(e=>{ console.log("FAIL crashed: "+(e&&e.stack||e)); console.log(`${pass} passed, ${fail+1} failed`); process.exit(1); });
