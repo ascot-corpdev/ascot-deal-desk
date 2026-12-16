@@ -1855,8 +1855,17 @@ const DEAL_SORTS = {
   ev:{cmp:(a,b)=>(+a.ev)-(+b.ev), dir:-1, blank:d=>d.ev===""||d.ev==null||isNaN(+d.ev)},
   next:{cmp:(a,b)=>String(a.nextStepDate).localeCompare(String(b.nextStepDate)), dir:1, blank:d=>!d.nextStepDate},
   lead:{cmp:(a,b)=>String(a.lead||"").localeCompare(String(b.lead||"")), dir:1, blank:d=>!d.lead},
-  updated:{cmp:(a,b)=>(a.updatedAt||0)-(b.updatedAt||0), dir:-1, blank:d=>!d.updatedAt}
+  updated:{cmp:(a,b)=>(a.updatedAt||0)-(b.updatedAt||0), dir:-1, blank:d=>!d.updatedAt},
+  reason:{cmp:(a,b)=>String(a.deadReason||"").localeCompare(String(b.deadReason||"")), dir:1, blank:d=>d.stage!=="Dead"||!d.deadReason}
 };
+/* Reason column on the Deals table: shown only when the list holds a dropped deal (stage Dead). The cell gives the
+   reason it was dropped, then the outcome note, cut short; other deals leave it empty. */
+const dealReasonCol = rows => rows.some(d=>d.stage==="Dead");
+function dealReasonCellHTML(d){
+  if(d.stage!=="Dead") return `<td class="c-hide opt"></td>`;
+  const note=String(d.outcomeNote||"").trim(), cut=note.length>140?note.slice(0,139).replace(/\s+\S*$/,"")+"…":note;
+  return `<td class="c-full" data-label="Reason">${d.deadReason?`<b>${esc(d.deadReason)}</b>`:'<span class="t2">Not recorded</span>'}${cut?`<div class="t2"${cut!==note?` title="${esc(note)}"`:""}>${esc(cut)}</div>`:""}</td>`;
+}
 const defaultDealOrder = (a,b)=>STAGES.indexOf(a.stage)-STAGES.indexOf(b.stage) || String(a.nextStepDate||"9").localeCompare(String(b.nextStepDate||"9"));   // String(): a value stored by hand may not be text
 function searchedDeals(){ const {deals,notes}=D(); const q=S.q.trim().toLowerCase(); S.noteHits={};
   if(!q) return deals.slice();
@@ -1914,7 +1923,7 @@ function renderDeals(){
   ${dcStripHTML()}
   ${fuDealsHTML()}
   ${bdSwitchHTML()}${bdOn() ? bdBoardHTML(rows)+cmpBarHTML() : `<section>
-    ${rows.length ? `<div class="tbl-wrap cardwrap"><table class="cards${cmpIdle()}"><thead><tr>${sortTh("Deal","deal")}${sortTh("Stage","stage")}${sortTh("Priority","priority")}${sortTh("EV ($M)","ev","num")}${sortTh("Next step","next")}${sortTh("Next date","nextdate","opt")}<th>Bankers</th>${SHOW_DEAL_LEAD?sortTh("Lead","lead","opt"):""}${sortTh("Updated","updated","opt")}<th><span class="sr">Actions</span></th></tr></thead><tbody>
+    ${rows.length ? `<div class="tbl-wrap cardwrap"><table class="cards${cmpIdle()}"><thead><tr>${sortTh("Deal","deal")}${sortTh("Stage","stage")}${sortTh("Priority","priority")}${sortTh("EV ($M)","ev","num")}${sortTh("Next step","next")}${dealReasonCol(rows)?sortTh("Reason","reason"):""}${sortTh("Next date","nextdate","opt")}<th>Bankers</th>${SHOW_DEAL_LEAD?sortTh("Lead","lead","opt"):""}${sortTh("Updated","updated","opt")}<th><span class="sr">Actions</span></th></tr></thead><tbody>
     ${rows.map(d=>{ const late=isOverdue(d); const bk=(d.bankerIds||[]).map(id=>bankers.find(b=>b.id===id)).filter(Boolean);
       const meta=[moneyM(d.ev)&&("EV "+moneyM(d.ev)), stakeNote(d), d.priority&&(d.priority+" priority"), SHOW_DEAL_LEAD&&d.lead].filter(Boolean).join(" · ");
       return `<tr class="click ${TRACK_CLASS[trackOf(d)]}${late?" late":""}" data-act="${ex||!edit?"view-deal":"edit-deal"}" data-id="${esc(d.id)}" tabindex="0">
@@ -1922,6 +1931,7 @@ function renderDeals(){
       <td class="c-side">${stagePill(d.stage)}${ageHTML(d)}</td><td class="c-hide">${esc(d.priority||"")}</td>
       <td class="num c-hide">${esc(mnum(d.ev))}${stakeNote(d)?`<div class="t2">${esc(stakeNote(d))}</div>`:""}</td>
       <td class="c-full" data-label="Next step">${esc(d.nextStep||"")||'<span class="t2">None set</span>'}${d.nextStepDate?`<div class="t2${late?" over":""}">${late?"Overdue: ":""}${fmtDate(d.nextStepDate)}</div>`:""}</td>
+      ${dealReasonCol(rows)?dealReasonCellHTML(d):""}
       <td class="c-hide opt">${kdNextCellHTML(d)}</td>
       <td class="c-full" data-label="Bankers">${bk.length?`<div class="firmchips">${bk.map(b=>`<span>${firmLogo(b,20)}${esc(b.firm||b.name)}</span>`).join("")}</div>`:'<span class="t2">None</span>'}</td>
       ${SHOW_DEAL_LEAD?`<td class="c-hide opt" style="white-space:nowrap">${esc(d.lead||"")}</td>`:""}
@@ -9547,6 +9557,7 @@ document.addEventListener("change", e=>{
    tests/web/whatsnew.test.cjs runs it; an entry it faults is left out of the panel. Nothing is stored: no unread
    marker, badge or "seen" flag. */
 const WHATS_NEW = [
+  {date:"2026-12-16", title:"Reason column for dropped deals", text:"The Deals table shows a Reason column whenever the list holds dropped deals: why each was dropped and the outcome note. Pick the Dead filter to see them all, and sort by Reason to group them.", where:"Deals: the Dead or All filter.", roles:["corpdev"], show:"dead-reasons"},
   {date:"2026-12-16", title:"Brief descriptions in Year in review", text:"Each deal in Year in review shows a line on what the company does, from its Business description, under its name: in Why we passed, Closed, On hold and Still live, in Copy as text and on the passes slide where it fits. Paste past deals reads a Brief description column into the Business description, and the Copilot prompt now asks for it.", where:"Year in review. Paste past deals: Copilot prompt.", roles:["corpdev"]},
   {date:"2026-12-16", title:"Brief descriptions in Year in review", text:"Each deal in Year in review shows a line on what the company does, from its Business description, under its name, and in Copy as text.", where:"Year in review.", roles:["ceo"]},
   {date:"2026-12-16", title:"Market deals", text:"A Market deals tab lists other active deals in the market, read only: Business Insurance's mergers and acquisitions headlines and news Corp Dev saved from newsletters, each as a newspaper clipping. Filter by source, date, kind of deal or deals in the tracker, or search.", where:"The Market deals tab.", roles:["ceo"], show:"market"},
@@ -9617,6 +9628,7 @@ const WN_SHOW = {
   "coverage-gaps": {roles:["corpdev"], ok:()=>bxOk(), hash:"#bankers", prep:()=>{ S.bmode="league"; }, focus:["#bxGapsH","#view h2"]},
   watchlist:  {roles:["corpdev"], ok:()=>wlOk(), hash:"#watchlist", focus:["#wlTitle"]},
   market:     {roles:["ceo","corpdev"], ok:()=>mkOk(), hash:"#market", focus:["#mkTitle"]},
+  "dead-reasons": {roles:["corpdev"], hash:"#deals", prep:()=>{ bd().mode="table"; S.stageFilter="Dead"; }, focus:['#view [data-act="dsort"][data-k="reason"]',"#view h2"]},
   "ceo-next": {roles:["ceo"], hash:"#ceo", prep:()=>{ S.ceoMode="dash"; S.ceoFold.next=true; }, focus:[()=>wnSecHead("next")]},
   "ceo-deals":{roles:["ceo"], hash:"#ceo", prep:()=>{ S.ceoMode="dash"; S.ceoFold.deals=true; }, focus:[()=>wnSecHead("deals")]},
   "ceo-decisions":{roles:["ceo"], ok:()=>dcReady(), hash:"#ceo", prep:()=>{ S.ceoMode="dash"; S.ceoFold.decisions=true; }, focus:[()=>wnSecHead("decisions")]},

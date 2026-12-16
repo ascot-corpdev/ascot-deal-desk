@@ -340,7 +340,7 @@ const X=(()=>{ const ctx=vm.createContext({});
   ok("brief CEO: the same descriptions in the CEO's Year in review", ((await descOf(p,"y2"))||{}).t==="A made-up program administrator writing small commercial property in the Midwest." && (await p.$$("#view .yrdesc")).length===5);
   await p.click('[data-act="yr-copy"]'); await p.waitForTimeout(200);
   ok("brief CEO: and in Copy as text", (await p.evaluate(()=>navigator.clipboard.readText())).includes("(Birch Example MGA): A made-up program administrator"));
-  ok("What's new: brief descriptions, one entry for Corp Dev (with the paste) and one for the CEO, at the top, well formed", await p.evaluate(()=>{ const e=WHATS_NEW.filter(x=>x.title==="Brief descriptions in Year in review"); return e.length===2 && WHATS_NEW.indexOf(e[0])===0 && WHATS_NEW.indexOf(e[1])===1 && e[0].roles.join()==="corpdev" && /Paste past deals/.test(e[0].text) && e[1].roles.join()==="ceo" && !/Paste past deals/.test(e[1].text) && wnCheck(WHATS_NEW).length===0; }));
+  ok("What's new: brief descriptions, one entry for Corp Dev (with the paste) and one for the CEO, at the top, well formed", await p.evaluate(()=>{ const e=WHATS_NEW.filter(x=>x.title==="Brief descriptions in Year in review"); return e.length===2 && e[0].date==="2026-12-16" && WHATS_NEW.indexOf(e[1])===WHATS_NEW.indexOf(e[0])+1 && e[0].roles.join()==="corpdev" && /Paste past deals/.test(e[0].text) && e[1].roles.join()==="ceo" && !/Paste past deals/.test(e[1].text) && wnCheck(WHATS_NEW).length===0; }));
   await p.close();
 
   // ---- 3. The CEO: a button in the CEO view, the same view, read-only
