@@ -5,6 +5,8 @@
 // Deals toolbar, Insights and CEO view buttons, the year picker and deep links, both roles (no deal lead, follow-up
 // dates or Alert notes), Copy as text read back from the clipboard, the .pptx downloaded and unzipped, the trash's
 // records left out, the change history not set up, hostile text, the keyboard and 390px. Screenshot yearreview-desk.png.
+// Brief descriptions (from each deal's Business description): under the name in every list, cut with a tooltip, none when
+// empty, in Copy as text and on the passes slide (9pt, only when few enough names), hostile text, the CEO and 390px.
 // Deleted deals (0018, Corp Dev only): the trash's deals counted and marked "Deleted <date>", a deal marked notForReview
 // left out (in the trash or restored), the Include deleted deals switch (remembered in this browser, and working when the
 // browser refuses storage), the CEO who never sees nor asks for them, the line when 0018 isn't run, Move to trash's
@@ -43,11 +45,12 @@ const TRACK={Acquisition:"External","Minority investment":"External","MGA / prog
 // history: y1 Screening -> LOI -> Dead in 2026; y9 created 2025, NDA signed and dropped in 2026
 const HIST=[["y1","insert",null,{stage:"Screening"},"2026-03-01T10:00:00Z"],["y1","update",{stage:"Screening"},{stage:"LOI"},"2026-04-01T10:00:00Z"],["y1","update",{stage:"LOI"},{stage:"Dead"},"2026-06-10T10:00:00Z"],
   ["y9","insert",null,{stage:"Screening"},"2025-03-01T10:00:00Z"],["y9","update",{stage:"Screening"},{stage:"NDA signed"},"2026-02-02T10:00:00Z"],["y9","update",{stage:"NDA signed"},{stage:"Dead"},"2026-05-05T10:00:00Z"]];
+const YR_REASONS_T=["Price / valuation","Strategic fit","Other"];
 const histRows=()=>HIST.map(([id,op,f,t,w],i)=>({id:i+1, record_id:id, op, changes:op==="insert"?{doc:t}:{stage:{from:f.stage,to:t.stage}}, changed_at:w}));
 
 // ---- 1. The pure block, under Node
 const X=(()=>{ const ctx=vm.createContext({});
-  vm.runInContext(cut("// year-review-begin","// year-review-end")+"\n;this.X={yrModel, yrText, yrSlides, yrYears, yrRule, yrParts, yrLineText, yrHeadline, YR_NO_REASON};", ctx); return ctx.X; })();
+  vm.runInContext(cut("// year-review-begin","// year-review-end")+"\n;this.X={yrModel, yrText, yrSlides, yrYears, yrRule, yrParts, yrLineText, yrHeadline, yrBrief, YR_NO_REASON, YR_SLIDE_DESCS};", ctx); return ctx.X; })();
 {
   ok("node: the block is there and self-contained", typeof X.yrModel==="function" && typeof X.yrText==="function");
   const deals=DEALS.map(d=>({...d, track:TRACK[d.type]}));
@@ -92,6 +95,26 @@ const X=(()=>{ const ctx=vm.createContext({});
   ok("node deleted: its text line says (deleted); the text says how many are included", X.yrLineText(z)==="- Project Moss (deleted) (Moss Example Co): Acquisition, External, stage reached n/d, dropped 1 May 2026, EV $60M"
     && X.yrText(D2,"ok").includes("\nIncludes 1 deleted deal (moved to the trash), marked (deleted).\n") && !X.yrText(H,"ok").includes("deleted"), X.yrLineText(z));
   ok("node deleted: the slides mark it in the passes and say how many in the summary", X.yrSlides(D2).passes.rows[0].names==="Project Birch, Project Alder, Project Moss (deleted)" && X.yrSlides(D2).summary.lines.includes("Includes 1 deleted deal (moved to the trash)") && !X.yrSlides(H).summary.lines.some(l=>/deleted/.test(l)), X.yrSlides(D2).passes.rows[0]);
+  // brief descriptions: from each deal's Business description
+  const BIRCH="A made-up program administrator writing small commercial property in the Midwest. Founded in 2009 by two underwriters.";
+  const LONG="A made-up specialty carrier writing "+"surplus lines property and casualty for small and mid-sized businesses ".repeat(4)+"across many states.";
+  const DD=deals.map(d=>d.id==="y2"?{...d, business:BIRCH}:d.id==="y7"?{...d, business:LONG}:d.id==="y5"?{...d, business:"  Writes\ncrop   insurance.  "}:d);
+  const B=X.yrModel(DD, histRows(), 2026), bx=id=>B.deals.find(x=>x.id===id);
+  ok("node brief: the first sentence of the Business description, flattened", bx("y2").desc===BIRCH && X.yrBrief(BIRCH).text==="A made-up program administrator writing small commercial property in the Midwest." && X.yrBrief(BIRCH).cut && X.yrBrief(BIRCH).full===BIRCH && X.yrBrief(bx("y5").desc).text==="Writes crop insurance." && !X.yrBrief(bx("y5").desc).cut, X.yrBrief(BIRCH));
+  const lb=X.yrBrief(LONG);
+  ok("node brief: a long sentence cut at a word to about 160 characters, with an ellipsis, the full text kept", lb.cut && lb.text.length<=161 && lb.text.endsWith("…") && !/\s…$/.test(lb.text) && LONG.startsWith(lb.text.slice(0,-1)) && lb.full===LONG, lb);
+  ok("node brief: none when empty or blank; an abbreviation early on doesn't end the sentence", X.yrBrief("").text==="" && X.yrBrief("   ").text==="" && X.yrBrief(null).text==="" && bx("y1").desc==="" && X.yrBrief("U.S. specialty MGA. Also more.").text==="U.S. specialty MGA. Also more.", X.yrBrief("U.S. specialty MGA. Also more."));
+  ok("node brief: Copy as text adds it after the deal's name, as a sentence; nothing for a deal without one",
+    X.yrLineText(bx("y2"))==="- Project Birch (Birch Example MGA): A made-up program administrator writing small commercial property in the Midwest. MGA / program, Internal, reached NDA signed (NDA date), dropped 1 Sep 2026, EV $80M"
+    && X.yrLineText(bx("y7")).startsWith("- Project Gale (Gale Example Specialty): "+lb.text+" Acquisition, External, LOI") && X.yrLineText(bx("y1"))===X.yrLineText(y1)
+    && X.yrText(B,"ok").includes("\n- Project Elm (Elm Example Insurance): Writes crop insurance. Acquisition, External, closed 1 Nov 2026, EV $300M\n"), [X.yrLineText(bx("y2")), X.yrLineText(bx("y7"))]);
+  const BS=X.yrSlides(B), bs1=X.yrSlides(B, 2, 1);
+  ok("node brief: the slides carry each name's description (cut to about 90), names unchanged, shown when few enough", BS.passes.descs===true && BS.passes.rows[0].names==="Project Birch, Project Alder"
+    && JSON.stringify(BS.passes.rows[0].items)===JSON.stringify([{name:"Project Birch",desc:X.yrBrief(BIRCH,90).text},{name:"Project Alder",desc:""}]) && X.yrBrief(BIRCH,90).text.length<=91 && BS.passes.rows[0].more==="", BS.passes.rows[0]);
+  ok("node brief: the slides keep 'and N more'", bs1.passes.rows[0].items.length===1 && bs1.passes.rows[0].more==="and 1 more" && bs1.passes.rows[0].names==="Project Birch, and 1 more" && bs1.passes.more==="and 2 more reasons", bs1.passes.rows[0]);
+  const many=[...Array(X.YR_SLIDE_DESCS+1)].map((_,i)=>({id:"m"+i, codename:"Project M"+i, type:"Other", stage:"Dead", deadReason:YR_REASONS_T[i%3], business:"Writes things.", createdAt:at("2026-02-02")}));
+  ok("node brief: too many names for the slide: names only; no descriptions at all: names only", X.yrSlides(X.yrModel(many,null,2026)).passes.descs===false && X.yrSlides(X.yrModel(many.slice(0,3),null,2026)).passes.descs===true && X.yrSlides(H).passes.descs===false);
+  ok("node brief: a deleted deal keeps its description", X.yrModel([{...DD.find(d=>d.id==="y2"), track:"Internal", deleted:true, deletedAt:at("2026-11-20")}],null,2026).deals[0].desc===BIRCH);
   ok("node deleted: a deal not marked deleted never carries the mark, whatever deletedAt says", !X.yrModel([{...deals[0], deletedAt:at("2026-11-20")}], null, 2026).deals[0].del);
 }
 
@@ -280,6 +303,44 @@ const X=(()=>{ const ctx=vm.createContext({});
   await p.screenshot({path:OUTDIR+"/yearreview-deleted-phone.png", fullPage:true});
   await p.evaluate(()=>{ openEditor("deal","y1"); }); await p.waitForTimeout(200); await p.click('.drawer-f [data-act="del-deal"]'); await p.waitForTimeout(100);
   ok("390px: the Move to trash confirmation with its tick, no sideways scroll", !!(await p.$("#trKeepReview")) && await noScroll(p));
+  await p.close();
+
+  // ---- 2c. Brief descriptions: under each deal's name, in Copy as text and on the passes slide
+  const BIRCH_P="A made-up program administrator writing small commercial property in the Midwest. Founded in 2009 by two underwriters.";
+  const LONG_P="A made-up specialty carrier writing "+"surplus lines property and casualty for small and mid-sized businesses ".repeat(4)+"across many states.";
+  const DESC=DEALS.map(d=>d.id==="y2"?{...d, business:BIRCH_P}:d.id==="y7"?{...d, business:LONG_P}:d.id==="y6"?{...d, business:"Holds "+"x".repeat(240)}:d.id==="y5"?{...d, business:"Writes crop insurance."}:d.id==="y4"?{...d, business:HOSTILE}:d);
+  const descOf=(p,id)=>p.evaluate(id=>{ const li=document.querySelector(`#view .yrlist li:has([data-id="${id}"])`), e=li&&li.querySelector(".yrdesc"); return e?{t:e.textContent, title:e.getAttribute("title"), next:e.nextElementSibling&&e.nextElementSibling.className, prev:e.previousElementSibling&&e.previousElementSibling.className}:null; }, id);
+  p=await pg({deals:DESC, hash:"#review"});
+  const b2=await descOf(p,"y2"), b7=await descOf(p,"y7"), b5=await descOf(p,"y5"), b4=await descOf(p,"y4");
+  ok("brief: under the name (before the facts) in Why we passed, its first sentence, the full text as its tooltip", b2 && b2.t==="A made-up program administrator writing small commercial property in the Midwest." && b2.title===BIRCH_P && b2.next==="t2", b2);
+  ok("brief: in Still live, cut to about 160 with the full text as its tooltip", b7 && b7.t.endsWith("…") && b7.t.length<=161 && b7.title===LONG_P.trim(), b7);
+  ok("brief: in Closed and On hold; no tooltip where nothing is cut", b5 && b5.t==="Writes crop insurance." && b5.title===null && !!(await descOf(p,"y6")), b5);
+  ok("brief: nothing for a deal with no Business description (no empty line)", !(await descOf(p,"y1")) && !(await descOf(p,"y8")) && (await p.$$("#view .yrdesc")).length===5);
+  ok("brief: hostile text stays text, nothing runs", b4 && b4.t===HOSTILE && await p.evaluate(()=>window.__pwn===undefined && !document.querySelector("#view img") && !document.querySelector("#view script")), b4);
+  await p.click('[data-act="yr-copy"]'); await p.waitForTimeout(200);
+  const bcopy=await p.evaluate(()=>navigator.clipboard.readText());
+  ok("brief: Copy as text adds it after the deal's name; deals without one unchanged", bcopy.includes("\n- Project Birch (Birch Example MGA): A made-up program administrator writing small commercial property in the Midwest. MGA / program, Internal,")
+    && bcopy.includes("\n- Project Elm (Elm Example Insurance): Writes crop insurance. Acquisition") && bcopy.includes("\n- Project Alder (Alder Example Co): Acquisition, External, reached LOI") && bcopy.includes(HOSTILE+". Acquisition"), bcopy.slice(0,900));
+  { const [dl3]=await Promise.all([p.waitForEvent("download",{timeout:30000}), p.click('[data-act="yr-pptx"]')]);
+    const f3=path.join(OUTDIR,"yearreview-desc.pptx"); await dl3.saveAs(f3); const d3=path.join(OUTDIR,"yr-pptx-desc"); fs.rmSync(d3,{recursive:true,force:true}); fs.mkdirSync(d3); cp.execFileSync("unzip",["-q",f3,"-d",d3]);
+    const u2=fs.readFileSync(path.join(d3,"ppt/slides/slide2.xml"),"utf8"), esx=s=>s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&apos;");
+    const para=t=>{ const i=u2.indexOf("<a:t>"+t+"</a:t>"); return i<0?"":u2.slice(u2.lastIndexOf("<a:p>",i), u2.indexOf("</a:p>",i)); };
+    ok("brief pptx: each name on its line with its description under it in a smaller font (9pt)", !!para("Project Birch") && /sz="900"/.test(para("A made-up program administrator writing small commercial property in the Midwest.")) && /sz="1100"|<a:rPr lang="en-US"(?![^>]*sz=)/.test(para("Project Birch")) && u2.indexOf("Project Birch")<u2.indexOf("A made-up program administrator") && u2.indexOf("A made-up program administrator")<u2.indexOf("Project Alder"), [para("Project Birch"), para("A made-up program administrator writing small commercial property in the Midwest.")]);
+    ok("brief pptx: hostile text escaped in the slide XML", !u2.includes(HOSTILE) && u2.includes(esx(HOSTILE)) && !/<script/i.test(u2));
+    ok("brief pptx: the reasons and counts as before", u2.includes("Why we passed: 5 deals in 2026") && u2.includes("Reason not recorded") && u2.includes("Project Cedar")); }
+  // a trashed deal keeps its description (Corp Dev, deleted deals included)
+  await p.evaluate(async()=>{ const r=window.__mock.store.deals.y2; await S.sb.rpc("archive_deal",{deal_id:"y2", expected_updated_at:r.updated_at}); await refetch("deals"); }); await p.waitForTimeout(400);
+  ok("brief: a deal moved to the trash keeps its description, marked Deleted", (await txt(p,"#yr_passed")).includes("Project Birch Deleted 15 Dec 2026") && (await txt(p,"#yr_passed .yrdel .yrdesc"))==="A made-up program administrator writing small commercial property in the Midwest.");
+  await p.close();
+  p=await pg({deals:DESC, hash:"#review", vp:{width:390,height:844}});
+  ok("brief 390px: long descriptions wrap, no sideways scroll", await noScroll(p) && (await p.$$("#view .yrdesc")).length===5);
+  await p.screenshot({path:OUTDIR+"/yearreview-desc-phone.png", fullPage:true});
+  await p.close();
+  p=await pg({deals:DESC, hash:"#review", ceo:true});
+  ok("brief CEO: the same descriptions in the CEO's Year in review", ((await descOf(p,"y2"))||{}).t==="A made-up program administrator writing small commercial property in the Midwest." && (await p.$$("#view .yrdesc")).length===5);
+  await p.click('[data-act="yr-copy"]'); await p.waitForTimeout(200);
+  ok("brief CEO: and in Copy as text", (await p.evaluate(()=>navigator.clipboard.readText())).includes("(Birch Example MGA): A made-up program administrator"));
+  ok("What's new: brief descriptions, one entry for Corp Dev (with the paste) and one for the CEO, at the top, well formed", await p.evaluate(()=>{ const e=WHATS_NEW.filter(x=>x.title==="Brief descriptions in Year in review"); return e.length===2 && WHATS_NEW.indexOf(e[0])===0 && WHATS_NEW.indexOf(e[1])===1 && e[0].roles.join()==="corpdev" && /Paste past deals/.test(e[0].text) && e[1].roles.join()==="ceo" && !/Paste past deals/.test(e[1].text) && wnCheck(WHATS_NEW).length===0; }));
   await p.close();
 
   // ---- 3. The CEO: a button in the CEO view, the same view, read-only

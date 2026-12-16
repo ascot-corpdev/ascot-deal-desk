@@ -431,6 +431,7 @@ table.wltbl td .t1{overflow-wrap:anywhere}
 .yrlist{list-style:none;margin:0;padding:0}.yrlist li{padding:6px 0;border-bottom:1px solid var(--grid);overflow-wrap:anywhere;min-width:0}
 .yrname{background:none;border:0;padding:0;font:inherit;font-weight:bold;color:var(--blue);cursor:pointer;text-align:left;text-decoration:underline;overflow-wrap:anywhere}
 .yrnote{font-size:12px;font-style:italic;color:var(--muted);margin-top:2px}
+.yrdesc{font-size:12px;color:var(--ink);margin-top:2px;overflow-wrap:anywhere}
 /* Deleted deals in Year in review (Corp Dev): the switch, and the mark on each deleted deal */
 .yrdelsw{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--ink);cursor:pointer}.yrdelsw input{margin:0}
 .yrdeltag{display:inline-block;font-size:11px;font-weight:bold;color:var(--muted);border:1px solid var(--grid);padding:0 6px;margin-left:4px;white-space:nowrap}
@@ -445,7 +446,7 @@ table.wltbl td .t1{overflow-wrap:anywhere}
 .ypscroll{overflow-x:auto;min-width:0}
 .yptbl{width:100%;border-collapse:collapse;font-size:12px}.yptbl th,.yptbl td{text-align:left;vertical-align:top;padding:6px;border-bottom:1px solid var(--grid);overflow-wrap:break-word}
 .yptbl th{font-size:11px}.yptbl tr.off td{color:var(--muted)}
-.ypw{margin:0;padding-left:16px}.ypw li{margin:2px 0}.ypbad{color:var(--magenta)}.ypdup{font-weight:bold}
+.ypdesc{font-size:12px;color:var(--muted);margin-top:2px;overflow-wrap:anywhere}.ypw{margin:0;padding-left:16px}.ypw li{margin:2px 0}.ypbad{color:var(--magenta)}.ypdup{font-weight:bold}
 .ypdone p{margin:0}
 .yptbl tr.need td{background:var(--tile)}.yptbl select{font:inherit;font-size:12px;max-width:100%}.ypmix{font-weight:bold}
 .yprp{border-top:1px solid var(--grid);padding-top:8px;display:flex;flex-direction:column;gap:8px;min-width:0}.yprp p{margin:0;overflow-wrap:anywhere}
@@ -6897,7 +6898,7 @@ function alertChangeItems(rows, fmt, skip){
    it is. It shows only what the CEO can read already: no deal lead, Alert notes or follow-up dates. Nothing is saved
    or sent. State S.yr (the chosen year) lasts for the session; S.yrDel (the deleted deals) too. */
 // year-review-begin
-/* Pure: no DOM, no page state, no network. A deal in: {id, codename, target, type, track (the words a person reads:
+/* Pure: no DOM, no page state, no network. A deal in: {id, codename, target, business (its Business description), type, track (the words a person reads:
    "Internal" or "External"), stage, ev, deadReason, outcomeNote, outcomeDate ("YYYY-MM-DD"), createdAt and stageSince
    (ms), ndaDate, loiDate, noLink, deleted (true for a deal in the trash) and deletedAt (ms, when it was moved there)}.
    History rows as the history table gives them ({record_id, op, changes, changed_at}), or null when there are none. */
@@ -6915,6 +6916,14 @@ const yrClean = s => String(s==null?"":s).replace(/[\u0000-\u001f\u007f\u2028\u2
 const yrBucket = st => st==="Dead" ? "passed" : st==="Closed" ? "closed" : st==="On hold" ? "hold" : "live";
 const yrBounds = y => [new Date(y,0,1).getTime(), new Date(y+1,0,1).getTime()];
 const yrPl = (n, one, many) => `${n} ${n===1?one:(many||one+"s")}`;
+/* A deal's brief description, from its Business description: the first sentence, cut at a word to about max characters
+   (160) with "…" where it is longer. {text, full, cut (true when text isn't the whole of full)}; text "" when empty. */
+function yrBrief(s, max){
+  max=max||160; const full=yrClean(s); if(!full) return {text:"", full:"", cut:false};
+  const m=/^(.{20,}?[.!?])(?=\s+["“'(A-Z0-9]|$)/.exec(full); let t=m?m[1]:full;
+  if(t.length>max){ const c=t.slice(0,max+1), sp=c.lastIndexOf(" "); t=(sp>max*0.6?c.slice(0,sp):t.slice(0,max)).replace(/[\s,;:.!?-]+$/,"")+"…"; }
+  return {text:t, full, cut:t!==full};
+}
 function yrMoney(v){ if(v==null||v===""||isNaN(+v)) return "n/d"; const n=+v; if(n===0) return "$0M"; const a=Math.abs(n); return (n<0?"-":"")+"$"+(a<10?a.toFixed(1):Math.round(a).toLocaleString("en-US"))+"M"; }
 function yrDate(t){ if(t==null) return "n/d"; const d=new Date(t); return isNaN(d) ? "n/d" : `${d.getDate()} ${YR_MON[d.getMonth()]} ${d.getFullYear()}`; }
 /* Per deal: its earliest history entry and its stage moves, in time order */
@@ -6946,7 +6955,7 @@ function yrDeal(d, h){
     else if(!reached && yrDay(d.ndaDate)!=null){ reached="NDA signed"; reachedFrom="NDA date"; }
   }
   const ev = d.ev===""||d.ev==null||isNaN(+d.ev) ? null : +d.ev;
-  return {id:d.id, name:yrClean(d.codename)||yrClean(d.target)||"Untitled deal", target:yrClean(d.codename)?yrClean(d.target):"", type:yrClean(d.type), track:yrClean(d.track),
+  return {id:d.id, name:yrClean(d.codename)||yrClean(d.target)||"Untitled deal", target:yrClean(d.codename)?yrClean(d.target):"", desc:yrClean(d.business), type:yrClean(d.type), track:yrClean(d.track),
     stage, bucket:yrBucket(stage), ev, reason:yrClean(d.deadReason), note:yrClean(d.outcomeNote), first, created:created!=null, moves, out, since:yrMs(d.stageSince),
     stageDate:yrMs(d.stageSince) ?? yrDay(d.outcomeDate), reached, reachedFrom, noLink:!!d.noLink||!!d.deleted, del:!!d.deleted, delAt:d.deleted?yrMs(d.deletedAt):null};
 }
@@ -7010,7 +7019,8 @@ function yrParts(x){
   return p.filter(Boolean);
 }
 const yrDelMark = x => x.del ? " (deleted)" : "";
-const yrLineText = x => `- ${x.name}${yrDelMark(x)}${x.target&&x.target!==x.name?` (${x.target})`:""}: ${yrParts(x).join(", ")}${x.bucket==="passed"&&x.note?`. ${x.note}`:""}`;
+const yrDescText = x => { const t=yrBrief(x.desc).text; return t ? (/[.!?…]$/.test(t)?t:t+".")+" " : ""; };   // the brief description, as a sentence, before the facts
+const yrLineText = x => `- ${x.name}${yrDelMark(x)}${x.target&&x.target!==x.name?` (${x.target})`:""}: ${yrDescText(x)}${yrParts(x).join(", ")}${x.bucket==="passed"&&x.note?`. ${x.note}`:""}`;
 function yrHeadline(M){
   return [`${yrPl(M.n,"deal")} looked at: ${M.live.length} still live, ${M.closed.length} closed, ${M.hold.length} on hold, ${M.passed.length} passed`,
     M.tracks.length?M.tracks.map(([t,n])=>`${t} ${n}`).join(", "):"",
@@ -7028,15 +7038,21 @@ function yrText(M, cover){
   if(M.deleted) out.push("", `Includes ${yrPl(M.deleted,"deleted deal")} (moved to the trash), marked (deleted).`);
   return out.join("\n")+"\n";
 }
-/* What the two slides hold: a summary, and the passes by reason (as many reasons and names as fit, "and N more") */
+/* What the two slides hold: a summary, and the passes by reason (as many reasons and names as fit, "and N more").
+   Each reason's deals also as items [{name, desc (the brief description cut to about 90 characters, "" when none)}] and
+   more ("and N more", "" when none); descs is true when there are descriptions and few enough names (YR_SLIDE_DESCS)
+   for each to take a second, smaller line on the slide, else the slide lists the names only. */
+const YR_SLIDE_DESCS=10;
 function yrSlides(M, maxReasons, maxNames){
   maxReasons=maxReasons||8; maxNames=maxNames||5;
   const rs=M.reasons.slice(0,maxReasons).map(r=>({reason:r.reason, n:r.deals.length,
-    names:r.deals.slice(0,maxNames).map(x=>x.name+yrDelMark(x)).join(", ")+(r.deals.length>maxNames?`, and ${r.deals.length-maxNames} more`:"")}));
+    names:r.deals.slice(0,maxNames).map(x=>x.name+yrDelMark(x)).join(", ")+(r.deals.length>maxNames?`, and ${r.deals.length-maxNames} more`:""),
+    items:r.deals.slice(0,maxNames).map(x=>({name:x.name+yrDelMark(x), desc:yrBrief(x.desc,90).text})), more:r.deals.length>maxNames?`and ${r.deals.length-maxNames} more`:""}));
+  const shown=rs.reduce((s,r)=>s+r.items.length,0), descs=shown<=YR_SLIDE_DESCS && rs.some(r=>r.items.some(i=>i.desc));
   return {summary:{title:`${M.year} in review: ${yrPl(M.n,"deal")} looked at, ${M.passed.length} passed`,
       tiles:[[String(M.n),"Deals looked at"],[String(M.live.length),"Still live"],[String(M.closed.length),"Closed"],[String(M.hold.length),"On hold"],[String(M.passed.length),"Passed"]],
       lines:[...yrHeadline(M).slice(1), ...(M.deleted?[`Includes ${yrPl(M.deleted,"deleted deal")} (moved to the trash)`]:[])]},
-    passes:{title:M.passed.length?`Why we passed: ${yrPl(M.passed.length,"deal")} in ${M.year}`:`Why we passed: no deals passed in ${M.year}`, rows:rs,
+    passes:{title:M.passed.length?`Why we passed: ${yrPl(M.passed.length,"deal")} in ${M.year}`:`Why we passed: no deals passed in ${M.year}`, rows:rs, descs,
       more:M.reasons.length>maxReasons?`and ${yrPl(M.reasons.length-maxReasons,"more reason")}`:""}};
 }
 // year-review-end
@@ -7050,10 +7066,11 @@ function yrSlides(M, maxReasons, maxNames){
 const YP_PROMPT = `Search my Outlook email from 1 January this year to today for every M&A opportunity we were shown or looked at: teasers, CIMs, NDAs, process letters, banker approaches and our replies. Make one row per company or project, merging the emails about the same deal.
 
 Return only a table, with no text before or after it, with exactly these columns in this order:
-Company or project | Codename | First seen | From | Deal type | Internal / External | Furthest stage reached | Outcome | Reason we passed | Date we passed | Outcome note | Valuation | Evidence
+Company or project | Brief description | Codename | First seen | From | Deal type | Internal / External | Furthest stage reached | Outcome | Reason we passed | Date we passed | Outcome note | Valuation | Evidence
 
 Rules for each column:
 - Company or project: the target company's name, or the project's description if the company isn't named.
+- Brief description: one or two sentences on what the company does (its business, products and markets), from the emails; "not stated" if the emails don't say.
 - Codename: the project name the seller or the bank used, such as Project Example.
 - First seen: the date of the first email about the deal, as YYYY-MM-DD.
 - From: the bank, advisor or person who brought it to us.
@@ -7068,13 +7085,13 @@ Rules for each column:
 - Evidence: the subject line and date of the email that best supports the row.
 
 Write "not stated" in any cell the emails don't answer. Don't guess, and don't add columns.`;
-const YP_COLS = [["target",["Company or project","Company","Target","Company name"]],["codename",["Codename","Code name","Project","Project name"]],
+const YP_COLS = [["target",["Company or project","Company","Target","Company name"]],["business",["Brief description","Description","Business description","What the company does","Business"]],["codename",["Codename","Code name","Project","Project name"]],
   ["first",["First seen","Date first seen"]],["from",["From","Bank","Source","Sell-side advisor","Advisor"]],["type",["Deal type","Type"]],
   ["track",["Internal / External","Internal or External","Add / Acquire","Acquire / Add","Track"]],["reached",["Furthest stage reached","Furthest stage","Stage"]],
   ["outcome",["Outcome","Status"]],["reason",["Reason we passed","Reason dropped","Reason"]],["out",["Date we passed","Outcome date","Date passed"]],
   ["note",["Outcome note","Notes","Note","Why"]],["ev",["Valuation","EV"]],["gwp",["Target GWP","GWP"]],["evidence",["Evidence"]]];
 const YP_FORMATS = {tab:"tab-separated", md:"a Markdown table", csv:"CSV"};
-const YP_MAX = {text:300, note:1000, rows:500};
+const YP_MAX = {text:300, note:1000, rows:500, business:600};   // business: the deal editor's Business description limit (ALERT_TEXT_MAX)
 const YP_MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 const YP_TYPE_ALT = {acquire:"Acquisition", buyout:"Acquisition", purchase:"Acquisition", minority:"Minority investment", "minority stake":"Minority investment",
   mga:"MGA / program", program:"MGA / program", programme:"MGA / program", "mga program":"MGA / program", reinsurance:"Reinsurance / capacity", capacity:"Reinsurance / capacity",
@@ -7165,7 +7182,7 @@ function ypBuild(text, ctx){
     if(width>1 && cells.length===1){ skipped++; continue; }   // a line of prose before or after the table
     if(rows.length>=YP_MAX.rows){ skipped++; continue; }
     const get=k=>k in col ? (cells[col[k]]||"") : "", val=k=>ypNone(get(k)) ? "" : get(k), warns=[], W=t=>warns.push(t);
-    const deal={codename:"", target:ypClean(val("target"),YP_MAX.text), type:"", track:"", stage:"Screening", ev:"", gwp:"", sellsideAdvisor:ypClean(val("from"),YP_MAX.text), deadReason:"", outcomeDate:"", outcomeNote:""};
+    const deal={codename:"", target:ypClean(val("target"),YP_MAX.text), business:ypClean(val("business"),YP_MAX.business), type:"", track:"", stage:"Screening", ev:"", gwp:"", sellsideAdvisor:ypClean(val("from"),YP_MAX.text), deadReason:"", outcomeDate:"", outcomeNote:""};
     const x={n:rows.length+1, line:r.line, deal, first:"", warns, dup:null, twin:null, on:false, as:"", bad:""};
     const code=ypClean(val("codename"),YP_MAX.text);
     if(code) deal.codename=code; else if(deal.target){ deal.codename=deal.target; W("No codename, so the company name is used as the codename."); }
@@ -7417,7 +7434,7 @@ function yrSource(){
   const I=insState(), h=I.hist;
   const cover = ex ? "example" : !h || (h.loading && !h.rows) ? "loading" : h.err==="missing" ? "missing" : h.err ? "error" : h.partial ? "partial" : "ok";
   const rows = ex ? src.rows : (cover==="ok"||cover==="partial") ? (h.rows||[]) : null;
-  const one=(d, del)=>({id:d.id, codename:d.codename, target:d.target, type:d.type, track:trackName(d), stage:d.stage, ev:d.ev, deadReason:d.deadReason,
+  const one=(d, del)=>({id:d.id, codename:d.codename, target:d.target, business:d.business, type:d.type, track:trackName(d), stage:d.stage, ev:d.ev, deadReason:d.deadReason,
     outcomeNote:d.outcomeNote, outcomeDate:d.outcomeDate, createdAt:d.createdAt, stageSince:d.stageSince, ndaDate:d.ndaDate, loiDate:d.loiDate, noLink:!!d._insEx,
     deleted:!!del, deletedAt:del?del.at:null});
   const live=src.deals.filter(d=>!d.notForReview), del=ex?[]:yrDelRows();
@@ -7429,7 +7446,7 @@ function yrModelNow(){ const st=yrState(), src=yrSource(), years=yrYears(src.dea
   return {src, years, M:yrModel(src.deals, src.rows, year)}; }
 function yrLineHTML(x){
   const name = x.noLink ? `<b>${esc(x.name)}</b>` : `<button type="button" class="yrname" data-act="view-deal" data-id="${esc(x.id)}">${esc(x.name)}</button>`;
-  return `<li${x.del?` class="yrdel"`:""}>${name}${x.del?` <span class="yrdeltag">${esc(`Deleted ${yrDate(x.delAt)}`)}</span>`:""}${x.target&&x.target!==x.name?` <span class="t2">${esc(x.target)}</span>`:""}<div class="t2">${yrParts(x).map(esc).join(" · ")}</div>${x.bucket==="passed"&&x.note?`<div class="yrnote">${esc(x.note)}</div>`:""}</li>`;
+  return `<li${x.del?` class="yrdel"`:""}>${name}${x.del?` <span class="yrdeltag">${esc(`Deleted ${yrDate(x.delAt)}`)}</span>`:""}${x.target&&x.target!==x.name?` <span class="t2">${esc(x.target)}</span>`:""}${(b=>b.text?`<div class="yrdesc"${b.cut?` title="${esc(b.full)}"`:""}>${esc(b.text)}</div>`:"")(yrBrief(x.desc))}<div class="t2">${yrParts(x).map(esc).join(" · ")}</div>${x.bucket==="passed"&&x.note?`<div class="yrnote">${esc(x.note)}</div>`:""}</li>`;
 }
 /* The switch, its note and the small print's words about deleted deals (Corp Dev only; nothing for the CEO) */
 function yrDelHTML(M){
@@ -7476,6 +7493,13 @@ async function yrAct(a, t){
     if(src.ex){ toast("Add your first deal before exporting. Example rows aren't exported."); return; }
     t.disabled=true; try{ await exportYearReview(M, src.cover); }catch(e){ toast("Couldn't build the slides: "+((e&&e.message)||"try again")); } t.disabled=false; }
 }
+/* The Which cell when the deals' brief descriptions fit: each name on its line, its description under it in a smaller font */
+function yrSlideWhich(r, C){
+  const out=[]; r.items.forEach(i=>{ out.push({text:clip(i.name,60),options:{breakLine:true}}); if(i.desc) out.push({text:i.desc,options:{fontSize:9,color:C.grey,breakLine:true}}); });
+  if(r.more) out.push({text:r.more,options:{breakLine:true}});
+  if(out.length) delete out[out.length-1].options.breakLine;
+  return out;
+}
 async function exportYearReview(M, cover){
   toast("Building the slides…");
   if(!window.PptxGenJS) await loadScript(PPTX_SRC);
@@ -7493,7 +7517,7 @@ async function exportYearReview(M, cover){
   sl=pptx.addSlide({masterName:"CONTENT"});
   title(sl, P.passes.title);
   if(P.passes.rows.length){
-    tbl(sl, [head([["Reason"],["Deals",1],["Which"]]), ...P.passes.rows.map((r,j)=>[{text:r.reason,options:{...cellOpts(j),bold:true}},{text:String(r.n),options:cellOpts(j,1)},{text:clip(r.names,260),options:cellOpts(j)}])],
+    tbl(sl, [head([["Reason"],["Deals",1],["Which"]]), ...P.passes.rows.map((r,j)=>[{text:r.reason,options:{...cellOpts(j),bold:true}},{text:String(r.n),options:cellOpts(j,1)},{text:P.passes.descs ? yrSlideWhich(r, C) : clip(r.names,260),options:cellOpts(j)}])],
       {x:0.52,y:1.3,w:12.28,colW:[3.2,1.0,8.08]});
     if(P.passes.more) sl.addText(P.passes.more,{x:0.52,y:6.25,w:12.28,h:0.3,fontFace:F,fontSize:11,color:C.navy,margin:0});
   } else sl.addText(`No deals passed in ${M.year}.`,{x:0.52,y:1.3,w:12.28,h:0.5,fontFace:F,fontSize:14,color:C.navy,margin:0});
@@ -7676,7 +7700,7 @@ function ypRowHTML(x, i){
   const money=[d.ev!==""?`EV ${yrMoney(d.ev)}`:"", d.gwp!==""?`GWP ${yrMoney(d.gwp)}`:""].filter(Boolean).join(", ")||"n/d";
   const as=x.bad?"":`<select id="yp_as${i}" data-yp-as="${i}" aria-label="Save row ${x.n} as">${x.as?"":`<option value="" selected>Choose</option>`}${YP_AS.map(([v,l])=>`<option value="${v}"${v===x.as?" selected":""}>${esc(l)}</option>`).join("")}</select>`;
   return `<tr class="${x.on?"":"off"}${!x.bad&&!x.as?" need":""}" data-row="${i}"><td data-l="Add"><input type="checkbox" id="yp_t${i}" data-yp="${i}" aria-label="Add row ${x.n}: ${esc(d.codename||"no name")}"${x.on?" checked":""}${x.bad||!x.as?" disabled":""}></td>
-    <td data-l="Row">${x.n}</td><td data-l="Deal"><b>${esc(d.codename||"n/d")}</b>${d.target&&d.target!==d.codename?`<div class="t2">${esc(d.target)}</div>`:""}</td>
+    <td data-l="Row">${x.n}</td><td data-l="Deal"><b>${esc(d.codename||"n/d")}</b>${d.target&&d.target!==d.codename?`<div class="t2">${esc(d.target)}</div>`:""}${d.business?`<div class="ypdesc">${esc(d.business)}</div>`:""}</td>
     <td data-l="Save as">${as||"n/d"}</td><td data-l="Stage">${esc(d.stage||"Not chosen")}</td><td data-l="Deal type">${esc(d.type||"n/d")}</td><td data-l="Internal / External">${esc(track)}</td>
     <td data-l="First seen">${esc(x.first?ypShow(x.first):"n/d")}</td><td data-l="Date we passed">${esc(d.outcomeDate?ypShow(d.outcomeDate):"n/d")}</td>
     <td data-l="Reason">${esc(d.deadReason||(d.stage==="Dead"?"Not recorded":"n/d"))}</td><td data-l="Valuation">${esc(money)}</td>
@@ -7722,7 +7746,7 @@ const ypNoon = iso => { const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(iso||""); retur
 /* One row as the new deal form would save it: the form's own blanks, the row's fields, created on the first seen date */
 function ypBody(x, batch, now){
   const d=x.deal, ended=d.stage==="Dead"||d.stage==="Closed";
-  const body={codename:d.codename, target:d.target, type:d.type, stage:d.stage, ev:d.ev, gwp:d.gwp, sellsideAdvisor:d.sellsideAdvisor,
+  const body={codename:d.codename, target:d.target, business:d.business||"", type:d.type, stage:d.stage, ev:d.ev, gwp:d.gwp, sellsideAdvisor:d.sellsideAdvisor,
     deadReason:d.stage==="Dead"?d.deadReason:"", outcomeDate:ended?d.outcomeDate:"", outcomeNote:d.outcomeNote, bankerIds:[], teamIds:[], links:[],
     createdAt:ypNoon(x.first) ?? now, createdBy:S.meId||"", stageSince:(ended && ypNoon(d.outcomeDate)) || ypNoon(x.first) || now,
     updatedAt:now, updatedBy:S.meId||"", updatedByName:S.session?.name||"", pastedAt:now, pastedBatch:batch};   // marked as pasted (Recently pasted deals)
@@ -9523,6 +9547,8 @@ document.addEventListener("change", e=>{
    tests/web/whatsnew.test.cjs runs it; an entry it faults is left out of the panel. Nothing is stored: no unread
    marker, badge or "seen" flag. */
 const WHATS_NEW = [
+  {date:"2026-12-16", title:"Brief descriptions in Year in review", text:"Each deal in Year in review shows a line on what the company does, from its Business description, under its name: in Why we passed, Closed, On hold and Still live, in Copy as text and on the passes slide where it fits. Paste past deals reads a Brief description column into the Business description, and the Copilot prompt now asks for it.", where:"Year in review. Paste past deals: Copilot prompt.", roles:["corpdev"]},
+  {date:"2026-12-16", title:"Brief descriptions in Year in review", text:"Each deal in Year in review shows a line on what the company does, from its Business description, under its name, and in Copy as text.", where:"Year in review.", roles:["ceo"]},
   {date:"2026-12-16", title:"Market deals", text:"A Market deals tab lists other active deals in the market, read only: Business Insurance's mergers and acquisitions headlines and news Corp Dev saved from newsletters, each as a newspaper clipping. Filter by source, date, kind of deal or deals in the tracker, or search.", where:"The Market deals tab.", roles:["ceo"], show:"market"},
   {date:"2026-12-16", title:"Market deals: more filters, and clippings", text:"Market deals filters by source, by date (last 7, 30 or 90 days), by kind of deal worked out from the headline, and to deals in the tracker; your choice is remembered in this browser. Each item shows as a newspaper clipping. The CEO now sees the list read only, without the paste box, Remove or your notes.", where:"The Market deals tab.", roles:["corpdev"], show:"market"},
   {date:"2026-12-16", title:"Deleted deals in Year in review", text:"A deal moved to the trash still counts in Year in review and Year wrapped, marked Deleted with the date, so the year's figures stay whole. Turn Include deleted deals off to leave them out. When you move a deal to the trash, untick Keep it in Year in review for a test deal or a duplicate. The CEO's Year in review never shows deleted deals.", where:"Year in review: Include deleted deals. A deal's editor: Move to trash.", roles:["corpdev"]},
