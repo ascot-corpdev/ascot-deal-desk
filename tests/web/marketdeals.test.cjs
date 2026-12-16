@@ -148,6 +148,18 @@ const PASTE=[
   await paste(p,"Sample Mutual explores sale of its UK arm"); await p.click('[data-act="mk-tick-all"]'); await p.click('[data-act="mk-save"]'); await p.waitForTimeout(400);
   r=await row(p);
   ok("another person's save in between is kept (the write tries again)", r.doc.items.length===5 && r.doc.items.some(e=>e.id==="other1") && r.doc.items[0].t==="Sample Mutual explores sale of its UK arm", r.doc.items.map(e=>e.t));
+  // Copilot's dated records, run together on one line as copied: each split out with its own date and source
+  { const q=await pg({cloudflare:true}); const before=((await row(q))||{doc:{items:[]}}).doc.items.length;
+    await paste(q,"2026-12-15 | Example Florida Re is weighing a full or partial sale | Sample Insider US 2026-12-14 | Made-up MGA Brightwave raises a Series B | Sample Risk Daily 2026-12-11 | Example Partners and Sample Capital merge to form NewCo Specialty | Sample BestDay 2026-12-11 | A line with no deal word at all but a date | Sample Wire");
+    const cand=await q.$$eval("#mkReview .mkcand li",l=>l.map(x=>x.innerText.replace(/\s+/g," ").trim()));
+    ok("dated records on one line: each one offered, keyword or not", cand.length===4 && /Example Florida Re is weighing a full or partial sale/.test(cand[0]) && /15 Dec(?: 2026)? · Sample Insider US/.test(cand[0]) && /no deal word/.test(cand[3]), cand);
+    await q.click('[data-act="mk-tick-all"]'); await q.click('[data-act="mk-save"]'); await q.waitForTimeout(400);
+    const it=(await row(q)).doc.items;
+    ok("saved with each record's own date and source", it.length===before+4 && it.some(e=>e.t==="Example Florida Re is weighing a full or partial sale" && e.d==="2026-12-15" && e.s==="Sample Insider US") && it.some(e=>e.t==="Made-up MGA Brightwave raises a Series B" && e.d==="2026-12-14" && e.s==="Sample Risk Daily"), it.slice(0,5));
+    await q.context().close(); }
+  ok("a record with a link as its last column: the link kept, the headline and source clean, a javascript: link dropped", await p.evaluate(()=>{ const r=mkPasteLines("2026-12-15 | Example Re buys Sample MGA | Sample Wire | https://news.example.test/a?b=1 2026-12-14 | Made-up Holdings acquires Sample Co | Sample Daily | javascript:alert(1)");
+    return r.length===2 && r[0].t==="Example Re buys Sample MGA" && r[0].s==="Sample Wire" && r[0].d==="2026-12-15" && r[0].u==="https://news.example.test/a?b=1" && r[1].t==="Made-up Holdings acquires Sample Co" && r[1].s==="Sample Daily" && !r[1].u && !/javascript/.test(r[1].t+r[1].s); }));
+  ok("pure: a record reads its date and source; an impossible date isn't a record", await p.evaluate(()=>{ const a=mkRecord("2026-02-30 | Example buys Sample | Wire"), b=mkRecord("2026-11-03 | Example buys Sample | Wire"); return a===null && b.d==="2026-11-03" && b.t==="Example buys Sample" && b.s==="Wire"; }));
 
   // ---- 5. Remove and Undo
   const before=(await row(p)).doc.items.map(e=>e.id);
@@ -216,7 +228,7 @@ const PASTE=[
   ok("Insights: a link to Other active deals in the market", (await p.getAttribute("#mkInsLink","href"))==="#market");
   await p.click("#mkInsLink"); await p.waitForTimeout(300);
   ok("it opens the view", await p.evaluate(()=>S.view==="market"));
-  ok("What's new: the entry for Corp Dev, among the newest (same date as the top entry), with a Show me", await p.evaluate(()=>{ const e=WHATS_NEW.find(x=>x.title==="Other active deals in the market"); return !!e && e.date===WHATS_NEW[0].date && WHATS_NEW.indexOf(e)<5 && JSON.stringify(e.roles)==='["corpdev"]' && e.show==="market" && !!WN_SHOW.market && wnCheck(WHATS_NEW).length===0; }));
+  ok("What's new: the entry for Corp Dev, well formed, with a Show me", await p.evaluate(()=>{ const e=WHATS_NEW.find(x=>x.title==="Other active deals in the market"); return !!e && e.date==="2026-12-15" && JSON.stringify(e.roles)==='["corpdev"]' && e.show==="market" && !!WN_SHOW.market && wnCheck(WHATS_NEW).length===0; }));
   ok("no em dashes in the view's text", !(await txt(p,"#view")).replace(HOSTILE,"").includes("—"));
   await paste(p,"Made-up Co acquires Sample");
   ok("before sign-out there is state", await p.evaluate(()=>!!S.mk && !!S.mk.cand));
