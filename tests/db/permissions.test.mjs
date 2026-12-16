@@ -4,7 +4,7 @@
 // .github/copilot-instructions.md says; they describe the database as it is, and are reported, not fixed.
 // Checks named "CLOSED" were findings until 0011_permission_hardening.sql; they now check the gap stays closed.
 import { startDb, skipWithoutPostgres, checker, LOGINS, lit } from "./harness.mjs";
-import { cellOf, EXPECT, ROW, checkName, matches, DECISION_TABLES } from "./permission-matrix.mjs";
+import { cellOf, EXPECT, ROW, checkName, matches, DECISION_TABLES, HAS_0018 } from "./permission-matrix.mjs";
 
 skipWithoutPostgres("db/permissions");
 const { ok, done } = checker();
@@ -74,6 +74,22 @@ try {
   ok("archived_history (0012): the service key is granted reading and none of insert, update, delete or TRUNCATE", svcGrant.ah_read && !svcGrant.ah_write, svcGrant);
   ok("snapshots (0013): the service key is granted reading and inserting, and nothing that changes, removes or empties (the trigger is the second lock, not the only one)", svcGrant.sn_read && svcGrant.sn_insert && !svcGrant.sn_change, svcGrant);
   ok("0012: Corp Dev reads the seeded trash entries (two, and the deal 0014's seed moved); the CEO and a login with no profile read none", db.q("corpdev").rows(`select id from public.archives`).rows.length === 3 && db.q("ceo").rows(`select id from public.archives`).rows.length === 0 && db.q("noprofile").rows(`select id from public.archives`).rows.length === 0);
+  // 0018: Year in review reads the deals in the trash, for Corp Dev only; nobody gained a write, and the rest of the trash stays closed.
+  if (HAS_0018) {
+    const ids = (who) => { const r = db.q(who).rows(`select id from public.archived_deals order by id`); return r.error ? "error " + r.error.code : r.rows.map((x) => x.id).join(","); };
+    ok("0018: Corp Dev (both logins) reads the deals in the trash, with their documents and trash entry (Year in review)", ids("corpdev") === "dtrash,trashme" && ids("corpdev2") === "dtrash,trashme"
+      && db.q("corpdev").rows(`select d.doc->>'codename' as c, a.archived_at from public.archived_deals d join public.archives a on a.id = d.archive_id where d.id = 'trashme'`).rows?.[0]?.c === "Cedar");
+    ok("0018: the CEO and a login with no profile read no deal in the trash (no rows, no error); anon is refused (no grant)", ids("ceo") === "" && ids("noprofile") === "" && ids("anon") === "error 42501", [ids("ceo"), ids("noprofile"), ids("anon")]);
+    const g = db.rows(`select has_table_privilege('authenticated', 'public.archived_deals', 'select') as ad_read, has_table_privilege('authenticated', 'public.archived_deals', 'insert,update,delete,truncate,references,trigger') as ad_write,
+      has_table_privilege('anon', 'public.archived_deals', 'select,insert,update,delete,truncate') as anon_any,
+      has_table_privilege('authenticated', 'public.archived_bankers', 'select,insert,update,delete,truncate') or has_table_privilege('authenticated', 'public.archived_notes', 'select,insert,update,delete,truncate')
+        or has_table_privilege('authenticated', 'public.archived_history', 'select,insert,update,delete,truncate') as rest_any,
+      (select count(*)::int from pg_policies where schemaname = 'public' and tablename = 'archived_deals') as policies,
+      (select count(*)::int from pg_policies where schemaname = 'public' and tablename = 'archived_deals' and cmd <> 'SELECT') as write_policies`)[0];
+    ok("0018: the only new grant is reading archived_deals for signed-in logins: no write, no TRUNCATE, nothing for anon, and the archived notes, bankers and history stay ungranted", g.ad_read && !g.ad_write && !g.anon_any && !g.rest_any && g.policies === 1 && g.write_policies === 0, g);
+    ok("0018: no login can write a deal in the trash (Corp Dev included): insert, update and delete are refused", ["corpdev", "corpdev2", "ceo", "noprofile", "anon"].every((w) => { const q = db.q(w, { rollback: true });
+      return q.count(`update public.archived_deals set doc = '{}'`).error?.code === "42501" && q.count(`delete from public.archived_deals`).error?.code === "42501" && q.count(ROW.archived_deals).error?.code === "42501"; }));
+  }
   ok("the service role can't delete a trash entry that still holds records (foreign key from the archived rows): nothing in the trash is lost by deleting its entry", svc.archives.delete === "23503", svc.archives);
   const runs = cell("service", "restore_runs");
   ok("restore_runs (0010): the service key reads it but can't write it directly (only through the restore functions)", runs.select === "rows" && runs.insert === "no grant" && runs.update === "no grant" && runs.delete === "no grant", runs);

@@ -248,9 +248,11 @@ try {
   const re = db.applyFile(MIG);
   ok("0014 run again: applies, with no warning, and changes nothing (schema and every row)", re.ok && !re.warnings.length && db.schemaDump() === s1 && db.dataDump() === data1, re.error);
   const re12 = db.applyFile(join(ROOT, "supabase", "migrations", "0012_archive.sql"));
-  // 0012 run again puts back its own versions of the functions 0017 replaces, so 0017 is run again after it (its header says so)
+  // 0012 run again puts back its own versions of the functions 0017 replaces and takes away 0018's read grant, so 0017 and
+  // 0018 are run again after it (their headers say so)
   const m17 = db.migrationFiles().find((f) => /[\\/]0017_/.test(f)), re17 = m17 ? db.applyFile(m17) : { ok: true };
-  ok("0012 run again after 0014 (and 0017 again after it): the decisions' trash triggers are still there", re12.ok && re17.ok && db.schemaDump() === s1 && T(`select count(*)::int n from pg_trigger where tgname in ('decisions_to_trash', 'decisions_from_trash')`)[0].n === 2);
+  const m18 = db.migrationFiles().find((f) => /[\\/]0018_/.test(f)), re18 = m18 ? db.applyFile(m18) : { ok: true };
+  ok("0012 run again after 0014 (and 0017 and 0018 again after it): the decisions' trash triggers are still there", re12.ok && re17.ok && re18.ok && db.schemaDump() === s1 && T(`select count(*)::int n from pg_trigger where tgname in ('decisions_to_trash', 'decisions_from_trash')`)[0].n === 2);
   ok("the verify query in the header answers true, true, true, false, true", (() => { const h = readFileSync(MIG, "utf8"); const m = /--   (select to_regclass\('public\.decisions'\)[\s\S]*?as trash_ready;)/.exec(h); if (!m) return false;
     const q = m[1].replace(/\n--\s*/g, " ").replace(/;$/, ""); return j(Object.values(T(q)[0])) === j([true, true, true, false, true]); })());
 
@@ -325,7 +327,7 @@ try {
 }
 // ---------- 0014 on a project without 0012: refused, nothing changed; then 0012, then 0014 ----------
 {
-  const P = project({ skip: ["0012_", "0014_", "0017_"] }); dbs.push(P); seed(P);
+  const P = project({ skip: ["0012_", "0014_", "0017_", "0018_"] }); dbs.push(P); seed(P);
   const s0 = P.schemaDump(), r1 = P.applyFile(MIG);
   ok("0014 without 0012: refused (P0001, naming 0012), and nothing changed", !r1.ok && r1.error.code === "P0001" && /0012_archive\.sql/.test(r1.error.message) && P.schemaDump() === s0, r1.error);
   const r2 = P.applyFile(join(ROOT, "supabase", "migrations", "0012_archive.sql")), r3 = P.applyFile(MIG);

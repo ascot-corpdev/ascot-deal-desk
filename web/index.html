@@ -431,6 +431,11 @@ table.wltbl td .t1{overflow-wrap:anywhere}
 .yrlist{list-style:none;margin:0;padding:0}.yrlist li{padding:6px 0;border-bottom:1px solid var(--grid);overflow-wrap:anywhere;min-width:0}
 .yrname{background:none;border:0;padding:0;font:inherit;font-weight:bold;color:var(--blue);cursor:pointer;text-align:left;text-decoration:underline;overflow-wrap:anywhere}
 .yrnote{font-size:12px;font-style:italic;color:var(--muted);margin-top:2px}
+/* Deleted deals in Year in review (Corp Dev): the switch, and the mark on each deleted deal */
+.yrdelsw{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--ink);cursor:pointer}.yrdelsw input{margin:0}
+.yrdeltag{display:inline-block;font-size:11px;font-weight:bold;color:var(--muted);border:1px solid var(--grid);padding:0 6px;margin-left:4px;white-space:nowrap}
+.nfrtick{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--ink);cursor:pointer}.nfrtick input{margin:0}
+.nfrbox{display:flex;flex-wrap:wrap;gap:8px;align-items:center;border:1px solid var(--grid);padding:8px 10px;margin:0 0 10px;font-size:13px}
 @media (max-width:640px){.yrtiles{grid-template-columns:repeat(2,minmax(0,1fr))}.yrtile.all{grid-column:1 / -1}}
 /* Paste past deals (Year in review, Corp Dev): the box, the Copilot prompt and the preview; on a phone each row is a card */
 .yppanel{border:1px solid var(--grid);padding:12px 14px;margin:8px 0 12px;display:flex;flex-direction:column;gap:10px;min-width:0}
@@ -6779,14 +6784,17 @@ function alertChangeItems(rows, fmt, skip){
 
 /* ---------- year in review: every deal looked at in a calendar year, with why we passed ----------
    Corp Dev and the CEO (#review, #review/<year>), from Year in review on the Deals toolbar, on Insights and in the CEO
-   view. Built in the browser from the deals in the tracker (never the trash) and, where it is installed, the change
-   history (Insights' own read, insLoadHist). It shows only what the CEO can read already: no deal lead, Alert notes or
-   follow-up dates. Nothing is saved or sent. State S.yr (the chosen year) lasts for the session. */
+   view. Built in the browser from the deals in the tracker and, where it is installed, the change history (Insights'
+   own read, insLoadHist). For Corp Dev only, with 0018 installed and Include deleted deals on, also the deals in the
+   trash (yrDelLoad), each marked "Deleted <date>"; the CEO's never includes them (0012 shows the CEO nothing of the
+   trash). A deal marked notForReview (unticked "Keep it in Year in review" when it was trashed) is left out, wherever
+   it is. It shows only what the CEO can read already: no deal lead, Alert notes or follow-up dates. Nothing is saved
+   or sent. State S.yr (the chosen year) lasts for the session; S.yrDel (the deleted deals) too. */
 // year-review-begin
 /* Pure: no DOM, no page state, no network. A deal in: {id, codename, target, type, track (the words a person reads:
    "Internal" or "External"), stage, ev, deadReason, outcomeNote, outcomeDate ("YYYY-MM-DD"), createdAt and stageSince
-   (ms), ndaDate, loiDate, noLink}. History rows as the history table gives them ({record_id, op, changes, changed_at}),
-   or null when there are none to read. */
+   (ms), ndaDate, loiDate, noLink, deleted (true for a deal in the trash) and deletedAt (ms, when it was moved there)}.
+   History rows as the history table gives them ({record_id, op, changes, changed_at}), or null when there are none. */
 const YR_LIVE=["Screening","NDA signed","LOI","Diligence"];
 const YR_REASONS=["Price / valuation","Lost to another buyer","Strategic fit","Diligence findings","Seller withdrew","Timing / capacity","Other"];
 const YR_NO_REASON="Reason not recorded";
@@ -6834,7 +6842,7 @@ function yrDeal(d, h){
   const ev = d.ev===""||d.ev==null||isNaN(+d.ev) ? null : +d.ev;
   return {id:d.id, name:yrClean(d.codename)||yrClean(d.target)||"Untitled deal", target:yrClean(d.codename)?yrClean(d.target):"", type:yrClean(d.type), track:yrClean(d.track),
     stage, bucket:yrBucket(stage), ev, reason:yrClean(d.deadReason), note:yrClean(d.outcomeNote), first, created:created!=null, moves, out, since:yrMs(d.stageSince),
-    stageDate:yrMs(d.stageSince) ?? yrDay(d.outcomeDate), reached, reachedFrom, noLink:!!d.noLink};
+    stageDate:yrMs(d.stageSince) ?? yrDay(d.outcomeDate), reached, reachedFrom, noLink:!!d.noLink||!!d.deleted, del:!!d.deleted, delAt:d.deleted?yrMs(d.deletedAt):null};
 }
 /* The years that have deals: any year a deal was first recorded or changed stage in, and the current one, newest first */
 function yrYears(deals, rows, now){
@@ -6868,7 +6876,7 @@ function yrModel(deals, rows, year){
   const ri=r=>YR_REASONS.includes(r)?YR_REASONS.indexOf(r):99;
   const reasons=[...g].map(([reason,ds])=>({reason, deals:ds})).sort((p,q)=>(p.reason===YR_NO_REASON)-(q.reason===YR_NO_REASON) || q.deals.length-p.deals.length || ri(p.reason)-ri(q.reason) || p.reason.localeCompare(q.reason));
   const evs=counted.filter(x=>x.ev!=null);
-  return {year, hist:!!H, n:counted.length, deals:counted, passed, closed, hold, live, reasons, noDate,
+  return {year, hist:!!H, n:counted.length, deals:counted, passed, closed, hold, live, reasons, noDate, deleted:counted.filter(x=>x.del).length,
     added:counted.filter(x=>x.why==="added").length, moved:counted.filter(x=>x.why==="moved").length, dated:counted.filter(x=>x.why==="dated").length,
     tracks:yrCount(counted,x=>x.track,["Internal","External"]), types:yrCount(counted,x=>x.type,YR_TYPES_ORDER), ev:evs.length?evs.reduce((s,x)=>s+x.ev,0):null, evKnown:evs.length};
 }
@@ -6895,7 +6903,8 @@ function yrParts(x){
   p.push(`EV ${yrMoney(x.ev)}`);
   return p.filter(Boolean);
 }
-const yrLineText = x => `- ${x.name}${x.target&&x.target!==x.name?` (${x.target})`:""}: ${yrParts(x).join(", ")}${x.bucket==="passed"&&x.note?`. ${x.note}`:""}`;
+const yrDelMark = x => x.del ? " (deleted)" : "";
+const yrLineText = x => `- ${x.name}${yrDelMark(x)}${x.target&&x.target!==x.name?` (${x.target})`:""}: ${yrParts(x).join(", ")}${x.bucket==="passed"&&x.note?`. ${x.note}`:""}`;
 function yrHeadline(M){
   return [`${yrPl(M.n,"deal")} looked at: ${M.live.length} still live, ${M.closed.length} closed, ${M.hold.length} on hold, ${M.passed.length} passed`,
     M.tracks.length?M.tracks.map(([t,n])=>`${t} ${n}`).join(", "):"",
@@ -6910,16 +6919,17 @@ function yrText(M, cover){
   M.reasons.forEach(r=>{ out.push(`${r.reason} (${r.deals.length})`, ...r.deals.map(yrLineText)); });
   for(const [k,t] of YR_SECTIONS.slice(1)){ out.push("", `${t} (${M[k].length})`, ...(M[k].length?M[k].map(yrLineText):["- None"])); }
   if(M.noDate) out.push("", `${yrPl(M.noDate,"deal has","deals have")} no date recorded and could not be placed in a year.`);
+  if(M.deleted) out.push("", `Includes ${yrPl(M.deleted,"deleted deal")} (moved to the trash), marked (deleted).`);
   return out.join("\n")+"\n";
 }
 /* What the two slides hold: a summary, and the passes by reason (as many reasons and names as fit, "and N more") */
 function yrSlides(M, maxReasons, maxNames){
   maxReasons=maxReasons||8; maxNames=maxNames||5;
   const rs=M.reasons.slice(0,maxReasons).map(r=>({reason:r.reason, n:r.deals.length,
-    names:r.deals.slice(0,maxNames).map(x=>x.name).join(", ")+(r.deals.length>maxNames?`, and ${r.deals.length-maxNames} more`:"")}));
+    names:r.deals.slice(0,maxNames).map(x=>x.name+yrDelMark(x)).join(", ")+(r.deals.length>maxNames?`, and ${r.deals.length-maxNames} more`:"")}));
   return {summary:{title:`${M.year} in review: ${yrPl(M.n,"deal")} looked at, ${M.passed.length} passed`,
       tiles:[[String(M.n),"Deals looked at"],[String(M.live.length),"Still live"],[String(M.closed.length),"Closed"],[String(M.hold.length),"On hold"],[String(M.passed.length),"Passed"]],
-      lines:yrHeadline(M).slice(1)},
+      lines:[...yrHeadline(M).slice(1), ...(M.deleted?[`Includes ${yrPl(M.deleted,"deleted deal")} (moved to the trash)`]:[])]},
     passes:{title:M.passed.length?`Why we passed: ${yrPl(M.passed.length,"deal")} in ${M.year}`:`Why we passed: no deals passed in ${M.year}`, rows:rs,
       more:M.reasons.length>maxReasons?`and ${yrPl(M.reasons.length-maxReasons,"more reason")}`:""}};
 }
@@ -7199,7 +7209,7 @@ function ywCards(M, ctx){
   const whole = n => Number.isInteger(n) && n>=0 && n<100000 ? n : null;
   // 1. how many
   add({key:"total", kicker:`${Y} in deals`, big:String(M.n), count:whole(M.n), line:M.n===1?"deal looked at":"deals looked at",
-    small:`${M.live.length} still live, ${M.closed.length} closed, ${M.hold.length} on hold, ${M.passed.length} passed.`});
+    small:`${M.live.length} still live, ${M.closed.length} closed, ${M.hold.length} on hold, ${M.passed.length} passed.${M.deleted?` Includes ${yrPl(M.deleted,"deleted deal")}.`:""}`});
   sumRows.push([String(M.n), M.n===1?"Deal looked at":"Deals looked at"]);
   // 2. the busiest month, by when deals were first recorded
   const mon=ywTop(ywCount(M.deals.filter(x=>x.why==="added" && x.first!=null).map(x=>YW_MONTHS[new Date(x.first).getMonth()])), 2);
@@ -7230,9 +7240,9 @@ function ywCards(M, ctx){
   const far=named.filter(o=>o.r>=1).sort((p,q)=>q.r-p.r || byEv(p,q))[0], big=!far && named.filter(o=>o.x.ev!=null).sort(byEv)[0];
   const state = x => x.bucket==="passed" ? "passed" : x.bucket==="hold" ? "on hold" : x.bucket==="live" ? "still live" : "";
   if(far){ const s=state(far.x);
-    add({key:"star", kicker:"Furthest along", big:far.c, line:YW_REACH[far.r]+(s?`, now ${s}`:""), line2:far.x.ev!=null?`EV ${yrMoney(far.x.ev)}`:""});
+    add({key:"star", kicker:"Furthest along", big:far.c, line:YW_REACH[far.r]+(s?`, now ${s}`:""), line2:far.x.ev!=null?`EV ${yrMoney(far.x.ev)}`:"", small:far.x.del?`Deleted ${yrDate(far.x.delAt)}.`:""});
     sumRows.push([far.c, `Furthest along: ${YW_REACH[far.r].toLowerCase()}`]); }
-  else if(big){ add({key:"star", kicker:"Biggest by EV", big:big.c, line:`EV ${yrMoney(big.x.ev)}`, line2:big.x.stage?`Stage: ${big.x.stage}`:""});
+  else if(big){ add({key:"star", kicker:"Biggest by EV", big:big.c, line:`EV ${yrMoney(big.x.ev)}`, line2:big.x.stage?`Stage: ${big.x.stage}`:"", small:big.x.del?`Deleted ${yrDate(big.x.delAt)}.`:""});
     sumRows.push([big.c, `Biggest by EV (${yrMoney(big.x.ev)})`]); }
   // 8. why we passed: Year in review's own grouping
   const rs=ywTop(M.reasons.filter(r=>r.reason!==YR_NO_REASON).map(r=>[r.reason, r.deals.length]), 1);
@@ -7263,39 +7273,86 @@ function ywText(cards, year, ex){
 // year-wrapped-end
 /* The page's side of the year in review: the deals as the pure block takes them, the view, its address, copy and slides */
 function yrState(){ if(S.yr && S.yr.me!==S.meId) S.yr=null; return S.yr || (S.yr={me:S.meId, year:null}); }
+/* Deleted deals (Corp Dev only, supabase/migrations/0018_review_reads_trash.sql): the deals in the trash, read a page at
+   a time from archived_deals and joined here to their trash entry (archives) for when they were moved and by whom. Read
+   again whenever the deals in the tracker change (a deal moved to the trash or restored). Never for the CEO: 0012 shows
+   the CEO nothing of the trash, so the CEO's page never asks. 0018 not run (the read refused, or the table missing):
+   S.yrDel.missing, and Year in review says so in one line. State S.yrDel {me, src, loading, rows, missing, err}. */
+const YR_DEL_MIG="supabase/migrations/0018_review_reads_trash.sql", YR_DEL_KEY="dd.yrIncludeDeleted";
+const yrDelOk = () => trashOk() && !isCEO() && !demoMode() && !S.dbMissing && !!S.sb;
+const yrDelMissing = e => trashMissingErr(e) || /^(42501|PGRST205|42P01)$/.test(String(e&&e.code||"")) || /archived_deals/i.test(String(e&&e.message||""));
+function yrDelState(){ if(S.yrDel && S.yrDel.me!==S.meId) S.yrDel=null; return S.yrDel || (S.yrDel={me:S.meId, src:null, loading:false, rows:null, missing:false, err:null}); }
+async function yrDelLoad(force){
+  if(!yrDelOk() || !S.loaded.deals) return;
+  const T=yrDelState(); if(!force && T.src===S.deals) return;
+  const src=S.deals; T.src=src; T.loading=true;
+  let rows=null, missing=false, err=null;
+  try{
+    const [a, b]=await Promise.all([readPaged(()=>S.sb.from("archived_deals").select("id,doc,archive_id,updated_at"), "updated_at"),
+      readPaged(()=>S.sb.from("archives").select("id,record_id,archived_at,archived_by").eq("kind","deal"), "archived_at")]);
+    const E=new Map(b.rows.map(e=>[e.id, e]));
+    rows=a.rows.map(r=>{ const e=E.get(r.archive_id), at=e ? Date.parse(e.archived_at) : NaN; return {rec:dataRec("deals", r), at:isNaN(at)?null:at, by:e?e.archived_by:null}; });
+  }catch(e){ if(yrDelMissing(e)) missing=true; else err=String(e&&e.message||e&&e.code||"error"); }
+  if(S.yrDel!==T || T.src!==src) return;   // signed out, or the deals changed meanwhile (a newer read is on its way)
+  T.loading=false; T.rows=rows; T.missing=missing; T.err=err;
+  if(S.view!=="review") return;
+  // redrawn in place: whatever had the focus in the view keeps it
+  const f=document.activeElement, v=document.getElementById("view"), fid=f && f.id && v && v.contains(f) ? f.id : null;
+  render(); if(fid) document.getElementById(fid)?.focus({preventScroll:true});
+}
+/* Include deleted deals: on unless turned off, remembered in this browser only (a convenience; nothing depends on it) */
+let yrDelPref=null;
+function yrDelOn(){ if(yrDelPref!==null) return yrDelPref; try{ yrDelPref = localStorage.getItem(YR_DEL_KEY)!=="0"; }catch{ yrDelPref=true; } return yrDelPref; }
+function yrDelSet(on){ yrDelPref=!!on; try{ localStorage.setItem(YR_DEL_KEY, on?"1":"0"); }catch{} }
+/* The deleted deals Year in review counts now: Corp Dev, the switch on, the read done; else none */
+function yrDelRows(){ const T=S.yrDel; return yrDelOk() && yrDelOn() && T && T.me===S.meId && T.rows ? T.rows.filter(r=>!r.rec.notForReview) : []; }
 function yrSource(){
   const ex=demoMode()||S.dbMissing, src=ex?insExample():{deals:D().deals, rows:null};
   const I=insState(), h=I.hist;
   const cover = ex ? "example" : !h || (h.loading && !h.rows) ? "loading" : h.err==="missing" ? "missing" : h.err ? "error" : h.partial ? "partial" : "ok";
   const rows = ex ? src.rows : (cover==="ok"||cover==="partial") ? (h.rows||[]) : null;
-  const deals=src.deals.map(d=>({id:d.id, codename:d.codename, target:d.target, type:d.type, track:trackName(d), stage:d.stage, ev:d.ev, deadReason:d.deadReason,
-    outcomeNote:d.outcomeNote, outcomeDate:d.outcomeDate, createdAt:d.createdAt, stageSince:d.stageSince, ndaDate:d.ndaDate, loiDate:d.loiDate, noLink:!!d._insEx}));
-  return {ex, cover, rows, deals};
+  const one=(d, del)=>({id:d.id, codename:d.codename, target:d.target, type:d.type, track:trackName(d), stage:d.stage, ev:d.ev, deadReason:d.deadReason,
+    outcomeNote:d.outcomeNote, outcomeDate:d.outcomeDate, createdAt:d.createdAt, stageSince:d.stageSince, ndaDate:d.ndaDate, loiDate:d.loiDate, noLink:!!d._insEx,
+    deleted:!!del, deletedAt:del?del.at:null});
+  const live=src.deals.filter(d=>!d.notForReview), del=ex?[]:yrDelRows();
+  const deals=[...live.map(d=>one(d)), ...del.map(r=>one(r.rec, r))];
+  return {ex, cover, rows, deals, del:del.map(r=>r.rec), skipped:src.deals.length-live.length};
 }
 function yrModelNow(){ const st=yrState(), src=yrSource(), years=yrYears(src.deals, src.rows, Date.now());
   const year=st.year||new Date().getFullYear(); if(!years.includes(year)) years.push(year), years.sort((a,b)=>b-a);
   return {src, years, M:yrModel(src.deals, src.rows, year)}; }
 function yrLineHTML(x){
   const name = x.noLink ? `<b>${esc(x.name)}</b>` : `<button type="button" class="yrname" data-act="view-deal" data-id="${esc(x.id)}">${esc(x.name)}</button>`;
-  return `<li>${name}${x.target&&x.target!==x.name?` <span class="t2">${esc(x.target)}</span>`:""}<div class="t2">${yrParts(x).map(esc).join(" · ")}</div>${x.bucket==="passed"&&x.note?`<div class="yrnote">${esc(x.note)}</div>`:""}</li>`;
+  return `<li${x.del?` class="yrdel"`:""}>${name}${x.del?` <span class="yrdeltag">${esc(`Deleted ${yrDate(x.delAt)}`)}</span>`:""}${x.target&&x.target!==x.name?` <span class="t2">${esc(x.target)}</span>`:""}<div class="t2">${yrParts(x).map(esc).join(" · ")}</div>${x.bucket==="passed"&&x.note?`<div class="yrnote">${esc(x.note)}</div>`:""}</li>`;
+}
+/* The switch, its note and the small print's words about deleted deals (Corp Dev only; nothing for the CEO) */
+function yrDelHTML(M){
+  if(!yrDelOk()) return {ctl:"", note:"", src:""};
+  const T=yrDelState(), on=yrDelOn();
+  if(T.missing) return {ctl:"", note:`<p class="lknote yrdelnote" id="yrDelNote">Deleted deals aren't included yet: run ${esc(YR_DEL_MIG)}</p>`, src:" Deleted deals are not included."};
+  const ctl=`<label class="yrdelsw"><input type="checkbox" id="yrDelSw" data-act="yr-del"${on?" checked":""}> Include deleted deals</label>`;
+  if(!on) return {ctl, note:"", src:" Deleted deals (in the trash) are left out: Include deleted deals is off."};
+  if(T.err) return {ctl, note:`<p class="lknote yrdelnote" id="yrDelNote">Deleted deals couldn't be read just now, so they aren't included. Reload to try again.</p>`, src:" Deleted deals are not included."};
+  if(!T.rows) return {ctl, note:"", src:" Deleted deals are still loading."};
+  return {ctl, note:"", src:` Includes ${yrPl(M.deleted,"deleted deal")} (moved to the trash, marked Deleted with the date).`};
 }
 function renderReview(){
-  insLoadHist(false);
-  const {src, years, M}=yrModelNow(), ceo=isCEO(), X=src.ex?` <span class="ex">Example</span>`:"";
+  insLoadHist(false); yrDelLoad(false);
+  const {src, years, M}=yrModelNow(), ceo=isCEO(), X=src.ex?` <span class="ex">Example</span>`:"", DL=yrDelHTML(M);
   const list=(xs)=>xs.length?`<ul class="yrlist">${xs.map(yrLineHTML).join("")}</ul>`:`<p class="t2">None.</p>`;
   const sec=(k,t,body)=>`<section class="yrsec" id="yr_${k}" aria-labelledby="yr_${k}H"><h3 class="sec" id="yr_${k}H">${esc(t)} (${M[k].length})</h3>${body}</section>`;
   const tiles=yrSlides(M).summary.tiles;
   return `<section><p class="kicker"><a href="${ceo?"#ceo":"#deals"}">${ceo?"CEO view":"Deals"}</a></p><h2 class="action-title" id="yrTitle" tabindex="-1">Year in review ${M.year}${X}</h2>
     <p class="sub">Every deal we looked at in ${M.year}, with why we passed. Worked out in your browser from the tracker; nothing is saved or sent.</p></section>
   <section class="yrctl"><div class="seg yryears" role="group" aria-label="Year">${years.map(y=>`<button type="button" class="btn sm" data-act="yr-year" data-v="${y}" aria-pressed="${y===M.year}">${y}</button>`).join("")}</div>
-    <span class="grow"></span>${ypOk()?ypBtnHTML():""}${ywBtnHTML(M)}<button type="button" class="btn sm" data-act="yr-copy">Copy as text</button>${S.downloads?`<button type="button" class="btn sm" data-act="yr-pptx">Download (.pptx)</button>`:""}</section>
+    ${DL.ctl}<span class="grow"></span>${ypOk()?ypBtnHTML():""}${ywBtnHTML(M)}<button type="button" class="btn sm" data-act="yr-copy">Copy as text</button>${S.downloads?`<button type="button" class="btn sm" data-act="yr-pptx">Download (.pptx)</button>`:""}</section>
   ${ypPanelHTML()}
-  <p class="lknote" id="yrRule">${esc(yrRule(M.year, src.cover))}</p>
+  <p class="lknote" id="yrRule">${esc(yrRule(M.year, src.cover))}</p>${DL.note}
   <div class="yrtiles" role="list">${tiles.map(([v,l],i)=>`<div class="yrtile${i?"":" all"}" role="listitem"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("")}</div>
   <ul class="yrhead">${yrHeadline(M).slice(1).map(l=>`<li>${esc(l)}</li>`).join("")}</ul>
   ${sec("passed","Why we passed", M.reasons.length ? M.reasons.map(r=>`<div class="yrgrp"><h4>${esc(r.reason)} <span class="t2">(${r.deals.length})</span></h4>${list(r.deals)}</div>`).join("") : `<p class="t2">No deals passed in ${M.year}.</p>`)}
   ${YR_SECTIONS.slice(1).map(([k,t])=>sec(k,t,list(M[k]))).join("")}
-  <p class="source">Source: Corp Dev deal tracker${src.ex?" (example rows)":""}, deals now in the tracker (not the trash). Still live, closed, on hold and passed are by each deal's stage today.${M.noDate?` ${esc(`${yrPl(M.noDate,"deal has","deals have")} no date recorded and could not be placed in a year.`)}`:""}</p>`;
+  <p class="source" id="yrSource">Source: Corp Dev deal tracker${src.ex?" (example rows)":""}, ${yrDelOk()&&!yrDelState().missing?"deals now in the tracker.":"deals now in the tracker (not the trash)."}${esc(DL.src)} Still live, closed, on hold and passed are by each deal's stage today.${src.skipped?` ${esc(`${yrPl(src.skipped,"deal is","deals are")} marked Not counted in Year in review and left out.`)}`:""}${M.noDate?` ${esc(`${yrPl(M.noDate,"deal has","deals have")} no date recorded and could not be placed in a year.`)}`:""}</p>`;
 }
 const yrBtnHTML = cls => `<a class="${cls||"btn"}" href="#review" title="Every deal looked at this year, with why we passed">Year in review</a>`;
 function yrRoute(view){
@@ -7306,6 +7363,7 @@ function yrRoute(view){
 }
 async function yrAct(a, t){
   if(a==="yr-year"){ const y=+t.dataset.v; if(!(y>1900&&y<3000)) return; location.hash = y===new Date().getFullYear() ? "#review" : "#review/"+y; return; }
+  if(a==="yr-del"){ yrDelSet(!!t.checked); render(); document.getElementById("yrDelSw")?.focus(); return; }
   const {src, M}=yrModelNow();
   if(a==="yr-copy"){ toast(await copyText(yrText(M, src.cover)) ? "Year in review copied as text" : "Couldn't copy. Select the text on the page instead."); return; }
   if(a==="yr-pptx"){
@@ -7317,7 +7375,7 @@ async function exportYearReview(M, cover){
   if(!window.PptxGenJS) await loadScript(PPTX_SRC);
   const pptx=new window.PptxGenJS(); pptx.layout="LAYOUT_WIDE"; pptx.author=S.session?.name||"Corp Dev"; pptx.title=`Year in review ${M.year}`;
   const K=packKit(pptx, new Date().getFullYear(), true), {C,F,title,source,sec,tile,head,cellOpts,tbl,bullets}=K, P=yrSlides(M);
-  const asOf=new Date().toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"}), src=`Source: Corp Dev deal tracker as of ${asOf}; by each deal's stage today.`;
+  const asOf=new Date().toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"}), src=`Source: Corp Dev deal tracker as of ${asOf}; by each deal's stage today.${M.deleted?` Includes ${yrPl(M.deleted,"deleted deal")}, marked (deleted).`:""}`;
   let sl=pptx.addSlide({masterName:"CONTENT"});
   title(sl, P.summary.title);
   const tw=(12.28-4*0.25)/5;
@@ -7348,21 +7406,21 @@ async function exportYearReview(M, cover){
 const YW_MS=6000;
 const ywStill = () => window.matchMedia("(prefers-reduced-motion:reduce)").matches;
 /* Per deal: the codename, and the source (the introducing banker's firm, when Introduced by is shown to this login, else Origin) */
-function ywExtra(ex){
-  const firms=bxOk(), src=ex ? bxExample() : {deals:D().deals, bankers:D().bankers}, out={};
+function ywExtra(ex, del){
+  const firms=bxOk(), src=ex ? bxExample() : {deals:[...D().deals, ...(del||[])], bankers:D().bankers}, out={};
   for(const d of src.deals||[]){ if(!d || d.id==null) continue;
     const by=typeof d.introducedBy==="string" ? d.introducedBy.trim() : "", b=firms && by && by.toLowerCase()!==BX_NONE ? (src.bankers||[]).find(x=>x.id===by) : null;
     out[d.id]={code:String(d.codename||""), source:b && String(b.firm||"").trim() ? String(b.firm).trim() : String(d.origin||"")}; }
   return {deals:out, firms, thisYear:new Date().getFullYear()};
 }
-function ywNow(){ const {src, M}=yrModelNow(); return {src, M, cards:ywCards(M, ywExtra(src.ex))}; }
+function ywNow(){ const {src, M}=yrModelNow(); return {src, M, cards:ywCards(M, ywExtra(src.ex, src.del))}; }
 const ywBtnHTML = M => M.n ? `<button type="button" class="btn sm" data-act="yw-open" id="ywOpen" title="The year in review as a short story, one figure at a time">Year wrapped</button>` : "";
 function ywCardHTML(c){
   if(c.key==="summary"){ const Y=S.yw;
     return `<section class="ywcard ywsumcard" aria-labelledby="ywH"><h2 class="ywkick" id="ywH" tabindex="-1">${esc(c.kicker)}${Y.ex?" (example data)":""}</h2>
       <dl class="ywsum">${c.rows.map(([v,l])=>`<div><dt>${esc(l)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
       <p class="ywacts"><button type="button" class="ywbtn solid" data-act="yw-copy">Copy as text</button>${S.downloads?`<button type="button" class="ywbtn" data-act="yw-pptx">Download (.pptx)</button>`:""}</p>
-      <p class="ywsmall">From Year in review ${esc(Y.year)}: deals in the tracker, not the trash. Nothing here is saved or sent.</p></section>`; }
+      <p class="ywsmall">From Year in review ${esc(Y.year)}: ${Y.del?esc(`deals in the tracker and ${yrPl(Y.del,"deleted deal")} (in the trash)`):"deals in the tracker, not the trash"}. Nothing here is saved or sent.</p></section>`; }
   const num=c.count!=null, txt=!num && !/^[$\d]/.test(c.big);
   return `<section class="ywcard" aria-labelledby="ywH"><h2 class="ywkick" id="ywH" tabindex="-1">${esc(c.kicker)}</h2>
     <p class="ywbig${num?" ywcnt":""}${txt?" txt":""}"${num?` style="--to:${c.count}"`:""}>${num?`<span class="ywv">${esc(c.big)}</span>`:esc(c.big)}</p>
@@ -7395,7 +7453,7 @@ function ywGo(i){
 function ywOpen(opener){
   if(!S.session || S.yw) return;
   const {src, M, cards}=ywNow(); if(!cards.length){ toast(`No deals to show for ${M.year}.`); return; }
-  S.yw={me:S.meId, year:M.year, ex:src.ex, cards, i:0, left:YW_MS, t0:0, timer:null, paused:false, hover:false, focus:false, fs:false, returnTo:opener||null};
+  S.yw={me:S.meId, year:M.year, ex:src.ex, del:M.deleted, cards, i:0, left:YW_MS, t0:0, timer:null, paused:false, hover:false, focus:false, fs:false, returnTo:opener||null};
   ywRoot().innerHTML=`<div class="yw" role="dialog" aria-modal="true" aria-label="${esc(`${M.year} wrapped`)}">
     <div class="ywtop"><div class="ywbars" id="ywBars" aria-hidden="true"></div>
       <div class="ywbar"><span class="ywpos" id="ywPos"></span><span class="sp"></span><button type="button" class="ywbtn" data-act="yw-pause" aria-pressed="false">Pause</button><button type="button" class="ywbtn" data-act="yw-close" aria-keyshortcuts="Escape">Close</button></div></div>
@@ -8712,6 +8770,7 @@ function dealFormHTML(dr){
     ${isNew&&canEditNow()?pdWrapHTML():""}
     <div id="drAlert" role="alert"></div>
     ${isNew?"":ttBoxHTML(dr, dr.id)}
+    ${isNew?"":nfrBoxHTML(dr)}
     <div><h3 class="sec">Basics</h3><div class="fgrid">
       <label class="f">Codename<input type="text" id="f_codename" required value="${esc(d.codename||"")}" placeholder="Project Harbor"></label>
       <label class="f">Target<input type="text" id="f_target" value="${esc(d.target||"")}" placeholder="Company or description"></label>
@@ -9358,6 +9417,7 @@ document.addEventListener("change", e=>{
    tests/web/whatsnew.test.cjs runs it; an entry it faults is left out of the panel. Nothing is stored: no unread
    marker, badge or "seen" flag. */
 const WHATS_NEW = [
+  {date:"2026-12-16", title:"Deleted deals in Year in review", text:"A deal moved to the trash still counts in Year in review and Year wrapped, marked Deleted with the date, so the year's figures stay whole. Turn Include deleted deals off to leave them out. When you move a deal to the trash, untick Keep it in Year in review for a test deal or a duplicate. The CEO's Year in review never shows deleted deals.", where:"Year in review: Include deleted deals. A deal's editor: Move to trash.", roles:["corpdev"]},
   {date:"2026-12-16", title:"Year wrapped", text:"Year in review as a short story, one figure per card: deals looked at, the busiest month, the EV, how far they got, where they came from, Internal and External, why we passed and what is still in play, all Year in review's own figures. Cards move on by themselves; use the arrow keys, a tap or Pause. The last card copies as text or downloads as slides.", where:"Year in review, the Year wrapped button.", roles:["corpdev","ceo"]},
   {date:"2026-12-16", title:"Paste past deals: safer, and a tidy up", text:"Paste past deals no longer adds live deals unless you choose. A row with no clear outcome stays unticked until you pick Save as: passed, on hold, closed or live, and still-live rows are unticked until you tick them. Recently pasted deals lists what a paste added, so you can mark deals passed, put them on hold or move them to the trash in one go.", where:"Year in review: Paste past deals, under Recently pasted deals.", roles:["corpdev"]},
   {date:"2026-12-16", title:"Paste past deals", text:"Add this year's deals in one go: paste a table from Copilot or Excel into Year in review, check the preview of how each row will be saved, untick any you don't want and add them. Deals already in the tracker are unticked and never changed. Copilot prompt gives the exact words to ask Copilot.", where:"Year in review: Paste past deals, beside Copy as text.", roles:["corpdev"]},
@@ -10462,14 +10522,14 @@ function trashFootHTML(dr, kind, name){
   if(dr.trashStale) return `<span class="over" role="alert">${esc(dr.trashStale.who)} saved this ${n} after you opened it, so nothing was moved.</span><button class="btn sm" data-act="trash-reopen">Reopen with their changes</button>`;
   if(dr.confirmDelete) return missing
     ? `<span class="over">Delete ${esc(name)}${kind==="deal"?" and its notes":""} for good? This can't be undone until ${TRASH_MIG} is run.</span><button class="btn danger sm" data-act="del-${kind}-yes">Delete for good</button><button class="btn sm" data-act="del-deal-no">Keep</button>`
-    : `<span class="over">Move ${esc(name)} to the trash${kind==="deal"?" with its notes, questions and decision requests":" with their notes"}? You can restore it.</span><button class="btn danger sm" data-act="del-${kind}-yes">Move to trash</button><button class="btn sm" data-act="del-deal-no">Keep</button>`;
+    : `<span class="over">Move ${esc(name)} to the trash${kind==="deal"?" with its notes, questions and decision requests":" with their notes"}? You can restore it.</span>${kind==="deal"?`<label class="nfrtick" title="Untick for a test deal or a duplicate: it is then left out of Year in review, in the trash and if it is restored"><input type="checkbox" id="trKeepReview" data-act="tr-keep"${dr.keepReview===false?"":" checked"}> Keep it in Year in review</label>`:""}<button class="btn danger sm" data-act="del-${kind}-yes">Move to trash</button><button class="btn sm" data-act="del-deal-no">Keep</button>`;
   return `<button class="btn danger" data-act="del-${kind}">${missing ? (kind==="deal"?"Delete deal":"Delete") : "Move to trash"}</button>`;
 }
 /* Move to trash (or, before 0012, delete for good) from the open editor */
 async function trashMove(kind){
   const dr=S.drawer; if(!canEditNow() || !dr || !dr.id || dr.kind!==kind || demoMode() || S.dbMissing) return;
-  const id=dr.id, table=kind==="deal"?"deals":"bankers", exp=(dr.orig&&dr.orig._v)||null;
-  let arrived=false;
+  const id=dr.id, table=kind==="deal"?"deals":"bankers";
+  let exp=(dr.orig&&dr.orig._v)||null, arrived=false;
   if(S.trash && S.trash.missing){
     // The trash may have been set up since this tab looked (0012 run while it was open): look once more before deleting
     // anything for good, and move the record to the trash if it is there now.
@@ -10477,6 +10537,15 @@ async function trashMove(kind){
     if(there==="unknown"){ dr.confirmDelete=false; rerenderDrawer(); toast("Couldn't check whether the trash is set up, so nothing was deleted. Try again in a minute."); return; }
     if(there==="absent") return trashDeleteFallback(kind, id, exp);
     trashS().missing=false; arrived=true; trashLoadSoon();
+  }
+  // "Keep it in Year in review" unticked: mark the deal first (a normal compare-and-set save, refused like the move itself
+  // when someone saved it after this editor opened), then move it, as that new version
+  if(kind==="deal" && dr.keepReview===false){
+    let m; try{ m=await nfrMark(id, true, exp); }catch(e){ if(S.drawer===dr){ dr.confirmDelete=false; rerenderDrawer(); } await guard(()=>{ throw e; }); return; }
+    if(S.drawer!==dr) return;
+    if(m.stale){ dr.confirmDelete=false; dr.trashStale={who:m.stale}; rerenderDrawer(); return; }
+    if(!m.v){ dr.confirmDelete=false; rerenderDrawer(); toast("Couldn't mark the deal, so nothing was moved. Try again."); return; }
+    exp=m.v;
   }
   const {data, error}=await S.sb.rpc(kind==="deal"?"archive_deal":"archive_banker", {[kind+"_id"]:id, expected_updated_at:exp});
   if(S.drawer!==dr) return;
@@ -10494,6 +10563,35 @@ async function trashMove(kind){
   trashS().rows=[{id:data.archive_id, kind, record_id:id, name:data.name, archived_at:data.archived_at, archived_by:S.meId, counts:data.counts, links:data.links}, ...trashS().rows.filter(e=>e.id!==data.archive_id)];
   trashLoadSoon(); render();
   trashToast(data, arrived);
+}
+/* Not counted in Year in review (doc.notForReview): bookkeeping, never activity (ACT_ADMIN_FIELDS). Set from the Move to
+   trash confirmation (Keep it in Year in review unticked) or cleared from the deal's editor (Count it again). A normal
+   compare-and-set save; with exp, refused ({stale: who}) when someone saved the deal after that version. {v: the new
+   version} when saved. A restore from the trash keeps it (the record comes back exactly as it was). */
+async function nfrMark(id, on, exp){
+  let stale=null;
+  const meta={updatedAt:Date.now(), updatedBy:S.meId||"", updatedByName:S.session?.name||""};
+  const r=await casWrite("deals", id, row=>{
+    if(exp && row.updated_at!==exp){ stale=whoChanged(row); return {stop:true}; }
+    const doc={...stripMeta(row.doc), ...meta}; if(on) doc.notForReview=true; else delete doc.notForReview;
+    return {doc};
+  });
+  if(stale) return {stale};
+  const d=r && r.ok ? S.deals.find(x=>x.id===id) : null;
+  return {v:d ? d._v : null};
+}
+/* The line in a deal's editor while the deal is left out of Year in review, with the way back */
+function nfrBoxHTML(dr){
+  const d=S.deals.find(x=>x.id===dr.id); if(!d || !d.notForReview) return "";
+  return `<div class="nfrbox" id="nfrBox" role="status"><span>Not counted in Year in review. It was marked when it was moved to the trash.</span>${canEditNow()&&!isCEO()?`<button type="button" class="btn sm" data-act="nfr-count">Count it again</button>`:""}</div>`;
+}
+async function nfrCount(){
+  const dr=S.drawer; if(!dr || dr.kind!=="deal" || !dr.id || !canEditNow() || isCEO()) return;
+  const was=dr.orig && dr.orig._v;
+  const ok=await guard(async()=>{ const m=await nfrMark(dr.id, false, null);
+    // the editor's own version moves with it when nobody else saved in between, so Move to trash still works from here
+    if(S.drawer===dr && m.v && dr.orig && dr.orig._v===was){ const d=S.deals.find(x=>x.id===dr.id); if(d && d.notForReview==null){ dr.orig={...dr.orig, _v:m.v}; delete dr.orig.notForReview; } } }, "Counted in Year in review again");
+  if(ok && S.drawer===dr) document.getElementById("nfrBox")?.remove();
 }
 /* One read of the trash entries: "present", "absent" (0012 not run: the table isn't there) or "unknown" (the read failed
    some other way, so nothing may be deleted for good). */
@@ -10735,7 +10833,7 @@ async function casWrite(table,id,build){
    activity when it changes the deal's substance (actFields(): every editable deal field, the deal team and the outcome,
    less the look-again bookkeeping) and stamps the deal as updated (its updatedAt moves). Anything else keeps the deal's
    last activity where it was: Later on Look again, recording who introduced the deal (Introduced by), setting its
-   Activity status by hand, a deleted banker taken off its deals, bankers linked by an import
+   Activity status by hand, marking it Not counted in Year in review (notForReview), a deleted banker taken off its deals, bankers linked by an import
    (build returns quiet), and any field added for other bookkeeping. build may also give the time itself (act: Undo
    on the board puts the old one back). activityAt is stored only while it differs from updatedAt. Every deal write
    goes through casWrite(); a new deal has its createdAt. */
@@ -10753,7 +10851,7 @@ function whoChanged(row){ const d=row.doc||{}; return (row.updated_by && d.updat
 const FIELD_LABELS={codename:"Codename",target:"Target",type:"Deal type",sector:"Sector",stage:"Stage",priority:"Priority",track:TRACK_FIELD,ownership:"Ownership",hq:"HQ",keyStats:"Key stats",vision2030:"V2030 category",sellsideAdvisor:"Sell-side advisor",ev:"Valuation",gwp:"Target GWP",equity:"Equity",netIncome:"Net income",stake:"Stake",
   origin:"Origin",lead:"Deal lead",nextStep:"Next step",nextStepDate:"Next step date",ceoSummary:"CEO summary",keyRisks:"Key risks",bankerIds:"Bankers",introducedBy:"Introduced by",activityStatus:"Activity status",teamIds:"Deal team",links:"Profile and other docs",workstreams:"Diligence workstreams",
   name:"Name",firm:"Firm",website:"Firm website",title:"Title",coverage:"Coverage",email:"Email",phone:"Phone",relationship:"Relationship",lastContact:"Last contact",context:"Relationship context",outcomeDate:"Outcome date",deadReason:"Reason dropped",outcomeNote:"Outcome note",
-  followUpDate:"Follow up on",followUpNote:"Follow-up about",lookAgainDate:"Look again on",lookAgainWhy:"Why look again",
+  followUpDate:"Follow up on",followUpNote:"Follow-up about",lookAgainDate:"Look again on",lookAgainWhy:"Why look again",notForReview:"Not counted in Year in review",
   business:"Business description",cor:"Combined ratio (COR)",opportunity:"Strategic rationale",process:"Process",ndaDate:"NDA date",ioiDate:"IOI date",loiDate:"LOI date",bidDeadline:"Bid deadline",
   exclusivityDate:"Exclusivity ends",signingDate:"Signing target",regulatoryDate:"Regulatory approval expected",closingDate:"Closing target",datesDone:"Key dates done",otherDates:"Other dates"};
 /* Deals and bankers share the labels except "website": the target's website on a deal, the firm's on a banker. */
@@ -12185,7 +12283,7 @@ document.addEventListener("click", async e=>{
     case "team-closed": S.teamClosed=!S.teamClosed; render(); document.querySelector('[data-act="team-closed"]')?.focus(); break;
     case "bd-mode": case "bd-fold": case "bd-park": case "bd-menu": case "bd-move": case "bd-undo": case "bd-stay": await bdAct(a, t); break;
     case "ins-period": case "ins-track": case "ins-drill": case "ins-drill-clear": case "ins-copy": await insAct(a, t); break;
-    case "yr-year": case "yr-copy": case "yr-pptx": await yrAct(a, t); break;
+    case "yr-year": case "yr-copy": case "yr-pptx": case "yr-del": await yrAct(a, t); break;
     case "yw-open": case "yw-close": case "yw-prev": case "yw-next": case "yw-pause": case "yw-copy": case "yw-pptx": await ywAct(a, t); break;
     case "yp-open": case "yp-close": case "yp-prompt": case "yp-copy-prompt": case "yp-read": case "yp-add":
     case "yp-rp-all": case "yp-rp-pass": case "yp-rp-hold": case "yp-rp-trash": case "yp-rp-undo": await ypAct(a, t); break;
@@ -12225,7 +12323,9 @@ document.addEventListener("click", async e=>{
     case "pd-ks": pdAddKeyStats(t.dataset.i); break;
     case "pd-goto": { e.preventDefault(); const el=document.getElementById("f_"+t.dataset.k); if(el){ el.scrollIntoView({block:"center"}); el.focus({preventScroll:true}); } break; }
     case "pd-dismiss": { const P=pdOk()&&pdState(); if(P){ P.report=null; pdRenderReport(); document.getElementById("pdOpen")?.focus(); } break; }
-    case "del-deal": case "del-banker": S.drawer.confirmDelete=true; S.drawer.trashStale=null; rerenderDrawer(); break;
+    case "del-deal": case "del-banker": S.drawer.confirmDelete=true; S.drawer.trashStale=null; S.drawer.keepReview=true; rerenderDrawer(); break;
+    case "tr-keep": if(S.drawer) S.drawer.keepReview=!!t.checked; break;
+    case "nfr-count": await nfrCount(); break;
     case "del-deal-no": S.drawer.confirmDelete=false; rerenderDrawer(); break;
     case "del-deal-yes": await deleteDeal(S.drawer.id); break;
     case "del-banker-yes": await deleteBanker(S.drawer.id); break;
@@ -12574,7 +12674,7 @@ function forgetSession(){
   stopData(); S.session=null; S.drawer=null; S.ai.open=false; S.ai.msgs=[]; S.ai.api=[]; S.sample=null;
   if(S.cp.ctrl) S.cp.ctrl.abort(); if(S.cp.cancelSignIn) S.cp.cancelSignIn(); S.cp=cpFresh(); S.tc=tcFresh(); S.league=null; S.leagueCache=null; S.leagueDefault=null; S.lgEdit=false; S.lgOpen=null; S.storeMissing=false; S.compsMoved=false; S.valIn={}; S.valuation=null; S.valuationCache=null; S.valIdx=null; S.pc=null;
   // the newer views' state and caches hold the last login's deals, bankers, searches and picks: all of it goes
-  S.ins=null; S.yr=null; S.yp=null; S.td=null; S.wl=null; S.mk=null; S.cmp=null; S.bd=null; S.fuUndo=null; S.qf=null; S.cs=null; S.trash=null; S.trashUndo=null; S.snap=null; S.bx=null; S.dc=null; S.dcFocus=null; S.dcPending=null; S.dcAll=null; S.dcCeoAll=null; S.dcRecentAll=null; dcShown.sig=undefined; mtLeave({quiet:true}); S.mtPending=null; ywClose({quiet:true}); tdItems.m=null; lastNoteAt.src=null; lastNoteAt.m={};
+  S.ins=null; S.yr=null; S.yrDel=null; yrDelPref=null; S.yp=null; S.td=null; S.wl=null; S.mk=null; S.cmp=null; S.bd=null; S.fuUndo=null; S.qf=null; S.cs=null; S.trash=null; S.trashUndo=null; S.snap=null; S.bx=null; S.dc=null; S.dcFocus=null; S.dcPending=null; S.dcAll=null; S.dcCeoAll=null; S.dcRecentAll=null; dcShown.sig=undefined; mtLeave({quiet:true}); S.mtPending=null; ywClose({quiet:true}); tdItems.m=null; lastNoteAt.src=null; lastNoteAt.m={};
   // and the settings rows (the watchlist, Tidy up's dismissals, Corp Dev's alert list, the CEO view sections), the last calendar event and alert
   // email copied, and records still waiting to be focused
   S.settings=undefined; S.qfRow=null; S.qfFlash=null; S.qfLand=false; S.fuJump=null; S.fuStage=null; S.wnLand=null; S.wnKeep=null; S.lastIcs=null; S.lastAlertCopy=null; S.tt=null;

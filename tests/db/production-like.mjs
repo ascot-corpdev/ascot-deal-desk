@@ -26,7 +26,7 @@ export const BEFORE_DIR = join(here, "before-0011");
 const OLD_COPY = { 1: "0001_deal_desk.sql", 3: "0003_history.sql", 4: "0004_settings.sql", 5: "0005_ceo_questions.sql" };
 const CURRENT = { 2: "0002_merge_stages.sql", 6: "0006_keepalive.sql", 7: "0007_kensho_store.sql", 8: "0008_valuation_store.sql", 9: "0009_alerts.sql" };
 export const oldMigrationPath = (n) => (OLD_COPY[n] ? join(BEFORE_DIR, OLD_COPY[n]) : join(MIGRATIONS_DIR, CURRENT[n]));
-export const migrationPath = (n) => join(MIGRATIONS_DIR, { 10: "0010_restore_provenance.sql", 11: "0011_permission_hardening.sql", 12: "0012_archive.sql", 13: "0013_snapshots.sql", 14: "0014_decisions.sql", 17: "0017_trash_fixes.sql" }[n]);
+export const migrationPath = (n) => join(MIGRATIONS_DIR, { 10: "0010_restore_provenance.sql", 11: "0011_permission_hardening.sql", 12: "0012_archive.sql", 13: "0013_snapshots.sql", 14: "0014_decisions.sql", 17: "0017_trash_fixes.sql", 18: "0018_review_reads_trash.sql" }[n]);
 
 /** The live project's schema before go-live: 0001 to 0008 (and 0009 when asked), each as pasted into the SQL editor. */
 export function buildOldProject(db, { with0009 = false, files = oldMigrationPath } = {}) {

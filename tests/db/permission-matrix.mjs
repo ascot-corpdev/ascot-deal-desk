@@ -46,6 +46,10 @@ export function cellOf(db, who, table) {
 
 const R = "rows", Y = "yes", Z = "0 rows", P = "refused by policy", G = "no grant";
 const anon = { select: G, insert: G, update: G, delete: G };
+/** 0018 (Year in review counts deals in the trash) is in place, unless DB_SKIP_MIGRATIONS leaves it out. */
+export const HAS_0018 = !String(process.env.DB_SKIP_MIGRATIONS || "").split(",").map((x) => parseInt(x, 10)).includes(18);
+/** archived_deals after 0018: Corp Dev reads (no writes); the CEO and a login with no profile read no rows; anon has no grant. */
+const readsOnly = (sel) => ({ select: sel, insert: G, update: G, delete: G });
 export const EXPECT = {
   deals:    { corpdev: { select: R, insert: Y, update: Y, delete: Y }, ceo: { select: R, insert: P, update: Z, delete: Z }, noprofile: { select: Z, insert: P, update: Z, delete: Z }, anon },
   bankers:  { corpdev: { select: R, insert: Y, update: Y, delete: Y }, ceo: { select: R, insert: P, update: Z, delete: Z }, noprofile: { select: Z, insert: P, update: Z, delete: Z }, anon },
@@ -56,11 +60,13 @@ export const EXPECT = {
   kensho_store: { corpdev: { select: R, insert: G, update: G, delete: G }, ceo: { select: R, insert: G, update: G, delete: G }, noprofile: { select: Z, insert: G, update: G, delete: G }, anon },
   // 0010: the record of each restore. Read by any login; written only by the restore functions (service key).
   restore_runs: { corpdev: { select: R, insert: G, update: G, delete: G }, ceo: { select: R, insert: G, update: G, delete: G }, noprofile: { select: Z, insert: G, update: G, delete: G }, anon },
-  // 0012, the trash: Corp Dev reads the entries; no login reads the archived rows; only the trash functions write.
+  // 0012, the trash: Corp Dev reads the entries; no login reads the archived rows (0018: Corp Dev reads archived_deals);
+  // only the trash functions write.
   // (Corp Dev's read is "rows" where the trash holds anything and "0 rows" on a project whose trash is empty, as after
   // a restore; permissions.test.mjs seeds the trash and checks the rows strictly.)
   archives:         { corpdev: { select: R + "|" + Z, insert: G, update: G, delete: G }, ceo: { select: Z, insert: G, update: G, delete: G }, noprofile: { select: Z, insert: G, update: G, delete: G }, anon },
-  archived_deals:   { corpdev: anon, ceo: anon, noprofile: anon, anon },
+  // 0018: Corp Dev reads the deals in the trash (Year in review); nobody else reads a row, and no login writes.
+  archived_deals:   HAS_0018 ? { corpdev: readsOnly(R + "|" + Z), ceo: readsOnly(Z), noprofile: readsOnly(Z), anon } : { corpdev: anon, ceo: anon, noprofile: anon, anon },
   archived_bankers: { corpdev: anon, ceo: anon, noprofile: anon, anon },
   archived_notes:   { corpdev: anon, ceo: anon, noprofile: anon, anon },
   archived_history: { corpdev: anon, ceo: anon, noprofile: anon, anon },

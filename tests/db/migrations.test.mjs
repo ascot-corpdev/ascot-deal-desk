@@ -109,12 +109,12 @@ try {
   db.close();
 }
 
-// ---------- 0010 to 0014 are one transaction each, as pasted into the SQL editor ----------
+// ---------- 0010 to 0014, 0017 and 0018 are one transaction each, as pasted into the SQL editor ----------
 // Each file's body sits between its own begin and commit, so a paste applies whole or not at all whatever the editor
 // does with several statements. The harness applies such a file as it is pasted (no transaction of its own around it,
 // so a stray begin or commit would show as a warning, and none may), and a failure at the very end leaves nothing.
 {
-  const OWN = ["0010_restore_provenance.sql", "0011_permission_hardening.sql", "0012_archive.sql", "0013_snapshots.sql", "0014_decisions.sql", "0017_trash_fixes.sql"];
+  const OWN = ["0010_restore_provenance.sql", "0011_permission_hardening.sql", "0012_archive.sql", "0013_snapshots.sql", "0014_decisions.sql", "0017_trash_fixes.sql", "0018_review_reads_trash.sql"];
   const statements = (text) => text.replace(/\/\*[\s\S]*?\*\//g, "").split("\n").filter((l) => l.trim() && !/^\s*--/.test(l)).map((l) => l.trim());
   for (const f of OWN) {
     const st = statements(readFileSync(join(ROOT, "supabase", "migrations", f), "utf8"));
