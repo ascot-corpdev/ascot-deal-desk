@@ -67,7 +67,7 @@ const NAMES=/Calloway Insurance|Tarrow Mutual|Northwind Holdings|Founder nearing
   let p=await pg({hash:"#deals"});
   ok("Deals toolbar: a Watchlist link with the count of companies", await p.isVisible("#wlBtn") && (await p.getAttribute("#wlBtn","href"))==="#watchlist" && /^Watchlist\s*:?\s*4$/.test(await txt(p,"#wlBtn")), await txt(p,"#wlBtn"));
   // the Team tab shows only while SHOW_TEAM_TAB is on (the owner asked for it hidden for now)
-  ok("no new tab: CEO, Deals, Insights, Banker CRM, Team (while it is switched on), Valuation", JSON.stringify(await p.$$eval("nav.tabs a[data-view]",a=>a.filter(x=>!x.hidden).map(x=>x.dataset.view)))===JSON.stringify(["ceo","deals","insights","bankers",...(await p.evaluate(()=>SHOW_TEAM_TAB)?["team"]:[]),"valuation"]));
+  ok("no Watchlist tab: CEO, Deals, Insights, Year in review, Market deals, Banker CRM, Team (while it is switched on), Valuation", JSON.stringify(await p.$$eval("nav.tabs a[data-view]",a=>a.filter(x=>!x.hidden).map(x=>x.dataset.view)))===JSON.stringify(["ceo","deals","insights","review","market","bankers",...(await p.evaluate(()=>SHOW_TEAM_TAB)?["team"]:[]),"valuation"]));
   await p.click("#wlBtn"); await p.waitForTimeout(250);
   ok("opens #watchlist with the Deals tab still current", await p.evaluate(()=>location.hash==="#watchlist" && S.view==="watchlist") && (await p.getAttribute('nav.tabs a[data-view="deals"]',"aria-current"))==="page" && (await p.$$('nav.tabs a[aria-current="page"]')).length===1);
   ok("title, purpose, and the quiet line that it's shared with every login", (await txt(p,"#wlTitle"))==="Watchlist" && /Kept apart from deals/.test(await txt(p,"#view .sub")) && /^Shared with everyone who has a login to the deal desk\. It isn't private\.$/.test(await txt(p,".wlshared")));
@@ -413,7 +413,7 @@ const NAMES=/Calloway Insurance|Tarrow Mutual|Northwind Holdings|Founder nearing
 
   // ---- 16. Phone
   p=await pg({vp:{width:390,height:844}, hash:"#deals"});
-  ok("phone: the tabs still fit; the Watchlist link is in the toolbar", await p.isVisible("#wlBtn") && await p.evaluate(()=>{ const n=document.querySelector("nav.tabs"); return n.scrollWidth<=n.clientWidth+1; }) && await noScroll(p));
+  ok("phone: no Watchlist tab, no sideways page scroll; the Watchlist link is in the toolbar", await p.isVisible("#wlBtn") && !(await p.$('nav.tabs a[data-view="watchlist"]')) && await noScroll(p));   // the tab row itself scrolls on a phone since Year in review and Market deals became tabs (tabs.test.cjs)
   await p.click("#wlBtn"); await p.waitForTimeout(250);
   ok("phone: the list as cards, no sideways scroll", await noScroll(p) && await p.evaluate(()=>getComputedStyle(document.querySelector("#wlList thead")).display==="none"));
   ok("phone: followers and contact on the card", /Followed by Corp Dev 1 · Contact: Ann Lee/.test(await txt(p,'#wlList tr[data-id="w1"] .mob')));
