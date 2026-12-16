@@ -26,7 +26,7 @@ const cut=(a,b)=>{ const i=PAGE.indexOf(a), j=PAGE.indexOf(b); return PAGE.slice
 const X=(()=>{ const ctx=vm.createContext({Intl,Date,Math,JSON,Number,String,Array,Object,Map,Set,isNaN});
   vm.runInContext(cut("// snapshot-report-begin","// snapshot-report-end")+"\n"+cut("// meeting-mode-begin","// meeting-mode-end")+"\n;this.X={snapBuild, mtOpening, mtOrder, mtKeep, mtWrapText};", ctx); return ctx.X; })();
 const TZ="America/New_York", DAY=86400000, now=Date.now();
-const iso=ms=>{ const d=new Date(ms); return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10); };
+const iso=ms=>new Intl.DateTimeFormat("en-CA",{timeZone:TZ,year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(ms));   // the day in the page's time zone, whatever the machine's
 const day=n=>iso(now+n*DAY);
 const OLD=now-90*DAY;
 const deal=(id,codename,target,stage,ev,extra={})=>["deals",id,{codename,target,type:"Acquisition",stage,ev,bankerIds:[],links:[],createdAt:OLD,updatedAt:now-DAY,...extra}];
