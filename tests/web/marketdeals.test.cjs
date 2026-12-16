@@ -72,7 +72,7 @@ const PASTE=[
   ok("Deals toolbar: a Market deals link", await p.isVisible("#mkBtn") && (await p.getAttribute("#mkBtn","href"))==="#market" && (await txt(p,"#mkBtn"))==="Market deals");
   ok("on the Deals tab nothing asks for the feed", p.feedReqs.length===0);
   await p.click("#mkBtn"); await p.waitForTimeout(400);
-  ok("opens #market with the Deals tab still current", await p.evaluate(()=>location.hash==="#market" && S.view==="market") && (await p.getAttribute('nav.tabs a[data-view="deals"]',"aria-current"))==="page");
+  ok("opens #market with its own Market deals tab current", await p.evaluate(()=>location.hash==="#market" && S.view==="market") && (await p.getAttribute('nav.tabs a[data-view="market"]',"aria-current"))==="page" && (await p.getAttribute('nav.tabs a[data-view="deals"]',"aria-current"))==="false");
   ok("title in sentence case", (await txt(p,"#mkTitle"))==="Other active deals in the market");
   ok("the feed is asked for once, from the page's own /market-feed", p.feedReqs.length===1 && p.feedReqs[0].method==="GET");
   ok("Business Insurance headlines listed newest first; javascript: and another site's link dropped", JSON.stringify(await heads(p))===JSON.stringify(["Linden Specialty Insurance agrees sale to Made-up Capital","Harbor Brokers buys Sample Agency","Oakwood Partners acquires Example MGA","Headline "+HOSTILE]), await heads(p));

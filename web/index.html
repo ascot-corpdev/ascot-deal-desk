@@ -1096,6 +1096,8 @@ table.cs-t{font-size:12px}.cs-t th{white-space:normal}.cs-t td{padding:5px 8px}.
       <a href="#ceo" data-view="ceo">CEO<span class="tx"> view</span><span class="tag">read only</span></a>
       <a href="#deals" data-view="deals" id="tabDeals">Deals<span class="tag" id="tagDeals">production</span></a>
       <a href="#insights" data-view="insights" id="tabInsights">Insights</a>
+      <a href="#review" data-view="review" id="tabReview"><span class="tx">Year in review</span><span class="tp">Review</span></a>
+      <a href="#market" data-view="market" id="tabMarket">Market<span class="tx"> deals</span></a>
       <a href="#bankers" data-view="bankers">Banker<span class="tx"> CRM</span><span class="tp">s</span></a>
       <a href="#team" data-view="team" id="tabTeam" hidden>Team</a>
       <a class="tabout" id="benchTab" target="_blank" rel="noopener noreferrer" hidden title="Opens Performance Benchmarking, a separate site, in a new tab">Benchmarking<span aria-hidden="true"> ↗</span><span class="sr"> (opens another site in a new tab)</span></a>
@@ -1459,7 +1461,8 @@ function render(){
   if(CF_SIGNON) document.querySelectorAll('#whoMenu [data-act="change-pw"]').forEach(b=>{ b.hidden=true; });   // Cloudflare signs people in: no password here
   document.getElementById("tabDeals").hidden = isCEO();
   // Corp Dev only (the weekly snapshots would give the CEO a tab holding only them, behind SNAP_CEO, which is off)
-  document.getElementById("tabInsights").hidden = isCEO() && !snapCeoOk(); if(((S.view==="insights" && !snapCeoOk())||S.view==="watchlist"||S.view==="market"||S.view==="trash") && isCEO()) S.view="ceo";
+  document.getElementById("tabInsights").hidden = isCEO() && !snapCeoOk();
+  document.getElementById("tabMarket").hidden = isCEO();   // Market deals is Corp Dev's; Year in review is for both if(((S.view==="insights" && !snapCeoOk())||S.view==="watchlist"||S.view==="market"||S.view==="trash") && isCEO()) S.view="ceo";
   const who = S.session ? (S.session.email||S.session.username||"") : "";   // the email address on the Cloudflare route
   const wn=document.getElementById("whoName"); wn.textContent = S.session ? S.session.name : ""; wn.title = S.session ? `${who} · ${ROLES[S.session.role]||""}` : "";
   document.getElementById("whoMenuName").innerHTML = S.session ? `<b>${esc(S.session.name)}</b><span>${esc(who)} · ${esc(ROLES[S.session.role]||"")}</span>` : "";
@@ -1472,7 +1475,7 @@ function render(){
   wnSync();   // what's new: the footer link, and the open panel for the login's role
   mtSync();   // meeting mode: the open meeting redrawn in place with live data, closed on sign-out
   if(!S.session){ const keep=keepInputs(["li_user","li_pw"]); v0.innerHTML = loginHTML(); keep(); renderDrawer(); renderAI(); renderCP(); return; }
-  document.querySelectorAll("nav.tabs a[data-view]").forEach(a => a.setAttribute("aria-current", a.dataset.view===(S.view==="watchlist"||S.view==="market"||S.view==="trash"?"deals":S.view==="review"?(isCEO()?"ceo":"deals"):S.view) ? "page" : "false"));   // the Watchlist and the Trash are part of Deals
+  document.querySelectorAll("nav.tabs a[data-view]").forEach(a => a.setAttribute("aria-current", a.dataset.view===(S.view==="watchlist"||S.view==="trash"?"deals":S.view) ? "page" : "false"));   // the Watchlist and the Trash are part of Deals
   document.getElementById("tagDeals").textContent = canEditNow() ? "production" : "view only";
   const v=document.getElementById("view");
   // Nothing is drawn from the tables until all three have loaded once: a count from half the data would be wrong
