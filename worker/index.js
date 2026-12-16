@@ -212,7 +212,7 @@ const field = (xml, tag) => { const m = new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)
 /** The feed's items, or null when it isn't an RSS feed that reads cleanly. */
 export function parseMarketFeed(xml) {
   const s = String(xml ?? "");
-  if (!/<rss\b[^>]*>/i.test(s) || !/<channel\b[^>]*>/i.test(s) || !/<\/channel\s*>/i.test(s) || !/<\/rss\s*>\s*$/i.test(s)) return null;
+  if (!/<rss\b[^>]*>/i.test(s) || !/<channel\b[^>]*>/i.test(s) || !/<\/channel\s*>/i.test(s) || !/<\/rss\s*>\s*(?:<!--[\s\S]*?-->\s*)*$/i.test(s)) return null;   // WordPress adds a timing comment after </rss>
   const opens = (s.match(/<item\b[^>]*>/gi) || []).length, closes = (s.match(/<\/item\s*>/gi) || []).length;
   if (opens !== closes) return null;
   const out = [];

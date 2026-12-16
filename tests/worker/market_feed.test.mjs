@@ -159,5 +159,10 @@ ok("an RSS feed with no items is an empty list, not an error", JSON.stringify(pa
 ok("not RSS at all is null", parseMarketFeed("") === null && parseMarketFeed("{\"items\":[]}") === null && parseMarketFeed("<feed xmlns=\"http://www.w3.org/2005/Atom\"></feed>") === null);
 ok("at most 50 items", parseMarketFeed(rss(Array.from({ length: 70 }, (_, i) => item({ title: "Made-up " + i, link: `https://www.businessinsurance.com/${i}/` })))).length === 50);
 
+// The real feed ends with WordPress's timing comment after </rss> (seen on the live feed): it still reads
+{ const tail = `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>t</title><item><title>Example Re buys Sample MGA</title><link>https://www.businessinsurance.com/a/</link><pubDate>Mon, 14 Dec 2026 20:42:57 +0000</pubDate><description>d</description></item></channel></rss>\n<!--\nPerformance optimized by W3 Total Cache.\n\nServed from: www.businessinsurance.com @ 2026-12-16 -->\n<!-- metric#ms-cache-ratio=3.9 -->\n`;
+  const r = parseMarketFeed(tail);
+  ok("a feed ending with comments after </rss> still reads", Array.isArray(r) && r.length === 1 && r[0].title === "Example Re buys Sample MGA", r);
+  ok("but text other than comments after </rss> is still refused", parseMarketFeed(tail + "<p>x</p>") === null); }
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
