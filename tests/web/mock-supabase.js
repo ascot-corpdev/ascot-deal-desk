@@ -233,8 +233,10 @@
      by changing its profile's role). A record, its notes (found in the store, with replies) and its history move to
      the archived_* tables in one step; restore puts every row back as it was (updated_at and updated_by too) and adds
      the "restore" history line. A Corp Dev delete of a deal or banker goes to the trash, as the delete trigger does.
-     Reads: archives for Corp Dev only (empty for anyone else, as the policy), archived_* refused (no grant).
+     Reads: archives for Corp Dev only (empty for anyone else, as the policy), archived_* refused (no grant), except
+     archived_deals after 0018 (supabase/migrations/0018_review_reads_trash.sql): read by Corp Dev, empty for anyone else.
      window.__noTrash: the migration hasn't been run (functions 404 PGRST202, tables PGRST205, deletes are real).
+     window.__no0018: 0018 hasn't been run (archived_deals refused to every login, 403 42501, as 0012 left it).
      Test hooks: __mock.otherArchive(kind, id) and __mock.otherRestore(entryId) as Corp Dev 1, with Realtime events. */
   const TRASH_TABLES = ["archives","archived_deals","archived_bankers","archived_notes","archived_history"];
   const trashOn = () => !window.__noTrash;
@@ -242,6 +244,7 @@
   const pgErr = (code, message, details=null, hint=null) => ({code, details, hint, message});
   function trashTable(table, op){
     if(!trashOn()) return {data:null, error:pgErr("PGRST205", `Could not find the table 'public.${table}' in the schema cache`), status:404};
+    if(table==="archived_deals" && op==="select" && !window.__no0018) return meRole()==="corpdev" ? null : {data:[], error:null, status:200};
     if(table!=="archives" || op!=="select") return {data:null, error:pgErr("42501", `permission denied for table ${table}`), status:403};
     if(meRole()!=="corpdev") return {data:[], error:null, status:200};
     return null;

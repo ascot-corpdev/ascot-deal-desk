@@ -44,6 +44,7 @@ import { join } from "node:path";
 import { startDb, skipWithoutPostgres, checker, ROOT, LOGINS, lit, claimsFor } from "./harness.mjs";
 import { connect, session, settledOrBlocked } from "./pgwire.mjs";
 import { rng, runPlan, shrink } from "./random-kit.mjs";
+import { HAS_0018 } from "./permission-matrix.mjs";
 import { emptyState, applyOp, canon, dbCanon, adopt, diffCanon, maskAnswer, histContent, stable, loose, isCorp, openEntry, lastClosed, inTrash, rowOf, goesWith, TABLE, KIND, OLD, NOSUCH, RUN } from "./trash-model.mjs";
 
 skipWithoutPostgres("db/trash_random");
@@ -322,8 +323,10 @@ const WRITE = { insert: (t) => `insert into public.${t} select * from public.${t
 const PROBES = {
   // who reads the entries: Corp Dev (and the service key); the CEO and a login with no profile see none; anon has no grant
   readEntries: { who: [...LOGINS4, "service", "owner"], sql: () => `select count(*)::int as n from public.archives`, expect: (op, s) => (op.who === "anon" ? E("42501") : isCorp(op.who) || op.who === "service" || op.who === "owner" ? N(s.entries.length) : N(0)) },
-  // the archived rows themselves: no login at all; the service key (the backup) reads them
-  readArchived: { who: [...LOGINS4, "service"], tables: ARCHIVED, sql: (op) => `select count(*)::int as n from public.${op.table}`, expect: (op, s) => (op.who === "service" ? N(heldBy(s, op.table)) : E("42501")) },
+  // the archived rows themselves: no login at all; the service key (the backup) reads them. 0018: Corp Dev reads the
+  // trashed deals (Year in review); the CEO and a login with no profile read none of them; anon has no grant.
+  readArchived: { who: [...LOGINS4, "service"], tables: ARCHIVED, sql: (op) => `select count(*)::int as n from public.${op.table}`,
+    expect: (op, s) => (op.who === "service" || (HAS_0018 && op.table === "archived_deals" && isCorp(op.who)) ? N(heldBy(s, op.table)) : HAS_0018 && op.table === "archived_deals" && op.who !== "anon" ? N(0) : E("42501")) },
   // no login writes any trash table, or empties one
   writeTrash: { who: LOGINS4, tables: ["archives", ...ARCHIVED], verbs: ["insert", "update", "delete", "truncate"], sql: (op) => WRITE[op.verb](op.table), expect: () => E("42501") },
   // the service key doesn't write the trash's history directly

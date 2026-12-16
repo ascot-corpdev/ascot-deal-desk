@@ -5,6 +5,11 @@
 // Deals toolbar, Insights and CEO view buttons, the year picker and deep links, both roles (no deal lead, follow-up
 // dates or Alert notes), Copy as text read back from the clipboard, the .pptx downloaded and unzipped, the trash's
 // records left out, the change history not set up, hostile text, the keyboard and 390px. Screenshot yearreview-desk.png.
+// Deleted deals (0018, Corp Dev only): the trash's deals counted and marked "Deleted <date>", a deal marked notForReview
+// left out (in the trash or restored), the Include deleted deals switch (remembered in this browser, and working when the
+// browser refuses storage), the CEO who never sees nor asks for them, the line when 0018 isn't run, Move to trash's
+// "Keep it in Year in review" tick both ways (and refused like the move when someone saved meanwhile), Count it again,
+// hostile text and 390px.
 // Every deal, company, person and figure is made up.
 const OUTDIR=require("path").join(__dirname,"../out"); require("fs").mkdirSync(OUTDIR,{recursive:true});
 const { chromium } = require("playwright"); const fs=require("fs"), path=require("path"), vm=require("vm"), cp=require("child_process");
@@ -80,6 +85,14 @@ const X=(()=>{ const ctx=vm.createContext({});
   const S2=X.yrSlides(H, 2, 1);
   ok("node: slides hold the summary tiles, and passes by reason with 'and N more'", JSON.stringify(S2.summary.tiles)==='[["9","Deals looked at"],["2","Still live"],["1","Closed"],["1","On hold"],["5","Passed"]]'
     && S2.passes.rows.length===2 && S2.passes.rows[0].names==="Project Birch, and 1 more" && S2.passes.more==="and 2 more reasons" && S2.summary.title==="2026 in review: 9 deals looked at, 5 passed", S2);
+  // a deleted deal (in the trash): counted where it falls, marked in the text and the slides; a live one unchanged
+  const del={id:"z1",codename:"Project Moss",target:"Moss Example Co",type:"Acquisition",track:"External",stage:"Dead",deadReason:"Price / valuation",outcomeDate:"2026-05-01",ev:60,createdAt:at("2026-02-02"),deleted:true,deletedAt:at("2026-11-20")};
+  const D2=X.yrModel([...deals, del], histRows(), 2026), z=D2.deals.find(x=>x.id==="z1");
+  ok("node deleted: a deal in the trash counts where it falls (created in the year), marked, with no link", D2.n===10 && D2.deleted===1 && H.deleted===0 && z.del && z.delAt===at("2026-11-20") && z.noLink && ids(D2.reasons[0].deals)==="y2,y1,z1", [D2.n, D2.deleted, ids(D2.reasons[0].deals)]);
+  ok("node deleted: its text line says (deleted); the text says how many are included", X.yrLineText(z)==="- Project Moss (deleted) (Moss Example Co): Acquisition, External, stage reached n/d, dropped 1 May 2026, EV $60M"
+    && X.yrText(D2,"ok").includes("\nIncludes 1 deleted deal (moved to the trash), marked (deleted).\n") && !X.yrText(H,"ok").includes("deleted"), X.yrLineText(z));
+  ok("node deleted: the slides mark it in the passes and say how many in the summary", X.yrSlides(D2).passes.rows[0].names==="Project Birch, Project Alder, Project Moss (deleted)" && X.yrSlides(D2).summary.lines.includes("Includes 1 deleted deal (moved to the trash)") && !X.yrSlides(H).summary.lines.some(l=>/deleted/.test(l)), X.yrSlides(D2).passes.rows[0]);
+  ok("node deleted: a deal not marked deleted never carries the mark, whatever deletedAt says", !X.yrModel([{...deals[0], deletedAt:at("2026-11-20")}], null, 2026).deals[0].del);
 }
 
 (async()=>{
@@ -99,7 +112,11 @@ const X=(()=>{ const ctx=vm.createContext({});
     const seed=(opts.deals||DEALS).map(d=>{ const {id,...doc}=d; return ["deals",id,{bankerIds:[],links:[],updatedAt:NOW-86400e3,...doc}]; });
     if(opts.hostile) seed.push(["deals","hx",{codename:HOSTILE,target:HOSTILE,type:"Other",stage:"Dead",deadReason:"Other",outcomeNote:HOSTILE,createdAt:at("2026-10-10"),bankerIds:[],links:[]}]);
     seed.push(["notes","n1",{dealId:"y1",kind:"Alert",text:"Alert note text not for the review",createdAt:NOW-86400e3}]);
-    await p.addInitScript(([s,noh])=>{ window.__seed=s; if(noh) window.__noHistory=true; },[seed, !!opts.noHistory]);
+    await p.addInitScript(([s,noh,o18,rec,nost])=>{ window.__seed=s; if(noh) window.__noHistory=true; if(o18) window.__no0018=true;
+      // record: every table the page reads, from the first request (the mock's onRead hook, set as the mock is made)
+      if(rec) Object.defineProperty(window,"__mock",{configurable:true, get(){ return this.__m; }, set(v){ this.__m=v; v.onRead=q=>{ (window.__rd=window.__rd||[]).push(q.table); }; }});
+      if(nost) for(const k of ["getItem","setItem","removeItem"]) Storage.prototype[k]=function(){ throw new Error("storage refused"); };
+    },[seed, !!opts.noHistory, !!opts.no0018, !!opts.record, !!opts.noStorage]);
     await p.goto(BASE+(opts.hash||"#deals")); await p.waitForTimeout(500);
     if(!opts.noHistory){ await p.evaluate(h=>{ const m=window.__mock; h.forEach(([id,op,f,t,w])=>m.hist("deals",id,op,f,t,"u2",w)); }, HIST); await p.evaluate(()=>insLoadHist(true)); await p.waitForTimeout(200); }
     return p; }
@@ -162,15 +179,107 @@ const X=(()=>{ const ctx=vm.createContext({});
   ok("Insights: a link to Year in review", (await p.getAttribute("#yrInsLink","href"))==="#review");
   await p.click("#yrInsLink"); await p.waitForTimeout(300);
   ok("it opens the view", await view(p)==="review");
-  // the trash: a deal moved there leaves the review
+  // the trash: a deal moved there stays in Corp Dev's review (0018), marked Deleted with the date, with no link to it
   await p.evaluate(async()=>{ const r=window.__mock.store.deals.y5; await S.sb.rpc("archive_deal",{deal_id:"y5", expected_updated_at:r.updated_at}); await refetch("deals"); });
-  await p.waitForTimeout(300); await p.evaluate(()=>render());
-  ok("the trash's records never appear", await p.evaluate(()=>!!window.__mock.store.archived_deals.y5 && !document.querySelector('#view [data-id="y5"]') && !document.getElementById("view").textContent.includes("Project Elm")));
+  await p.waitForTimeout(400);
+  ok("a deal moved to the trash stays in Corp Dev's review, marked Deleted with the date, with no link (it can't be opened)", await p.evaluate(()=>!!window.__mock.store.archived_deals.y5 && !document.querySelector('#view [data-id="y5"]'))
+    && (await lines(p,"#yr_closed")).join("|")==="Project Elm Deleted 15 Dec 2026 Elm Example Insurance Acquisition · External · closed 1 Nov 2026 · EV $300M" && (await p.$$eval(".yrtile b",t=>t[0].textContent))==="9", await lines(p,"#yr_closed"));
   // What's new
   ok("What's new: an entry for both roles", await p.evaluate(()=>{ const e=WHATS_NEW.find(x=>x.title==="Year in review"); return !!e && e.roles.includes("ceo") && e.roles.includes("corpdev") && wnCheck(WHATS_NEW).length===0; }));
   // forgetSession clears the chosen year
   await p.evaluate(()=>{ location.hash="#review/2025"; }); await p.waitForTimeout(300);
-  ok("forgetSession clears the state", await p.evaluate(()=>{ const had=!!S.yr&&S.yr.year===2025; forgetSession(); return had && S.yr===null; }));
+  ok("forgetSession clears the state, the deleted deals included", await p.evaluate(()=>{ const had=!!S.yr&&S.yr.year===2025&&!!S.yrDel; forgetSession(); return had && S.yr===null && S.yrDel===null; }));
+  await p.close();
+
+  // ---- 2b. Deleted deals (0018): counted and marked, the switch, notForReview, Move to trash's tick, Count it again
+  const MORE=[{id:"z1",codename:"Project Moss",target:"Moss Example Co",type:"Acquisition",stage:"Dead",deadReason:"Timing / capacity",outcomeDate:"2026-05-01",ev:60,createdAt:at("2026-02-02")},
+    {id:"z2",codename:"Project Nettle",target:"Nettle Example Co",type:"Acquisition",stage:"Screening",ev:15,createdAt:at("2026-03-03"),notForReview:true}];
+  const trashNow=(p,ids)=>p.evaluate(async ids=>{ for(const id of ids){ const r=window.__mock.store.deals[id]; const {error}=await S.sb.rpc("archive_deal",{deal_id:id, expected_updated_at:r.updated_at}); if(error) throw new Error(error.message); } await refetch("deals"); }, ids);
+  const tile0=p=>p.$$eval(".yrtile b",t=>t[0].textContent);
+  p=await pg({deals:[...DEALS, ...MORE], hash:"#review"});
+  await trashNow(p,["z1","z2"]); await p.waitForTimeout(400);
+  ok("deleted: the trashed deal counts (10 looked at), marked Deleted with the date; the one marked notForReview is left out", await tile0(p)==="10" && (await txt(p,"#yr_passed")).includes("Project Moss Deleted 15 Dec 2026") && !(await txt(p,"#view")).includes("Project Nettle"), [await tile0(p), await txt(p,"#yr_passed")]);
+  ok("deleted: Corp Dev's page reads archived_deals, paged as every read is (ordered on updated_at, then id)", await p.evaluate(()=>window.__mock.reads.some(r=>r.table==="archived_deals" && r.order.join()==="updated_at,id")));
+  ok("deleted: the small print says how many deleted deals are included", (await txt(p,"#yrSource")).includes("Includes 1 deleted deal (moved to the trash, marked Deleted with the date).") && !(await p.$("#yrDelNote")), await txt(p,"#yrSource"));
+  ok("deleted: by reason too (Timing / capacity is Moss's alone)", (await txt(p,"#yr_passed")).includes("Timing / capacity (1)"));
+  await p.click('[data-act="yr-copy"]'); await p.waitForTimeout(200);
+  const dcopy=await p.evaluate(()=>navigator.clipboard.readText());
+  ok("deleted: Copy as text marks it (deleted) and says how many", dcopy.includes("\n- Project Moss (deleted) (Moss Example Co): Acquisition, External, stage reached n/d, dropped 1 May 2026, EV $60M") && dcopy.includes("Includes 1 deleted deal (moved to the trash), marked (deleted).") && !dcopy.includes("Nettle"), dcopy.slice(-400));
+  { const [dl2]=await Promise.all([p.waitForEvent("download",{timeout:30000}), p.click('[data-act="yr-pptx"]')]);
+    const f2=path.join(OUTDIR,"yearreview-deleted.pptx"); await dl2.saveAs(f2); const d2=path.join(OUTDIR,"yr-pptx-del"); fs.rmSync(d2,{recursive:true,force:true}); fs.mkdirSync(d2); cp.execFileSync("unzip",["-q",f2,"-d",d2]);
+    const t1=fs.readFileSync(path.join(d2,"ppt/slides/slide1.xml"),"utf8"), t2=fs.readFileSync(path.join(d2,"ppt/slides/slide2.xml"),"utf8");
+    ok("deleted: the slides mark it (deleted) in the passes and say how many in the summary", t2.includes("Project Moss (deleted)") && t1.includes("Includes 1 deleted deal") && !t2.includes("Nettle"), [t2.includes("Project Moss"), t1.includes("Includes")]); }
+  // the switch: off leaves them out, is remembered in this browser, and keeps the focus
+  ok("the switch: Include deleted deals, on by default", await p.evaluate(()=>{ const s=document.getElementById("yrDelSw"); return !!s && s.checked && s.type==="checkbox" && s.closest("label").textContent.trim()==="Include deleted deals"; }));
+  await p.click("#yrDelSw"); await p.waitForTimeout(200);
+  ok("the switch off: back to 9, Moss gone, the small print says they are left out, the focus stays on it", await tile0(p)==="9" && !(await txt(p,"#view")).includes("Project Moss") && (await txt(p,"#yrSource")).includes("Deleted deals (in the trash) are left out: Include deleted deals is off.")
+    && await p.evaluate(()=>document.activeElement && document.activeElement.id==="yrDelSw" && !document.activeElement.checked), await txt(p,"#yrSource"));
+  await p.click('[data-act="yr-copy"]'); await p.waitForTimeout(200);
+  ok("the switch off: Copy as text leaves them out too", !(await p.evaluate(()=>navigator.clipboard.readText())).includes("deleted"));
+  ok("the switch is remembered in this browser (localStorage)", await p.evaluate(()=>localStorage.getItem("dd.yrIncludeDeleted"))==="0");
+  // as after a reload: the page reads the choice from this browser again
+  await p.evaluate(()=>{ yrDelPref=null; render(); }); await p.waitForTimeout(200);
+  ok("...and read again from this browser it is still off", await p.evaluate(()=>document.getElementById("yrDelSw") && !document.getElementById("yrDelSw").checked) && await tile0(p)==="9");
+  await p.focus("#yrDelSw"); await p.keyboard.press("Space"); await p.waitForTimeout(300);
+  ok("keyboard: Space turns it on again", await tile0(p)==="10" && await p.evaluate(()=>localStorage.getItem("dd.yrIncludeDeleted"))==="1");
+  // Move to trash: "Keep it in Year in review", ticked by default
+  await p.evaluate(()=>openEditor("deal","y4")); await p.waitForSelector("#dealForm"); await p.waitForTimeout(100);
+  await p.click('.drawer-f [data-act="del-deal"]'); await p.waitForTimeout(100);
+  ok("Move to trash's confirmation has Keep it in Year in review, ticked", await p.evaluate(()=>{ const c=document.getElementById("trKeepReview"); return !!c && c.checked && c.closest("label").textContent.trim()==="Keep it in Year in review"; }));
+  await p.click('.drawer-f [data-act="del-deal-yes"]'); await p.waitForTimeout(500);
+  ok("ticked: the deal goes to the trash unmarked, and stays in the review, marked Deleted", await p.evaluate(()=>{ const a=window.__mock.store.archived_deals.y4; return !!a && a.doc.notForReview===undefined; }) && (await txt(p,"#yr_passed")).includes("Project Dune Deleted 15 Dec 2026") && await tile0(p)==="10");
+  const before6=await p.evaluate(()=>JSON.parse(JSON.stringify(window.__mock.store.deals.y6)));
+  await p.evaluate(()=>openEditor("deal","y6")); await p.waitForSelector("#dealForm"); await p.waitForTimeout(100);
+  await p.click('.drawer-f [data-act="del-deal"]'); await p.waitForTimeout(100);
+  await p.click("#trKeepReview"); await p.waitForTimeout(50);
+  await p.click('.drawer-f [data-act="del-deal-yes"]'); await p.waitForTimeout(500);
+  const a6=await p.evaluate(()=>window.__mock.store.archived_deals.y6||null);
+  ok("unticked: the deal is marked notForReview first (one save), then moved to the trash", !!a6 && a6.doc.notForReview===true && await p.evaluate(()=>!window.__mock.store.deals.y6 && Object.values(window.__mock.store.archived_history).some(h=>h.record_id==="y6" && h.op==="update" && h.changes.notForReview && h.changes.notForReview.to===true)), a6 && a6.doc);
+  ok("unticked: the mark is bookkeeping, not activity (the deal's last activity stays where it was)", a6 && a6.doc.activityAt===before6.doc.updatedAt && a6.doc.updatedAt>before6.doc.updatedAt, a6 && [a6.doc.activityAt, before6.doc.updatedAt]);
+  ok("unticked: it leaves the review (back to 9: Fern out, Dune in)", await tile0(p)==="9" && !(await txt(p,"#view")).includes("Project Fern"), await tile0(p));
+  // someone saved after the editor opened: nothing is marked and nothing moves
+  await p.evaluate(()=>openEditor("deal","y7")); await p.waitForSelector("#dealForm"); await p.waitForTimeout(100);
+  await p.evaluate(()=>window.__mock.otherSave("deals","y7",{nextStep:"Call the seller"},{notify:false}));
+  await p.click('.drawer-f [data-act="del-deal"]'); await p.waitForTimeout(100); await p.click("#trKeepReview"); await p.click('.drawer-f [data-act="del-deal-yes"]'); await p.waitForTimeout(400);
+  ok("unticked, but someone saved since the editor opened: nothing is marked or moved, and the footer says who", await p.evaluate(()=>!!window.__mock.store.deals.y7 && window.__mock.store.deals.y7.doc.notForReview===undefined && !window.__mock.store.archived_deals.y7)
+    && /Corp Dev 1 saved this deal after you opened it, so nothing was moved\./.test(await txt(p,".drawer-f")), await txt(p,".drawer-f"));
+  await p.keyboard.press("Escape"); await p.waitForTimeout(200);
+  // restoring keeps the flag: Nettle comes back still left out; its editor says so, and Count it again counts it
+  await p.evaluate(async()=>{ const e=Object.values(window.__mock.store.archives).find(a=>a.record_id==="z2" && !a.restored_at); const {error}=await S.sb.rpc("restore_archive",{entry_id:e.id}); if(error) throw new Error(error.message); await refetch("deals"); });
+  await p.waitForTimeout(400);
+  ok("restore keeps the flag: Nettle is back in the tracker, still marked, still left out; the small print counts it", await p.evaluate(()=>window.__mock.store.deals.z2.doc.notForReview===true && S.deals.some(d=>d.id==="z2"))
+    && !(await txt(p,"#view")).includes("Project Nettle") && (await txt(p,"#yrSource")).includes("1 deal is marked Not counted in Year in review and left out."), await txt(p,"#yrSource"));
+  await p.evaluate(()=>openEditor("deal","z2")); await p.waitForSelector("#dealForm"); await p.waitForTimeout(100);
+  ok("its editor says Not counted in Year in review, with Count it again", (await txt(p,"#nfrBox")).startsWith("Not counted in Year in review.") && !!(await p.$('#nfrBox [data-act="nfr-count"]')));
+  await p.click('#nfrBox [data-act="nfr-count"]'); await p.waitForTimeout(400);
+  ok("Count it again: the mark is gone (a bookkeeping save), the line too, and the editor can still save", await p.evaluate(()=>window.__mock.store.deals.z2.doc.notForReview===undefined && !document.getElementById("nfrBox") && S.drawer && S.drawer.orig._v===window.__mock.store.deals.z2.updated_at) && (await txt(p,"#toastRoot"))==="Counted in Year in review again");
+  await p.keyboard.press("Escape"); await p.waitForTimeout(300);
+  ok("...and Nettle counts in the review again (10)", await tile0(p)==="10" && (await txt(p,"#yr_live")).includes("Project Nettle"), await tile0(p));
+  ok("a live deal's editor shows no such line", await p.evaluate(()=>{ openEditor("deal","y1"); return !document.getElementById("nfrBox"); }));
+  await p.keyboard.press("Escape"); await p.waitForTimeout(200);
+  ok("What's new: an entry for Corp Dev only", await p.evaluate(()=>{ const e=WHATS_NEW.find(x=>x.title==="Deleted deals in Year in review"); return !!e && e.date==="2026-12-16" && e.roles.join()==="corpdev" && wnCheck(WHATS_NEW).length===0; }));
+  await p.close();
+  // the browser refuses storage: the switch still works (on by default), nothing breaks
+  p=await pg({deals:[...DEALS, ...MORE], hash:"#review", noStorage:true});
+  await trashNow(p,["z1"]); await p.waitForTimeout(400);
+  ok("no storage: on by default, deleted deals counted", await tile0(p)==="10" && await p.evaluate(()=>document.getElementById("yrDelSw").checked));
+  await p.click("#yrDelSw"); await p.waitForTimeout(200);
+  ok("no storage: the switch still turns them off for this page", await tile0(p)==="9");
+  await p.close();
+  // 0018 not run: one plain line, everything else works
+  p=await pg({deals:[...DEALS, ...MORE], hash:"#review", no0018:true});
+  await trashNow(p,["z1"]); await p.waitForTimeout(400);
+  ok("without 0018: one plain line, no switch, the review as before (9, no Moss)", (await txt(p,"#yrDelNote"))==="Deleted deals aren't included yet: run supabase/migrations/0018_review_reads_trash.sql" && !(await p.$("#yrDelSw")) && await tile0(p)==="9" && !(await txt(p,"#view")).includes("Project Moss"), await txt(p,"#yrDelNote"));
+  ok("without 0018: Move to trash still offers the tick (the mark is kept for when 0018 is run)", await p.evaluate(async()=>{ openEditor("deal","y1"); await new Promise(r=>setTimeout(r,100)); document.querySelector('.drawer-f [data-act="del-deal"]').click(); await new Promise(r=>setTimeout(r,100)); return !!document.getElementById("trKeepReview"); }));
+  await p.close();
+  // hostile text in a deleted deal stays text; 390px with the switch and the marks
+  p=await pg({deals:[...DEALS, {id:"hz",codename:HOSTILE,target:HOSTILE,type:"Other",stage:"Dead",deadReason:"Other",outcomeNote:HOSTILE,createdAt:at("2026-10-10")}], hash:"#review", vp:{width:390,height:844}});
+  await trashNow(p,["hz"]); await p.waitForTimeout(400);
+  ok("hostile deleted deal: shown as text, marked, nothing runs", await p.evaluate(()=>window.__pwn===undefined && !document.querySelector("#view img") && document.getElementById("view").textContent.includes('<img src=x onerror="window.__pwn=1">')) && (await txt(p,"#yr_passed")).includes("Deleted 15 Dec 2026"));
+  ok("390px with deleted deals and the switch: no sideways scroll", await noScroll(p) && !!(await p.$("#yrDelSw")));
+  await p.screenshot({path:OUTDIR+"/yearreview-deleted-phone.png", fullPage:true});
+  await p.evaluate(()=>{ openEditor("deal","y1"); }); await p.waitForTimeout(200); await p.click('.drawer-f [data-act="del-deal"]'); await p.waitForTimeout(100);
+  ok("390px: the Move to trash confirmation with its tick, no sideways scroll", !!(await p.$("#trKeepReview")) && await noScroll(p));
   await p.close();
 
   // ---- 3. The CEO: a button in the CEO view, the same view, read-only
@@ -188,6 +297,16 @@ const X=(()=>{ const ctx=vm.createContext({});
   ok("CEO: a deep link to a year", (await txt(p,"#yrTitle"))==="Year in review 2025");
   await p.click('[data-act="yr-copy"]'); await p.waitForTimeout(200);
   ok("CEO: Copy as text", (await p.evaluate(()=>navigator.clipboard.readText())).startsWith("Year in review 2025"));
+  await p.close();
+  // the CEO and deleted deals: a deal in the trash (moved by Corp Dev) is never shown, and the page never asks for it
+  p=await pg({ceo:true, hash:"#review", record:true});
+  await p.evaluate(async()=>{ const M=window.__mock; M.store.profiles.u1.role="corpdev"; await S.sb.rpc("archive_deal",{deal_id:"y5", expected_updated_at:M.store.deals.y5.updated_at}); M.store.profiles.u1.role="ceo"; await refetch("deals"); });
+  await p.waitForTimeout(400); await p.goto(BASE+"#review/2025"); await p.waitForTimeout(300); await p.goto(BASE+"#review"); await p.waitForTimeout(400);
+  const ceoDel=await txt(p,"#view");
+  ok("CEO: the deal in the trash is not in the review (8 looked at), no Deleted mark, no switch, no line about 0018", !!(await p.evaluate(()=>window.__mock.store.archived_deals.y5)) && await tile0(p)==="8" && !ceoDel.includes("Project Elm") && !ceoDel.includes("Deleted") && !(await p.$("#yrDelSw")) && !(await p.$("#yrDelNote")) && ceoDel.includes("deals now in the tracker (not the trash)."), ceoDel.slice(-300));
+  await p.click('[data-act="yr-copy"]'); await p.waitForTimeout(200);
+  ok("CEO: Copy as text has no deleted deal", !(await p.evaluate(()=>navigator.clipboard.readText())).includes("deleted"));
+  ok("CEO: the page never asked for archived_deals (every request recorded), and holds none", await p.evaluate(()=>Array.isArray(window.__rd) && window.__rd.includes("deals") && !window.__rd.includes("archived_deals") && !S.yrDel));
   await p.close();
 
   // ---- 4. No change history installed: the rule says so, and the history-only move is missed
