@@ -102,10 +102,10 @@ const SECRETS=["Calloway Insurance Co","Tarrow Mutual","Project Lumen","Reserve 
   ok("compare: no tab marked current", await p.evaluate(()=>[...document.querySelectorAll("nav.tabs a[data-view]")].every(a=>a.getAttribute("aria-current")!=="page")));
   ok("compare: one column per deal, in the order picked", JSON.stringify(await cols(p))==='["Project Lumen","Project Summit","Project Cedar"]', await cols(p));
   const labels=await rowLabels(p);
-  ok("compare: the rows, in order", labels.join("|")==="Target|Add or Acquire|Deal type|Sector|Ownership|HQ|Stage|Time in stage|Priority|V2030 category|Origin|Process|Valuation ($M, 100%)|GWP ($M)|Equity ($M)|Net income ($M, LTM)|Stake|Combined ratio|P/BV (derived)|P/E (derived)|Next step|Next key date|Diligence|Key risks|CEO summary|Sell-side advisor|Bankers", labels.join("|"));   // no Deal lead: SHOW_DEAL_LEAD is off
+  ok("compare: the rows, in order", labels.join("|")==="Target|Internal or External|Deal type|Sector|Ownership|HQ|Stage|Time in stage|Priority|V2030 category|Origin|Process|Valuation ($M, 100%)|GWP ($M)|Equity ($M)|Net income ($M, LTM)|Stake|Combined ratio|P/BV (derived)|P/E (derived)|Next step|Next key date|Diligence|Key risks|CEO summary|Sell-side advisor|Bankers", labels.join("|"));   // no Deal lead: SHOW_DEAL_LEAD is off
   ok("compare: section bands", (await p.$$eval(".cmptbl tr.cmpband",x=>x.map(e=>e.textContent.trim()))).join("|")==="Company|Status|Economics|Next|Commentary|Advisors");
   ok("row: target", JSON.stringify(await cells(p,"target"))==='["Calloway Insurance Co","Tarrow Mutual","Northwind Holdings"]');
-  ok("row: Add or Acquire as the page's tags", JSON.stringify(await cells(p,"track"))==='["Acquire","Acquire","Add"]' && (await p.$$('.cmptbl tr[data-k="track"] .trk')).length===3);
+  ok("row: Internal or External as the page's tags", JSON.stringify(await cells(p,"track"))==='["External","External","Internal"]' && (await p.$$('.cmptbl tr[data-k="track"] .trk')).length===3);
   ok("row: deal type, sector, ownership, HQ with n/d for the old deal", JSON.stringify(await cells(p,"type"))==='["Acquisition","Acquisition","MGA / program"]' && JSON.stringify(await cells(p,"sector"))==='["Specialty casualty","Property","n/d"]'
     && JSON.stringify(await cells(p,"ownership"))==='["PE-backed","Mutual","n/d"]' && JSON.stringify(await cells(p,"hq"))==='["Example City","Example Town","n/d"]');
   ok("row: stage as the page's stage tags", JSON.stringify(await cells(p,"stage"))==='["LOI","Diligence","Screening"]' && (await p.$$('.cmptbl tr[data-k="stage"] .pill')).length===3);
@@ -144,7 +144,7 @@ const SECRETS=["Calloway Insurance Co","Tarrow Mutual","Project Lumen","Reserve 
   const allRows=(await rowLabels(p)).length;
   await p.click('.cmpacts [data-act="cmp-diff"]'); await p.waitForTimeout(80);
   const diffRows=await rowLabels(p);
-  ok("differences only: hides rows where both are the same (Deal type, Stage, Add or Acquire)", !diffRows.includes("Deal type") && !diffRows.includes("Stage") && !diffRows.includes("Add or Acquire") && diffRows.includes("Target") && diffRows.length<allRows, diffRows);
+  ok("differences only: hides rows where both are the same (Deal type, Stage, Internal or External)", !diffRows.includes("Deal type") && !diffRows.includes("Stage") && !diffRows.includes("Internal or External") && diffRows.includes("Target") && diffRows.length<allRows, diffRows);
   ok("differences only: the toggle is pressed and keeps the focus", (await p.getAttribute('.cmpacts [data-act="cmp-diff"]',"aria-pressed"))==="true" && await p.evaluate(()=>document.activeElement.dataset.act==="cmp-diff"));
   ok("differences only: said in the source line", (await txt(p,".source")).includes("Rows where every deal is the same are left out."));
   await p.click('.cmpacts [data-act="cmp-diff"]'); await p.waitForTimeout(80);

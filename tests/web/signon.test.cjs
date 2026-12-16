@@ -268,7 +268,8 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
   // ===== 10. the GitHub Pages copy is unchanged =====
   t=await open({config:PW}); p=t.p;
   await p.evaluate(()=>{ __mock.signedOut=true; }); await p.evaluate(()=>signOut()); await p.waitForTimeout(200);
-  ok("Pages route: the username and password form, and no call to /auth/session", await p.isVisible("#loginForm") && (await t.txt(".login h2"))==="Sign in to the deal desk" && t.sessions.length===0 && await p.isVisible("#li_pw"));
+  ok("Pages route: the username and password form, and no call to /auth/session", await p.isVisible("#loginForm") && (await t.txt(".login h2"))==="Sign in to the Active Deals Forum" && t.sessions.length===0 && await p.isVisible("#li_pw"));
+  ok("title: the tab and the page heading read Active Deals Forum, under Corporate development", (await p.title())==="Active Deals Forum" && (await t.txt("header.top h1"))==="Active Deals Forum" && (await t.txt("header.top .kicker"))==="Corporate development" && !(await p.content()).includes("banker coverage</h1>"));
   ok("Pages route: supabase-js made as before (no token callback)", JSON.stringify(await p.evaluate(()=>__mock.created))===JSON.stringify({url:SB,key:"sb_publishable_made_up"}) && !(await p.evaluate(()=>__mock.createdWithToken)));
   await p.fill("#li_user","corpdev2"); await p.fill("#li_pw","made-up-password"); await p.click("#loginForm button"); await p.waitForTimeout(500);
   ok("Pages route: signs in as before, with Change password on offer", await signedIn(t) && !(await p.evaluate(()=>document.getElementById("pwBtn").hidden)) && (await p.getAttribute("#whoName","title"))==="corpdev2 · Corp Dev" && t.sessions.length===0);

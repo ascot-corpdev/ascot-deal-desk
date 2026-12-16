@@ -74,7 +74,7 @@ const LEADS=/Avery Example|Blake Sample/;
   ok("off: no lead in the table rows", !LEADS.test(off.rowText), off.rowText);
   ok("off: the phone line leaves it out, with no stray separator", off.mob==="EV $120M · High priority", off.mob);
   ok("off: Compare deals has no Deal lead row, the rows around it kept", !off.cmp.includes("lead") && off.cmp.includes("process") && off.cmp.includes("origin"), off.cmp);
-  ok("off: the one-pager's (and meeting's) first fact line ends at the stage", off.facts==="Acquire | Calloway Insurance Co | Acquisition | Specialty casualty | LOI, 12 days in stage", off.facts);
+  ok("off: the one-pager's (and meeting's) first fact line ends at the stage", off.facts==="External | Calloway Insurance Co | Acquisition | Specialty casualty | LOI, 12 days in stage", off.facts);
   ok("off: the calendar file has no Deal lead sentence", !/Deal lead/.test(off.ics) && /^Next step on Project Lumen \(Calloway Insurance Co\), LOI\.\nOpen in the deal desk: /.test(off.ics), off.ics);
   ok("off: the Copilot brief leaves the lead out", !/lead /i.test(off.brief.split("\n").filter(l=>l.startsWith("- Project")).join("\n")) && !LEADS.test(off.brief), off.brief.slice(0,400));
   ok("off: Tidy up flags no missing deal lead", off.tidy.length===0, off.tidy);
@@ -145,7 +145,7 @@ const LEADS=/Avery Example|Blake Sample/;
   ok("off: the board pack's footnote says the summaries are written by Corp Dev", /summaries written by Corp Dev\./.test(pack) && !/deal leads/.test(pack));
   await p.evaluate(()=>goRecord("deal","d1")); await p.waitForTimeout(250);
   let op=await slideTexts(p,'#drawerRoot [data-act="op-pptx"]',"hidelead-op-off.pptx");
-  ok("off: the one-pager's fact line has no Lead and no stray separator", op.includes("Acquire | Calloway Insurance Co | Acquisition | Specialty casualty | LOI, 12 days in stage|") && !/Lead/.test(op), op.slice(0,300));
+  ok("off: the one-pager's fact line has no Lead and no stray separator", op.includes("External | Calloway Insurance Co | Acquisition | Specialty casualty | LOI, 12 days in stage|") && !/Lead/.test(op), op.slice(0,300));
   await p.evaluate(()=>closeDrawer()); await p.waitForTimeout(150);
 
   // ---- 2. switched on: every place back

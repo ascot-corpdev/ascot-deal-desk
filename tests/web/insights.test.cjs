@@ -1,6 +1,6 @@
 // Pipeline insights (Insights tab, Corp Dev only). A made-up tracker with a known change history, the page's clock fixed
 // at 15 Jun 2026 12:00 UTC, and every figure worked by hand: the funnel, time in stage, where deals come from, why they
-// were dropped, banker firms and years, for each period and the Add filter; then no history, an empty history, an
+// were dropped, banker firms and years, for each period and the Internal (stored "Add") filter; then no history, an empty history, an
 // empty tracker, example data, old rows without the new dates, a concurrent edit, the drill-down lists, Copy as text,
 // the CEO login, phone width, and that nothing is written, stored or requested.
 const OUTDIR=require("path").join(__dirname,"../out"); require("fs").mkdirSync(OUTDIR,{recursive:true});
@@ -89,7 +89,7 @@ const ALL_SEED=[...BANKERS, ...DEALS];
   ok("where from reading", (await read(p,"insFrom"))==="Banker-led is the biggest source: 3 of the 9 deals (33%).", await read(p,"insFrom"));
   ok("by origin, with share and where each is now", (await sub(p,"Origin")).join(",")==="Banker-led|3|33%|1|0|1|1,Proprietary|2|22%|1|0|0|1,Inbound|2|22%|0|1|0|1,Auction|1|11%|1|0|0|0,Not set|1|11%|1|0|0|0", await sub(p,"Origin"));
   ok("by process (Not set last only on ties)", (await sub(p,"Process")).join(",")==="Not set|5|56%|2|1|0|2,Bank-led auction|3|33%|2|0|1|0,Bilateral|1|11%|0|0|0|1", await sub(p,"Process"));
-  ok("by Add or Acquire", (await sub(p,"Add or Acquire")).join(",")==="Acquire|6|67%|2|1|1|2,Add|3|33%|2|0|0|1", await sub(p,"Add or Acquire"));
+  ok("by Internal or External", (await sub(p,"Internal or External")).join(",")==="External|6|67%|2|1|1|2,Internal|3|33%|2|0|0|1", await sub(p,"Internal or External"));
   ok("by deal type", (await sub(p,"Deal type")).join(",")==="Acquisition|5|56%|2|1|1|1,Minority investment|1|11%|0|0|0|1,MGA / program|1|11%|0|0|0|1,Reinsurance / capacity|1|11%|1|0|0|0,Partnership|1|11%|1|0|0|0", await sub(p,"Deal type"));
   ok("dropped reading", (await read(p,"insDead"))==="3 deals dropped; the most common reasons were Price / valuation and Strategic fit (1 each).", await read(p,"insDead"));
   ok("dropped by reason, board pack wording, no share under 5", (await cells(p,'#insDead .insfrom > div:first-child')).join(",")==="Price / valuation|1,Strategic fit|1,No reason recorded|1,All dropped|3", await cells(p,'#insDead .insfrom > div:first-child'));
@@ -151,10 +151,10 @@ const ALL_SEED=[...BANKERS, ...DEALS];
   ok("last 12 months: no bad values", !(await bad(p)), await bad(p));
   await period(p,"all");
   await p.click('[data-act="ins-track"][data-v="add"]'); await p.waitForTimeout(150);
-  ok("Add only: funnel and note", (await read(p,"insFunnel"))==="2 of the 3 deals reached an LOI; none has closed." && (await txt(p,".insstat")).includes("Showing Add deals only."), await read(p,"insFunnel"));
-  ok("Add only: firms", (await cells(p,"#insFirms")).join(",")==="Northwind Capital|1|1|0,Tarrow Partners|1|1|0", await cells(p,"#insFirms"));
+  ok("Internal only: funnel and note", (await read(p,"insFunnel"))==="2 of the 3 deals reached an LOI; none has closed." && (await txt(p,".insstat")).includes("Showing Internal deals only."), await read(p,"insFunnel"));
+  ok("Internal only: firms", (await cells(p,"#insFirms")).join(",")==="Northwind Capital|1|1|0,Tarrow Partners|1|1|0", await cells(p,"#insFirms"));
   await p.click('[data-act="ins-track"][data-v="acquire"]'); await p.waitForTimeout(150);
-  ok("Acquire only: funnel", (await funnel(p)).join(",")==="Screening:5:40%,NDA signed:2:2 of 2,LOI:2:2 of 2,Diligence:2:1 of 2,Closed:1:,Dropped or on hold, furthest stage not known:1:" && (await read(p,"insFunnel"))==="2 of the 5 deals (40%) reached an LOI; 1 closed.", [await read(p,"insFunnel"), await funnel(p)]);
+  ok("External only: funnel", (await funnel(p)).join(",")==="Screening:5:40%,NDA signed:2:2 of 2,LOI:2:2 of 2,Diligence:2:1 of 2,Closed:1:,Dropped or on hold, furthest stage not known:1:" && (await read(p,"insFunnel"))==="2 of the 5 deals (40%) reached an LOI; 1 closed.", [await read(p,"insFunnel"), await funnel(p)]);
   await p.click('[data-act="ins-track"][data-v="all"]'); await p.waitForTimeout(150);
 
   // ---- Copy as text
