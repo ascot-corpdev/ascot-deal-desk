@@ -52,6 +52,8 @@ const LEAGUE={asOf:NOW,since:"2023-06-15",years:3,source:"S&P Global Capital IQ 
     LG("6","2026-02-15","Same A Example Co",[A("Northwind Capital LLC","Financial Advisor","sell","Same A Example Co")])]};   // in the tracker under its codename (Project Same A)
 LEAGUE.errors={"ZZZ":"Kensho had no M&A list for this company"}; LEAGUE.dropped=3;
 
+const showBk=async(p,id)=>{ const sel=`#drawerRoot input[name=bk][value="${id}"]`; if(await p.isVisible(sel)) return;   // Bankers on this deal: add the banker's firm first
+  await p.selectOption("#bkFirmPick", await p.$eval(sel,e=>e.closest(".bkfirm").dataset.fk)); await p.click('[data-act="bk-firm-add"]'); };
 (async()=>{
   const b=await chromium.launch(); const errs=[];
   async function pg(opts={}){
@@ -158,7 +160,7 @@ LEAGUE.errors={"ZZZ":"Kensho had no M&A list for this company"}; LEAGUE.dropped=
   await p.fill("#f_nextStep","Call the seller"); await p.click('button[data-act="save-deal"]'); await p.waitForTimeout(300);
   ok("an old deal saved without touching it: no introducedBy written", await p.evaluate(()=>!("introducedBy" in window.__mock.store.deals.u1.doc) && window.__mock.store.deals.u1.doc.nextStep==="Call the seller"));
   await p.evaluate(()=>goRecord("deal","u1")); await p.waitForTimeout(300);
-  await p.check('#drawerRoot input[name=bk][value="t1"]'); await p.waitForTimeout(40);
+  await showBk(p,"t1"); await p.check('#drawerRoot input[name=bk][value="t1"]'); await p.waitForTimeout(40);
   ok("ticking a banker adds them to the choices", (await opts()).includes("t1=Tess Four (Tarrow Partners)"));
   await p.selectOption("#f_introducedBy","t1"); await p.uncheck('#drawerRoot input[name=bk][value="t1"]'); await p.waitForTimeout(40);
   ok("unticking the chosen banker keeps the choice, marked", (await p.inputValue("#f_introducedBy"))==="t1" && (await opts()).includes("t1=Tess Four (Tarrow Partners) (not ticked above)"), await opts());
@@ -310,7 +312,7 @@ LEAGUE.errors={"ZZZ":"Kensho had no M&A list for this company"}; LEAGUE.dropped=
   ok("paste: two bankers with one name: neither chosen, the reader asked to give the firm", ps.v==="" && ps.rem.includes("Two bankers in the CRM have that name"), ps); await p.evaluate(()=>closeDrawer()); await p.waitForTimeout(80);
   await pasteIn("Codename: P1\nIntroduced by: Sam Lee (Firm South Example)"); ps=await pstate();
   ok("paste: the firm in brackets picks the banker", ps.v==="s2" && ps.ticked.includes("s2"), ps); await p.evaluate(()=>closeDrawer()); await p.waitForTimeout(80);
-  await p.click('button[data-act="new-deal"]'); await p.waitForTimeout(200); await p.check('#drawerRoot input[name=bk][value="b2"]'); await p.uncheck('#drawerRoot input[name=bk][value="b2"]');
+  await p.click('button[data-act="new-deal"]'); await p.waitForTimeout(200); await showBk(p,"b2"); await p.check('#drawerRoot input[name=bk][value="b2"]'); await p.uncheck('#drawerRoot input[name=bk][value="b2"]');
   await p.click('[data-act="pd-open"]'); await p.fill("#pd_text","Codename: P2\nIntroduced by: Blake Two"); await p.click('[data-act="pd-fill"]'); await p.waitForTimeout(150); ps=await pstate();
   ok("paste: never re-ticks a banker the reader unticked; says so", !ps.ticked.includes("b2") && ps.v==="b2" && ps.rem.includes("You unticked this banker") && ps.rem.includes("Blake Two"), ps);
   await p.click('button[data-act="save-deal"]'); await p.waitForTimeout(250);

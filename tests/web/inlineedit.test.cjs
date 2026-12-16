@@ -250,7 +250,7 @@ const SEED=[
   // ---- 13. What's new and Show me
   await p.evaluate(()=>wnGo("inline-edit")); await p.waitForTimeout(250);
   ok("Show me: the table, the first editable cell focused", await p.evaluate(()=>location.hash==="#deals" && document.activeElement.matches("td.ie[data-act=ie-start]")));
-  ok("What's new: one Corp Dev entry dated 16 Dec, first, well formed", await p.evaluate(()=>{ const e=WHATS_NEW.filter(x=>x.title==="Inline editing on Deals"); return e.length===1 && WHATS_NEW[0]===e[0] && e[0].date==="2026-12-16" && e[0].roles.join()==="corpdev" && e[0].show==="inline-edit" && wnCheck(WHATS_NEW).length===0; }));
+  ok("What's new: one Corp Dev entry dated 16 Dec, among the newest, well formed", await p.evaluate(()=>{ const e=WHATS_NEW.filter(x=>x.title==="Inline editing on Deals"); return e.length===1 && WHATS_NEW.slice(0, WHATS_NEW.indexOf(e[0])+1).every(x=>x.date==="2026-12-16") && e[0].date==="2026-12-16" && e[0].roles.join()==="corpdev" && e[0].show==="inline-edit" && wnCheck(WHATS_NEW).length===0; }));
   ok("pure rule: iePatch says what changes and nothing else", await p.evaluate(()=>{ const d={stage:"LOI",priority:"High",ev:10,nextStep:"a",outcomeDate:""};
     const a=iePatch("stage",{stage:"Closed"},d,[],"2026-12-11").patch, b=iePatch("ev",{ev:"10"},d,[],"x").patch, c=iePatch("stage",{stage:"Dead",deadReason:"Other"},{...d,outcomeDate:"2026-01-02"},[],"2026-12-11").patch;
     return JSON.stringify(a)==='{"stage":"Closed","outcomeDate":"2026-12-11"}' && JSON.stringify(b)==="{}" && JSON.stringify(c)==='{"stage":"Dead","deadReason":"Other"}' && iePatch("reason",{deadReason:"Other"},d,[],"x").error && iePatch("stage",{stage:"Nope"},d,[],"x").key==="stage"; }));
