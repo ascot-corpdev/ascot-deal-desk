@@ -216,7 +216,7 @@ const PASTE=[
   ok("Insights: a link to Other active deals in the market", (await p.getAttribute("#mkInsLink","href"))==="#market");
   await p.click("#mkInsLink"); await p.waitForTimeout(300);
   ok("it opens the view", await p.evaluate(()=>S.view==="market"));
-  ok("What's new: the entry for Corp Dev, at the top, with a Show me", await p.evaluate(()=>{ const e=WHATS_NEW[0]; return e.title==="Other active deals in the market" && JSON.stringify(e.roles)==='["corpdev"]' && e.show==="market" && !!WN_SHOW.market && wnCheck(WHATS_NEW).length===0; }));
+  ok("What's new: the entry for Corp Dev, among the newest (same date as the top entry), with a Show me", await p.evaluate(()=>{ const e=WHATS_NEW.find(x=>x.title==="Other active deals in the market"); return !!e && e.date===WHATS_NEW[0].date && WHATS_NEW.indexOf(e)<5 && JSON.stringify(e.roles)==='["corpdev"]' && e.show==="market" && !!WN_SHOW.market && wnCheck(WHATS_NEW).length===0; }));
   ok("no em dashes in the view's text", !(await txt(p,"#view")).replace(HOSTILE,"").includes("—"));
   await paste(p,"Made-up Co acquires Sample");
   ok("before sign-out there is state", await p.evaluate(()=>!!S.mk && !!S.mk.cand));
