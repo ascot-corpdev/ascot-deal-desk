@@ -6,7 +6,9 @@
 // pointer is over the card, while a button has the keyboard focus, with Pause and under reduced motion (no animation
 // either), Copy as text read back, the .pptx downloaded and unzipped (one slide per card), the CEO's cards (Origin, never
 // the banker's firm; no deal lead), hostile codenames, example data, another year, leaving the view, forgetSession and
-// a phone in portrait (tap halves, no sideways scroll). Screenshots wrapped-desk-*.png and wrapped-phone-*.png.
+// a phone in portrait (tap halves, no sideways scroll). Deleted deals (0018): Corp Dev's story counts a deal in the
+// trash in every card, says so, and names it deleted on its own card; the CEO's never includes it, and with Include
+// deleted deals off Corp Dev's doesn't either. Screenshots wrapped-desk-*.png and wrapped-phone-*.png.
 // Every deal, company, person and figure is made up.
 const OUTDIR=require("path").join(__dirname,"../out"); require("fs").mkdirSync(OUTDIR,{recursive:true});
 const { chromium } = require("playwright"); const fs=require("fs"), path=require("path"), vm=require("vm"), cp=require("child_process");
@@ -55,6 +57,12 @@ const card=(cs,k)=>cs.find(c=>c.key===k);
   const deals=DEALS.map(d=>({...d, track:TRACK[d.type]}));
   const M=X.yrModel(deals, histRows(), 2026), C=X.ywCards(M, extra(true));
   ok("node 2026 with history: every card, in order", C.map(c=>c.key).join()===ORDER, C.map(c=>c.key).join());
+  { // deleted deals (Corp Dev's, 0018): counted in every card, said on the first, and named deleted on their own card
+    const DM=X.yrModel(deals.map(d=>d.id==="y5"?{...d, deleted:true, deletedAt:at("2026-12-01")}:d), histRows(), 2026), DC=X.ywCards(DM, extra(true));
+    ok("node deleted: the same cards and figures; the first card says how many deleted deals are included", DC.map(c=>c.key).join()===ORDER && card(DC,"total").big==="9"
+      && card(DC,"total").small==="2 still live, 1 closed, 1 on hold, 5 passed. Includes 1 deleted deal." && card(C,"total").small==="2 still live, 1 closed, 1 on hold, 5 passed.", card(DC,"total"));
+    ok("node deleted: a deleted deal on its own card is named deleted, with the date", card(DC,"star").big==="Project Elm" && card(DC,"star").small==="Deleted 1 Dec 2026." && card(C,"star").small==="", card(DC,"star"));
+    ok("node deleted: the text carries both", X.ywText(DC, 2026).includes("Includes 1 deleted deal)") && X.ywText(DC, 2026).includes("(Deleted 1 Dec 2026)"), X.ywText(DC, 2026)); }
   ok("node: the opening card is Year in review's count", card(C,"total").big===String(M.n) && M.n===9 && card(C,"total").kicker==="2026 in deals" && card(C,"total").line==="deals looked at" && card(C,"total").count===9
     && card(C,"total").small==="2 still live, 1 closed, 1 on hold, 5 passed.", card(C,"total"));
   ok("node: busiest month by when deals were first recorded", card(C,"month").big==="March" && card(C,"month").line==="2 new deals first recorded, the most in any month", card(C,"month"));
@@ -214,8 +222,27 @@ const card=(cs,k)=>cs.find(c=>c.key===k);
   ok("going to another view closes it", !(await isOpen(p)) && await p.evaluate(()=>S.yw===null && !document.querySelector("main").inert));
   await p.evaluate(()=>{ location.hash="#review"; }); await p.waitForTimeout(300); await p.click("#ywOpen"); await p.waitForTimeout(100);
   ok("forgetSession clears it", await p.evaluate(()=>{ const had=!!S.yw; forgetSession(); return had && S.yw===null && !document.querySelector("#ywRoot .yw") && !document.body.classList.contains("yw-on"); }));
-  ok("What's new: an entry for both roles", await p.evaluate(()=>{ const e=WHATS_NEW[0]; return e.title==="Year wrapped" && e.roles.includes("ceo") && e.roles.includes("corpdev") && wnCheck(WHATS_NEW).length===0; }));
+  ok("What's new: an entry for both roles", await p.evaluate(()=>{ const e=WHATS_NEW.find(x=>x.title==="Year wrapped"); return !!e && e.roles.includes("ceo") && e.roles.includes("corpdev") && wnCheck(WHATS_NEW).length===0; }));
   await p.close();
+
+  // ---- 2b. Deleted deals (0018): Corp Dev's story counts a deal in the trash; the switch off leaves it out
+  const trashY5=async p=>p.evaluate(async ceo=>{ const M=window.__mock; if(ceo) M.store.profiles.u1.role="corpdev"; const {error}=await S.sb.rpc("archive_deal",{deal_id:"y5", expected_updated_at:M.store.deals.y5.updated_at}); if(ceo) M.store.profiles.u1.role="ceo"; if(error) throw new Error(error.message); await refetch("deals"); }, !!(await p.evaluate(()=>isCEO())));
+  p=await pg();
+  await trashY5(p); await p.waitForTimeout(400);
+  await p.click("#ywOpen"); await p.waitForTimeout(200); await hold(p);
+  let dcards=await p.evaluate(()=>S.yw.cards);
+  ok("deleted: Corp Dev's story still counts the deal in the trash (9), says so, and names it deleted on its card", dcards.map(c=>c.key).join()===ORDER && card(dcards,"total").big==="9" && card(dcards,"total").small.endsWith("Includes 1 deleted deal.")
+    && card(dcards,"star").big==="Project Elm" && card(dcards,"star").small==="Deleted 15 Dec 2026.", [card(dcards,"total"), card(dcards,"star")]);
+  await p.keyboard.press("End"); await p.waitForTimeout(100);
+  ok("deleted: the summary card's small print says the deleted deal is included", (await txt(p,"#ywStage .ywsmall")).startsWith("From Year in review 2026: deals in the tracker and 1 deleted deal (in the trash)."), await txt(p,"#ywStage .ywsmall"));
+  await p.click('#ywStage [data-act="yw-copy"]'); await p.waitForTimeout(100);
+  ok("deleted: Copy as text carries it", (await p.evaluate(()=>navigator.clipboard.readText())).includes("Includes 1 deleted deal"));
+  await p.keyboard.press("Escape"); await p.waitForTimeout(100);
+  await p.click("#yrDelSw"); await p.waitForTimeout(200);
+  await p.click("#ywOpen"); await p.waitForTimeout(200); await hold(p);
+  dcards=await p.evaluate(()=>S.yw.cards);
+  ok("deleted, the switch off: the story leaves it out (8), with no mention", card(dcards,"total").big==="8" && !JSON.stringify(dcards).includes("eleted"), card(dcards,"total"));
+  await p.keyboard.press("Escape"); await p.close();
 
   // ---- 3. The CEO: the same story, Origin in place of the banker's firm, no lead
   p=await pg({ceo:true, hash:"#review"});
@@ -228,6 +255,14 @@ const card=(cs,k)=>cs.find(c=>c.key===k);
   await p.keyboard.press("End"); await p.click('#ywStage [data-act="yw-copy"]'); await p.waitForTimeout(100);
   ok("CEO: Copy as text", (await p.evaluate(()=>navigator.clipboard.readText())).includes("- Where they came from: Banker-led 4 deals"));
   await p.keyboard.press("Escape"); ok("CEO: Escape returns to the button", await p.evaluate(()=>document.activeElement.id==="ywOpen"));
+  // a deal Corp Dev moved to the trash: never in the CEO's story
+  await trashY5(p); await p.waitForTimeout(400);
+  await p.click("#ywOpen"); await p.waitForTimeout(100); await hold(p);
+  const ceoDel=await p.evaluate(()=>S.yw.cards);
+  ok("CEO: a deal in the trash is never in the story (8 deals), and nothing says deleted", card(ceoDel,"total").big==="8" && !JSON.stringify(ceoDel).includes("eleted") && !JSON.stringify(ceoDel).includes("Project Elm") && await p.evaluate(()=>!S.yrDel), card(ceoDel,"total"));
+  await p.keyboard.press("End"); await p.waitForTimeout(50);
+  ok("CEO: the summary's small print is as before (not the trash)", (await txt(p,"#ywStage .ywsmall")).startsWith("From Year in review 2026: deals in the tracker, not the trash."));
+  await p.keyboard.press("Escape");
   await p.close();
 
   // ---- 4. Reduced motion: nothing moves by itself and nothing animates

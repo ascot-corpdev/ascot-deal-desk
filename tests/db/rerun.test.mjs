@@ -12,7 +12,7 @@
 // restore provenance off. The earlier files are run that way here too: they still do it, which no edit to today's files
 // can prevent (an old copy is not today's file). Running 0010 again alone does not repair it once 0012 is in place (it
 // puts back 0010's versions of the functions, not 0012's, and leaves the older policies): the README's advice is to
-// run 0009, 0010, 0011, 0012 and 0017 again, in that order, and that is checked here exactly as written.
+// run 0009, 0010, 0011, 0012, 0017 and 0018 again, in that order, and that is checked here exactly as written.
 import { readdirSync } from "node:fs";
 import { join, basename, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -70,13 +70,13 @@ ok("the earlier copies are of files that exist (0001, 0003, 0004, 0005)", [...ea
     applyAll(db, FILES); seed(db);
     const data = db.dataDump();
     ok("the project with every migration and data in every table matches the reference", db.schemaDump() === REF);
-    // 0012 puts back its own versions of the functions 0017 replaces (0012 is live, and its SQL can't change), so 0012
-    // run again is followed by 0017 again, as 0017's header and the README say.
-    const THEN = { "0012_archive.sql": ["0017_"] };
+    // 0012 puts back its own versions of the functions 0017 replaces and takes away 0018's read grant (0012 is live, and
+    // its SQL can't change), so 0012 run again is followed by 0017 and 0018 again, as their headers and the README say.
+    const THEN = { "0012_archive.sql": ["0017_", "0018_"] };
     for (const f of FILES) {
       const r = db.applyFile(f), then = (THEN[basename(f)] || []).map((n) => FILES.find((x) => basename(x).startsWith(n))).filter(Boolean).map((x) => db.applyFile(x));
       const same = db.schemaDump() === REF, kept = db.dataDump() === data;
-      ok(`run again on its own: ${basename(f)}${then.length ? " (then 0017 again)" : ""} applies and changes nothing (schema, policies and rows)`, r.ok && then.every((x) => x.ok) && same && kept, r.ok ? { schema: firstDiff(REF, db.schemaDump()), rowsKept: kept } : r.error);
+      ok(`run again on its own: ${basename(f)}${then.length ? " (then 0017 and 0018 again)" : ""} applies and changes nothing (schema, policies and rows)`, r.ok && then.every((x) => x.ok) && same && kept, r.ok ? { schema: firstDiff(REF, db.schemaDump()), rowsKept: kept } : r.error);
       if (!same) applyAll(db, FILES);   // so one failure doesn't hide the next
     }
     // The defect, with the files as they were: each puts back a broader policy that a later migration narrowed, or
@@ -91,8 +91,8 @@ ok("the earlier copies are of files that exist (0001, 0003, 0004, 0005)", [...ea
       ok(`an earlier copy of ${f} run again on its own still puts back the older rules (policies: ${expect[0] || "none"}; functions: ${expect[1] || "none"})`, diff.join(",") === expect[0] && fdiff.join(",") === expect[1], { diff, fdiff, seen });
       if (expect[1]) {
         // 0012 builds on 0010's version: 0010 puts back its own, 0012 then its own (0010 alone leaves the trash's lines out)
-        const r10 = db.applyFile(FILES.find((x) => basename(x).startsWith("0010_"))), r12 = db.applyFile(FILES.find((x) => basename(x).startsWith("0012_"))), f17 = FILES.find((x) => basename(x).startsWith("0017_")), r17 = f17 ? db.applyFile(f17) : { ok: true };
-        ok(`...and running 0010, 0012 and 0017 again puts ${expect[1]}() back`, r10.ok && r12.ok && r17.ok && JSON.stringify(functions(db)) === JSON.stringify(PFUN), r10.error || r12.error || r17.error);
+        const r10 = db.applyFile(FILES.find((x) => basename(x).startsWith("0010_"))), r12 = db.applyFile(FILES.find((x) => basename(x).startsWith("0012_"))), f17 = FILES.find((x) => basename(x).startsWith("0017_")), r17 = f17 ? db.applyFile(f17) : { ok: true }, f18 = FILES.find((x) => basename(x).startsWith("0018_")), r18 = f18 ? db.applyFile(f18) : { ok: true };
+        ok(`...and running 0010, 0012, 0017 and 0018 again puts ${expect[1]}() back`, r10.ok && r12.ok && r17.ok && r18.ok && JSON.stringify(functions(db)) === JSON.stringify(PFUN), r10.error || r12.error || r17.error || r18.error);
       }
       applyAll(db, FILES);
       ok(`...and running every migration in order (today's files) puts it all right`, db.schemaDump() === REF && db.dataDump() === data);
@@ -101,14 +101,14 @@ ok("the earlier copies are of files that exist (0001, 0003, 0004, 0005)", [...ea
 }
 
 // ---------- the README's advice after an old copy is run again (section 5b) ----------
-// "Run 0009 (if it was in use), then 0010, 0011, 0012 and 0017 again, in that order." Each earlier copy on its own, then all
+// "Run 0009 (if it was in use), then 0010, 0011, 0012, 0017 and 0018 again, in that order." Each earlier copy on its own, then all
 // four together; each time the schema and every row must end exactly as on a project that never ran them.
 {
   const db = startDb();
   try {
     applyAll(db, FILES); seed(db);
     const data = db.dataDump(), PFUN = functions(db);
-    const again = ["0009_", "0010_", "0011_", "0012_", "0017_"].map((n) => FILES.find((x) => basename(x).startsWith(n))).filter(Boolean);
+    const again = ["0009_", "0010_", "0011_", "0012_", "0017_", "0018_"].map((n) => FILES.find((x) => basename(x).startsWith(n))).filter(Boolean);
     for (const set of [...[...earlier].sort().map((f) => [f]), [...earlier].sort()]) {
       for (const f of set) db.applyFile(join(BEFORE, f));
       const broken = db.schemaDump() !== REF;
@@ -118,7 +118,7 @@ ok("the earlier copies are of files that exist (0001, 0003, 0004, 0005)", [...ea
         ok(`an earlier copy of ${set[0]}, then 0010 alone (the old advice): the trigger functions are 0010's, not 0012's, so the old advice was wrong`, JSON.stringify(functions(db)) !== JSON.stringify(PFUN));
       }
       const err = applyAll(db, again);
-      ok(`an earlier copy of ${set.join(" and ")} run again, then 0009, 0010, 0011, 0012 and 0017 again in order (the README's advice): schema and rows exactly as on a project that never ran it`,
+      ok(`an earlier copy of ${set.join(" and ")} run again, then 0009, 0010, 0011, 0012, 0017 and 0018 again in order (the README's advice): schema and rows exactly as on a project that never ran it`,
         broken && !err && db.schemaDump() === REF && db.dataDump() === data, err || firstDiff(REF, db.schemaDump()));
       if (db.schemaDump() !== REF) applyAll(db, FILES);
     }
