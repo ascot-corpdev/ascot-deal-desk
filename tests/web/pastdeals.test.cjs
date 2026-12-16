@@ -27,7 +27,7 @@ const HEAD=["Company or project","Codename","First seen","From","Deal type","Int
 const X=(()=>{ const ctx=vm.createContext({});
   const src=[PAGE.match(/^const TYPES = .*$/m)[0], PAGE.match(/^const DEAD_REASONS=.*$/m)[0], cut("const TD_CO_WORDS","const tdOk"), cut("/* A name to compare","const tdPerson"),
     cut("// past-deals-begin","// past-deals-end")].join("\n");
-  vm.runInContext(src+"\n;this.X={ypBuild, ypDate, ypMoney, YP_PROMPT, tdNorm, tdSame, TYPES, DEAD_REASONS};", ctx); return ctx.X; })();
+  vm.runInContext(src+"\n;this.X={ypBuild, ypDate, ypMoney, ypApply, ypMix, ypMixText, ypPasted, ypLooksPasted, YP_PROMPT, tdNorm, tdSame, TYPES, DEAD_REASONS};", ctx); return ctx.X; })();
 const TRACKER=[{id:"t1",codename:"Project Alder",target:"Alder Example Co"},{id:"t2",codename:"Project Birch",target:"Birch Example MGA"},{id:"t3",codename:"Project Pinecone",target:"Cedar Example Partners"}];
 const CTX={reasons:X.DEAD_REASONS, types:X.TYPES, deals:TRACKER, norm:X.tdNorm, same:X.tdSame};
 const tsv=rows=>rows.map(r=>r.join("\t")).join("\n");
@@ -64,11 +64,32 @@ Fir Example Co,Project Fir,2026-05-05,on hold,,`, CTX);
   ok("outcome: passed, dropped, declined (any case) are Dead", ["Passed","DROPPED","declined"].every(o=>st(o).deal.stage==="Dead"));
   ok("outcome: closed is Closed; on hold is On hold", st("Closed").deal.stage==="Closed" && st("On hold").deal.stage==="On hold");
   ok("outcome: still live goes to the furthest stage: teaser, NDA, LOI, diligence", st("Still live","Teaser").deal.stage==="Screening" && st("live","NDA").deal.stage==="NDA signed" && st("Still live","LOI").deal.stage==="LOI" && st("Still live","Due diligence").deal.stage==="Diligence"
-    && !st("Still live","NDA").warns.length);
+    && JSON.stringify(st("Still live","NDA").warns)==='["This adds the deal to your live pipeline. Tick it only if the deal is still live."]');
+  ok("outcome: still live is unticked by default (it can be ticked), saved as live; passed, closed and on hold are ticked", !st("Still live","NDA").on && st("Still live","NDA").as==="live" && ["Passed","Closed","On hold"].every(o=>st(o).on && st(o).as));
   const io=st("Still live","IOI"), ci=st("Still live","CIM");
   ok("outcome: still live at CIM or IOI is Screening, with the stage noted and said", io.deal.stage==="Screening" && io.deal.outcomeNote==="Furthest stage reached: IOI." && io.warns.some(x=>/no IOI stage/.test(x)) && ci.deal.stage==="Screening" && ci.deal.outcomeNote==="Furthest stage reached: CIM.", [io,ci]);
   ok("outcome: still live at a stage that isn't one, Screening and said", st("Still live","Board paper").deal.stage==="Screening" && st("Still live","Board paper").warns.some(x=>/isn't a tracker stage/.test(x)));
-  ok("outcome: not recognised, or missing, saved as still live and said", st("Maybe","LOI").deal.stage==="LOI" && st("Maybe","LOI").warns.some(x=>/Outcome "Maybe" wasn't recognised/.test(x)) && st("","").warns.some(x=>/No outcome given/.test(x)) && st("not stated","").deal.stage==="Screening");
+  // not stated, missing or not recognised: never live by default; no Save as, unticked, and said plainly
+  const unclear=[st("Maybe","LOI"), st("",""), st("not stated","NDA"), st("TBC","")];
+  ok("outcome: not recognised, missing or not stated: no Save as, no stage, unticked", unclear.every(x=>x.as==="" && x.deal.stage==="" && !x.on && !x.bad), unclear.map(x=>[x.as,x.deal.stage,x.on]));
+  ok("outcome: the warning says to choose Save as before it can be ticked", unclear[0].warns[0]===`Outcome "Maybe" wasn't recognised. Choose Save as (passed, on hold, closed or live) before this row can be ticked.`
+    && unclear.slice(1).every(x=>x.warns[0]==="No outcome given. Choose Save as (passed, on hold, closed or live) before this row can be ticked."), unclear.map(x=>x.warns[0]));
+  ok("outcome: unclear rows count nowhere in the summary", X.ypMix(unclear).n===0 && X.ypMixText(unclear)==="Nothing ticked to add yet.");
+  // Save as: choosing for an unclear row, and correcting a recognised one
+  const mb=X.ypApply(st("Maybe","LOI"), "Dead");
+  ok("Save as passed: Dead, the warning says it's saved as chosen, the furthest stage in the note", mb.as==="Dead" && mb.deal.stage==="Dead" && mb.warns[0]===`Outcome "Maybe" wasn't recognised. It is saved as you chose under Save as.` && mb.deal.outcomeNote==="Furthest stage reached: LOI.", mb);
+  const ml=X.ypApply(st("not stated","LOI"), "live");
+  ok("Save as live: at the furthest stage, with the live pipeline warning", ml.deal.stage==="LOI" && ml.warns.includes("This adds the deal to your live pipeline. Tick it only if the deal is still live."), ml);
+  const rr=one({"Company or project":"Oak Example Co","Codename":"Project Oak","First seen":"2026-01-02","Outcome":"Still live","Reason we passed":"Strategic fit","Date we passed":"2026-02-02","Furthest stage reached":"IOI"});
+  ok("a live row with a reason: left out while live", rr.deal.deadReason==="" && rr.deal.outcomeDate==="" && rr.deal.stage==="Screening" && rr.deal.outcomeNote==="Furthest stage reached: IOI.");
+  X.ypApply(rr, "Dead");
+  ok("the same row saved as passed: the reason and date we passed kept, the live warnings gone", rr.deal.stage==="Dead" && rr.deal.deadReason==="Strategic fit" && rr.deal.outcomeDate==="2026-02-02" && !rr.warns.some(w=>/live pipeline|isn't passed|no IOI stage/.test(w)) && rr.deal.outcomeNote==="Furthest stage reached: IOI.", rr);
+  X.ypApply(rr, "On hold");
+  ok("and as on hold: no reason or date, both said", rr.deal.stage==="On hold" && rr.deal.deadReason==="" && rr.deal.outcomeDate==="" && rr.warns.some(w=>/isn't passed, so the reason/.test(w)) && rr.warns.some(w=>/date was left out/.test(w)));
+  // the summary before adding
+  const mix=[...Array(10)].map(()=>({on:true,as:"Dead"})).concat([{on:true,as:"On hold"},{on:true,as:"On hold"},{on:true,as:"live"},{on:true,as:"live"},{on:false,as:"Closed"},{on:true,as:"",bad:""},{on:true,as:"Dead",bad:"x"}]);
+  ok("summary: Add 14 deals: 10 passed, 2 on hold, 2 live (unticked, unchosen and bad rows left out)", X.ypMixText(mix)==="Add 14 deals: 10 passed, 2 on hold, 2 live. The live ones join your live pipeline." && X.ypMix(mix).n===14, X.ypMixText(mix));
+  ok("summary: closed counted; one live said in the singular; nothing live says nothing about the pipeline", X.ypMixText([{on:true,as:"Closed"},{on:true,as:"live"}])==="Add 2 deals: 1 closed, 1 live. The live one joins your live pipeline." && X.ypMixText([{on:true,as:"Dead"}])==="Add 1 deal: 1 passed.");
   // reasons
   const rs=x=>one({"Company or project":"Oak Example Co","Codename":"Project Oak","First seen":"2026-01-02","Outcome":"Passed","Reason we passed":x});
   ok("reason: one of the seven, any case", rs("STRATEGIC FIT").deal.deadReason==="Strategic fit" && !rs("STRATEGIC FIT").warns.length);
@@ -101,8 +122,33 @@ Fir Example Co,Project Fir,2026-05-05,on hold,,`, CTX);
   ok("duplicate: the same codename (Project aside)", dup("","Alder").dup && dup("","Alder").dup.id==="t1");
   ok("duplicate: a longer name holding the shorter one as whole words, as Tidy up", dup("Cedar Example").dup && dup("Cedar Example").dup.id==="t3");
   ok("duplicate: a one-word name must match exactly", !dup("","Cedar").dup && dup("","Cedar").on && !dup("Gale").dup && !dup("Alderwood Example Co").dup);
-  const tw=X.ypBuild(tsv([HEAD, row({"Company or project":"Pine Example Co","First seen":"2026-01-02"}), row({"Company or project":"Elm Example Co"}), row({"Company or project":"PINE Example Co.","First seen":"2026-02-02"})]), CTX);
+  const tw=X.ypBuild(tsv([HEAD, row({"Company or project":"Pine Example Co","First seen":"2026-01-02","Outcome":"Passed"}), row({"Company or project":"Elm Example Co","Outcome":"Passed"}), row({"Company or project":"PINE Example Co.","First seen":"2026-02-02","Outcome":"Passed"})]), CTX);
   ok("duplicate within the paste: the later row points to the first and is unticked", tw.rows[2].twin===1 && !tw.rows[2].on && tw.rows[0].on && !tw.rows[0].twin && tw.rows[1].on, tw.rows.map(x=>[x.twin,x.on]));
+  // Recently pasted deals: the marked ones by batch, and the earlier version's fingerprint
+  const DAY=86400e3, base={bankerIds:[], links:[], stage:"Screening"};
+  const PD=[
+    {id:"m1", ...base, codename:"Project Marked One", createdAt:at("2026-02-01"), updatedAt:NOW-3600e3, pastedAt:NOW-7200e3, pastedBatch:"pA"},
+    {id:"m2", ...base, codename:"Project Marked Two", stage:"Dead", createdAt:at("2026-02-02"), updatedAt:NOW, pastedAt:NOW-7200e3, pastedBatch:"pA"},
+    {id:"m3", ...base, codename:"Project Marked Three", createdAt:at("2026-03-03"), pastedAt:NOW-3600e3, pastedBatch:"pB"},
+    {id:"s1", ...base, codename:"Project Sourced", createdAt:at("2026-01-05"), updatedAt:NOW-90*DAY, outcomeNote:"Too small. Source: Re: teaser, 2026-01-05"},
+    {id:"f1", ...base, codename:"Project Fresh", createdAt:at("2026-04-04"), updatedAt:NOW-3*DAY},
+    {id:"h1", ...base, codename:"Project Hist Same", createdAt:at("2026-05-05"), updatedAt:NOW-40*DAY},
+    {id:"h2", ...base, codename:"Project Hist Edited", createdAt:at("2026-05-06"), updatedAt:NOW-2*DAY},
+    {id:"o1", ...base, codename:"Project By Hand Banker", createdAt:at("2026-06-06"), updatedAt:NOW-2*DAY, bankerIds:["b1"], outcomeNote:"Source: a call"},
+    {id:"o2", ...base, codename:"Project By Hand Step", createdAt:at("2026-06-07"), updatedAt:NOW-2*DAY, nextStep:"Call the seller"},
+    {id:"o3", ...base, codename:"Project By Hand Team", createdAt:at("2026-06-08"), updatedAt:NOW-2*DAY, teamIds:["u2"]},
+    {id:"o4", ...base, codename:"Project By Hand Link", createdAt:at("2026-06-09"), updatedAt:NOW-2*DAY, links:[{url:"https://example.com"}]},
+    {id:"o5", ...base, codename:"Project Not Noon", createdAt:at("2026-06-10")+60e3, updatedAt:NOW-2*DAY},
+    {id:"o6", ...base, codename:"Project Old Quiet", createdAt:at("2026-01-10"), updatedAt:NOW-30*DAY},
+    {id:"o7", ...base, codename:"Project Same Day", createdAt:at("2026-12-16"), updatedAt:at("2026-12-16")+3600e3},
+  ];
+  const INS={h1:NOW-40*DAY+20e3, h2:at("2026-05-06")+5e3};
+  const PL=X.ypPasted(PD, INS, NOW);
+  ok("pasted: the marked deals by batch, newest batch first, live ones first in a batch", JSON.stringify(PL.batches.map(b=>[b.batch, b.at, b.deals.map(d=>d.id)]))===JSON.stringify([["pB",NOW-3600e3,["m3"]],["pA",NOW-7200e3,["m1","m2"]]]), PL.batches);
+  ok("pasted: the earlier version's deals by fingerprint (a Source in the note; unchanged by history; fresh with no history)", JSON.stringify(PL.probable.map(d=>d.id).sort())===JSON.stringify(["f1","h1","s1"]), PL.probable.map(d=>d.id));
+  ok("pasted: not ordinary deals (a banker, a next step, a team, a link, not at noon, quiet for a month, edited since its insert, or made today)", ["o1","o2","o3","o4","o5","o6","h2","o7"].every(id=>!PL.probable.some(d=>d.id===id)));
+  ok("pasted: with no history read, the fallback decides (h1 is too old, h2 is fresh)", JSON.stringify(X.ypPasted(PD, null, NOW).probable.map(d=>d.id).sort())===JSON.stringify(["f1","h2","s1"]));
+  ok("pasted: a deal's own history wins over the fallback; within a minute counts", X.ypLooksPasted({...base, id:"z", createdAt:at("2026-05-05"), updatedAt:NOW-DAY}, {z:NOW-DAY-59e3}, NOW) && !X.ypLooksPasted({...base, id:"z", createdAt:at("2026-05-05"), updatedAt:NOW-DAY}, {z:NOW-DAY-61e3}, NOW));
   // what isn't a table
   ok("no header row: said plainly", /Couldn't find a header row/.test(X.ypBuild("Just some words\nand more", CTX).error));
   ok("a header and nothing under it: said plainly", /no deals under it/.test(X.ypBuild(tsv([HEAD]), CTX).error));
@@ -147,9 +193,11 @@ const PASTE=tsv([[...HEAD,"Lead"], ...PASTE_ROWS.map(o=>[...row(o), "Lead Person
       stray.push(u); return r.fulfill({status:404,body:""}); });
     const seed=(opts.deals||SEED_DEALS).map(d=>{ const {id,...doc}=d; return ["deals",id,{bankerIds:[],links:[],updatedAt:NOW-86400e3,...doc}]; });
     await p.addInitScript(s=>{ window.__seed=s; },seed);
+    if(opts.init) await p.addInitScript(opts.init);
     await p.goto(BASE+(opts.hash||"#review")); await p.waitForTimeout(500);
     return p; }
   const txt=(p,sel)=>p.textContent(sel).then(t=>(t||"").replace(/\s+/g," ").trim()).catch(()=>"");
+  const rowTxt0=(p,i)=>txt(p,`#ypPanel tbody tr[data-row="${i}"]`);
   const noScroll=p=>p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1);
   const ticks=p=>p.$$eval("#ypPanel input[data-yp]",es=>es.map(e=>(e.checked?"x":"-")+(e.disabled?"d":"")).join(""));
 
@@ -171,20 +219,27 @@ const PASTE=tsv([[...HEAD,"Lead"], ...PASTE_ROWS.map(o=>[...row(o), "Lead Person
   await p.fill("#yp_text", PASTE); await p.click('[data-act="yp-read"]'); await p.waitForTimeout(200);
   ok("preview: one row per pasted line, focus on its summary", (await p.$$("#ypPanel tbody tr")).length===9 && await p.evaluate(()=>document.activeElement.id==="ypSum"));
   ok("preview: says the format, the rows already in the tracker and the ignored Lead column", /^9 rows read \(tab-separated\)\..*1 row is already in the tracker and unticked\..*Columns ignored: Lead\./.test(await txt(p,"#ypSum")), await txt(p,"#ypSum"));
-  ok("preview: ticked by default except the duplicate, the repeat and the row with no name (which can't be ticked)", (await ticks(p))==="x-xxx--dxx", await ticks(p));
+  ok("preview: ticked by default except the duplicate, the still-live row, the repeat and the row with no name (which can't be ticked)", (await ticks(p))==="x--xx--dxx", await ticks(p));
+  ok("preview: the summary counts what will be added, by how", (await txt(p,"#ypMix"))==="Add 5 deals: 4 passed, 1 closed.", await txt(p,"#ypMix"));
+  ok("preview: says the still-live rows (one a repeat) are unticked", /2 rows are still live and unticked; tick them only to add them to your live pipeline\./.test(await txt(p,"#ypSum")), await txt(p,"#ypSum"));
+  ok("preview: each row has Save as, set from its outcome", JSON.stringify(await p.$$eval("#ypPanel select[data-yp-as]",es=>es.map(e=>e.value)))===JSON.stringify(["Dead","Dead","live","Dead","Dead","live","Closed","Dead"]) && (await p.$$("#ypPanel select[data-yp-as] option[value='']")).length===0);
+  ok("preview: the still-live row warns it adds to the live pipeline", (await rowTxt0(p,2)).includes("This adds the deal to your live pipeline. Tick it only if the deal is still live."));
   const rowTxt=i=>txt(p,`#ypPanel tbody tr[data-row="${i}"]`);
   ok("preview: how a row will be saved", (await rowTxt(0)).includes("Project Willow") && (await rowTxt(0)).includes("Dead") && (await rowTxt(0)).includes("3 Mar 2026") && (await rowTxt(0)).includes("20 May 2026") && (await rowTxt(0)).includes("Price / valuation") && (await rowTxt(0)).includes("EV $140M") && (await rowTxt(0)).includes("External") && (await rowTxt(0)).includes("Ready"), await rowTxt(0));
   ok("preview: the duplicate links to the deal in the tracker", (await txt(p,'#ypPanel tr[data-row="1"] .ypdup'))==="Already in the tracker: Project Alder" && (await p.getAttribute('#ypPanel tr[data-row="1"] .ypdup button',"data-id"))==="y1");
   ok("preview: warnings in plain words (codename from the company, a repeat)", (await rowTxt(2)).includes("No codename, so the company name is used as the codename.") && (await rowTxt(2)).includes("Internal") && (await rowTxt(2)).includes("NDA signed") && (await rowTxt(5)).includes("The same deal as row 3 of this paste."), [await rowTxt(2), await rowTxt(5)]);
   ok("preview: the row with no name says it can't be added", (await rowTxt(6)).includes("No company or codename, so this row can't be added."));
-  ok("preview: Add counts the ticked rows", (await txt(p,"#ypAdd"))==="Add 6 deals");
+  ok("preview: Add counts the ticked rows", (await txt(p,"#ypAdd"))==="Add 5 deals");
   // the duplicate's link opens the deal in the tracker
   await p.click('#ypPanel tr[data-row="1"] .ypdup button'); await p.waitForTimeout(250);
   ok("the duplicate's link opens that deal", await p.evaluate(()=>!!S.drawer && S.drawer.id==="y1"));
   await p.keyboard.press("Escape"); await p.waitForTimeout(200);
   // untick, and a redraw keeps the ticks and the box
   await p.uncheck('#ypPanel input[data-yp="8"]'); await p.waitForTimeout(80);
-  ok("unticking: the row greys out and Add counts one fewer", (await txt(p,"#ypAdd"))==="Add 5 deals" && await p.evaluate(()=>document.querySelector('#ypPanel tr[data-row="8"]').classList.contains("off")));
+  ok("unticking: the row greys out and Add counts one fewer", (await txt(p,"#ypAdd"))==="Add 4 deals" && (await txt(p,"#ypMix"))==="Add 4 deals: 3 passed, 1 closed." && await p.evaluate(()=>document.querySelector('#ypPanel tr[data-row="8"]').classList.contains("off")));
+  // the still-live row, ticked deliberately
+  await p.check('#ypPanel input[data-yp="2"]'); await p.waitForTimeout(80);
+  ok("ticking the still-live row deliberately: counted as live in the summary", (await txt(p,"#ypAdd"))==="Add 5 deals" && (await txt(p,"#ypMix"))==="Add 5 deals: 3 passed, 1 closed, 1 live. The live one joins your live pipeline.", await txt(p,"#ypMix"));
   await p.evaluate(()=>render()); await p.waitForTimeout(100);
   ok("a redraw (someone else saving) keeps the ticks and what's in the box", (await ticks(p))==="x-xxx--dx-" && (await p.inputValue("#yp_text"))===PASTE && (await txt(p,"#ypAdd"))==="Add 5 deals", await ticks(p));
   // add, with one insert failing mid-way (the fourth row: the third ticked)
@@ -195,6 +250,7 @@ const PASTE=tsv([[...HEAD,"Lead"], ...PASTE_ROWS.map(o=>[...row(o), "Lead Person
   const after=await p.evaluate(()=>{ const s=window.__mock.store; return {deals:s.deals, hist:Object.values(s.history), log:window.__mock.log.slice()}; });
   const added=Object.entries(after.deals).filter(([k])=>!before.ids.includes(k)).map(([id,r])=>({id,...r.doc}));
   const by=c=>added.find(d=>d.codename===c);
+  ok("add: every new deal marked as pasted: pastedAt the time added, one pastedBatch for this Add", added.length && added.every(d=>d.pastedAt===NOW && typeof d.pastedBatch==="string" && /^p/.test(d.pastedBatch) && d.pastedBatch===added[0].pastedBatch), added.map(d=>[d.pastedAt,d.pastedBatch]));
   ok("add: exactly the ticked rows that didn't fail, as new deals", added.length===4 && JSON.stringify(added.map(d=>d.codename).sort())===JSON.stringify(["Poplar Example MGA","Project Hostile "+HOSTILE,"Project Larch","Project Willow"].sort()), added.map(d=>d.codename));
   const W=by("Project Willow");
   ok("add: the fields as previewed; First seen is createdAt (noon that day); the stage dated by the date we passed", W && W.target==="Willow Example Re" && W.type==="Acquisition" && W.stage==="Dead" && W.deadReason==="Price / valuation" && W.outcomeDate==="2026-05-20" && W.ev===140 && W.sellsideAdvisor==="Example Bank One"
@@ -233,7 +289,8 @@ const PASTE=tsv([[...HEAD,"Lead"], ...PASTE_ROWS.map(o=>[...row(o), "Lead Person
   ok("keyboard: Enter on Preview reads the table", (await txt(p,"#ypAdd"))==="Add 1 deal");
   ok("forgetSession clears the state", await p.evaluate(()=>{ const had=!!S.yp && !!S.yp.res; forgetSession(); return had && S.yp===null; }));
   // What's new
-  ok("What's new: an entry for Corp Dev only, well formed", await p.evaluate(()=>{ const e=WHATS_NEW.find(x=>x.title==="Paste past deals"); return !!e && WHATS_NEW[0]===e && JSON.stringify(e.roles)==='["corpdev"]' && wnCheck(WHATS_NEW).length===0; }));
+  ok("What's new: an entry for Corp Dev only, well formed", await p.evaluate(()=>{ const e=WHATS_NEW.find(x=>x.title==="Paste past deals"); return !!e && JSON.stringify(e.roles)==='["corpdev"]' && wnCheck(WHATS_NEW).length===0; }));
+  ok("What's new: the safer paste and the tidy up, for Corp Dev only, dated 16 Dec", await p.evaluate(()=>{ const e=WHATS_NEW.find(x=>x.title==="Paste past deals: safer, and a tidy up"); return !!e && e.date==="2026-12-16" && JSON.stringify(e.roles)==='["corpdev"]' && e.text.startsWith("Paste past deals no longer adds live deals unless you choose") && /Recently pasted deals/.test(e.text); }));
   await p.close();
 
   // ---- The CEO: no button, no panel; a forced insert is refused by the database (the mock agrees)
@@ -243,6 +300,110 @@ const PASTE=tsv([[...HEAD,"Lead"], ...PASTE_ROWS.map(o=>[...row(o), "Lead Person
   const forced=await p.evaluate(async()=>{ try{ await S.db.collection("deals").doc("dforced").set({codename:"Forced Example",stage:"Dead",createdAt:Date.now()}); return "saved"; }catch(e){ return e && e.code; } });
   ok("CEO: a forced insert of a deal is refused (42501), nothing stored", forced==="42501" && await p.evaluate(()=>!window.__mock.store.deals.dforced), forced);
   ok("CEO: What's new doesn't list it", await p.evaluate(()=>!wnGroups("ceo").flatMap(g=>g.items||g.entries||g[1]||[]).some(e=>/Paste past deals/.test(JSON.stringify(e)))));
+  await p.close();
+
+  // ---- Save as on the page: rows with no clear outcome can't be ticked until a choice is made
+  p=await pg();
+  await p.click("#ypOpen");
+  await p.fill("#yp_text", tsv([HEAD,
+    row({"Company or project":"Ash Example Co","Codename":"Project Ash","First seen":"2026-02-02","Outcome":"not stated","Furthest stage reached":"LOI"}),
+    row({"Company or project":"Beech Example Co","Codename":"Project Beech","First seen":"2026-02-03","Furthest stage reached":"NDA"}),
+    row({"Company or project":"Holly Example Co","Codename":"Project Holly","First seen":"2026-02-04","Outcome":"Maybe later"}),
+    row({"Company or project":"Ivy Example Co","Codename":"Project Ivy","First seen":"2026-02-05","Outcome":"Passed"})]));
+  await p.click('[data-act="yp-read"]'); await p.waitForTimeout(200);
+  ok("Save as: not stated, missing and unknown outcomes are unticked and can't be ticked", (await ticks(p))==="-d-d-dx", await ticks(p));
+  ok("Save as: those rows have no choice made ('Choose'), and say so plainly", JSON.stringify(await p.$$eval("#ypPanel select[data-yp-as]",es=>es.map(e=>e.value)))==='["","","","Dead"]'
+    && (await rowTxt0(p,0)).includes("No outcome given. Choose Save as (passed, on hold, closed or live) before this row can be ticked.") && (await rowTxt0(p,2)).includes(`Outcome "Maybe later" wasn't recognised. Choose Save as`)
+    && (await rowTxt0(p,1)).includes("Not chosen") && /3 rows have no clear outcome: choose Save as for each before they can be ticked\./.test(await txt(p,"#ypSum")), await txt(p,"#ypSum"));
+  ok("Save as: a forced tick on a row with no choice is undone", await p.evaluate(()=>{ const c=document.querySelector('#ypPanel input[data-yp="0"]'); c.disabled=false; c.checked=true; c.dispatchEvent(new Event("change",{bubbles:true})); return !c.checked && !S.yp.res.rows[0].on; }) && (await txt(p,"#ypAdd"))==="Add 1 deal");
+  await p.selectOption("#yp_as0","Dead"); await p.waitForTimeout(150);
+  ok("Save as passed: the row is ticked, Dead, focus kept on the choice", (await ticks(p))==="x-d-dx" && (await rowTxt0(p,0)).includes("Dead") && await p.evaluate(()=>document.activeElement.id==="yp_as0") && (await p.$$("#yp_as0 option[value='']")).length===0, await ticks(p));
+  await p.selectOption("#yp_as1","live"); await p.waitForTimeout(150);
+  ok("Save as live: tickable but left unticked, at its furthest stage, with the warning", (await ticks(p))==="x--dx" && (await rowTxt0(p,1)).includes("NDA signed") && (await rowTxt0(p,1)).includes("This adds the deal to your live pipeline."), await ticks(p));
+  await p.selectOption("#yp_as2","On hold"); await p.waitForTimeout(150);
+  await p.check('#ypPanel input[data-yp="1"]'); await p.waitForTimeout(80);
+  ok("Save as: the summary before adding counts each kind", (await txt(p,"#ypMix"))==="Add 4 deals: 2 passed, 1 on hold, 1 live. The live one joins your live pipeline." && (await txt(p,"#ypAdd"))==="Add 4 deals", await txt(p,"#ypMix"));
+  await p.selectOption("#yp_as0","live"); await p.waitForTimeout(150);
+  ok("Save as: switching a ticked row to live unticks it", (await ticks(p))==="-xxx" && (await txt(p,"#ypMix"))==="Add 3 deals: 1 passed, 1 on hold, 1 live. The live one joins your live pipeline.", [await ticks(p), await txt(p,"#ypMix")]);
+  await p.close();
+
+  // ---- Recently pasted deals: what a paste added, and tidying it up
+  const DAYMS=86400e3;
+  const RP=[
+    {id:"m1",codename:"Project Marked One",target:"Marked One Example Co",stage:"Screening",createdAt:at("2026-02-01"),pastedAt:NOW-7200e3,pastedBatch:"pA"},
+    {id:"m2",codename:"Project Marked Two",stage:"Dead",deadReason:"Strategic fit",outcomeDate:"2026-03-01",createdAt:at("2026-02-02"),pastedAt:NOW-7200e3,pastedBatch:"pA"},
+    {id:"m3",codename:"Project Marked Three",stage:"LOI",createdAt:at("2026-03-03"),pastedAt:NOW-3600e3,pastedBatch:"pB"},
+    {id:"s1",codename:"Project Sourced",stage:"Screening",createdAt:at("2026-01-05"),updatedAt:NOW-90*DAYMS,outcomeNote:"Source: Re: teaser, 2026-01-05"},
+    {id:"f1",codename:"Project Fresh",stage:"NDA signed",createdAt:at("2026-04-04"),updatedAt:NOW-3*DAYMS},
+    {id:"f2",codename:"Project Fresh Two",stage:"Screening",createdAt:at("2026-04-05"),updatedAt:NOW-3*DAYMS},
+    {id:"o1",codename:"Project By Hand Banker",stage:"LOI",createdAt:at("2026-06-06"),updatedAt:NOW-2*DAYMS,bankerIds:["b1"]},
+    {id:"o2",codename:"Project By Hand Step",stage:"LOI",createdAt:at("2026-06-07"),updatedAt:NOW-2*DAYMS,nextStep:"Call the seller"},
+    {id:"o3",codename:"Project Old Quiet",stage:"Screening",createdAt:at("2026-01-10"),updatedAt:NOW-30*DAYMS},
+  ];
+  const rpIds=p=>p.$$eval("#ypRp input[data-yp-rp]",es=>es.map(e=>e.dataset.ypRp));
+  const store=(p,id)=>p.evaluate(id=>{ const r=window.__mock.store.deals[id]; return r ? r.doc : null; }, id);
+  p=await pg({deals:RP});
+  await p.click("#ypOpen"); await p.waitForTimeout(150);
+  ok("recently pasted: in the panel, the marked deals by batch (newest first), then the earlier version's", JSON.stringify(await rpIds(p))==='["m3","m1","m2","f1","f2","s1"]', await rpIds(p));
+  ok("recently pasted: not ordinary deals made at noon by hand (a banker, a next step) or quiet ones", !(await txt(p,"#ypRp")).includes("By Hand") && !(await txt(p,"#ypRp")).includes("Old Quiet"));
+  ok("recently pasted: headings say the batch time and the probable group says to check", JSON.stringify(await p.$$eval("#ypRp h4",es=>es.map(e=>e.childNodes[0].textContent.trim())))===JSON.stringify(["Pasted 16 Dec 2026 11:00","Pasted 16 Dec 2026 10:00","Probably pasted (check before acting)"]), await p.$$eval("#ypRp h4",es=>es.map(e=>e.textContent)));
+  ok("recently pasted: each deal with its codename, target, stage, first seen and an Open link", (await txt(p,'#ypRp li:has(input[data-yp-rp="m1"])'))==="Project Marked One Marked One Example Co Screening · First seen 1 Feb 2026 Open" && (await p.getAttribute('#ypRp li:has(input[data-yp-rp="m1"]) button',"data-id"))==="m1", await txt(p,'#ypRp li:has(input[data-yp-rp="m1"])'));
+  ok("recently pasted: actions off until something is ticked; the trash one says it isn't counted", await p.evaluate(()=>["ypRpPass","ypRpHold","ypRpTrash"].every(id=>document.getElementById(id).disabled)) && (await txt(p,"#ypRpTrash"))==="Move to trash (not counted in Year in review)");
+  await p.click('#ypRp li:has(input[data-yp-rp="m1"]) button'); await p.waitForTimeout(250);
+  ok("recently pasted: Open opens the deal", await p.evaluate(()=>!!S.drawer && S.drawer.id==="m1"));
+  await p.keyboard.press("Escape"); await p.waitForTimeout(200);
+  // Mark as passed: m1 (live), m2 (already passed), f1; f2 fails mid-way
+  for(const id of ["m1","m2","f2","f1"]) await p.check(`#ypRp input[data-yp-rp="${id}"]`);
+  ok("recently pasted: ticking counts and turns the actions on", (await txt(p,"#ypRpN"))==="4 deals ticked" && await p.evaluate(()=>!document.getElementById("ypRpPass").disabled));
+  const h0=await p.evaluate(()=>Object.keys(window.__mock.store.history).length);
+  await p.evaluate(()=>{ const sb=S.sb, f=sb.from.bind(sb); window.__from=sb.from; sb.from=t=>{ const q=f(t); if(t!=="deals") return q; const up=q.update.bind(q);
+    q.update=v=>v && v.doc && v.doc.codename==="Project Fresh Two" ? (()=>{ const bad={eq:()=>bad, select:async()=>({data:null,error:{code:"XX000",message:"made-up failure"}})}; return bad; })() : up(v); return q; }; });
+  await p.click("#ypRpPass"); await p.waitForTimeout(800);
+  const m1=await store(p,"m1"), f1=await store(p,"f1"), m2=await store(p,"m2"), f2=await store(p,"f2");
+  ok("mark as passed: Dead, no reason (Reason not recorded), outcome date the createdAt day, pasted mark kept", m1.stage==="Dead" && m1.deadReason==="" && m1.outcomeDate==="2026-02-01" && m1.pastedAt===NOW-7200e3 && m1.pastedBatch==="pA" && m1.updatedAt===NOW && f1.stage==="Dead" && f1.outcomeDate==="2026-04-04", [m1,f1]);
+  ok("mark as passed: an already passed deal is left alone (its reason and date kept)", m2.stage==="Dead" && m2.deadReason==="Strategic fit" && m2.outcomeDate==="2026-03-01" && m2.updatedAt===NOW-86400e3, m2);
+  ok("mark as passed: a failure mid-way doesn't stop the rest; the failed deal is unchanged and stays ticked", f2.stage==="Screening" && (await txt(p,"#ypRpDone p"))==="Marked 2 deals as passed, 1 already passed. Couldn't change 1; it is still ticked." && (await txt(p,"#ypRpDone li"))==="Project Fresh Two: made-up failure"
+    && JSON.stringify(await p.$$eval("#ypRp input[data-yp-rp]:checked",es=>es.map(e=>e.dataset.ypRp)))==='["f2"]' && await p.evaluate(()=>document.activeElement.id==="ypRpDone"), await txt(p,"#ypRpDone"));
+  ok("mark as passed: history written for each change", await p.evaluate(h0=>{ const h=Object.values(window.__mock.store.history); return h.length===h0+2 && ["m1","f1"].every(id=>h.some(r=>r.record_id===id && r.op==="update")); }, h0));
+  await p.evaluate(()=>{ S.sb.from=window.__from; });
+  ok("Year in review lists them under Reason not recorded", (await txt(p,"#yr_passed")).includes("Reason not recorded") && (await txt(p,"#yr_passed")).includes("Project Marked One"));
+  // Put on hold
+  await p.uncheck('#ypRp input[data-yp-rp="f2"]'); await p.check('#ypRp input[data-yp-rp="m3"]');
+  await p.click("#ypRpHold"); await p.waitForTimeout(500);
+  ok("put on hold: On hold, history written", (await store(p,"m3")).stage==="On hold" && (await txt(p,"#ypRpDone p"))==="Put 1 deal on hold." && await p.evaluate(()=>Object.values(window.__mock.store.history).some(r=>r.record_id==="m3" && r.op==="update" && r.changes && r.changes.stage)));
+  // Move to trash: notForReview saved first, then into the trash; Undo brings them back, counted again
+  await p.check('#ypRp input[data-yp-rp="s1"]'); await p.check('#ypRp input[data-yp-rp="f2"]');
+  await p.click("#ypRpTrash"); await p.waitForTimeout(800);
+  const arch=await p.evaluate(()=>({deals:Object.keys(window.__mock.store.deals), a:Object.values(window.__mock.store.archived_deals||{}).map(r=>({id:r.id, nfr:r.doc&&r.doc.notForReview})), rpcs:window.__mock.rpcs.map(r=>r.fn)}));
+  ok("move to trash: both moved through archive_deal, one at a time, each marked notForReview first", !arch.deals.includes("s1") && !arch.deals.includes("f2") && arch.rpcs.filter(f=>f==="archive_deal").length===2
+    && ["s1","f2"].every(id=>arch.a.some(r=>r.id===id && r.nfr===true)), arch);
+  ok("move to trash: the summary, the list and Undo", (await txt(p,"#ypRpDone p"))==="Moved 2 deals to the trash (not counted in Year in review). Undo" && !(await rpIds(p)).includes("s1") && await p.evaluate(()=>!S.deals.some(d=>d.id==="s1")), await txt(p,"#ypRpDone p"));
+  await p.click("#ypRpUndo"); await p.waitForTimeout(900);
+  const s1=await store(p,"s1");
+  ok("undo: both back from the trash, the not-counted mark taken off", s1 && !("notForReview" in s1) && (await store(p,"f2")) && !("notForReview" in (await store(p,"f2"))) && (await txt(p,"#ypRpDone p"))==="Restored 2 deals from the trash." && (await rpIds(p)).includes("s1"), [s1, await txt(p,"#ypRpDone")]);
+  // the editor keeps the paste's marks on an ordinary save, and never shows them
+  await p.evaluate(()=>goRecord("deal","m1","edit")); await p.waitForSelector("#dealForm"); await p.waitForTimeout(120);
+  ok("editor: the marks aren't shown", !(await txt(p,"#drawerRoot")).includes("pasted") && !(await p.$("#f_pastedAt")) && !(await p.$("#f_notForReview")));
+  await p.fill("#f_nextStep","Close the file"); await p.click('.drawer-f button[data-act="save-deal"]'); await p.waitForTimeout(300);
+  ok("editor: a save keeps pastedAt and pastedBatch", (await store(p,"m1")).nextStep==="Close the file" && (await store(p,"m1")).pastedAt===NOW-7200e3 && (await store(p,"m1")).pastedBatch==="pA");
+  ok("activity: the marks are bookkeeping, not activity", await p.evaluate(()=>["pastedAt","pastedBatch","notForReview"].every(k=>ACT_ADMIN_FIELDS.includes(k) && !actFields().includes(k))));
+  await p.close();
+  // the trash not set up: nothing marked, nothing moved
+  p=await pg({deals:RP, init:()=>{ window.__noTrash=true; }});
+  await p.click("#ypOpen"); await p.waitForTimeout(150);
+  await p.check('#ypRp input[data-yp-rp="m1"]'); await p.click("#ypRpTrash"); await p.waitForTimeout(500);
+  ok("no trash: says so and does nothing", /The trash isn't set up in this database .*so nothing was moved\./.test(await txt(p,"#ypRpDone")) && !("notForReview" in (await store(p,"m1"))) && (await store(p,"m1")).stage==="Screening" && await p.evaluate(()=>!window.__mock.rpcs.some(r=>r.fn==="archive_deal")), await txt(p,"#ypRpDone"));
+  await p.close();
+  // the CEO sees none of it, and the actions do nothing
+  p=await pg({deals:RP, ceo:true});
+  ok("CEO: no Recently pasted deals", !(await p.$("#ypRp")) && !(await txt(p,"#view")).includes("Recently pasted"));
+  ok("CEO: the actions do nothing", await p.evaluate(async()=>{ const before=JSON.stringify(window.__mock.store.deals); S.yp={me:S.meId, open:true, rp:{sel:["m1"], busy:false, done:null}}; await ypAct("yp-rp-pass"); await ypAct("yp-rp-hold"); await ypAct("yp-rp-trash"); render(); return JSON.stringify(window.__mock.store.deals)===before && !document.getElementById("ypRp"); }));
+  await p.close();
+  // phone width
+  p=await pg({deals:RP, vp:{width:390,height:844}});
+  await p.click("#ypOpen"); await p.check('#ypRp input[data-yp-rp="m1"]'); await p.waitForTimeout(100);
+  ok("390px: Recently pasted deals fits, no sideways scroll", await noScroll(p) && !!(await p.$("#ypRp")));
+  await p.screenshot({path:OUTDIR+"/pastdeals-recent-phone.png", fullPage:true});
   await p.close();
 
   // ---- 390px: the panel, the prompt and the preview fit
