@@ -1094,6 +1094,8 @@ The first line is the subject (the codename, or the target when there's no coden
 - **Email: New opportunity** (the first alert about a deal) or **Deal update**. For an update, the **What's changed** box is filled in from the deal's change history since the last alert recorded on that deal (or the last 30 days if there's none): stage moves, valuation, GWP, book value, COR, the next step and its date, key dates, process and advisor, in the history's own words. Edit it or clear it before you copy or download; one item a line, up to 15, text only. Cleared, the update goes without the list. Without the change history (example data, or migration 0003 not run) the box starts empty and says so.
 - **Combined ratio: Show the figure** or **Show as TBD** (only when the deal has a COR). TBD shows in the COR tile and in Key Financials, for this email only: nothing is stored on the deal, and Copy, Open in Outlook and Send from the site all use it.
 
+The deal's **Profile** and **Other docs** links show at the end of the table, by their names (in the plain text, with their addresses); a deal with none shows no row. A link opens only for people who already have access to the file, so check its sharing in SharePoint. To leave a link out, remove it from the deal.
+
 Then check the preview and who's ticked, and:
 
 1. **Copy formatted email.** It goes on your clipboard formatted, with the plain text alongside. If your browser won't allow it, the panel offers **Copy plain text**, or selecting the email by hand.

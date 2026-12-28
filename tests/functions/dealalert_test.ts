@@ -77,6 +77,26 @@ await Deno.writeTextFile(new URL("../out/dealalert_sparse.html", import.meta.url
 const nolink = build(FULL, { site: "" });
 await Deno.writeTextFile(new URL("../out/dealalert_nolink.html", import.meta.url), nolink.html);
 
+// ---- 1b. The deal's Profile and Other docs links
+const LINKS = [
+  { label: "Lumen profile", url: "https://docs.example.test/:p:/s/Deals/Lumen%20profile.pptx?web=1&e=a", type: "profile" },
+  { label: "Teaser <1>", url: "https://docs.example.test/teaser.pdf", type: "other" }, { label: "", url: "https://docs.example.test/a b.xlsx", type: "other" }];
+const linked = build({ ...FULL, links: LINKS });
+const rowOf = (h: string, label: string) => (h.match(new RegExp(`>${label}</td>\\s*<td class="val"[^>]*>([\\s\\S]*?)</td>`)) || [])[1] ?? "";
+const linksIn = (h: string) => [...h.matchAll(/<a href="([^"]*)"[^>]*>([^<]*)<\/a>/g)].map((m) => [m[1], m[2]]);
+ok("links: Profile and Other docs are the last two rows", [...linked.html.matchAll(/class="lab"[^>]*>([^<]*)</g)].map((m) => m[1]).slice(-3).join("|") === "Key Dates|Profile|Other docs");
+ok("links: one profile, shown by its label, address escaped", JSON.stringify(linksIn(rowOf(linked.html, "Profile"))) === JSON.stringify([["https://docs.example.test/:p:/s/Deals/Lumen%20profile.pptx?web=1&amp;e=a", "Lumen profile"]]), rowOf(linked.html, "Profile"));
+ok("links: several docs are a list; labels escaped; one with no label still reads", rowOf(linked.html, "Other docs").startsWith("<ul") && JSON.stringify(linksIn(rowOf(linked.html, "Other docs"))) === JSON.stringify([["https://docs.example.test/teaser.pdf", "Teaser &lt;1&gt;"], ["https://docs.example.test/a%20b.xlsx", "Open document"]]), rowOf(linked.html, "Other docs"));
+ok("links: the plain text gives each label and address", linked.text.includes("\nProfile: Lumen profile: https://docs.example.test/:p:/s/Deals/Lumen%20profile.pptx?web=1&e=a\nOther docs:\n- Teaser <1>: https://docs.example.test/teaser.pdf\n- https://docs.example.test/a%20b.xlsx\n"), linked.text);
+ok("links: nothing else in the email changes", linked.subject === full.subject && linked.empty.length === 0 && linked.text.split("\nProfile: ")[0] === FULL_TEXT.split("\nFor the latest")[0]);
+ok("links: a deal update shows them too", (buildAlert({ deal: { ...FULL, links: LINKS }, id: "d1", siteUrl: SITE, now: NOW, kind: "update", changes: ["Stage moved"] }) as { text: string }).text.includes("Profile: Lumen profile: https://"));
+const OLD = [{ label: "Company Profile", url: "https://docs.example.test/p" }, { label: "Model", url: "https://docs.example.test/m" }];
+ok("links saved before the split: the label decides", (({ text }) => text.includes("\nProfile: Company Profile: https://docs.example.test/p\n") && text.includes("\nOther docs: Model: https://docs.example.test/m\n"))(build({ ...FULL, links: OLD })));
+const BAD = [{ label: "x", url: "javascript:alert(1)", type: "profile" }, { label: "x", url: "https://me:pw@docs.example.test/", type: "profile" }, { label: "x", url: "file:///c:/a.pptx", type: "other" }, { label: "x", url: "", type: "other" }, { label: "x", url: "https://docs.example.test/" + "a".repeat(2100), type: "other" }, null, "x", {}];
+ok("links that aren't plain http(s) addresses are left out, and an empty row with them", build({ ...FULL, links: BAD }).html === FULL_HTML && ["x", null, {}, []].every((links) => build({ ...FULL, links }).html === FULL_HTML));
+ok("links: 20 of a kind at most", linksIn(rowOf(build({ ...FULL, links: Array.from({ length: 30 }, (_, i) => ({ label: `Doc ${i}`, url: `https://docs.example.test/${i}`, type: "other" })) }).html, "Other docs")).length === 20);
+await Deno.writeTextFile(new URL("../out/dealalert_links.html", import.meta.url), linked.html);
+
 // ---- 2. Every combination of lines left out
 const GROUPS: [string, string[]][] = [
   ["Website", ["website"]], ["Business description", ["business"]], ["Key Financials", ["gwp", "equity", "cor", "netIncome"]], ["Seller / Ownership", ["ownership"]],
@@ -501,6 +521,10 @@ const same = (name: string, deal: Record<string, unknown>, o: { id?: string; sit
   ok("page builder: the full deal's text and subject", p.text === FULL_TEXT && p.subject === full.subject); }
 same("full deal (the snapshot)", FULL);
 same("sparse deal", SPARSE);
+same("profile and other docs", { ...FULL, links: LINKS });
+same("links saved before the split", { ...FULL, links: OLD });
+same("links that can't be used", { ...FULL, links: BAD });
+same("hostile link labels", { ...FULL, links: [{ label: HOST + "\r\nx", url: "https://docs.example.test/\"'<>", type: "profile" }] });
 same("no link (no site address)", FULL, { site: "" });
 same("site address not a web address", FULL, { site: "javascript:alert(1)" });
 same("site address with path, query and hash", FULL, { site: "https://tracker.example.test/desk/index.html?x=1#ceo" });

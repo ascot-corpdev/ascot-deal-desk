@@ -3,7 +3,7 @@
 // The email is built from the deal as saved (the function reads it from the database) and SITE_URL. The only things
 // the page chooses are the version (kind), whether the combined ratio reads "TBD" (cor) and, for an update, the lines
 // of "What's changed": plain text lines, each cleaned to one line, cut and HTML-escaped like every other value. Every
-// value is HTML-escaped; the only link is SITE_URL#deal/<id>.
+// value is HTML-escaped; the links are SITE_URL#deal/<id>, the website, and the deal's Profile and Other docs links.
 // web/index.html has a copy of buildAlert (ALERT_MAIL) so the alert works with no function deployed. Keep the two
 // identical: tests/functions/dealalert_test.ts runs both on the same deals and fails if they differ by one byte.
 
@@ -71,6 +71,20 @@ export function siteBase(v: unknown): string {
   const s = webAddress(v); if (!s) return "";
   const u = new URL(s); u.hash = ""; u.search = "";
   return u.href.replace(/[?#]+$/, "").replace(/\/+$/, "");
+}
+/** A deal's saved links as the email's rows: its profile, or its other docs (the page's rule: a link saved before the two
+    were split is the profile when its label says so). http(s) addresses only, no credentials; 20 at most of each. */
+export const LINKS_MAX = 20;
+export function docLinks(v: unknown, profile: boolean): { label: string; url: string }[] {
+  const out: { label: string; url: string }[] = [];
+  for (const l of (Array.isArray(v) ? v : []) as Record<string, unknown>[]) {
+    if (!l || typeof l !== "object") continue;
+    if ((l.type ? l.type === "profile" : /profile/i.test(String(l.label ?? ""))) !== profile) continue;
+    let url = "";
+    try { const u = new URL(String(l.url ?? "").trim()); if ((u.protocol === "https:" || u.protocol === "http:") && !u.username && !u.password && u.href.length <= 2000) url = u.href; } catch { /* not an address */ }
+    if (url && out.length < LINKS_MAX) out.push({ label: oneLine(l.label, 120), url });
+  }
+  return out;
 }
 export const dealLink = (site: string, id: string) => (site ? `${site}/#deal/${encodeURIComponent(id)}` : "");
 
@@ -150,10 +164,18 @@ export function buildAlert(input: AlertInput): Alert | { error: string } {
   const one = (field: string, label: string, value: string) => (value ? [] : [{ field, label }]);
   const td = (style: string) => `font-family:${FONT};${style}`;
   // A list Outlook renders: list markup with every style inline, the indent as a margin (Outlook ignores padding there)
-  const ul = (items: string[]) => `<ul style="${td(`margin:0 0 0 20px;padding:0;color:${C.ink}`)}">${items.map((x, i) => `<li style="${td(`margin:0 0 ${i < items.length - 1 ? 4 : 0}px 0;padding:0;font-size:15px;line-height:22px;color:${C.ink}`)}">${esc(x)}</li>`).join("")}</ul>`;
+  const ulOf = (items: string[]) => `<ul style="${td(`margin:0 0 0 20px;padding:0;color:${C.ink}`)}">${items.map((x, i) => `<li style="${td(`margin:0 0 ${i < items.length - 1 ? 4 : 0}px 0;padding:0;font-size:15px;line-height:22px;color:${C.ink}`)}">${x}</li>`).join("")}</ul>`;
+  const ul = (items: string[]) => ulOf(items.map(esc));
   const long = (label: string, field: string, v: unknown): Line => {
     const ls = textLines(v, 600);
     return { label, value: ls.join(" "), list: ls.length > 1 ? ls : undefined, html: ls.length > 1 ? ul(ls) : esc(ls[0] ?? ""), missing: one(field, label, ls.join(" ")) };
+  };
+  // Profile and Other docs: each link by its label; in the plain text the address follows. No links, no row.
+  const docs = (label: string, profile: boolean): Line => {
+    const ls = docLinks(d.links, profile);
+    const a = ls.map((l) => `<a href="${esc(l.url)}" target="_blank" style="color:${C.blue};text-decoration:underline;word-break:break-word">${esc(l.label || (profile ? "Open profile" : "Open document"))}</a>`);
+    const t = ls.map((l) => (l.label && l.label !== label ? `${l.label}: ${l.url}` : l.url));
+    return { label, value: t.join(" "), list: t.length > 1 ? t : undefined, html: a.length > 1 ? ulOf(a) : a[0] ?? "", missing: [] };
   };
 
   // In the owner's order. "missing" is what the preview lists as empty and left out; Key Financials and Key Dates
@@ -172,6 +194,8 @@ export function buildAlert(input: AlertInput): Alert | { error: string } {
     { label: "Stage", value: stage, missing: [] },
     { label: "V2030 category", value: oneLine(d.vision2030, 60), missing: [] },
     { label: "Key Dates", value: kd.text, html: esc(kd.text).split(" | ").join("<br>"), missing: kd.empty },
+    docs("Profile", true),
+    docs("Other docs", false),
   ];
   const FIELD: Record<string, [string, string]> = { "Seller / Ownership": ["ownership", "Seller / Ownership"],
     Process: ["process", "Process"], "Advisor / Bank": ["sellsideAdvisor", "Advisor / Bank (sell-side advisor)"], Stage: ["stage", "Stage"],
