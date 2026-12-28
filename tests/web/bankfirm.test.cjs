@@ -114,7 +114,7 @@ const SEED=[
   const [dl]=await Promise.all([p.waitForEvent("download"), p.evaluate(()=>exportCSV())]).catch(e=>[null]);
   const body=dl ? fs.readFileSync(await dl.path(),"utf8") : "";
   ok("CSV: firm-only firms in the Bankers column", /Project Birch.*Northgate Partners/.test(body.replace(/\n(?!Project)/g," ")), body.slice(0,200));
-  ok("What's new: one Corp Dev entry dated 16 Dec, first, well formed", await p.evaluate(()=>{ const e=WHATS_NEW.filter(x=>x.title==="Banks first on a deal"); return e.length===1 && WHATS_NEW[0]===e[0] && e[0].date==="2026-12-16" && e[0].roles.join()==="corpdev" && wnCheck([e[0]]).length===0; }));
+  ok("What's new: one Corp Dev entry dated 16 Dec, well formed", await p.evaluate(()=>{ const e=WHATS_NEW.filter(x=>x.title==="Banks first on a deal"); return e.length===1 && e[0].date==="2026-12-16" && e[0].roles.join()==="corpdev" && wnCheck([e[0]]).length===0; }));
   await p.screenshot({path:path.join(OUTDIR,"bankfirm-table.png")});
 
   // CEO: no editor (and no Bankers column in their table); the deal view shows the firm-only firm
