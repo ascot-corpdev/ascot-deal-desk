@@ -142,6 +142,21 @@ tr.trk-acq>td:first-child{box-shadow:inset 4px 0 0 var(--acq)}tr.trk-add>td:firs
 .cvlist li>span:first-child{min-width:0;overflow-wrap:anywhere}
 .cvlist .btn{min-width:56px}@media (max-width:700px){.cvlist .btn{min-height:36px}}
 @media (max-width:900px){.tiles,.tiles.dealtiles{grid-template-columns:repeat(2,minmax(0,1fr))}.cols{grid-template-columns:1fr}}
+.smbox{margin:4px 0}
+.smhead{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;margin:0 0 12px}
+.tiles.smtiles{grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:0 0 14px}
+.smtiles .tile{padding:12px 14px}.smtiles .tile b{font-size:21px}
+.smcols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px 28px;margin:0 0 10px}
+.smcol h4{margin:0 0 4px;font-size:13px}
+.smcol ul{list-style:none;margin:0;padding:0}.smcol li{padding:5px 0;border-bottom:1px solid var(--grid);font-size:13px}
+.smcol .t2{font-size:12px;color:var(--muted)}
+.cols.capcols{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)}
+table.captbl tr.captot td{font-weight:bold;border-top:2px solid var(--ink)}
+.capnames{font-size:12px;color:var(--muted);min-width:140px}
+.capacts{margin:0 0 8px;text-align:right}
+#capView{display:flex;flex-direction:column;gap:22px}
+@media (max-width:900px){.cols.capcols{grid-template-columns:1fr}}
+@media print{.smhead .btn,.capacts{display:none}}
 }
 
 /* Bars */
@@ -1624,10 +1639,10 @@ function statusBanner(){
   return "";
 }
 
-/* CEO view mode: the dashboard, or the pipeline slide (the CEO's one-page table). Remembered per browser. */
-const CEO_MODE_KEY="dealdesk.ceoMode";
-function ceoMode(){ if(!S.ceoMode){ let v=null; try{ v=localStorage.getItem(CEO_MODE_KEY); }catch{} S.ceoMode=v==="slide"?"slide":"dash"; } return S.ceoMode; }
-function setCeoMode(v){ S.ceoMode=v==="slide"?"slide":"dash"; try{ localStorage.setItem(CEO_MODE_KEY,S.ceoMode); }catch{} }
+/* CEO view mode: the dashboard, the capital view, or the pipeline slide (the CEO's one-page table). Remembered per browser. */
+const CEO_MODE_KEY="dealdesk.ceoMode", CEO_MODES=["dash","capital","slide"];
+function ceoMode(){ if(!S.ceoMode){ let v=null; try{ v=localStorage.getItem(CEO_MODE_KEY); }catch{} S.ceoMode=CEO_MODES.includes(v)?v:"dash"; } return S.ceoMode; }
+function setCeoMode(v){ S.ceoMode=CEO_MODES.includes(v)?v:"dash"; try{ localStorage.setItem(CEO_MODE_KEY,S.ceoMode); }catch{} }
 
 /* Pipeline slide: External (Acquire) and Internal (Add) sections (active and on-hold deals), then Passed deals (stage Dead).
    Closed deals are left off. Company = target, else codename; Project name = codename only when it starts "Project". */
@@ -1712,7 +1727,7 @@ function ceoDrill(){ const k=S.ceoDrill; if(!k) return null;
    headline numbers come first. Wider screens and print show everything. */
 const PHONE_MQ = window.matchMedia("(max-width:700px)");
 PHONE_MQ.addEventListener("change", ()=>{ if(S.session && S.view==="ceo") render(); if(S.session) pcRefresh(); });
-const CEO_FOLD_OPEN = {next:true, decisions:true};
+const CEO_FOLD_OPEN = {next:true, decisions:true, since:true};
 function ceoSec(key, title, body){
   if(!PHONE_MQ.matches) return `<h3 class="sec">${esc(title)}</h3>${body}`;
   const open = S.ceoFold[key]!=null ? S.ceoFold[key] : !!CEO_FOLD_OPEN[key];
@@ -1754,7 +1769,7 @@ function ceoTimelineHTML(active, ex){
 function ceoNextHTML(d){ const t=String(d.nextStep||"").trim(), dt=d.nextStepDate;
   if(!t && !dt) return "";
   return `${esc(t||"Next step not set")}${dt?`<div class="t2">${isOverdue(d)?`<b class="c-mag">Overdue: ${esc(fmtDate(dt))}</b>`:`Due ${esc(fmtDate(dt))}`}</div>`:""}`; }
-const CEO_SECTIONS=[["tiles","Headline numbers"],["decisions","Decisions needed"],["decided","Recently decided"],["stage","Pipeline by stage"],["next",`Next ${NEXT_DAYS} days`],["deals","Deal summaries and documents"],["bench","Peer comparison and AGL links"]];
+const CEO_SECTIONS=[["tiles","Headline numbers"],["since","Since we last met"],["decisions","Decisions needed"],["decided","Recently decided"],["stage","Pipeline by stage"],["next",`Next ${NEXT_DAYS} days`],["deals","Deal summaries and documents"],["bench","Peer comparison and AGL links"]];
 function cvHiddenOf(doc){ const h=doc && typeof doc==="object" && !Array.isArray(doc) && Array.isArray(doc.hidden) ? doc.hidden : [];
   return CEO_SECTIONS.map(s=>s[0]).filter(k=>h.includes(k)); }   // page order, each once, known keys only
 // ceo-sections-end
@@ -1821,6 +1836,305 @@ const cvWatching = () => !!S.session && (S.view==="ceo" || (S.drawer && S.drawer
 window.addEventListener("focus", ()=>{ if(cvWatching()) cvLoad(); });
 document.addEventListener("visibilitychange", ()=>{ if(!document.hidden && cvWatching()) cvLoad(); });
 setInterval(()=>{ if(!document.hidden && cvWatching()) cvLoad(); }, CV_POLL_MS);
+/* ---------- since we last met: what changed in the pipeline since the last meeting (the CEO view's section "since") ----------
+   For Corp Dev and the CEO, at the top of the CEO view's dashboard: deals added, stage moves (advanced, moved back,
+   reopened, put on hold), deals dropped and why, deals closed, valuation changes, and how the active pipeline's
+   valuation got from then to now. Built in the browser from the deals this login already reads and the change history
+   (0003, readable by every login) from the start of the period; without the history (not installed, an error, example
+   data) it falls back to what the deals themselves say (when each was added and when its stage last changed), and the
+   valuation changes and pipeline totals are left out. The period is the last meeting, or the last 7, 30 or 90 days,
+   remembered per browser (SM_KEY). The last meeting is one settings row (SM_ID = {at: ms}) that Corp Dev sets from
+   the section (the settings policy, 0004, lets Corp Dev alone write); every login sees the same one. It follows the
+   CEO view's External / Internal filter, and Corp Dev can hide it with CEO view sections. Nothing else is saved or
+   sent, and deals in the trash are never shown. State S.sm (the history read) is cleared by forgetSession(). */
+// since-met-begin
+/* Pure: no DOM, no page state, no network. deals: the live deals ({id, codename, target, stage, ev, deadReason,
+   outcomeNote, createdAt and stageSince in ms}); rows: the deals' history rows from the start of the period ({id,
+   record_id, op, changes, changed_at}), or null when there is no history to read; from and now in ms.
+   A deal is new when it was first looked at in the period (createdAt; the history's insert when it has none). Its
+   stage and valuation at the start are the first "from" the history gives in the period, else what it holds now.
+   then + added + reopened - exits + valuation = now, to the cent: each deal is in exactly one of them. */
+const SM_ACTIVE=["Screening","NDA signed","LOI","Diligence"];
+const SM_ALIAS={IOI:"LOI", Signed:"Closed"};
+const smStage = s => SM_ALIAS[s] || String(s==null?"":s).trim();
+const smNum = v => (v===""||v==null||typeof v==="boolean"||isNaN(+v)) ? null : +v;
+const smMs = v => typeof v==="number" && isFinite(v) && v>1e11 ? v : null;
+const smText = s => String(s==null?"":s).replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g," ").replace(/\s+/g," ").trim();
+function smBuild({deals, rows, from, now}){
+  const hist=Array.isArray(rows), by=new Map(), act=s=>SM_ACTIVE.includes(s);
+  if(hist) for(const r of rows){ const at=Date.parse(r&&r.changed_at); if(!r||isNaN(at)||at<from||at>now||r.record_id==null) continue;
+    const k=String(r.record_id); if(!by.has(k)) by.set(k,[]); by.get(k).push({at, n:+r.id||0, r}); }
+  const lists={added:[], reopened:[], advanced:[], back:[], hold:[], dropped:[], closed:[], valuation:[]};
+  const then={n:0, ev:0, missing:0}, cur={n:0, ev:0, missing:0}, bridge={added:0, reopened:0, exits:0, valuation:0, exitN:0};
+  for(const d of deals||[]){
+    if(!d || d.id==null) continue;
+    const stage=smStage(d.stage), ev=smNum(d.ev), created=smMs(d.createdAt);
+    const rs=(by.get(String(d.id))||[]).sort((a,b)=>a.at-b.at||a.n-b.n);
+    const isNew = created!=null ? (created>=from && created<=now) : rs.some(x=>x.r.op==="insert");
+    let stageThen=stage, evThen=ev, moved=false, sawStage=false, sawEv=false;
+    if(hist){ for(const x of rs){ const ch=x.r.op==="update" && x.r.changes && typeof x.r.changes==="object" ? x.r.changes : null; if(!ch) continue;
+        if(!sawStage && ch.stage && typeof ch.stage==="object"){ sawStage=true; stageThen=smStage(ch.stage.from); }
+        if(!sawEv && ch.ev && typeof ch.ev==="object"){ sawEv=true; evThen=smNum(ch.ev.from); } }
+      moved=stageThen!==stage; }
+    else { const s=smMs(d.stageSince); if(!isNew && s!=null && s>=from && s<=now){ moved=true; stageThen=""; } }
+    const x={id:d.id, name:smText(d.codename)||smText(d.target)||"Untitled deal", target:smText(d.target), stage, from:isNew?"":stageThen, ev, evThen:isNew?null:evThen,
+      reason:smText(d.deadReason), note:smText(d.outcomeNote), isNew};
+    const actNow=act(stage), actThen=hist && !isNew && act(stageThen);
+    if(actNow){ cur.n++; cur.ev+=ev||0; if(ev==null) cur.missing++; }
+    if(actThen){ then.n++; then.ev+=evThen||0; if(evThen==null) then.missing++; }
+    if(hist){
+      if(isNew){ if(actNow) bridge.added+=ev||0; }
+      else if(actThen && !actNow){ bridge.exits+=evThen||0; bridge.exitN++; }
+      else if(!actThen && actNow) bridge.reopened+=ev||0;
+      else if(actThen && actNow) bridge.valuation+=(ev||0)-(evThen||0);
+    }
+    if(isNew || moved){
+      if(stage==="Dead") lists.dropped.push(x);
+      else if(stage==="Closed") lists.closed.push(x);
+      else if(stage==="On hold") lists.hold.push(x);
+      else if(isNew) lists.added.push(x);
+      else if(!actNow) continue;                                     // a stage this page doesn't know: not listed
+      else if(!hist) lists.advanced.push(x);                          // no history: "moved to", where from isn't known
+      else if(!act(stageThen)) lists.reopened.push(x);
+      else (SM_ACTIVE.indexOf(stage)>SM_ACTIVE.indexOf(stageThen) ? lists.advanced : lists.back).push(x);
+    }
+    if(hist && actThen && actNow && evThen!==ev) lists.valuation.push(x);
+  }
+  const order=(a,b)=>(SM_ACTIVE.indexOf(b.stage)-SM_ACTIVE.indexOf(a.stage)) || ((b.ev||0)-(a.ev||0)) || a.name.localeCompare(b.name);
+  for(const k in lists) lists[k].sort(order);
+  const r2=v=>Math.round(v*1e6)/1e6;
+  for(const o of [then, cur]) o.ev=r2(o.ev);
+  for(const k of ["added","reopened","exits","valuation"]) bridge[k]=r2(bridge[k]);
+  return {hist, lists, then:hist?then:null, now:cur, bridge:hist?bridge:null, moved:Object.values(lists).reduce((n,l)=>n+l.length,0)};
+}
+// since-met-end
+const SM_ID="meeting", SM_KEY="dealdesk.since", SM_DAYS=["7","30","90"];
+/* The last meeting, as saved: a time that isn't in the future (a day's grace for a clock that is off) */
+function smMetAt(){ const v=smMs((((S.settings||{})[SM_ID])||{}).at); return v!=null && v<=Date.now()+DAY_MS ? v : null; }
+function smPeriod(){
+  if(!S.smPeriod){ let v=null; try{ v=localStorage.getItem(SM_KEY); }catch{} S.smPeriod = v==="met"||SM_DAYS.includes(v) ? v : "met"; }
+  return S.smPeriod==="met" && smMetAt()==null ? "30" : S.smPeriod;   // "met" is remembered, and applies once a meeting date exists
+}
+function smSetPeriod(v){ if(v!=="met" && !SM_DAYS.includes(v)) return; S.smPeriod=v; try{ localStorage.setItem(SM_KEY,v); }catch{} }
+/* Where the period starts: the meeting's time, or local midnight that many days ago (so it doesn't move all day) */
+function smFrom(){ const p=smPeriod(); return p==="met" ? smMetAt() : new Date(TODAY()+"T00:00:00").getTime()-(+p)*DAY_MS; }
+const smLocal = ms => { const d=new Date(ms), p=n=>String(n).padStart(2,"0"); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
+const smSigned = v => v>0 ? "+"+money(v) : money(v);
+/* The history from the start of the period, read again when the deals change or the period does; the rows already
+   on screen stay until the new ones arrive. */
+async function smLoad(){
+  if(!S.session || demoMode() || S.dbMissing || !S.sb || !S.loaded.deals) return;
+  const from=smFrom(), was=S.sm&&S.sm.me===S.meId&&S.sm.from===from ? S.sm : null;
+  if(was && was.src===S.deals) return;
+  const cur=S.sm={me:S.meId, from, src:S.deals, state:"loading", rows:was?was.rows:null, err:was?was.err:null};
+  let rows=null, err=null;
+  try{ rows=(await readPaged(()=>S.sb.from("history").select("id,record_id,op,changes,changed_at").eq("tbl","deals").in("op",["insert","update"]).gte("changed_at",new Date(from).toISOString()), "changed_at")).rows; }
+  catch(e){ err=historyErr(e); }
+  if(S.sm!==cur) return;
+  cur.state = err ? (err==="missing" ? "missing" : "error") : "ok"; cur.rows = err ? null : rows; cur.err=err;
+  if(S.view==="ceo" && ceoMode()==="dash") smRender();
+}
+/* The page drawn again when the history arrives: a control of the section that had the focus keeps it */
+function smRender(){
+  const a=document.activeElement, on=a && a.closest && a.closest("#smBox");
+  const sel = !on ? null : a.id ? "#"+CSS.escape(a.id) : a.dataset.act==="sm-period" ? `[data-act="sm-period"][data-v="${CSS.escape(a.dataset.v||"")}"]` : null;
+  render(); if(sel) document.querySelector("#smBox "+sel)?.focus({preventScroll:true});
+}
+function smSectionHTML(deals, ex){
+  const per=smPeriod(), met=smMetAt(), from=smFrom(), edit=canEditNow();
+  if(!ex) smLoad();
+  const st=!ex && S.sm && S.sm.me===S.meId && S.sm.from===from ? S.sm : null;
+  const waiting = !ex && (!st || (st.state==="loading" && !st.rows && !st.err));
+  const X = ex ? `<span class="ex">Example</span>` : "";
+  const title = per==="met" ? `Since we last met on ${fmtDate(iso(new Date(met)))}` : `In the last ${per} days`;
+  const perBtn=(v,l,tip)=>`<button type="button" class="btn sm" data-act="sm-period" data-v="${v}" aria-pressed="${per===v}"${tip?` title="${esc(tip)}"`:""}>${l}</button>`;
+  const head=`<div class="smhead"><div class="seg smper" role="group" aria-label="Period">${met!=null?perBtn("met","Last meeting",`Since ${fmtWhen(met)}`):""}${SM_DAYS.map(v=>perBtn(v,`${v} days`)).join("")}</div>
+    ${edit?`<button type="button" class="btn sm" id="smSet" data-act="sm-set" title="The date and time the section counts from, for everyone who opens the CEO view">${met!=null?"Change the meeting date":"Set the last meeting date"}</button>`:""}</div>`;
+  if(waiting) return `<section id="smBox" class="smbox">${ceoSec("since", title, head+`<p class="t2" id="smWait" role="status">Reading the change history…</p>`)}</section>`;
+  const R=smBuild({deals, rows:st&&st.rows ? st.rows : null, from, now:Date.now()}), L=R.lists;
+  const n=(k,one,many)=>`${k} ${k===1?one:(many||one+"s")}`;
+  const tile=(v,l,s,cls)=>`<div class="tile"><b${cls?` class="${cls}"`:""}>${esc(v)}</b><span>${esc(l)}</span>${s?`<small>${esc(s)}</small>`:""}</div>`;
+  const miss=o=>o.missing ? `; ${o.missing} with no valuation` : "";
+  const B=R.bridge, tiles = R.hist ? `<div class="tiles smtiles" id="smTiles" role="group" aria-label="Active pipeline valuation, then to now">
+      ${tile(money(R.then.ev),"Active pipeline then",n(R.then.n,"deal")+miss(R.then))}
+      ${tile(smSigned(B.added),"New deals",n(L.added.length,"deal"),"c-teal")}
+      ${L.reopened.length?tile(smSigned(B.reopened),"Reopened",n(L.reopened.length,"deal"),"c-teal"):""}
+      ${tile(smSigned(B.valuation),"Valuation changes",n(L.valuation.length,"deal"))}
+      ${tile(smSigned(-B.exits),"Dropped, closed or on hold",n(B.exitN,"deal"),B.exitN?"c-mag":"")}
+      ${tile(money(R.now.ev),"Active pipeline now",n(R.now.n,"deal")+miss(R.now),"c-blue")}</div>` : "";
+  const item=(x,detail)=>`<li><button type="button" class="fulink" data-act="view-deal" data-id="${esc(x.id)}">${esc(x.name)}</button>${X}${detail?` <span class="t2">${detail}</span>`:""}</li>`;
+  const col=(k,title,f)=>L[k].length ? `<div class="smcol" data-k="${k}"><h4>${esc(title)} (${L[k].length})</h4><ul>${L[k].map(x=>item(x,f(x))).join("")}</ul></div>` : "";
+  const move=x=>x.from ? `${esc(x.from)} → ${esc(x.stage)}` : `to ${esc(x.stage)}`;
+  const cols=[
+    col("added","New",x=>[esc(x.stage), x.ev!=null&&esc(money(x.ev))].filter(Boolean).join(" · ")),
+    col("advanced","Advanced",move), col("reopened","Reopened",move), col("back","Moved back",move),
+    col("valuation","Valuation changes",x=>`${esc(money(x.evThen))} → ${esc(money(x.ev))}${x.ev!=null&&x.evThen!=null?` (${esc(smSigned(x.ev-x.evThen))})`:""}`),
+    col("hold","Put on hold",x=>[x.from&&`from ${esc(x.from)}`, x.isNew&&"added in this period"].filter(Boolean).join(" · ")),
+    col("dropped","Dropped",x=>[`${esc(x.reason||"Reason not recorded")}${x.note?`: ${esc(clip(x.note,140))}`:""}`, x.from&&`from ${esc(x.from)}`, x.isNew&&"added in this period"].filter(Boolean).join(" · ")),
+    col("closed","Closed",x=>[x.ev!=null&&esc(money(x.ev)), x.isNew&&"added in this period"].filter(Boolean).join(" · "))].join("");
+  const why = ex ? "Example deals have no change history, so nothing shows as changed."
+    : R.hist ? `From the tracker's change history since ${fmtWhen(from)}. Pipeline figures are the valuations of deals in an active stage (derived); deals deleted since aren't counted.`
+    : `The change history ${st&&st.state==="missing"?"isn't set up in this tracker":"couldn't be read"}, so this shows only the deals added and each deal's latest stage change since ${fmtWhen(from)}; valuation changes and pipeline totals are left out.`;
+  return `<section id="smBox" class="smbox">${ceoSec("since", title, `${head}${tiles}
+    ${cols?`<div class="smcols" id="smLists">${cols}</div>`:`<p class="t2" id="smNone">No deal has been added, moved${R.hist?" or revalued":""} in this period.</p>`}
+    <p class="source" id="smSource">${esc(why)}</p>`)}</section>`;
+}
+function smPanelHTML(){
+  const met=smMetAt(), off=!canEditNow() || S.settingsMissing || !S.settings;
+  return `<div class="drawer-h"><div style="flex:1;min-width:0"><div class="kicker">CEO view</div><h2 id="drTitle">Last meeting</h2></div><button class="btn ghost" data-act="close" aria-label="Close">Close</button></div>
+  <div class="drawer-b" id="smPanel">
+    <p class="t2" style="margin:0 0 10px">Since we last met, on the CEO view, counts what has changed from this date and time. It applies to everyone who opens the CEO view, the CEO included. Nothing else changes.</p>
+    ${S.settingsMissing?`<p class="over" style="margin:0 0 10px">Saving needs the settings table: run supabase/migrations/0004_settings.sql in Supabase first.</p>`:""}
+    <div id="smMsg" role="alert"></div>
+    <label class="f">Date and time of the last meeting<input type="datetime-local" id="sm_at" value="${esc(smLocal(met!=null?met:Date.now()))}" max="${esc(smLocal(Date.now()+DAY_MS))}"${off?" disabled":""}></label>
+    <p style="margin:10px 0 0"><button type="button" class="btn sm" id="smNow" data-act="sm-now"${off?" disabled":""}>Use now</button></p>
+  </div>
+  <div class="drawer-f"><span class="sp"></span><button class="btn" data-act="close">Cancel</button><button class="btn primary" id="smSave" data-act="sm-save"${off?" disabled":""}>Save</button></div>`;
+}
+/* Compare-and-set on the row's updated_at, as the CEO view sections: the latest save wins, each one whole */
+async function smWrite(at){
+  for(let i=0;i<4;i++){
+    const {data,error}=await S.sb.from("settings").select("doc,updated_at").eq("id",SM_ID).maybeSingle(); if(error) throw error;
+    const doc={at};
+    if(!data){ const {error:e}=await S.sb.from("settings").insert({id:SM_ID, doc}); if(!e) return doc; if(e.code==="23505") continue; throw e; }
+    const {data:u,error:e}=await S.sb.from("settings").update({doc}).eq("id",SM_ID).eq("updated_at",data.updated_at).select("id"); if(e) throw e;
+    if(u && u.length) return doc;
+  }
+  throw new Error("The settings kept changing. Try again.");
+}
+async function smSave(){
+  const dr=S.drawer; if(!dr || dr.kind!=="since-met" || !canEditNow()) return;
+  const el=document.getElementById("sm_at"), al=document.getElementById("smMsg");
+  const say=m=>{ if(al) al.innerHTML=`<p class="over" style="margin:0 0 10px">${esc(m)}</p>`; if(el) el.focus(); };
+  const at=el && el.value ? new Date(el.value).getTime() : NaN;
+  if(isNaN(at)) return say("Enter the date and time of the last meeting.");
+  if(at>Date.now()+5*60000) return say("The last meeting can't be in the future.");
+  if(at<Date.UTC(2020,0,1)) return say("Enter a date from 2020 on.");
+  if(S.settingsMissing || !S.settings) return say("Saving needs the settings table: run supabase/migrations/0004_settings.sql in Supabase first.");
+  try{ const doc=await smWrite(at); if(!S.settings) return; S.settings[SM_ID]=doc; smSetPeriod("met"); closeDrawer(); render(); document.getElementById("smSet")?.focus(); toast("Last meeting date saved"); }
+  catch(e){ say("Couldn't save the date. Check your connection and try again."); }
+}
+/* Another page's change to the meeting date: read the one row again when this page gets the focus back */
+async function smMetLoad(){
+  if(!S.sb || !S.session || S.settingsMissing || !S.settings || S.view!=="ceo") return;
+  try{ const {data,error}=await S.sb.from("settings").select("doc").eq("id",SM_ID).maybeSingle(); if(error || !S.settings) return;
+    const doc=data&&data.doc||null, cur=S.settings[SM_ID]||null; if(JSON.stringify(doc)===JSON.stringify(cur)) return;
+    if(doc) S.settings[SM_ID]=doc; else delete S.settings[SM_ID];
+    if(S.view==="ceo") render();
+  }catch{}
+}
+window.addEventListener("focus", ()=>{ smMetLoad(); });
+document.addEventListener("visibilitychange", ()=>{ if(!document.hidden) smMetLoad(); });
+
+/* ---------- capital view: the CEO view's "Capital" mode, the active pipeline as a CFO reads it ----------
+   For Corp Dev and the CEO (ceoMode "capital", beside Dashboard and Pipeline slide): the capital the active pipeline
+   would take, premium and book value in it, price to book, by stage and by the quarter each deal is due to close,
+   and every active deal's economics in one table that copies into Excel. Only figures the deal teams entered and
+   arithmetic on them: valuation is for 100% of the target and capital is valuation × stake, a deal with no stake
+   counting at 100%. No probabilities are applied, and nothing is saved or sent. It follows the CEO view's External /
+   Internal filter and uses the same active stages as the dashboard. */
+// capital-view-begin
+/* Pure: no DOM, no page state, no network. deals: the active deals ({id, codename, target, stage, track ("Acquire" or
+   "Add"), ev, stake, gwp, equity, netIncome, cor, closingDate "YYYY-MM-DD"}); today "YYYY-MM-DD". */
+const CAP_STAGES=["Screening","NDA signed","LOI","Diligence"], CAP_LATE=["LOI","Diligence"];
+const capNum = v => (v===""||v==null||typeof v==="boolean"||isNaN(+v)) ? null : +v;
+function capQuarter(s){ const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s||"")); if(!m || +m[2]<1 || +m[2]>12 || +m[3]<1 || +m[3]>31) return null;
+  const q=Math.ceil(+m[2]/3); return {key:`${m[1]}-Q${q}`, label:`Q${q} ${m[1]}`}; }
+/* One group of deals added up. Each sum counts only the deals that have the figure (its N says how many). P/BV and P/E
+   are the group's valuation over its book value or net income, across the deals that have both (above zero); the
+   combined ratio is weighted by premium across the deals that have both. */
+function capSum(rows){
+  const o={n:rows.length, ev:0, evN:0, capital:0, capN:0, gwp:0, gwpN:0, equity:0, eqN:0, ni:0, niN:0, assumed:0, pb:null, pbN:0, pe:null, peN:0, cor:null, corN:0};
+  let pbE=0, pbB=0, peE=0, peN=0, cw=0, cg=0;
+  for(const r of rows){
+    if(r.ev!=null){ o.ev+=r.ev; o.evN++; o.capital+=r.capital; o.capN++; if(r.stake==null) o.assumed++; }
+    if(r.gwp!=null){ o.gwp+=r.gwp; o.gwpN++; }
+    if(r.equity!=null){ o.equity+=r.equity; o.eqN++; }
+    if(r.ni!=null){ o.ni+=r.ni; o.niN++; }
+    if(r.pb!=null){ pbE+=r.ev; pbB+=r.equity; o.pbN++; }
+    if(r.pe!=null){ peE+=r.ev; peN+=r.ni; o.peN++; }
+    if(r.cor!=null && r.gwp>0){ cw+=r.cor*r.gwp; cg+=r.gwp; o.corN++; }
+  }
+  if(pbB>0) o.pb=pbE/pbB; if(peN>0) o.pe=peE/peN; if(cg>0) o.cor=cw/cg;
+  for(const k of ["ev","capital","gwp","equity","ni"]) o[k]=Math.round(o[k]*1e6)/1e6;
+  return o;
+}
+function capBuild(deals, today){
+  const rows=(deals||[]).filter(d=>d && d.id!=null).map(d=>{
+    const ev=capNum(d.ev), s=capNum(d.stake), stake = s!=null && s>=0 && s<=100 ? s : null;
+    const gwp=capNum(d.gwp), equity=capNum(d.equity), ni=capNum(d.netIncome), cor=capNum(d.cor), q=capQuarter(d.closingDate);
+    return {id:d.id, name:String(d.codename||"").trim()||String(d.target||"").trim()||"Untitled deal", target:String(d.target||"").trim(), stage:String(d.stage||""), track:d.track==="Add"?"Add":"Acquire",
+      ev, stake, capital: ev==null ? null : ev*(stake==null?100:stake)/100, gwp, equity, ni, cor,
+      pb: ev>0 && equity>0 ? ev/equity : null, pe: ev>0 && ni>0 ? ev/ni : null, roe: ni!=null && equity>0 ? ni/equity*100 : null,
+      close: q ? String(d.closingDate) : "", q, past: !!q && !!today && String(d.closingDate)<today};
+  }).sort((a,b)=>(CAP_STAGES.indexOf(b.stage)-CAP_STAGES.indexOf(a.stage)) || ((b.capital||0)-(a.capital||0)) || a.name.localeCompare(b.name));
+  const qs=new Map();
+  for(const r of rows.filter(r=>r.q)){ if(!qs.has(r.q.key)) qs.set(r.q.key,{key:r.q.key, label:r.q.label, rows:[]}); qs.get(r.q.key).rows.push(r); }
+  const quarters=[...qs.values()].sort((a,b)=>a.key<b.key?-1:1).map(q=>({key:q.key, label:q.label, sum:capSum(q.rows), names:q.rows.map(r=>r.name), past:q.rows.filter(r=>r.past).length}));
+  const none=rows.filter(r=>!r.q);
+  return {rows, total:capSum(rows), late:capSum(rows.filter(r=>CAP_LATE.includes(r.stage))),
+    byStage:CAP_STAGES.map(st=>({stage:st, sum:capSum(rows.filter(r=>r.stage===st))})),
+    tracks:{Acquire:capSum(rows.filter(r=>r.track==="Acquire")), Add:capSum(rows.filter(r=>r.track==="Add"))},
+    quarters, none:{sum:capSum(none), names:none.map(r=>r.name)}};
+}
+// capital-view-end
+const capModel = active => capBuild(active.map(d=>({id:d.id, codename:d.codename, target:d.target, stage:d.stage, track:trackOf(d), ev:d.ev, stake:d.stake, gwp:d.gwp, equity:d.equity, netIncome:d.netIncome, cor:d.cor, closingDate:d.closingDate})), TODAY());
+const capM = (v, n) => n ? mnum(v) : "n/d";                          // a sum: n/d when no deal in the group has the figure
+const capPct = v => v==null ? "n/d" : v.toFixed(1)+"%";
+/* The deal economics table as text cells: the page's table and the copy share it */
+const CAP_COLS=["Deal","Target","Stage","Valuation ($M, 100%)","Stake","Capital ($M)","GWP ($M)","Book value ($M)","Net income ($M)","Combined ratio","P/BV","P/E","ROE","Closing target"];
+const capCells = r => [r.name, r.target, r.stage, mnum(r.ev), r.stake==null ? "Not set" : r.stake+"%", mnum(r.capital), mnum(r.gwp), mnum(r.equity), mnum(r.ni), capPct(r.cor), multS(r.pb,2), multS(r.pe,1), capPct(r.roe), r.close ? fmtDate(r.close) : "Not set"];
+const CAP_NOTE="Valuation is for 100% of the target. Capital is valuation × stake; a deal with no stake entered counts at 100%. Before financing, costs and price adjustments, with no probability applied. Totals, P/BV (valuation / book value), P/E (valuation / net income), ROE (net income / book value) and the premium-weighted combined ratio are derived. Closing targets are the deal teams' estimates.";
+function capViewHTML(active, ex){
+  if(!active.length) return `<section id="capView"><div class="empty"><p>No active deals.</p></div></section>`;
+  const M=capModel(active), T=M.total, byId=new Map(active.map(d=>[d.id,d])), X = ex ? `<span class="ex">Example</span>` : "";
+  const cell=v=>v==="n/d"||v==="Not set" ? `<span class="t2">${v}</span>` : esc(v);
+  const n=(k,one)=>`${k} ${one}${k===1?"":"s"}`;
+  const tile=(v,l,smalls,cls)=>`<div class="tile"><b class="${cls}">${esc(v)}</b><span>${esc(l)}</span>${smalls.filter(Boolean).map(s=>`<small>${esc(s)}</small>`).join("")}</div>`;
+  const sumRow=(label, s, cls)=>`<tr${cls?` class="${cls}"`:""}><td>${label}</td><td class="num">${s.n}</td><td class="num">${cell(capM(s.ev,s.evN))}</td><td class="num">${cell(capM(s.capital,s.capN))}</td><td class="num">${cell(capM(s.gwp,s.gwpN))}</td><td class="num">${cell(capM(s.equity,s.eqN))}</td><td class="num">${cell(capM(s.ni,s.niN))}</td><td class="num">${cell(multS(s.pb,2))}</td></tr>`;
+  const qRow=(label, s, names, cls)=>`<tr${cls?` class="${cls}"`:""}><td>${label}</td><td class="num">${s.n}</td><td class="num">${cell(capM(s.capital,s.capN))}</td><td class="capnames">${esc(names.join(", "))}</td></tr>`;
+  const stageT=`<div class="tbl-wrap"><table class="captbl" id="capStages"><thead><tr><th>Stage</th><th class="num">Deals</th><th class="num">Valuation ($M)</th><th class="num">Capital ($M)</th><th class="num">GWP ($M)</th><th class="num">Book value ($M)</th><th class="num">Net income ($M)</th><th class="num" title="Valuation / book value, across the deals with both">P/BV</th></tr></thead><tbody>
+    ${M.byStage.map(b=>sumRow(stagePill(b.stage), b.sum)).join("")}${sumRow("Active pipeline", T, "captot")}</tbody></table></div>`;
+  const quarterT=`<div class="tbl-wrap"><table class="captbl" id="capQuarters"><thead><tr><th>Closing target</th><th class="num">Deals</th><th class="num">Capital ($M)</th><th>Deals</th></tr></thead><tbody>
+    ${M.quarters.map(q=>qRow(`${esc(q.label)}${q.past?` <span class="over" title="${n(q.past,"closing target")} already passed">Passed</span>`:""}`, q.sum, q.names)).join("")}
+    ${M.none.sum.n?qRow(`<span class="t2">No closing target</span>`, M.none.sum, M.none.names):""}${qRow("Active pipeline", T, [], "captot")}</tbody></table></div>`;
+  const dealT=`<div class="tbl-wrap"><table class="captbl" id="capDealsT"><thead><tr><th>Deal</th><th>Stage</th>${CAP_COLS.slice(3).map((c,i)=>`<th${i<CAP_COLS.length-4?' class="num"':""}>${esc(c.replace(" ($M, 100%)"," ($M)"))}</th>`).join("")}</tr></thead><tbody>
+    ${M.rows.map(r=>{ const d=byId.get(r.id), c=capCells(r);
+      return `<tr class="click ${TRACK_CLASS[trackOf(d)]}" data-act="view-deal" data-id="${esc(r.id)}" tabindex="0"><td><div class="t1">${esc(r.name)}${trackPill(d)}${X}</div><div class="t2">${esc(r.name===r.target?"":r.target)}</div></td><td>${stagePill(r.stage)}</td>${c.slice(3).map((v,i)=>`<td${i<c.length-4?' class="num"':""}>${cell(v)}</td>`).join("")}</tr>`; }).join("")}
+    <tr class="captot"><td>Active pipeline</td><td>${n(T.n,"deal")}</td><td class="num">${cell(capM(T.ev,T.evN))}</td><td></td><td class="num">${cell(capM(T.capital,T.capN))}</td><td class="num">${cell(capM(T.gwp,T.gwpN))}</td><td class="num">${cell(capM(T.equity,T.eqN))}</td><td class="num">${cell(capM(T.ni,T.niN))}</td><td class="num">${cell(capPct(T.cor))}</td><td class="num">${cell(multS(T.pb,2))}</td><td class="num">${cell(multS(T.pe,1))}</td><td></td><td></td></tr></tbody></table></div>`;
+  const A=M.tracks.Acquire, I=M.tracks.Add;
+  return `<section id="capView">
+  <section class="tiles" id="capTiles" aria-label="Capital headline numbers">
+    ${tile(T.capN?money(T.capital):"n/d","Capital if every active deal closed",[`${trackLabel("Acquire")} ${A.capN?money(A.capital):"n/d"} · ${trackLabel("Add")} ${I.capN?money(I.capital):"n/d"}`, T.n-T.evN?`${n(T.n-T.evN,"deal")} with no valuation, not counted`:"Valuation × stake (derived)"],"c-blue")}
+    ${tile(M.late.capN?money(M.late.capital):"n/d","Capital at LOI or diligence",[n(M.late.n,"deal")],"c-mag")}
+    ${tile(T.gwpN?money(T.gwp):"n/d","Premium (GWP) in the pipeline",[`Book value ${T.eqN?money(T.equity):"n/d"} · Net income ${T.niN?money(T.ni):"n/d"}`, T.cor!=null?`Combined ratio ${capPct(T.cor)}, weighted by premium (${T.corN} of ${T.n})`:""],"c-navy")}
+    ${tile(multS(T.pb,2),"Price to book across the pipeline",[`${T.pbN} of ${n(T.n,"deal")} with a valuation and book value`, T.pe!=null?`P/E ${multS(T.pe,1)} (${T.peN} of ${T.n})`:""],"c-teal")}
+  </section>
+  <section class="cols capcols">
+    <div><h3 class="sec">Capital by stage</h3>${stageT}</div>
+    <div><h3 class="sec">Capital by closing target</h3>${quarterT}</div>
+  </section>
+  <section id="capDeals"><h3 class="sec">Deal economics</h3>
+    <p class="capacts"><button type="button" class="btn sm" id="capCopy" data-act="cap-copy" title="Copies this table for Excel, Outlook or Word">Copy as table</button></p>${dealT}</section>
+  <p class="source" id="capSource">Source: Corp Dev deal tracker; figures in $M as entered by deal teams. ${esc(CAP_NOTE)}</p></section>`;
+}
+/* Copy as table: the deal economics with a total row, formatted for Outlook and Word and tab-separated for Excel */
+async function capCopy(){
+  if(demoMode()||S.dbMissing){ toast("Add your first deal before copying. Example rows aren't copied."); return; }
+  const tf=ceoTrack(), tfName = tf==="add"?"Add":tf==="acquire"?"Acquire":"";
+  const M=capModel(D().deals.filter(d=>isActive(d) && (!tfName || trackOf(d)===tfName))), T=M.total; if(!M.rows.length) return;
+  const rows=M.rows.map(capCells).concat([["Active pipeline","",`${T.n} deal${T.n===1?"":"s"}`,capM(T.ev,T.evN),"",capM(T.capital,T.capN),capM(T.gwp,T.gwpN),capM(T.equity,T.eqN),capM(T.ni,T.niN),capPct(T.cor),multS(T.pb,2),multS(T.pe,1),"",""]]);
+  const src=`Source: Corp Dev deal tracker as of ${fmtDate(TODAY())}${tfName?`; ${trackLabel(tfName)} deals only`:""}. ${CAP_NOTE}`;
+  const cs="border:1px solid #D9DCE6;padding:4px 8px;vertical-align:top;font-family:Arial,sans-serif;font-size:10pt;color:#262166", hd=cs+";background:#262166;color:#FFFFFF;font-weight:bold;text-align:left";
+  const html=`<table style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:10pt;color:#262166"><thead><tr>${CAP_COLS.map(c=>`<th style="${hd}">${esc(c)}</th>`).join("")}</tr></thead><tbody>`
+    + rows.map((r,i)=>`<tr>${r.map((v,j)=>`<td style="${cs};text-align:${j>2&&j<13?"right":"left"}${i===rows.length-1?";font-weight:bold":""}${v==="n/d"||v==="Not set"?";color:#666666":""}">${esc(v)}</td>`).join("")}</tr>`).join("")
+    + `</tbody></table><p style="font-family:Arial,sans-serif;font-size:8pt;font-style:italic;color:#666666">${esc(src)}</p>`;
+  const cellT=v=>String(v).replace(/[\t\r\n]+/g," ");
+  const text=[CAP_COLS, ...rows, [], [src]].map(r=>r.map(cellT).join("\t")).join("\n");
+  if(await copyRich(html, text)) toast("Deal economics copied as a table. Paste it into Excel, Outlook or Word.");
+  else toast("Your browser didn't allow copying. Try again, or use Print or save as PDF.");
+}
+
 function renderCEO(){
   const {deals:allDeals,bankers,notes} = D(); const ex = demoMode()||S.dbMissing;
   const tf=ceoTrack(), tfName = tf==="add"?"Add":tf==="acquire"?"Acquire":"";
@@ -1847,11 +2161,12 @@ function renderCEO(){
   const mode=ceoMode();
   const head=`${cvNoteHTML()}
   <section class="ceohead">
-    <div class="ceoleft"><div class="seg ceomode" role="group" aria-label="View">${[["dash","Dashboard"],["slide","Pipeline slide"]].map(([v,l])=>`<button type="button" class="btn sm" data-act="ceo-mode" data-v="${v}" aria-pressed="${mode===v}">${l}</button>`).join("")}</div>
+    <div class="ceoleft"><div class="seg ceomode" role="group" aria-label="View">${[["dash","Dashboard"],["capital","Capital"],["slide","Pipeline slide"]].map(([v,l])=>`<button type="button" class="btn sm" data-act="ceo-mode" data-v="${v}" aria-pressed="${mode===v}">${l}</button>`).join("")}</div>
       <div class="seg ceotrack" role="group" aria-label="Show deals">${[["all","All deals"],["acquire",trackLabel("Acquire")],["add",trackLabel("Add")]].map(([v,l])=>`<button type="button" class="btn sm" data-act="ceo-track" data-v="${v}" aria-pressed="${tf===v}">${v==="all"?"":`<span class="sw ${v==="add"?"trk-add":"trk-acq"}" aria-hidden="true"></span>`}${l}</button>`).join("")}</div>
       ${tfName?`<p class="printonly">Showing ${trackLabel(tfName)} deals only.</p>`:""}</div>
     <div class="ceoacts">${mtBtnHTML("mtStart","btn sm primary")}${yrBtnHTML("btn sm")}${mode==="slide"?`<button type="button" class="btn sm" data-act="pipeline-pptx">Download slide (.pptx)</button>`:`<button type="button" class="btn sm" data-act="board-pack">Board pack (.pptx)</button>`}<button type="button" class="btn sm" data-act="print">Print or save as PDF</button></div></section>`;
   if(mode==="slide") return head+pipelineSlideHTML(deals, ex);
+  if(mode==="capital") return head+capViewHTML(active, ex);
   const metricCell = v => v==="n/d" ? `<span class="t2">n/d</span>` : esc(v);
   const dealsBody = `${drill?`<p class="drillbar" role="status"><span>Showing <b>${esc(drill.label)}</b>: ${sorted.length} of ${active.length} active deal${active.length===1?"":"s"}</span><button type="button" class="btn sm" data-act="ceo-drill-clear">Show all deals</button></p>`:""}
     ${sorted.length ? `<div class="tbl-wrap cardwrap"><table class="cards${cmpIdle()}"><thead><tr><th>Deal</th><th>Stage</th><th>Next step</th><th>V2030 category</th><th class="num">Valuation ($M)</th><th class="num">GWP ($M)</th><th class="num" title="Valuation / equity">P/BV</th><th>Summary</th><th>Profile</th><th>Other docs</th></tr></thead><tbody>
@@ -1868,6 +2183,7 @@ function renderCEO(){
     ${tileBtn("active",`<b class="c-blue">${money(ev)}</b><span>Active pipeline EV</span><small>Total GWP ${withGwp.length?money(gwp):"n/d"}</small><small>${trackLabel("Acquire")} ${money(evAcq)} · ${trackLabel("Add")} ${money(evAdd)} (derived)</small>`)}
     ${tileBtn("attention",`<b class="${attention.length?"c-mag":"c-teal"}">${attention.length}</b><span>Need${attention.length===1?"s":""} attention</span><small>${attnParts.length?attnParts.join(" · "):"Nothing overdue, inactive or awaiting an answer"}</small>`)}
   </section>`:""}
+  ${cvShow("since")?smSectionHTML(deals, ex):""}
   ${dcCeoSectionHTML({queue:cvShow("decisions"), recent:cvShow("decided")})}
   ${showStage||showNext?`<section class="cols${showStage&&showNext?"":" one"}">
     ${showStage?`<div>${ceoSec("stage","Pipeline by stage",`
@@ -5876,6 +6192,7 @@ function renderDrawer(){
   else if(dr.kind==="alert-prompt") body=alertPromptHTML(dr);
   else if(dr.kind==="alert-recipients") body=alertRecipientsHTML(dr);
   else if(dr.kind==="ceo-sections") body=cvPanelHTML(dr);
+  else if(dr.kind==="since-met") body=smPanelHTML();
   else if(dr.kind==="watch") body=wlDrawerHTML(dr);
   else if(dr.kind==="whatsnew") body=wnHTML(dr);
   else if(dr.kind==="talk") body=ttAllHTML(dr);
@@ -9795,6 +10112,10 @@ document.addEventListener("change", e=>{
    tests/web/whatsnew.test.cjs runs it; an entry it faults is left out of the panel. Nothing is stored: no unread
    marker, badge or "seen" flag. */
 const WHATS_NEW = [
+  {date:"2026-12-30", title:"Since we last met", text:"The CEO view now opens with what has changed since the last meeting: new deals, stage moves, deals dropped and why, valuation changes, and how the active pipeline's valuation got from then to now. Set the last meeting date there, or choose the last 7, 30 or 90 days. To leave it out, use CEO view sections.", where:"CEO view: Since we last met.", roles:["corpdev"]},
+  {date:"2026-12-30", title:"Since we last met", text:"The CEO view now opens with what has changed since the last meeting: new deals, stage moves, deals dropped and why, valuation changes, and how the active pipeline's valuation got from then to now. You can also choose the last 7, 30 or 90 days.", where:"CEO view: Since we last met.", roles:["ceo"]},
+  {date:"2026-12-30", title:"Capital view", text:"A Capital view beside the Dashboard shows the capital the active pipeline would take (valuation × stake), the premium and book value in it, price to book, capital by stage and by closing target, and every active deal's economics in one table that copies into Excel.", where:"CEO view: Capital.", roles:["corpdev"]},
+  {date:"2026-12-30", title:"Capital view", text:"A Capital view beside the Dashboard shows the capital the active pipeline would take (valuation × stake), the premium and book value in it, price to book, capital by stage and by closing target, and every active deal's economics in one table that copies into Excel.", where:"CEO view: Capital.", roles:["ceo"]},
   {date:"2026-12-28", title:"Profile and Other docs in alerts", text:"The opportunity alert and the deal update email now show the deal's Profile and Other docs links, by name. A deal with no links shows no row. Links open only for people who already have access to the file.", where:"Opportunity alert, in a deal's drawer.", roles:["corpdev"]},
   {date:"2026-12-16", title:"Banks first on a deal", text:"Bankers on this deal now starts with the bank or firm: choose it and press Add firm, then tick its bankers if you know who is involved. A firm can be on a deal with no banker ticked, and it shows in the Deals table's Bankers column, the deal view and the CSV. Remove takes a firm off and unticks its bankers.", where:"Edit a deal: Bankers on this deal.", roles:["corpdev"]},
   {date:"2026-12-16", title:"Inline editing on Deals", text:"Change a deal's Stage, Priority, EV, Next step and date, or a dropped deal's Reason, straight in the Deals table: click the cell, or press Enter on it. Enter or Save saves, Escape cancels; moving a deal to Dead asks why. On a phone, tap a deal to open the editor as before.", where:"Deals: the table, on a computer.", roles:["corpdev"], show:"inline-edit"},
@@ -12678,6 +12999,11 @@ document.addEventListener("click", async e=>{
     case "fold-all": { const open=t.dataset.open==="1"; firmKeysShown().forEach(k=>loadFolds()[k]=open); saveFolds(); render(); document.querySelector('[data-act="fold-all"]')?.focus(); break; }
     case "ceo-track": setCeoTrack(t.dataset.v); render(); break;
     case "ceo-mode": setCeoMode(t.dataset.v); render(); break;
+    case "sm-period": { const v=t.dataset.v; smSetPeriod(v); render(); document.querySelector(`#smBox [data-act="sm-period"][data-v="${CSS.escape(v||"")}"]`)?.focus(); break; }
+    case "sm-set": if(!canEditNow()) return; S.lastFocusEl=t; S.lastFocusId=null; S.drawer={kind:"since-met"}; renderDrawer(); document.getElementById("sm_at")?.focus(); break;
+    case "sm-now": { const el=document.getElementById("sm_at"); if(el && !el.disabled){ el.value=smLocal(Date.now()); el.focus(); } break; }
+    case "sm-save": t.disabled=true; await smSave(); if(t.isConnected) t.disabled=false; break;
+    case "cap-copy": await capCopy(); break;
     case "ceo-drill": { const v=t.dataset.v; S.ceoDrill = (v==="active"||S.ceoDrill===v) ? null : v; S.ceoFold.deals=true; render();
       document.getElementById("ceoDeals")?.scrollIntoView({block:"start", behavior: window.matchMedia("(prefers-reduced-motion:reduce)").matches?"auto":"smooth"}); break; }
     case "ceo-drill-clear": S.ceoDrill=null; render(); break;
@@ -13127,7 +13453,7 @@ function forgetSession(){
   stopData(); S.session=null; S.drawer=null; S.ai.open=false; S.ai.msgs=[]; S.ai.api=[]; S.sample=null;
   if(S.cp.ctrl) S.cp.ctrl.abort(); if(S.cp.cancelSignIn) S.cp.cancelSignIn(); S.cp=cpFresh(); S.tc=tcFresh(); S.league=null; S.leagueCache=null; S.leagueDefault=null; S.lgEdit=false; S.lgOpen=null; S.storeMissing=false; S.compsMoved=false; S.valIn={}; S.valuation=null; S.valuationCache=null; S.valIdx=null; S.pc=null;
   // the newer views' state and caches hold the last login's deals, bankers, searches and picks: all of it goes
-  S.ins=null; S.yr=null; S.yrDel=null; yrDelPref=null; S.yp=null; S.td=null; S.wl=null; S.mk=null; S.cmp=null; S.bd=null; S.fuUndo=null; S.qf=null; S.cs=null; S.trash=null; S.trashUndo=null; S.snap=null; S.bx=null; S.dc=null; S.dcFocus=null; S.dcPending=null; S.dcAll=null; S.dcCeoAll=null; S.dcRecentAll=null; dcShown.sig=undefined; mtLeave({quiet:true}); S.mtPending=null; ywClose({quiet:true}); tdItems.m=null; lastNoteAt.src=null; lastNoteAt.m={};
+  S.ins=null; S.yr=null; S.yrDel=null; yrDelPref=null; S.yp=null; S.td=null; S.wl=null; S.mk=null; S.cmp=null; S.bd=null; S.fuUndo=null; S.qf=null; S.cs=null; S.trash=null; S.trashUndo=null; S.snap=null; S.sm=null; S.bx=null; S.dc=null; S.dcFocus=null; S.dcPending=null; S.dcAll=null; S.dcCeoAll=null; S.dcRecentAll=null; dcShown.sig=undefined; mtLeave({quiet:true}); S.mtPending=null; ywClose({quiet:true}); tdItems.m=null; lastNoteAt.src=null; lastNoteAt.m={};
   // and the settings rows (the watchlist, Tidy up's dismissals, Corp Dev's alert list, the CEO view sections), the last calendar event and alert
   // email copied, and records still waiting to be focused
   S.settings=undefined; S.qfRow=null; S.qfFlash=null; S.qfLand=false; S.fuJump=null; S.fuStage=null; S.wnLand=null; S.wnKeep=null; S.lastIcs=null; S.lastAlertCopy=null; S.tt=null; S.ie=null; S.ieNote=null;
