@@ -1920,13 +1920,17 @@ function smSetPeriod(v){ if(v!=="met" && !SM_DAYS.includes(v)) return; S.smPerio
 function smFrom(){ const p=smPeriod(); return p==="met" ? smMetAt() : new Date(TODAY()+"T00:00:00").getTime()-(+p)*DAY_MS; }
 const smLocal = ms => { const d=new Date(ms), p=n=>String(n).padStart(2,"0"); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
 const smSigned = v => v>0 ? "+"+money(v) : money(v);
-/* The history from the start of the period, read again when the deals change or the period does; the rows already
-   on screen stay until the new ones arrive. */
+/* The history from the start of the period, read again when the period changes, or when a deal is added or removed
+   or a deal's stage or valuation changes (the only things the history adds to what the deals say; any other edit
+   costs no request). The rows already on screen stay until the new ones arrive. */
+const smSig = deals => deals.map(d=>`${d.id}|${d.stage}|${d.ev}`).join("\n");
 async function smLoad(){
   if(!S.session || demoMode() || S.dbMissing || !S.sb || !S.loaded.deals) return;
   const from=smFrom(), was=S.sm&&S.sm.me===S.meId&&S.sm.from===from ? S.sm : null;
   if(was && was.src===S.deals) return;
-  const cur=S.sm={me:S.meId, from, src:S.deals, state:"loading", rows:was?was.rows:null, err:was?was.err:null};
+  const sig=smSig(S.deals);
+  if(was && was.sig===sig){ was.src=S.deals; return; }
+  const cur=S.sm={me:S.meId, from, src:S.deals, sig, state:"loading", rows:was?was.rows:null, err:was?was.err:null};
   let rows=null, err=null;
   try{ rows=(await readPaged(()=>S.sb.from("history").select("id,record_id,op,changes,changed_at").eq("tbl","deals").in("op",["insert","update"]).gte("changed_at",new Date(from).toISOString()), "changed_at")).rows; }
   catch(e){ err=historyErr(e); }

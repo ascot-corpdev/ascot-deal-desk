@@ -183,6 +183,9 @@ const HIST=[["d1",{stage:["NDA signed","LOI"]},10],["d2",{ev:[300,340]},5],["d3"
     && T[0]==="$580M | Active pipeline then | 5 deals" && T[3]==="-$90M | Dropped, closed or on hold | 1 deal" && T[4]==="$550M | Active pipeline now | 5 deals", [C,T]);
   ok("viewing and setting the date wrote no deal, banker or note", await p.evaluate(()=>window.__mock.log.filter(l=>["deals","bankers","notes"].includes(l.table) && l.op!=="select").length===0));
   await p.screenshot({path:path.join(OUTDIR,"sincemet-meeting.png"), fullPage:true});
+  // an edit that changes no stage or valuation costs no history read; the lists still follow the deal
+  await p.evaluate(()=>{ window.__mock.reads.length=0; window.__mock.otherSave("deals","d4",{outcomeNote:"Outbid", nextStep:"None"}); }); await p.waitForTimeout(600);
+  ok("an edit to another field: the list follows it with no history read", (await cols(p)).dropped[0]==="Project Quill Price / valuation: Outbid · from LOI" && await p.evaluate(()=>!window.__mock.reads.some(r=>r.table==="history")), await p.evaluate(()=>window.__mock.reads.map(r=>r.table)));
   // a colleague's save shows up
   await p.evaluate(()=>window.__mock.otherSave("deals","d6",{stage:"LOI"})); await p.waitForTimeout(600);
   C=await cols(p);
