@@ -20,7 +20,7 @@ const SEED=[
   ["deals","d3",{codename:"Project Cedar",target:"Northwind Holdings",type:"Acquisition",stage:"Screening",ev:20,nextStep:"Intro call",nextStepDate:day(30),bankerIds:[],links:[],updatedAt:now-DAY}],
   ["settings","links",{benchmarkingUrl:"https://bench.example.test/dash/"}]];
 // each section: its key, its label in the panel, and what shows it on the CEO view
-const SECTIONS=[["tiles","Headline numbers","#view section.tiles"],["decisions","Decisions needed","#ceoDecisions li.dcq"],["decided","Recently decided","#dcRecent"],
+const SECTIONS=[["tiles","Headline numbers","#view section.tiles"],["since","Since we last met","#smBox"],["decisions","Decisions needed","#ceoDecisions li.dcq"],["decided","Recently decided","#dcRecent"],
   ["stage","Pipeline by stage","#view .pipe"],["next","Next 90 days","#view .tl"],["deals","Deal summaries and documents","#ceoDeals"],["bench","Peer comparison and AGL links","#benchLine"]];
 
 (async()=>{
@@ -118,7 +118,7 @@ const SECTIONS=[["tiles","Headline numbers","#view section.tiles"],["decisions",
   await close(p); await go(p,"#ceo");
   const before=await facts(), packBefore=await pack("ceosections-pack-shown.pptx");
   await p.evaluate(async k=>{ S.drawer={kind:"ceo-sections"}; renderDrawer(); await cvSet(()=>k); closeDrawer(); }, ALL); await p.waitForTimeout(250);
-  ok("every section hidden: nothing of the dashboard left but the controls", (await shown(p)).length===0 && await p.isVisible("#view .ceohead") && (await txt(p,"#cvNote")).startsWith("7 sections hidden"));
+  ok("every section hidden: nothing of the dashboard left but the controls", (await shown(p)).length===0 && await p.isVisible("#view .ceohead") && (await txt(p,"#cvNote")).startsWith("8 sections hidden"));
   const after=await facts(), packAfter=await pack("ceosections-pack-hidden.pptx");
   ok("display only: meeting mode's queue, the Copilot brief and the deals unchanged", after.brief===before.brief && after.queue===before.queue && after.deals===before.deals && before.queue.length>0, [before.queue, after.queue]);
   ok("display only: the board pack is the same", packAfter===packBefore && /Project Harbor/.test(packAfter), [packBefore.length, packAfter.length]);
@@ -151,7 +151,7 @@ const SECTIONS=[["tiles","Headline numbers","#view section.tiles"],["decisions",
   await p.context().close();
   p=await pg({hash:"#ceo", ceo:true, row:{hidden:["stage","bench"]}});
   const ceoSees=await shown(p);
-  ok("the CEO's page hides the same sections Corp Dev chose", JSON.stringify(ceoSees)===JSON.stringify(["tiles","next","deals"]) && JSON.stringify(cdSees)===JSON.stringify(ceoSees), [cdSees, ceoSees]);
+  ok("the CEO's page hides the same sections Corp Dev chose", JSON.stringify(ceoSees)===JSON.stringify(["tiles","since","next","deals"]) && JSON.stringify(cdSees)===JSON.stringify(ceoSees), [cdSees, ceoSees]);
   ok("the CEO: no note, no button, no panel", !(await p.$("#cvNote")) && !(await p.$('[data-act="ceo-sections"]')) && !(await p.$("#cvBtn")));
   await p.evaluate(()=>{ S.drawer={kind:"ceo-sections"}; renderDrawer(); }); await p.waitForTimeout(100);
   ok("the CEO: a panel forced open has every switch off", await p.$$eval("#cvPanel button[data-act]",b=>b.length>0 && b.every(x=>x.disabled)));
@@ -168,12 +168,12 @@ const SECTIONS=[["tiles","Headline numbers","#view section.tiles"],["decisions",
   await p.evaluate(()=>{ window.__mock.otherInsert("settings","ceo_view",{hidden:["next"]}); }); await p.waitForTimeout(100);
   ok("live: nothing changes before the page looks again", (await shown(p)).includes("next") && !(await shown(p)).includes("stage"));
   await p.evaluate(()=>window.dispatchEvent(new Event("focus"))); await p.waitForTimeout(250);
-  ok("live: the CEO's page picks it up on focus", JSON.stringify(await shown(p))===JSON.stringify(["tiles","stage","deals","bench"]), await shown(p));
+  ok("live: the CEO's page picks it up on focus", JSON.stringify(await shown(p))===JSON.stringify(["tiles","since","stage","deals","bench"]), await shown(p));
   await p.evaluate(()=>window.__mock.otherSave("settings","ceo_view",{hidden:["tiles"]}));
   await p.evaluate(()=>document.dispatchEvent(new Event("visibilitychange"))); await p.waitForTimeout(250);
-  ok("live: and when the tab is shown again", JSON.stringify(await shown(p))===JSON.stringify(["stage","next","deals","bench"]), await shown(p));
+  ok("live: and when the tab is shown again", JSON.stringify(await shown(p))===JSON.stringify(["since","stage","next","deals","bench"]), await shown(p));
   await p.evaluate(()=>{ delete window.__mock.store.settings.ceo_view; window.dispatchEvent(new Event("focus")); }); await p.waitForTimeout(250);
-  ok("live: a row gone shows everything again", JSON.stringify(await shown(p))===JSON.stringify(["tiles","stage","next","deals","bench"]));
+  ok("live: a row gone shows everything again", JSON.stringify(await shown(p))===JSON.stringify(["tiles","since","stage","next","deals","bench"]));
   await shot(p,"ceosections-ceo-desk.png");
   await p.context().close();
   // live, untouched: every minute while the CEO view is open
@@ -187,9 +187,9 @@ const SECTIONS=[["tiles","Headline numbers","#view section.tiles"],["decisions",
 
   // ---- 6. malformed and missing rows, and no settings table
   for(const [name,doc,want] of [["text","nonsense",ALL.filter(k=>!["decisions","decided"].includes(k))],["hidden not a list",{hidden:"stage"},null],["a list",["stage"],null],
-      ["unknown and repeated keys",{hidden:[1,null,"nope","tiles","tiles",{k:"next"}]},["stage","next","deals","bench"]]]){
+      ["unknown and repeated keys",{hidden:[1,null,"nope","tiles","tiles",{k:"next"}]},["since","stage","next","deals","bench"]]]){
     p=await pg({hash:"#ceo", row:doc}); await go(p,"#ceo");
-    const s=await shown(p), exp=want||["tiles","stage","next","deals","bench"];
+    const s=await shown(p), exp=want||["tiles","since","stage","next","deals","bench"];
     ok(`malformed row (${name}): ${want?"only known keys count":"everything shows"}`, JSON.stringify(s)===JSON.stringify(exp), s);
     if(name==="unknown and repeated keys"){
       ok("the note counts only the known key", (await txt(p,"#cvNote")).startsWith("1 section hidden"));
@@ -197,7 +197,7 @@ const SECTIONS=[["tiles","Headline numbers","#view section.tiles"],["decisions",
       ok("the next save writes known keys only", JSON.stringify((await row(p)).hidden)==='["tiles","next"]', await row(p)); }
     await p.context().close(); }
   p=await pg({hash:"#ceo", noSettings:true}); await go(p,"#ceo");
-  ok("no settings table: everything shows (the links live in the settings too), no note", JSON.stringify(await shown(p))==='["tiles","stage","next","deals"]' && !(await p.$("#cvNote")), await shown(p));
+  ok("no settings table: everything shows (the links live in the settings too), no note", JSON.stringify(await shown(p))==='["tiles","since","stage","next","deals"]' && !(await p.$("#cvNote")), await shown(p));
   await go(p,"#deals"); await openPanel(p);
   ok("no settings table: the panel says what to run, switches off", /run supabase\/migrations\/0004_settings\.sql/.test(await txt(p,"#cvPanel")) && await p.$$eval("#cvPanel button[data-act]",b=>b.every(x=>x.disabled)));
   await p.context().close();

@@ -80,7 +80,8 @@ const SEED=[
   const uids=ev.map(e=>e.uid).sort();
   ok("all: the coming undone dates and next steps of active deals only", JSON.stringify(uids)===JSON.stringify(["kd-d1-bidDeadline@ascot-deal-desk","kd-d1-exclusivityDate@ascot-deal-desk","kd-d1-o-o1@ascot-deal-desk","kd-d2-closingDate@ascot-deal-desk","next-d1@ascot-deal-desk","next-d2@ascot-deal-desk","next-d3@ascot-deal-desk"]), uids);
   ok("all: titles are the codename and the label", ev.map(e=>e.summary).sort().join("|")==="Project Cedar: Next step|Project Lumen: Bids due|Project Lumen: Exclusivity ends|Project Lumen: Management presentation|Project Lumen: Next step|Project Summit: Closing target|Project Summit: Next step", ev.map(e=>e.summary));
-  ok("all: no target, figures, leads or next step wording", !/Calloway|Tarrow|Northwind|Harbor|120|340|A\. Chen|Ann Lee|Bid letter|Reserve review|Intro call/.test(all.text));
+  // (dates and stamps are left out of the search: a date such as 20 January reads "0120", which isn't a figure)
+  ok("all: no target, figures, leads or next step wording", !/Calloway|Tarrow|Northwind|Harbor|120|340|A\. Chen|Ann Lee|Bid letter|Reserve review|Intro call/.test(all.text.split(/\r?\n/).filter(l=>!/^(DTSTART|DTEND|DTSTAMP|TRIGGER|CREATED|LAST-MODIFIED)\b/.test(l)).join("\n")));
   ok("all: all-day on the date, a link back to the deal", ev.find(e=>e.uid.startsWith("kd-d1-exclusivityDate")).start===`VALUE=DATE:${at(30).replace(/-/g,"")}` && ev.every(e=>/^Open in the deal desk: http.*#deal\/d\d$/.test(e.desc)), ev.map(e=>[e.start,e.desc]));
   ok("all: lines folded at 75 characters", all.text.split("\r\n").every(l=>l.length<=75));
   const again=await ics(p,'button[data-act="ics-all"]');

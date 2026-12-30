@@ -28,8 +28,8 @@ const seed=[
   let p=await pg();
 
   // tiles
-  const tiles=await p.$$eval(".tiles .tile",t=>t.map(x=>x.textContent.replace(/\s+/g," ").trim()));
-  ok("four tiles, all buttons", tiles.length===4 && (await p.$$(".tiles button.tile")).length===4, tiles);
+  const tiles=await p.$$eval("section.tiles .tile",t=>t.map(x=>x.textContent.replace(/\s+/g," ").trim()));
+  ok("four tiles, all buttons", tiles.length===4 && (await p.$$("section.tiles button.tile")).length===4, tiles);
   ok("EV tile carries total GWP", tiles[2].includes("$280M") && tiles[2].includes("Total GWP $330M"), tiles[2]);
   ok("Bankers engaged tile replaced by Need attention", !tiles.join(" ").includes("Bankers engaged") && tiles[3].startsWith("3Need attention") && tiles[3].includes("1 overdue · 1 inactive · 1 open question"), tiles[3]);
 
@@ -81,7 +81,7 @@ const seed=[
     p=await pg({width:w,height:800});
     const sw=await p.evaluate(()=>document.documentElement.scrollWidth); ok(`no sideways scroll at ${w}`, sw<=w, sw);
     const folds=await p.$$eval('button[data-act="ceo-fold"]',f=>f.map(x=>x.dataset.k+":"+x.getAttribute("aria-expanded")).join(" "));
-    ok(`phone ${w}: tables folded, next 90 days and Decisions needed open`, folds==="decisions:true stage:false next:true deals:false", folds);
+    ok(`phone ${w}: tables folded; since we last met, next 90 days and Decisions needed open`, folds==="since:true decisions:true stage:false next:true deals:false", folds);
     ok(`phone ${w}: tiles and timeline visible, table hidden`, await p.isVisible(".tiles") && await p.isVisible(".tl") && !(await p.isVisible("#ceoDeals table")));
     await p.screenshot({path:OUTDIR+`/dash-phone-${w}.png`,fullPage:true});
     await p.click('button[data-act="ceo-fold"][data-k="deals"]'); await p.waitForTimeout(100);
